@@ -96,11 +96,6 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
             />
           )}
 
-          {post.is_hd && (
-            <span className="absolute left-3 top-3 flex items-center gap-0.5 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[oklch(0.85_0.18_85)] backdrop-blur-md">
-              <Sparkles className="h-2.5 w-2.5" /> 4K
-            </span>
-          )}
 
           {/* Subscribe lives bottom-right on detail for videos */}
           {isVideo && (
