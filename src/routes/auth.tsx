@@ -13,7 +13,11 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "Sign in · SokoSauti Creators Hub" },
-      { name: "description", content: "Sign in or create your creator account on SokoSauti." },
+      { name: "description", content: "Sign in or create your creator account on SokoSauti Creators Hub to publish work, manage collaborations and grow your audience." },
+      { property: "og:title", content: "Sign in · SokoSauti Creators Hub" },
+      { property: "og:description", content: "Sign in or create your creator account on SokoSauti Creators Hub to publish work, manage collaborations and grow your audience." },
+      { property: "og:url", content: "https://creators.sokosauti.com/auth" },
+      { property: "og:type", content: "website" },
       { name: "robots", content: "noindex, follow" },
     ],
     links: [
