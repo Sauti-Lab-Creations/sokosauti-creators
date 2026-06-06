@@ -49,10 +49,11 @@ export function ContentCard({ post }: { post: FeedPost }) {
             <video
               ref={videoRef}
               src={trailer}
+              poster={post.cover_url}
               muted
               loop
               playsInline
-              preload="none"
+              preload="metadata"
               disablePictureInPicture
               disableRemotePlayback
               className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300 group-hover:opacity-100"
