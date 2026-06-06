@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { createPost } from "@/lib/posts.functions";
 import { CATEGORIES, INDUSTRIES } from "@/lib/creator-data";
+import { shouldTranscode, transcodeToMp4 } from "@/lib/transcode-video";
 
 type PostType = "Photo" | "Video" | "Reel" | "Write";
 
