@@ -46,6 +46,24 @@ export type Database = {
           },
         ]
       }
+      follows: {
+        Row: {
+          created_at: string
+          follower_id: string
+          following_id: string
+        }
+        Insert: {
+          created_at?: string
+          follower_id: string
+          following_id: string
+        }
+        Update: {
+          created_at?: string
+          follower_id?: string
+          following_id?: string
+        }
+        Relationships: []
+      }
       likes: {
         Row: {
           created_at: string
@@ -140,12 +158,16 @@ export type Database = {
           display_name: string
           handle: string
           id: string
+          is_premium: boolean
           rate_photo: number | null
           rate_reel: number | null
           rate_video: number | null
           tier: string
           updated_at: string
+          verification_requested_at: string | null
+          verification_status: string
           verified: boolean
+          verified_at: string | null
         }
         Insert: {
           avatar_url?: string | null
@@ -155,12 +177,16 @@ export type Database = {
           display_name: string
           handle: string
           id: string
+          is_premium?: boolean
           rate_photo?: number | null
           rate_reel?: number | null
           rate_video?: number | null
           tier?: string
           updated_at?: string
+          verification_requested_at?: string | null
+          verification_status?: string
           verified?: boolean
+          verified_at?: string | null
         }
         Update: {
           avatar_url?: string | null
@@ -170,12 +196,16 @@ export type Database = {
           display_name?: string
           handle?: string
           id?: string
+          is_premium?: boolean
           rate_photo?: number | null
           rate_reel?: number | null
           rate_video?: number | null
           tier?: string
           updated_at?: string
+          verification_requested_at?: string | null
+          verification_status?: string
           verified?: boolean
+          verified_at?: string | null
         }
         Relationships: []
       }
@@ -210,7 +240,9 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      approved_verified_count: { Args: never; Returns: number }
       increment_post_views: { Args: { _post_id: string }; Returns: undefined }
+      request_verification: { Args: { _user_id: string }; Returns: string }
     }
     Enums: {
       [_ in never]: never
