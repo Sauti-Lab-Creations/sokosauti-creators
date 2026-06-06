@@ -15,6 +15,27 @@ export const Route = createFileRoute("/c/$handle")({
       { name: "description", content: `Discover @${params.handle}'s work on SokoSauti Creators Hub — posts, followers and portfolio.` },
       { property: "og:title", content: `@${params.handle} · SokoSauti Creators` },
       { property: "og:description", content: `Discover @${params.handle}'s work on SokoSauti Creators Hub.` },
+      { property: "og:url", content: `https://creators.sokosauti.com/c/${params.handle}` },
+      { property: "og:type", content: "profile" },
+    ],
+    links: [
+      { rel: "canonical", href: `https://creators.sokosauti.com/c/${params.handle}` },
+    ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "ProfilePage",
+          mainEntity: {
+            "@type": "Person",
+            name: `@${params.handle}`,
+            alternateName: params.handle,
+            url: `https://creators.sokosauti.com/c/${params.handle}`,
+            description: `SokoSauti creator profile for @${params.handle}.`,
+          },
+        }),
+      },
     ],
   }),
   component: CreatorProfilePage,
