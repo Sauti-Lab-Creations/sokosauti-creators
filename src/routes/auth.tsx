@@ -24,23 +24,34 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [handle, setHandle] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { if (!loading && user) navigate({ to: "/account" }); }, [user, loading, navigate]);
+
+  const normalizeHandle = (v: string) =>
+    v.replace(/^@+/, "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 24);
 
   const submit = async () => {
     setBusy(true);
     try {
       if (mode === "signup") {
+        const cleanHandle = normalizeHandle(handle);
+        if (!cleanHandle || cleanHandle.length < 3) {
+          throw new Error("Username must be at least 3 characters (letters, numbers, _)");
+        }
         const { error } = await supabase.auth.signUp({
           email, password,
           options: {
             emailRedirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
-            data: { display_name: displayName || email.split("@")[0] },
+            data: {
+              display_name: displayName || cleanHandle,
+              handle: cleanHandle,
+            },
           },
         });
         if (error) throw error;
-        toast.success("Welcome to SokoSauti Creators!");
+        toast.success(`Welcome @${cleanHandle}!`);
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -80,8 +91,25 @@ function AuthPage() {
 
       <div className="space-y-3">
         {mode === "signup" && (
-          <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name"
-            className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+          <>
+            <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name"
+              className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+            <div className="flex items-center rounded-xl bg-surface-elevated px-4 focus-within:ring-2 focus-within:ring-primary">
+              <span className="text-sm font-semibold text-primary">@</span>
+              <input
+                value={handle}
+                onChange={(e) => setHandle(normalizeHandle(e.target.value))}
+                placeholder="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                className="w-full bg-transparent py-3 pl-1 text-sm outline-none"
+              />
+            </div>
+            <p className="-mt-1 px-1 text-[11px] text-muted-foreground">
+              Your unique creator handle across SokoSauti — used in the marketplace too.
+            </p>
+          </>
         )}
         <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email"
           className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
