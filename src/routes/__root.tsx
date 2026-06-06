@@ -78,12 +78,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "SokoSauti Creators Hub" },
-      { name: "description", content: "A digital library of Africa's most creative voices — discover, collaborate with and subscribe to verified creators." },
       { name: "author", content: "SokoSauti" },
       { property: "og:site_name", content: "SokoSauti Creators Hub" },
-      { property: "og:title", content: "SokoSauti Creators Hub" },
-      { property: "og:description", content: "A digital library of Africa's most creative voices — discover, collaborate with and subscribe to verified creators." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@sokosauti" },
