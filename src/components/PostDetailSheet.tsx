@@ -53,7 +53,15 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const isVideo = post.type === "Video";
   const isMotion = isVideo || post.type === "Reel";
   const isMusic = (post.industry ?? "").toLowerCase().includes("music") || post.category === "Music";
-  const trailer = post.trailer_url ?? post.media_url ?? undefined;
+  const mediaFn = useServerFn(getPostMedia);
+  const { data: mediaData } = useQuery({
+    queryKey: ["post-media", post.id, user?.id ?? "anon"],
+    queryFn: () => mediaFn({ data: { post_id: post.id } }),
+    enabled: !!user,
+    staleTime: 5 * 60 * 1000,
+  });
+  // Trailer is a public teaser; full media only shows when entitled (owner or subscriber).
+  const trailer = mediaData?.media_url ?? post.trailer_url ?? undefined;
 
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 backdrop-blur-sm" onClick={onClose}>
