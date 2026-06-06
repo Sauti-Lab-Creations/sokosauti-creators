@@ -31,6 +31,7 @@ export type FeedPost = {
 
 export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
   // Quality-first ranking: HD/4K content surfaces above standard, then most recent.
   const { data, error } = await supabaseAdmin
     .from("posts")
@@ -40,15 +41,19 @@ export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
     .order("is_hd", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(60);
-  if (error) throw error;
+  if (error) {
+    console.error("listPosts failed", error);
+    throw new Error("Failed to load feed");
+  }
 
   const ids = (data ?? []).map((p: any) => p.id);
   const creatorIds = Array.from(new Set((data ?? []).map((p: any) => p.creator?.id).filter(Boolean)));
 
-  const [{ data: likes }, { data: comments }, { data: subs }] = await Promise.all([
+  const [{ data: likes }, { data: comments }, { data: subs }, signed] = await Promise.all([
     supabaseAdmin.from("likes").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
     supabaseAdmin.from("comments").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
     supabaseAdmin.from("subscriptions").select("creator_id").in("creator_id", creatorIds.length ? creatorIds : ["00000000-0000-0000-0000-000000000000"]),
+    signMany((data ?? []).flatMap((p: any) => [p.cover_url, p.media_url, p.trailer_url])),
   ]);
 
   const count = <T extends { post_id?: string; creator_id?: string }>(rows: T[] | null, key: "post_id" | "creator_id") => {
@@ -72,9 +77,9 @@ export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
     industry: p.industry,
     is_hd: !!p.is_hd,
     views: p.views ?? 0,
-    cover_url: p.cover_url,
-    media_url: p.media_url,
-    trailer_url: p.trailer_url,
+    cover_url: resolveMedia(p.cover_url, signed) ?? "",
+    media_url: resolveMedia(p.media_url, signed),
+    trailer_url: resolveMedia(p.trailer_url, signed),
     collab_brand: p.collab_brand,
     created_at: p.created_at,
     creator: p.creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
