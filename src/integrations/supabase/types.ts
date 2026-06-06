@@ -151,6 +151,8 @@ export type Database = {
       }
       profiles: {
         Row: {
+          accepted_privacy_at: string | null
+          accepted_terms_at: string | null
           avatar_url: string | null
           bio: string | null
           categories: string[] | null
@@ -170,6 +172,8 @@ export type Database = {
           verified_at: string | null
         }
         Insert: {
+          accepted_privacy_at?: string | null
+          accepted_terms_at?: string | null
           avatar_url?: string | null
           bio?: string | null
           categories?: string[] | null
@@ -189,6 +193,8 @@ export type Database = {
           verified_at?: string | null
         }
         Update: {
+          accepted_privacy_at?: string | null
+          accepted_terms_at?: string | null
           avatar_url?: string | null
           bio?: string | null
           categories?: string[] | null

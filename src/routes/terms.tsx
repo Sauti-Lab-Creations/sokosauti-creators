@@ -1,0 +1,121 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+
+export const Route = createFileRoute("/terms")({
+  head: () => ({
+    meta: [
+      { title: "Terms & Conditions · SokoSauti Creators Hub" },
+      { name: "description", content: "Terms and conditions for SokoSauti Creators Hub." },
+    ],
+  }),
+  component: TermsPage,
+});
+
+function TermsPage() {
+  return (
+    <div className="mx-auto max-w-3xl px-6 py-16 text-foreground">
+      <Link to="/" className="text-sm font-semibold text-primary hover:underline">
+        ← Back to home
+      </Link>
+      <h1 className="mt-6 font-display text-3xl font-bold">Terms & Conditions</h1>
+      <p className="mt-2 text-sm text-muted-foreground">Last updated: June 2026</p>
+
+      <section className="mt-8 space-y-6 text-sm leading-relaxed text-foreground/90">
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">1. Acceptance of Terms</h2>
+          <p className="mt-2">
+            By creating an account or using SokoSauti Creators Hub (the "Platform"), you agree to be bound by these Terms & Conditions. If you do not agree, you may not use the Platform.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">2. Eligibility</h2>
+          <p className="mt-2">
+            You must be at least 18 years old to use the Platform. By signing up, you represent that you meet this requirement and that all information you provide is accurate and complete.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">3. Creator Accounts</h2>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>You are responsible for maintaining the confidentiality of your account credentials.</li>
+            <li>You may not impersonate another person or entity.</li>
+            <li>You may not sell, transfer, or share your account without our prior written consent.</li>
+          </ul>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">4. Content Standards</h2>
+          <p className="mt-2">
+            All content uploaded to the Platform must comply with our community guidelines. The following is strictly prohibited:
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>Sexually explicit or pornographic material.</li>
+            <li>Hate speech, harassment, or bullying.</li>
+            <li>Violence, gore, or illegal activities.</li>
+            <li>Copyright-infringing material.</li>
+            <li>Misleading or fraudulent content.</li>
+          </ul>
+          <p className="mt-2">
+            We reserve the right to remove any content that violates these standards and to suspend or terminate accounts of repeat offenders.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">5. Intellectual Property</h2>
+          <p className="mt-2">
+            You retain ownership of the content you upload. By uploading content, you grant SokoSauti a non-exclusive, worldwide, royalty-free license to display, distribute, and promote your content on the Platform.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">6. Collaborations and Subscriptions</h2>
+          <p className="mt-2">
+            The Platform facilitates brand collaborations and fan subscriptions. We are not a party to any agreement between creators and brands or subscribers. Creators are responsible for delivering agreed-upon content and complying with applicable advertising disclosure laws.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">7. Verification</h2>
+          <p className="mt-2">
+            Verified status is granted at our discretion. We may revoke verification if a creator violates these Terms or our community guidelines. The first 100 verified creators receive complimentary verification as part of our founding offer.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">8. Termination</h2>
+          <p className="mt-2">
+            We may suspend or terminate your account at any time for violations of these Terms. You may delete your account at any time from your account settings.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">9. Disclaimer of Warranties</h2>
+          <p className="mt-2">
+            The Platform is provided "as is" without warranties of any kind. We do not guarantee uninterrupted or error-free service.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">10. Governing Law</h2>
+          <p className="mt-2">
+            These Terms are governed by the laws of Kenya. Any disputes shall be resolved in the courts of Nairobi.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">11. Changes to Terms</h2>
+          <p className="mt-2">
+            We may update these Terms from time to time. We will notify you of material changes via email or through the Platform. Continued use after changes constitutes acceptance.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="font-display text-lg font-semibold text-foreground">12. Contact</h2>
+          <p className="mt-2">
+            For questions about these Terms, contact us at legal@sokosauti.com.
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}

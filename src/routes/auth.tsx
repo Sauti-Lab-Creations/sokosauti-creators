@@ -1,10 +1,12 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { useSession } from "@/hooks/use-session";
+import { recordLegalConsent } from "@/lib/auth.functions";
+import { Checkbox } from "@/components/ui/checkbox";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
 
 export const Route = createFileRoute("/auth")({
@@ -29,6 +31,8 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [handle, setHandle] = useState("");
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { if (!loading && user) navigate({ to: "/account" }); }, [user, loading, navigate]);
@@ -40,6 +44,9 @@ function AuthPage() {
     setBusy(true);
     try {
       if (mode === "signup") {
+        if (!acceptPrivacy || !acceptTerms) {
+          throw new Error("You must agree to the Privacy Policy and Terms & Conditions to sign up.");
+        }
         const cleanHandle = normalizeHandle(handle);
         if (!cleanHandle || cleanHandle.length < 3) {
           throw new Error("Username must be at least 3 characters (letters, numbers, _)");
@@ -56,6 +63,7 @@ function AuthPage() {
         });
         if (error) throw error;
         toast.success(`Welcome @${cleanHandle}!`);
+        await recordLegalConsent({ data: {} });
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -68,6 +76,10 @@ function AuthPage() {
   };
 
   const google = async () => {
+    if (mode === "signup" && (!acceptPrivacy || !acceptTerms)) {
+      toast.error("You must agree to the Privacy Policy and Terms & Conditions to sign up.");
+      return;
+    }
     setBusy(true);
     const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin + "/account" });
     if (res.error) { toast.error(res.error.message ?? "Google sign-in failed"); setBusy(false); }
@@ -119,6 +131,38 @@ function AuthPage() {
           className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
         <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password"
           className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+
+        {mode === "signup" && (
+          <div className="space-y-2 rounded-xl bg-surface-elevated p-4">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <Checkbox
+                checked={acceptPrivacy}
+                onCheckedChange={(v) => setAcceptPrivacy(v === true)}
+                className="mt-0.5"
+              />
+              <span className="text-xs text-muted-foreground leading-relaxed">
+                I agree to the{" "}
+                <Link to="/privacy" className="font-semibold text-primary underline">
+                  Privacy Policy
+                </Link>
+              </span>
+            </label>
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <Checkbox
+                checked={acceptTerms}
+                onCheckedChange={(v) => setAcceptTerms(v === true)}
+                className="mt-0.5"
+              />
+              <span className="text-xs text-muted-foreground leading-relaxed">
+                I agree to the{" "}
+                <Link to="/terms" className="font-semibold text-primary underline">
+                  Terms & Conditions
+                </Link>
+              </span>
+            </label>
+          </div>
+        )}
+
         <button onClick={submit} disabled={busy}
           className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60">
           {busy && <Loader2 className="h-4 w-4 animate-spin" />}
