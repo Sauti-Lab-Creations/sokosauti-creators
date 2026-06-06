@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { createPost } from "@/lib/posts.functions";
-import { CATEGORIES } from "@/lib/creator-data";
+import { CATEGORIES, INDUSTRIES } from "@/lib/creator-data";
 
 type PostType = "Photo" | "Video" | "Reel" | "Write";
 
@@ -28,11 +28,13 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
   const [category, setCategory] = useState<string>("Fashion");
+  const [industry, setIndustry] = useState<string>("Fashion");
+  const [isHd, setIsHd] = useState<boolean>(false);
   const [collab, setCollab] = useState("");
 
   const createFn = useServerFn(createPost);
 
-  const reset = () => { setType(null); setFile(null); setCoverFile(null); setTitle(""); setCaption(""); setCollab(""); };
+  const reset = () => { setType(null); setFile(null); setCoverFile(null); setTitle(""); setCaption(""); setCollab(""); setIsHd(false); };
   const close = () => { reset(); onClose(); };
 
   const mut = useMutation({
@@ -71,6 +73,8 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
           title,
           caption,
           category,
+          industry,
+          is_hd: isHd,
           cover_url,
           media_url,
           trailer_url: media_url,
@@ -153,6 +157,20 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
             {CATEGORIES.filter((c) => c !== "All").map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </Field>
+        <Field label="Industry">
+          <select value={industry} onChange={(e) => setIndustry(e.target.value)}
+            className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary">
+            {INDUSTRIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <span className="mt-1 block text-[10px] text-muted-foreground">Helps the algorithm surface your work to the right audience.</span>
+        </Field>
+        <label className="flex items-center justify-between gap-3 rounded-xl bg-surface-elevated px-3 py-3">
+          <span>
+            <span className="block text-sm font-semibold">4K / HD quality</span>
+            <span className="block text-[10px] text-muted-foreground">Crisp, cinematic visuals get boosted to the top of the feed.</span>
+          </span>
+          <input type="checkbox" checked={isHd} onChange={(e) => setIsHd(e.target.checked)} className="h-5 w-5 accent-[oklch(0.72_0.18_55)]" />
+        </label>
         <Field label="Brand collab (optional)">
           <input value={collab} onChange={(e) => setCollab(e.target.value)} maxLength={80}
             className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
