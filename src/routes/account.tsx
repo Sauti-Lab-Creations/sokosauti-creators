@@ -87,7 +87,7 @@ function AccountPage() {
           <div className="relative flex items-start gap-4">
             <div className="relative">
               {profile?.avatar_url ? (
-                <img src={profile.avatar_url} alt="" className="h-20 w-20 rounded-2xl object-cover" />
+                <img src={profile.avatar_url} alt={`${profile?.display_name ?? "Your"} avatar`} className="h-20 w-20 rounded-2xl object-cover" />
               ) : (
                 <div className="grid h-20 w-20 place-items-center rounded-2xl bg-gradient-primary text-2xl font-bold text-primary-foreground">
                   {(profile?.display_name ?? "C").slice(0, 1).toUpperCase()}
