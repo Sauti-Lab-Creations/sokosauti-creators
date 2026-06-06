@@ -63,7 +63,7 @@ function AccountPage() {
         <div className="space-y-6 pt-10 text-center">
           <h1 className="font-display text-2xl font-bold">Join SokoSauti Creators</h1>
           <p className="text-sm text-muted-foreground">Sign in to publish work, track engagement and earn from brand collabs.</p>
-          <Link to="/auth" className="inline-block rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">
+          <Link to="/auth" aria-label="Sign in or Sign up" className="inline-block rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">
             Sign in / Sign up
           </Link>
         </div>
