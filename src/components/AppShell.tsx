@@ -40,34 +40,10 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
 
       <main className="px-5">{children}</main>
 
-      {/* Create menu overlay */}
-      {createOpen && (
-        <button
-          aria-label="Close create menu"
-          onClick={() => setCreateOpen(false)}
-          className="fixed inset-0 z-40 mx-auto max-w-[480px] bg-background/70 backdrop-blur-sm"
-        />
-      )}
+      <CreatePostSheet open={createOpen} onClose={() => setCreateOpen(false)} />
 
       {/* Bottom dock */}
       <nav className="fixed bottom-4 left-1/2 z-50 w-[calc(100%-2rem)] max-w-[448px] -translate-x-1/2">
-        {createOpen && (
-          <div className="absolute -top-24 left-1/2 flex -translate-x-1/2 gap-4 rounded-3xl bg-popover/95 px-5 py-4 shadow-card backdrop-blur-xl">
-            {CREATE.map(({ label, icon: Icon, bg }) => (
-              <button
-                key={label}
-                onClick={() => setCreateOpen(false)}
-                className="flex flex-col items-center gap-1.5"
-              >
-                <span className={`grid h-12 w-12 place-items-center rounded-2xl ${bg} text-white shadow-card`}>
-                  <Icon className="h-6 w-6" />
-                </span>
-                <span className="text-xs font-medium text-foreground">{label}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
         <div className="relative flex items-center justify-between rounded-full bg-popover/95 px-3 py-2.5 shadow-card backdrop-blur-xl">
           {NAV.slice(0, 2).map((item) => (
             <NavItem key={item.to} item={item} active={pathname === item.to} />
