@@ -114,27 +114,14 @@ function AccountPage() {
           {profile?.bio && <p className="mt-3 text-sm text-foreground/90">{profile.bio}</p>}
         </section>
 
-        <section className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-primary text-primary-foreground">
-            <Sparkles className="h-5 w-5" />
-          </span>
-          <div className="flex-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-primary">{profile?.tier ?? "Starter"}</p>
-            <p className="text-sm text-foreground">
-              {profile?.verified ? "Verified · listed on SokoSauti Marketplace" : "Verify your account to unlock brand collabs"}
-            </p>
-          </div>
-          <button className="rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
-            {profile?.verified ? "Manage" : "Verify"}
-          </button>
-        </section>
+        <VerifyAndPremium profile={profile} />
 
         <section>
           <div className="grid grid-cols-4 gap-2.5">
-            <Stat icon={Users} label="Subs" value={formatCount(prof?.subscriberCount ?? 0)} />
-            <Stat icon={Heart} label="Engage" value="—" />
+            <Stat icon={Users} label="Followers" value={formatCount((prof as any)?.followerCount ?? prof?.subscriberCount ?? 0)} />
+            <Stat icon={Heart} label="Likes" value="—" />
             <Stat icon={TrendingUp} label="Posts" value={String(prof?.postCount ?? 0)} />
-            <Stat icon={DollarSign} label="Earned" value="$0" />
+            <Stat icon={Eye} label="Views" value="—" />
           </div>
         </section>
 
