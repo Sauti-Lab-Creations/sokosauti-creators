@@ -81,10 +81,13 @@ export type Database = {
           created_at: string
           creator_id: string
           id: string
+          industry: string | null
+          is_hd: boolean
           media_url: string | null
           title: string
           trailer_url: string | null
           type: string
+          views: number
         }
         Insert: {
           caption?: string | null
@@ -94,10 +97,13 @@ export type Database = {
           created_at?: string
           creator_id: string
           id?: string
+          industry?: string | null
+          is_hd?: boolean
           media_url?: string | null
           title: string
           trailer_url?: string | null
           type: string
+          views?: number
         }
         Update: {
           caption?: string | null
@@ -107,10 +113,13 @@ export type Database = {
           created_at?: string
           creator_id?: string
           id?: string
+          industry?: string | null
+          is_hd?: boolean
           media_url?: string | null
           title?: string
           trailer_url?: string | null
           type?: string
+          views?: number
         }
         Relationships: [
           {
@@ -201,7 +210,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      increment_post_views: { Args: { _post_id: string }; Returns: undefined }
     }
     Enums: {
       [_ in never]: never
