@@ -7,6 +7,7 @@ import { PostDetailSheet } from "./PostDetailSheet";
 export function ContentCard({ post }: { post: FeedPost }) {
   const [open, setOpen] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [coverFailed, setCoverFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
 
@@ -26,6 +27,9 @@ export function ContentCard({ post }: { post: FeedPost }) {
 
   const trailer = post.trailer_url ?? post.media_url ?? undefined;
   const isMotion = post.type === "Reel" || post.type === "Video";
+  // If the "cover" is actually the video file (legacy posts), or the image failed, use video as the still.
+  const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);
+  const showVideoAsCover = isMotion && (coverIsVideo || coverFailed);
 
   return (
     <>
@@ -36,16 +40,30 @@ export function ContentCard({ post }: { post: FeedPost }) {
         onMouseLeave={() => videoRef.current?.pause()}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <div className="relative aspect-[3/4] w-full overflow-hidden">
-          <img
-            src={post.cover_url}
-            alt={post.title}
-            loading="lazy"
-            className="pointer-events-none h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-            draggable={false}
-            onContextMenu={(e) => e.preventDefault()}
-          />
-          {trailer && isMotion && (
+        <div className="relative aspect-[3/4] w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface">
+          {!showVideoAsCover && post.cover_url && (
+            <img
+              src={post.cover_url}
+              alt={post.title}
+              loading="lazy"
+              onError={() => setCoverFailed(true)}
+              className="pointer-events-none h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+              draggable={false}
+              onContextMenu={(e) => e.preventDefault()}
+            />
+          )}
+          {showVideoAsCover && trailer && (
+            <video
+              src={trailer}
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              className="pointer-events-none h-full w-full object-cover"
+              onContextMenu={(e) => e.preventDefault()}
+            />
+          )}
+          {trailer && isMotion && !showVideoAsCover && (
             <video
               ref={videoRef}
               src={trailer}
