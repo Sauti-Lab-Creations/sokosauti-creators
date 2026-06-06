@@ -20,7 +20,7 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
       {showHeader && (
         <header className="sticky top-0 z-30 flex items-center justify-between bg-background/85 px-5 pt-6 pb-3 backdrop-blur-lg">
           <Link to="/" className="flex items-center gap-2">
-            <img src={logo.url} alt="SokoSauti" className="h-8 w-8 object-contain" />
+            <img src={logo.url} alt="SokoSauti logo" className="h-8 w-8 object-contain" />
             <span className="font-display text-xl font-bold text-foreground">
               {title ?? "SokoSauti"}
             </span>

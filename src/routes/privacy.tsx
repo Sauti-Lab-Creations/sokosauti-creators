@@ -4,7 +4,14 @@ export const Route = createFileRoute("/privacy")({
   head: () => ({
     meta: [
       { title: "Privacy Policy · SokoSauti Creators Hub" },
-      { name: "description", content: "Privacy policy for SokoSauti Creators Hub." },
+      { name: "description", content: "How SokoSauti Creators Hub collects, uses, stores and protects creator data, content, usage metrics and account information." },
+      { property: "og:title", content: "Privacy Policy · SokoSauti Creators Hub" },
+      { property: "og:description", content: "How SokoSauti Creators Hub collects, uses, stores and protects creator data, content, usage metrics and account information." },
+      { property: "og:url", content: "https://creators.sokosauti.com/privacy" },
+      { property: "og:type", content: "website" },
+    ],
+    links: [
+      { rel: "canonical", href: "https://creators.sokosauti.com/privacy" },
     ],
   }),
   component: PrivacyPage,

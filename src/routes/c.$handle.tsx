@@ -15,6 +15,27 @@ export const Route = createFileRoute("/c/$handle")({
       { name: "description", content: `Discover @${params.handle}'s work on SokoSauti Creators Hub — posts, followers and portfolio.` },
       { property: "og:title", content: `@${params.handle} · SokoSauti Creators` },
       { property: "og:description", content: `Discover @${params.handle}'s work on SokoSauti Creators Hub.` },
+      { property: "og:url", content: `https://creators.sokosauti.com/c/${params.handle}` },
+      { property: "og:type", content: "profile" },
+    ],
+    links: [
+      { rel: "canonical", href: `https://creators.sokosauti.com/c/${params.handle}` },
+    ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "ProfilePage",
+          mainEntity: {
+            "@type": "Person",
+            name: `@${params.handle}`,
+            alternateName: params.handle,
+            url: `https://creators.sokosauti.com/c/${params.handle}`,
+            description: `SokoSauti creator profile for @${params.handle}.`,
+          },
+        }),
+      },
     ],
   }),
   component: CreatorProfilePage,
@@ -84,7 +105,7 @@ function CreatorProfilePage() {
   return (
     <AppShell title="Creator">
       <div className="space-y-5 pt-1">
-        <button onClick={() => navigate({ to: "/" })} className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+        <button onClick={() => navigate({ to: "/" })} aria-label="Back to feed" className="inline-flex items-center gap-1 text-xs text-muted-foreground">
           <ArrowLeft className="h-3.5 w-3.5" /> Back
         </button>
 
@@ -93,7 +114,7 @@ function CreatorProfilePage() {
           <div className="relative flex items-start gap-4">
             <div className="relative">
               {creator.avatar_url ? (
-                <img src={creator.avatar_url} alt="" className="h-20 w-20 rounded-2xl object-cover" />
+                <img src={creator.avatar_url} alt={`${creator.display_name}'s avatar`} className="h-20 w-20 rounded-2xl object-cover" />
               ) : (
                 <div className="grid h-20 w-20 place-items-center rounded-2xl bg-gradient-primary text-2xl font-bold text-primary-foreground">
                   {creator.display_name.slice(0, 1).toUpperCase()}

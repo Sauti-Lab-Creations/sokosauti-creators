@@ -4,7 +4,14 @@ export const Route = createFileRoute("/terms")({
   head: () => ({
     meta: [
       { title: "Terms & Conditions · SokoSauti Creators Hub" },
-      { name: "description", content: "Terms and conditions for SokoSauti Creators Hub." },
+      { name: "description", content: "Terms of service for SokoSauti Creators Hub — eligibility, content standards, intellectual property, collaborations, verification and account rules." },
+      { property: "og:title", content: "Terms & Conditions · SokoSauti Creators Hub" },
+      { property: "og:description", content: "Terms of service for SokoSauti Creators Hub — eligibility, content standards, intellectual property, collaborations, verification and account rules." },
+      { property: "og:url", content: "https://creators.sokosauti.com/terms" },
+      { property: "og:type", content: "website" },
+    ],
+    links: [
+      { rel: "canonical", href: "https://creators.sokosauti.com/terms" },
     ],
   }),
   component: TermsPage,
