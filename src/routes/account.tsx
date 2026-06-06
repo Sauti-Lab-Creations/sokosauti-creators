@@ -1,13 +1,14 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BadgeCheck, Settings, TrendingUp, Users, Heart, DollarSign, Sparkles, LogOut, Loader2 } from "lucide-react";
+import { BadgeCheck, TrendingUp, Users, Heart, Eye, LogOut, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 import { supabase } from "@/integrations/supabase/client";
 import { myProfile, myPosts } from "@/lib/posts.functions";
 import { formatCount } from "@/lib/creator-data";
+import { requestVerification, foundingVerifiedCount } from "@/lib/creator-profile.functions";
 
 export const Route = createFileRoute("/account")({
   head: () => ({
