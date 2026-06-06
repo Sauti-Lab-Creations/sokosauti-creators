@@ -9,6 +9,7 @@ import { useSession } from "@/hooks/use-session";
 import { createPost } from "@/lib/posts.functions";
 import { CATEGORIES, INDUSTRIES } from "@/lib/creator-data";
 import { shouldTranscode, transcodeToMp4 } from "@/lib/transcode-video";
+import { captureVideoPoster } from "@/lib/capture-video-poster";
 
 type PostType = "Photo" | "Video" | "Reel" | "Write";
 
@@ -75,7 +76,11 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
         }
         const mediaUrl = await uploadOne(mediaFile, "media");
         if (type === "Reel" || type === "Video") {
-          cover_url = coverFile ? await uploadOne(coverFile, "cover") : mediaUrl;
+          let poster: File | null = coverFile;
+          if (!poster) {
+            try { poster = await captureVideoPoster(mediaFile); } catch { poster = null; }
+          }
+          cover_url = poster ? await uploadOne(poster, "cover") : mediaUrl;
           media_url = mediaUrl;
         } else {
           cover_url = mediaUrl;
