@@ -91,8 +91,25 @@ function AuthPage() {
 
       <div className="space-y-3">
         {mode === "signup" && (
-          <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name"
-            className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+          <>
+            <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name"
+              className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+            <div className="flex items-center rounded-xl bg-surface-elevated px-4 focus-within:ring-2 focus-within:ring-primary">
+              <span className="text-sm font-semibold text-primary">@</span>
+              <input
+                value={handle}
+                onChange={(e) => setHandle(normalizeHandle(e.target.value))}
+                placeholder="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                className="w-full bg-transparent py-3 pl-1 text-sm outline-none"
+              />
+            </div>
+            <p className="-mt-1 px-1 text-[11px] text-muted-foreground">
+              Your unique creator handle across SokoSauti — used in the marketplace too.
+            </p>
+          </>
         )}
         <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email"
           className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
