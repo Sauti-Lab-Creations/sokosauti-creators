@@ -102,6 +102,8 @@ export const createPost = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => CreateSchema.parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    const mod = moderateText(data.title, data.caption, data.collab_brand, data.category, data.industry);
+    if (!mod.ok) throw new Error(mod.reason);
     const { data: row, error } = await supabase
       .from("posts")
       .insert({ ...data, creator_id: userId })
