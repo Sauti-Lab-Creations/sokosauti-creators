@@ -58,9 +58,8 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
         const path = `${user.id}/${Date.now()}-${kind}.${ext}`;
         const { error } = await supabase.storage.from("creator-media").upload(path, f, { upsert: false, contentType: f.type });
         if (error) throw error;
-        const { data: signed, error: sErr } = await supabase.storage.from("creator-media").createSignedUrl(path, 60 * 60 * 24 * 365 * 5);
-        if (sErr) throw sErr;
-        return signed.signedUrl;
+        // Store the storage path — server signs short-lived URLs on read.
+        return path;
       };
 
       if (isMedia) {
