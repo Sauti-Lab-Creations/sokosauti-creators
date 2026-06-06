@@ -1,13 +1,13 @@
 import { Heart, MessageCircle, Share2, UserPlus, BadgeCheck, Eye, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { formatCount } from "@/lib/creator-data";
-import { toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
+import { toggleLike, toggleSubscribe, getPostMedia, type FeedPost } from "@/lib/posts.functions";
 
 export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
   const { user } = useSession();
