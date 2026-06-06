@@ -70,11 +70,6 @@ export function ContentCard({ post }: { post: FeedPost }) {
             </div>
           )}
 
-          {post.is_hd && (
-            <span className="absolute right-2 top-2 z-10 flex items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[oklch(0.85_0.18_85)] backdrop-blur-md">
-              <Sparkles className="h-2.5 w-2.5" /> 4K
-            </span>
-          )}
 
           {trailer && (
             <span className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
