@@ -90,10 +90,10 @@ export function ContentCard({ post }: { post: FeedPost }) {
           )}
 
 
-          {trailer && (
-            <span className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
-              <span className="grid h-12 w-12 place-items-center rounded-full bg-black/45 backdrop-blur-md">
-                <Play className="h-5 w-5 translate-x-0.5 fill-white text-white" />
+          {isMotion && (
+            <span className="pointer-events-none absolute inset-0 grid place-items-center">
+              <span className="grid h-12 w-12 place-items-center rounded-full bg-black/50 backdrop-blur-md shadow-card">
+                <Play className="h-5 w-5 translate-x-0.5 fill-primary text-primary" />
               </span>
             </span>
           )}
