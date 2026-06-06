@@ -5,6 +5,8 @@ import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { useSession } from "@/hooks/use-session";
+import { recordLegalConsent } from "@/lib/auth.functions";
+import { Checkbox } from "@/components/ui/checkbox";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
 
 export const Route = createFileRoute("/auth")({
