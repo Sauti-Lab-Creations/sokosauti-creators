@@ -1,29 +1,56 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { ContentCard } from "@/components/ContentCard";
+import { CategoryChips } from "@/components/CategoryChips";
+import { SearchBar } from "@/components/SearchBar";
+import { POSTS } from "@/lib/creator-data";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Your App" },
-      { name: "description", content: "Replace this with a one-sentence description of your app." },
-      { property: "og:title", content: "Your App" },
-      { property: "og:description", content: "Replace this with a one-sentence description of your app." },
+      { title: "SokoSauti Creators Hub — Discover. Get inspired. Collaborate." },
+      { name: "description", content: "A digital library of Africa's most creative voices. Discover photo, video and reel work from verified creators." },
     ],
   }),
-  component: Index,
+  component: HomePage,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+function HomePage() {
+  const [category, setCategory] = useState<string>("All");
+
+  const feed = useMemo(
+    () => (category === "All" ? POSTS : POSTS.filter((p) => p.category === category)),
+    [category],
+  );
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
+    <AppShell>
+      <div className="space-y-4 pt-1">
+        <SearchBar />
+        <CategoryChips active={category} onChange={setCategory} />
+
+        <div>
+          <div className="flex items-end justify-between">
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-tight">Global Creators</h1>
+              <p className="text-sm text-muted-foreground">Discover. Get inspired. Collaborate.</p>
+            </div>
+            <button className="text-sm font-semibold text-primary">See all</button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 pt-1">
+          {feed.map((post) => (
+            <ContentCard key={post.id} post={post} />
+          ))}
+          {feed.length === 0 && (
+            <p className="col-span-2 py-12 text-center text-sm text-muted-foreground">
+              No creators in this category yet.
+            </p>
+          )}
+        </div>
+      </div>
+    </AppShell>
   );
 }
