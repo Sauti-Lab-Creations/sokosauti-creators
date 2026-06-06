@@ -159,3 +159,59 @@ function AccountPage() {
     </AppShell>
   );
 }
+
+function VerifyAndPremium({ profile }: { profile: any }) {
+  const qc = useQueryClient();
+  const reqFn = useServerFn(requestVerification);
+  const countFn = useServerFn(foundingVerifiedCount);
+
+  const { data: foundingCount } = useQuery({
+    queryKey: ["founding-verified-count"],
+    queryFn: () => countFn(),
+    staleTime: 60_000,
+  });
+
+  const reqMut = useMutation({
+    mutationFn: () => reqFn(),
+    onSuccess: (r) => {
+      if (r.status === "approved") toast.success("Verified! You're a founding creator 🎉");
+      else toast("Verification request submitted — we'll review shortly.");
+      qc.invalidateQueries({ queryKey: ["my-profile"] });
+      qc.invalidateQueries({ queryKey: ["founding-verified-count"] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Couldn't request verification"),
+  });
+
+  const verified = !!profile?.verified;
+  const pending = profile?.verification_status === "pending";
+  const slotsLeft = Math.max(0, (foundingCount?.slots ?? 100) - (foundingCount?.count ?? 0));
+
+  return (
+    <section className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4">
+      <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-primary text-primary-foreground">
+        {verified ? <BadgeCheck className="h-5 w-5" /> : <Sparkles className="h-5 w-5" />}
+      </span>
+      <div className="flex-1">
+        <p className="text-xs font-semibold uppercase tracking-wider text-primary">{profile?.tier ?? "Starter"}</p>
+        <p className="text-sm text-foreground">
+          {verified
+            ? "Verified · listed on SokoSauti Marketplace"
+            : pending
+              ? "Verification pending review"
+              : slotsLeft > 0
+                ? `Founding offer — ${slotsLeft} free blue ticks left`
+                : "Verification available with Premium"}
+        </p>
+      </div>
+      {!verified && (
+        <button
+          onClick={() => reqMut.mutate()}
+          disabled={reqMut.isPending || pending}
+          className="rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+        >
+          {pending ? "Pending" : reqMut.isPending ? "…" : "Verify"}
+        </button>
+      )}
+    </section>
+  );
+}
