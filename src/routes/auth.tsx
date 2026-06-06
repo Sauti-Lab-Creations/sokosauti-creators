@@ -131,6 +131,38 @@ function AuthPage() {
           className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
         <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password"
           className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+
+        {mode === "signup" && (
+          <div className="space-y-2 rounded-xl bg-surface-elevated p-4">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <Checkbox
+                checked={acceptPrivacy}
+                onCheckedChange={(v) => setAcceptPrivacy(v === true)}
+                className="mt-0.5"
+              />
+              <span className="text-xs text-muted-foreground leading-relaxed">
+                I agree to the{" "}
+                <Link to="/privacy" className="font-semibold text-primary underline">
+                  Privacy Policy
+                </Link>
+              </span>
+            </label>
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <Checkbox
+                checked={acceptTerms}
+                onCheckedChange={(v) => setAcceptTerms(v === true)}
+                className="mt-0.5"
+              />
+              <span className="text-xs text-muted-foreground leading-relaxed">
+                I agree to the{" "}
+                <Link to="/terms" className="font-semibold text-primary underline">
+                  Terms & Conditions
+                </Link>
+              </span>
+            </label>
+          </div>
+        )}
+
         <button onClick={submit} disabled={busy}
           className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60">
           {busy && <Loader2 className="h-4 w-4 animate-spin" />}
