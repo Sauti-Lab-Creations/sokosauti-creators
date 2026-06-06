@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { moderateText } from "@/lib/moderation";
 
 export type FeedPost = {
   id: string;
@@ -101,6 +102,8 @@ export const createPost = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => CreateSchema.parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    const mod = moderateText(data.title, data.caption, data.collab_brand, data.category, data.industry);
+    if (!mod.ok) throw new Error(mod.reason);
     const { data: row, error } = await supabase
       .from("posts")
       .insert({ ...data, creator_id: userId })
@@ -153,6 +156,8 @@ export const addComment = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid(), body: z.string().min(1).max(1000) }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    const mod = moderateText(data.body);
+    if (!mod.ok) throw new Error(mod.reason);
     const { error } = await supabase.from("comments").insert({ post_id: data.post_id, user_id: userId, body: data.body });
     if (error) throw error;
     return { ok: true };

@@ -10,6 +10,7 @@ import { createPost } from "@/lib/posts.functions";
 import { CATEGORIES, INDUSTRIES } from "@/lib/creator-data";
 import { shouldTranscode, transcodeToMp4 } from "@/lib/transcode-video";
 import { captureVideoPoster } from "@/lib/capture-video-poster";
+import { moderateText } from "@/lib/moderation";
 
 type PostType = "Photo" | "Video" | "Reel" | "Write";
 
@@ -44,6 +45,8 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
     mutationFn: async () => {
       if (!type || !title) throw new Error("Title required");
       if (!user) throw new Error("Sign in required");
+      const mod = moderateText(title, caption, collab);
+      if (!mod.ok) throw new Error(mod.reason);
       const isMedia = type === "Photo" || type === "Reel" || type === "Video";
       if (isMedia && !file) throw new Error("Pick a file");
 
@@ -212,6 +215,9 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
             Converting to MP4 for instant playback — stays on your device.
           </p>
         )}
+        <p className="mt-2 text-center text-[10px] text-muted-foreground">
+          No sexual, nude or adult content. Posts that break our community guidelines are removed.
+        </p>
       </div>
     </Sheet>
   );
