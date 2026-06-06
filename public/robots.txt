@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /account
+Disallow: /auth
+Disallow: /collaborations
+
+Sitemap: https://creators.sokosauti.com/sitemap.xml
