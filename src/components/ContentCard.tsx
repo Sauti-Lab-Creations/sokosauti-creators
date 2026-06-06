@@ -5,11 +5,14 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { useSession } from "@/hooks/use-session";
+import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { formatCount } from "@/lib/creator-data";
 import { toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
 import { supabase } from "@/integrations/supabase/client";
 
 export function ContentCard({ post }: { post: FeedPost }) {
+  const { likedPostIds, subscribedCreatorIds } = useMyInteractions();
+  const invalidateInteractions = useInvalidateMyInteractions();
   const [liked, setLiked] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -18,6 +21,11 @@ export function ContentCard({ post }: { post: FeedPost }) {
   const { user } = useSession();
   const navigate = useNavigate();
 
+  // Sync server-persisted state into local toggle state so the button
+  // stays marked as "liked"/"subscribed" across reloads and sessions.
+  useEffect(() => { setLiked(likedPostIds.has(post.id)); }, [likedPostIds, post.id]);
+  useEffect(() => { setSubscribed(subscribedCreatorIds.has(post.creator.id)); }, [subscribedCreatorIds, post.creator.id]);
+
   const likeFn = useServerFn(toggleLike);
   const subFn = useServerFn(toggleSubscribe);
 
@@ -25,12 +33,15 @@ export function ContentCard({ post }: { post: FeedPost }) {
     mutationFn: () => likeFn({ data: { post_id: post.id } }),
     onMutate: () => setLiked((v) => !v),
     onError: () => { setLiked((v) => !v); toast.error("Could not save"); },
+    onSettled: () => invalidateInteractions(),
   });
   const subMut = useMutation({
     mutationFn: () => subFn({ data: { creator_id: post.creator.id } }),
     onMutate: () => setSubscribed((v) => !v),
     onError: () => { setSubscribed((v) => !v); toast.error("Could not subscribe"); },
+    onSettled: () => invalidateInteractions(),
   });
+
 
   const requireAuth = (cb: () => void) => {
     if (!user) {
