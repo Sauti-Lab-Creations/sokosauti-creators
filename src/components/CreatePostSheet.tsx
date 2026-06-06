@@ -10,6 +10,7 @@ import { createPost } from "@/lib/posts.functions";
 import { CATEGORIES, INDUSTRIES } from "@/lib/creator-data";
 import { shouldTranscode, transcodeToMp4 } from "@/lib/transcode-video";
 import { captureVideoPoster } from "@/lib/capture-video-poster";
+import { moderateText } from "@/lib/moderation";
 
 type PostType = "Photo" | "Video" | "Reel" | "Write";
 
