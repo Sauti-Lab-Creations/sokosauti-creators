@@ -1,12 +1,53 @@
-import { Heart, MoreHorizontal, Play } from "lucide-react";
+import { Heart, MessageCircle, MoreHorizontal, Play, Share2, UserPlus, BadgeCheck } from "lucide-react";
 import { useRef, useState } from "react";
-import { formatCount, type CreatorPost } from "@/lib/creator-data";
+import { useMutation } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { useNavigate } from "@tanstack/react-router";
+import { useSession } from "@/hooks/use-session";
+import { formatCount } from "@/lib/creator-data";
+import { toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
 
-export function ContentCard({ post }: { post: CreatorPost }) {
+export function ContentCard({ post }: { post: FeedPost }) {
   const [liked, setLiked] = useState(false);
+  const [subscribed, setSubscribed] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const { user } = useSession();
+  const navigate = useNavigate();
 
-  const hasVideo = !!post.video;
+  const likeFn = useServerFn(toggleLike);
+  const subFn = useServerFn(toggleSubscribe);
+
+  const likeMut = useMutation({
+    mutationFn: () => likeFn({ data: { post_id: post.id } }),
+    onMutate: () => setLiked((v) => !v),
+    onError: () => { setLiked((v) => !v); toast.error("Could not save"); },
+  });
+  const subMut = useMutation({
+    mutationFn: () => subFn({ data: { creator_id: post.creator.id } }),
+    onMutate: () => setSubscribed((v) => !v),
+    onError: () => { setSubscribed((v) => !v); toast.error("Could not subscribe"); },
+  });
+
+  const requireAuth = (cb: () => void) => {
+    if (!user) {
+      toast("Sign in to continue");
+      navigate({ to: "/auth" });
+      return;
+    }
+    cb();
+  };
+
+  const onShare = async () => {
+    const url = typeof window !== "undefined" ? window.location.origin + "/?p=" + post.id : "";
+    try {
+      if (navigator.share) await navigator.share({ title: post.title, url });
+      else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
+    } catch {}
+  };
+
+  const isVideo = post.type === "Video";
+  const trailer = post.trailer_url ?? post.media_url ?? undefined;
 
   return (
     <article
@@ -16,17 +57,17 @@ export function ContentCard({ post }: { post: CreatorPost }) {
     >
       <div className="relative aspect-[3/4] w-full overflow-hidden">
         <img
-          src={post.image}
+          src={post.cover_url}
           alt={post.title}
           loading="lazy"
           className="h-full w-full object-cover"
           draggable={false}
           onContextMenu={(e) => e.preventDefault()}
         />
-        {hasVideo && (
+        {trailer && (post.type === "Reel" || post.type === "Video") && (
           <video
             ref={videoRef}
-            src={post.video}
+            src={trailer}
             muted
             loop
             playsInline
@@ -37,26 +78,25 @@ export function ContentCard({ post }: { post: CreatorPost }) {
           />
         )}
 
-        {/* Top badges */}
         {post.type !== "Photo" && (
-          <span className="absolute left-3 top-3 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground">
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-primary px-2.5 py-0.5 text-[10px] font-semibold text-primary-foreground">
             {post.type}
           </span>
         )}
-        {post.collabBrand && (
-          <span className="absolute right-12 top-3 rounded-full bg-[oklch(0.55_0.22_295)]/90 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-white">
-            Collab · {post.collabBrand}
+        {post.collab_brand && (
+          <span className="absolute right-10 top-2.5 rounded-full bg-[oklch(0.55_0.22_295)]/90 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white">
+            Collab · {post.collab_brand}
           </span>
         )}
         <button
           type="button"
           aria-label="More"
-          className="absolute right-3 top-3 grid h-7 w-7 place-items-center rounded-full bg-black/40 text-white backdrop-blur-md"
+          className="absolute right-2.5 top-2.5 grid h-7 w-7 place-items-center rounded-full bg-black/40 text-white backdrop-blur-md"
         >
           <MoreHorizontal className="h-4 w-4" />
         </button>
 
-        {hasVideo && (
+        {trailer && (
           <span className="pointer-events-none absolute inset-0 grid place-items-center opacity-80 transition-opacity group-hover:opacity-0">
             <span className="grid h-12 w-12 place-items-center rounded-full bg-black/45 backdrop-blur-md">
               <Play className="h-5 w-5 translate-x-0.5 fill-white text-white" />
@@ -64,37 +104,57 @@ export function ContentCard({ post }: { post: CreatorPost }) {
           </span>
         )}
 
-        {/* Bottom fade + content */}
-        <div className="absolute inset-x-0 bottom-0 bg-fade-bottom p-3 pt-12">
+        <div className="absolute inset-x-0 bottom-0 bg-fade-bottom p-2.5 pt-12">
           <h3 className="line-clamp-1 text-sm font-semibold text-white drop-shadow">{post.title}</h3>
-          <div className="mt-2 flex items-end justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <img
-                src={post.creator.avatar}
-                alt=""
-                className="h-7 w-7 rounded-full object-cover ring-1 ring-white/30"
-              />
-              <div className="leading-tight">
-                <p className="text-[11px] font-medium text-white">{post.creator.name}</p>
-                <p className="text-[10px] text-white/60">{post.creator.location}</p>
-              </div>
+          <div className="mt-1.5 flex items-center gap-2">
+            {post.creator.avatar_url && (
+              <img src={post.creator.avatar_url} alt="" className="h-6 w-6 rounded-full object-cover ring-1 ring-white/30" />
+            )}
+            <p className="flex items-center gap-1 text-[11px] font-medium text-white">
+              {post.creator.display_name}
+              {post.creator.verified && <BadgeCheck className="h-3 w-3 text-primary" />}
+            </p>
+          </div>
+
+          <div className="mt-2 flex items-center justify-between gap-1.5">
+            {isVideo ? (
+              <button
+                onClick={() => requireAuth(() => subMut.mutate())}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold ${subscribed ? "bg-white/20 text-white" : "bg-primary text-primary-foreground"}`}
+              >
+                <UserPlus className="h-3 w-3" />
+                {subscribed ? "Subscribed" : "Subscribe"}
+              </button>
+            ) : (
+              <ActionBtn icon={Heart} active={liked} count={post.likes + (liked ? 1 : 0)} onClick={() => requireAuth(() => likeMut.mutate())} />
+            )}
+
+            <div className="flex items-center gap-1">
+              {isVideo && (
+                <ActionBtn icon={Heart} active={liked} count={post.likes + (liked ? 1 : 0)} onClick={() => requireAuth(() => likeMut.mutate())} compact />
+              )}
+              <ActionBtn icon={MessageCircle} count={post.comments} onClick={() => requireAuth(() => toast("Comments coming soon"))} compact />
+              <button onClick={onShare} aria-label="Share" className="grid h-7 w-7 place-items-center rounded-full bg-white/10 text-white backdrop-blur-md">
+                <Share2 className="h-3.5 w-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setLiked((v) => !v)}
-              className="flex items-center gap-1 text-white"
-              aria-label="Like"
-            >
-              <Heart
-                className={`h-4 w-4 transition ${liked ? "fill-primary text-primary" : "text-white"}`}
-              />
-              <span className="text-[11px] font-medium">
-                {formatCount(post.likes + (liked ? 1 : 0))}
-              </span>
-            </button>
           </div>
         </div>
       </div>
     </article>
+  );
+}
+
+function ActionBtn({
+  icon: Icon, count, active, onClick, compact,
+}: { icon: typeof Heart; count: number; active?: boolean; onClick: () => void; compact?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur-md ${active ? "text-primary" : ""}`}
+    >
+      <Icon className={`h-3.5 w-3.5 ${active ? "fill-primary text-primary" : ""}`} />
+      {!compact || count > 0 ? <span>{formatCount(count)}</span> : null}
+    </button>
   );
 }

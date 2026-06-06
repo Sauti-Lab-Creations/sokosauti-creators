@@ -1,0 +1,175 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+
+export type FeedPost = {
+  id: string;
+  type: "Photo" | "Video" | "Reel" | "Write";
+  title: string;
+  caption: string;
+  category: string | null;
+  cover_url: string;
+  media_url: string | null;
+  trailer_url: string | null;
+  collab_brand: string | null;
+  created_at: string;
+  creator: {
+    id: string;
+    handle: string;
+    display_name: string;
+    avatar_url: string | null;
+    verified: boolean;
+  };
+  likes: number;
+  comments: number;
+  subscribers: number;
+};
+
+export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data, error } = await supabaseAdmin
+    .from("posts")
+    .select(
+      "id,type,title,caption,category,cover_url,media_url,trailer_url,collab_brand,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
+    )
+    .order("created_at", { ascending: false })
+    .limit(60);
+  if (error) throw error;
+
+  const ids = (data ?? []).map((p: any) => p.id);
+  const creatorIds = Array.from(new Set((data ?? []).map((p: any) => p.creator?.id).filter(Boolean)));
+
+  const [{ data: likes }, { data: comments }, { data: subs }] = await Promise.all([
+    supabaseAdmin.from("likes").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
+    supabaseAdmin.from("comments").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
+    supabaseAdmin.from("subscriptions").select("creator_id").in("creator_id", creatorIds.length ? creatorIds : ["00000000-0000-0000-0000-000000000000"]),
+  ]);
+
+  const count = <T extends { post_id?: string; creator_id?: string }>(rows: T[] | null, key: "post_id" | "creator_id") => {
+    const m = new Map<string, number>();
+    (rows ?? []).forEach((r) => {
+      const k = (r as any)[key];
+      m.set(k, (m.get(k) ?? 0) + 1);
+    });
+    return m;
+  };
+  const lm = count(likes as any, "post_id");
+  const cm = count(comments as any, "post_id");
+  const sm = count(subs as any, "creator_id");
+
+  return (data ?? []).map((p: any): FeedPost => ({
+    id: p.id,
+    type: p.type,
+    title: p.title,
+    caption: p.caption ?? "",
+    category: p.category,
+    cover_url: p.cover_url,
+    media_url: p.media_url,
+    trailer_url: p.trailer_url,
+    collab_brand: p.collab_brand,
+    created_at: p.created_at,
+    creator: p.creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
+    likes: lm.get(p.id) ?? 0,
+    comments: cm.get(p.id) ?? 0,
+    subscribers: sm.get(p.creator?.id) ?? 0,
+  }));
+});
+
+const CreateSchema = z.object({
+  type: z.enum(["Photo", "Video", "Reel", "Write"]),
+  title: z.string().min(1).max(140),
+  caption: z.string().max(2000).optional().default(""),
+  category: z.string().max(40).optional().nullable(),
+  cover_url: z.string().url(),
+  media_url: z.string().url().nullable().optional(),
+  trailer_url: z.string().url().nullable().optional(),
+  collab_brand: z.string().max(80).optional().nullable(),
+});
+
+export const createPost = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => CreateSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: row, error } = await supabase
+      .from("posts")
+      .insert({ ...data, creator_id: userId })
+      .select("id")
+      .single();
+    if (error) throw error;
+    return { id: row.id };
+  });
+
+export const toggleLike = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: existing } = await supabase
+      .from("likes")
+      .select("post_id")
+      .eq("user_id", userId)
+      .eq("post_id", data.post_id)
+      .maybeSingle();
+    if (existing) {
+      await supabase.from("likes").delete().eq("user_id", userId).eq("post_id", data.post_id);
+      return { liked: false };
+    }
+    await supabase.from("likes").insert({ user_id: userId, post_id: data.post_id });
+    return { liked: true };
+  });
+
+export const toggleSubscribe = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ creator_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: existing } = await supabase
+      .from("subscriptions")
+      .select("creator_id")
+      .eq("subscriber_id", userId)
+      .eq("creator_id", data.creator_id)
+      .maybeSingle();
+    if (existing) {
+      await supabase.from("subscriptions").delete().eq("subscriber_id", userId).eq("creator_id", data.creator_id);
+      return { subscribed: false };
+    }
+    await supabase.from("subscriptions").insert({ subscriber_id: userId, creator_id: data.creator_id });
+    return { subscribed: true };
+  });
+
+export const addComment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid(), body: z.string().min(1).max(1000) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { error } = await supabase.from("comments").insert({ post_id: data.post_id, user_id: userId, body: data.body });
+    if (error) throw error;
+    return { ok: true };
+  });
+
+export const myProfile = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { data, error } = await supabase.from("profiles").select("*").eq("id", userId).single();
+    if (error) throw error;
+    const [{ count: postCount }, { count: subCount }] = await Promise.all([
+      supabase.from("posts").select("id", { count: "exact", head: true }).eq("creator_id", userId),
+      supabase.from("subscriptions").select("creator_id", { count: "exact", head: true }).eq("creator_id", userId),
+    ]);
+    return { profile: data, postCount: postCount ?? 0, subscriberCount: subCount ?? 0 };
+  });
+
+export const myPosts = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { data, error } = await supabase
+      .from("posts")
+      .select("id,type,title,cover_url,collab_brand,created_at")
+      .eq("creator_id", userId)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return data ?? [];
+  });
