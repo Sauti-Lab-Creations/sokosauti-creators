@@ -1,7 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { BadgeCheck, Settings, TrendingUp, Users, Heart, DollarSign, Sparkles, LogOut, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
-import { CURRENT_CREATOR, POSTS, formatCount } from "@/lib/creator-data";
-import { BadgeCheck, MapPin, Settings, TrendingUp, Users, Heart, DollarSign, Trash2, Sparkles } from "lucide-react";
+import { useSession } from "@/hooks/use-session";
+import { supabase } from "@/integrations/supabase/client";
+import { myProfile, myPosts } from "@/lib/posts.functions";
+import { formatCount } from "@/lib/creator-data";
 
 export const Route = createFileRoute("/account")({
   head: () => ({
@@ -24,18 +30,62 @@ function Stat({ icon: Icon, label, value }: { icon: typeof Users; label: string;
 }
 
 function AccountPage() {
-  const myPosts = POSTS.filter((p) => p.creator.name.startsWith("Amara")).concat(POSTS.slice(0, 3));
+  const { user, loading } = useSession();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const profileFn = useServerFn(myProfile);
+  const postsFn = useServerFn(myPosts);
+
+  const { data: prof, isLoading: pLoading } = useQuery({
+    queryKey: ["my-profile", user?.id],
+    queryFn: () => profileFn(),
+    enabled: !!user,
+  });
+  const { data: posts } = useQuery({
+    queryKey: ["my-posts", user?.id],
+    queryFn: () => postsFn(),
+    enabled: !!user,
+  });
+
+  if (loading) return <AppShell title="Profile"><Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" /></AppShell>;
+
+  if (!user) {
+    return (
+      <AppShell title="Profile">
+        <div className="space-y-6 pt-10 text-center">
+          <h1 className="font-display text-2xl font-bold">Join SokoSauti Creators</h1>
+          <p className="text-sm text-muted-foreground">Sign in to publish work, track engagement and earn from brand collabs.</p>
+          <Link to="/auth" className="inline-block rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">
+            Sign in / Sign up
+          </Link>
+        </div>
+      </AppShell>
+    );
+  }
+
+  const profile = prof?.profile;
+  const signOut = async () => {
+    await supabase.auth.signOut();
+    qc.clear();
+    navigate({ to: "/" });
+    toast("Signed out");
+  };
 
   return (
     <AppShell title="Profile">
       <div className="space-y-5 pt-1">
-        {/* Profile header */}
         <section className="relative overflow-hidden rounded-3xl bg-surface p-5">
           <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-gradient-primary opacity-25 blur-2xl" />
           <div className="relative flex items-start gap-4">
             <div className="relative">
-              <img src={CURRENT_CREATOR.avatar} alt="" className="h-20 w-20 rounded-2xl object-cover" />
-              {CURRENT_CREATOR.verified && (
+              {profile?.avatar_url ? (
+                <img src={profile.avatar_url} alt="" className="h-20 w-20 rounded-2xl object-cover" />
+              ) : (
+                <div className="grid h-20 w-20 place-items-center rounded-2xl bg-gradient-primary text-2xl font-bold text-primary-foreground">
+                  {(profile?.display_name ?? "C").slice(0, 1).toUpperCase()}
+                </div>
+              )}
+              {profile?.verified && (
                 <span className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full bg-primary text-primary-foreground ring-4 ring-surface">
                   <BadgeCheck className="h-3.5 w-3.5" />
                 </span>
@@ -44,83 +94,67 @@ function AccountPage() {
             <div className="flex-1">
               <div className="flex items-start justify-between">
                 <div>
-                  <h1 className="font-display text-xl font-bold leading-tight">{CURRENT_CREATOR.name}</h1>
-                  <p className="text-sm text-muted-foreground">{CURRENT_CREATOR.handle}</p>
+                  <h1 className="font-display text-xl font-bold leading-tight">{profile?.display_name ?? "Creator"}</h1>
+                  <p className="text-sm text-muted-foreground">@{profile?.handle ?? "—"}</p>
                 </div>
-                <button className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground">
-                  <Settings className="h-4 w-4" />
+                <button onClick={signOut} className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground" aria-label="Sign out">
+                  <LogOut className="h-4 w-4" />
                 </button>
               </div>
-              <p className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
-                <MapPin className="h-3 w-3" />{CURRENT_CREATOR.location}
-              </p>
             </div>
           </div>
-          <p className="mt-3 text-sm text-foreground/90">{CURRENT_CREATOR.bio}</p>
-
-          <div className="mt-4 flex flex-wrap gap-2">
-            {CURRENT_CREATOR.categories.map((c) => (
-              <span key={c} className="rounded-full bg-surface-elevated px-3 py-1 text-xs font-medium text-foreground">
-                {c}
-              </span>
-            ))}
-          </div>
+          {profile?.bio && <p className="mt-3 text-sm text-foreground/90">{profile.bio}</p>}
         </section>
 
-        {/* Subscription / tier */}
         <section className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4">
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-primary text-primary-foreground">
             <Sparkles className="h-5 w-5" />
           </span>
           <div className="flex-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-primary">{CURRENT_CREATOR.tierName}</p>
-            <p className="text-sm text-foreground">Verified · listed on SokoSauti Marketplace</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-primary">{profile?.tier ?? "Starter"}</p>
+            <p className="text-sm text-foreground">
+              {profile?.verified ? "Verified · listed on SokoSauti Marketplace" : "Verify your account to unlock brand collabs"}
+            </p>
           </div>
           <button className="rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
-            Manage
+            {profile?.verified ? "Manage" : "Verify"}
           </button>
         </section>
 
-        {/* Metrics */}
         <section>
           <div className="grid grid-cols-4 gap-2.5">
-            <Stat icon={Users} label="Followers" value={formatCount(CURRENT_CREATOR.followers)} />
-            <Stat icon={Heart} label="Engage" value={`${CURRENT_CREATOR.engagementRate}%`} />
-            <Stat icon={TrendingUp} label="Posts" value={String(CURRENT_CREATOR.posts)} />
-            <Stat icon={DollarSign} label="Earned" value={`$${formatCount(CURRENT_CREATOR.earningsUsd)}`} />
+            <Stat icon={Users} label="Subs" value={formatCount(prof?.subscriberCount ?? 0)} />
+            <Stat icon={Heart} label="Engage" value="—" />
+            <Stat icon={TrendingUp} label="Posts" value={String(prof?.postCount ?? 0)} />
+            <Stat icon={DollarSign} label="Earned" value="$0" />
           </div>
         </section>
 
-        {/* Portfolio */}
         <section>
           <div className="mb-2 flex items-end justify-between">
             <h2 className="font-display text-lg font-bold">Your portfolio</h2>
-            <button className="text-xs font-semibold text-primary">Manage</button>
+            <span className="text-xs text-muted-foreground">{pLoading ? "Loading…" : `${posts?.length ?? 0} items`}</span>
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            {myPosts.slice(0, 9).map((p) => (
-              <div key={p.id} className="group relative aspect-square overflow-hidden rounded-xl bg-surface">
-                <img
-                  src={p.image}
-                  alt={p.title}
-                  className="h-full w-full object-cover"
-                  onContextMenu={(e) => e.preventDefault()}
-                  draggable={false}
-                />
-                {p.collabBrand && (
-                  <span className="absolute left-1 top-1 rounded-full bg-[oklch(0.55_0.22_295)] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
-                    Collab
-                  </span>
-                )}
-                <button
-                  aria-label="Delete"
-                  className="absolute bottom-1 right-1 grid h-7 w-7 place-items-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-md transition group-hover:opacity-100"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
+          {posts && posts.length > 0 ? (
+            <div className="grid grid-cols-3 gap-2">
+              {posts.map((p) => (
+                <div key={p.id} className="group relative aspect-square overflow-hidden rounded-xl bg-surface">
+                  <img src={p.cover_url} alt={p.title} className="h-full w-full object-cover"
+                    onContextMenu={(e) => e.preventDefault()} draggable={false} />
+                  {p.collab_brand && (
+                    <span className="absolute left-1 top-1 rounded-full bg-[oklch(0.55_0.22_295)] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
+                      Collab
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-surface p-8 text-center">
+              <p className="text-sm font-semibold">No posts yet</p>
+              <p className="mt-1 text-xs text-muted-foreground">Tap the + button to share your first piece.</p>
+            </div>
+          )}
         </section>
 
         <p className="pt-2 text-center text-[11px] text-muted-foreground">
