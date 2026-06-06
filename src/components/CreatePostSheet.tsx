@@ -215,6 +215,9 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
             Converting to MP4 for instant playback — stays on your device.
           </p>
         )}
+        <p className="mt-2 text-center text-[10px] text-muted-foreground">
+          No sexual, nude or adult content. Posts that break our community guidelines are removed.
+        </p>
       </div>
     </Sheet>
   );
