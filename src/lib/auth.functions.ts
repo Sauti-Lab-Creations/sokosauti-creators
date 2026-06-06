@@ -3,6 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 export const recordLegalConsent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
+  .inputValidator((data: Record<string, never>) => data)
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
     const now = new Date().toISOString();
