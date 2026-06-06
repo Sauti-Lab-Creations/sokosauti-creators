@@ -8,6 +8,13 @@ export const Route = createFileRoute("/collaborations")({
     meta: [
       { title: "Collaborations · SokoSauti Creators Hub" },
       { name: "description", content: "Manage brand briefs, set your rates, upload deliverables, and grow your portfolio." },
+      { property: "og:title", content: "Collaborations · SokoSauti Creators Hub" },
+      { property: "og:description", content: "Brand briefs, rates and deliverables for verified creators." },
+      { property: "og:url", content: "https://creators.sokosauti.com/collaborations" },
+      { property: "og:type", content: "website" },
+    ],
+    links: [
+      { rel: "canonical", href: "https://creators.sokosauti.com/collaborations" },
     ],
   }),
   component: CollabsPage,
