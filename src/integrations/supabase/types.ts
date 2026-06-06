@@ -14,7 +14,188 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      comments: {
+        Row: {
+          body: string
+          created_at: string
+          id: string
+          post_id: string
+          user_id: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          id?: string
+          post_id: string
+          user_id: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          id?: string
+          post_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comments_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      likes: {
+        Row: {
+          created_at: string
+          post_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          post_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          post_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "likes_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      posts: {
+        Row: {
+          caption: string | null
+          category: string | null
+          collab_brand: string | null
+          cover_url: string
+          created_at: string
+          creator_id: string
+          id: string
+          media_url: string | null
+          title: string
+          trailer_url: string | null
+          type: string
+        }
+        Insert: {
+          caption?: string | null
+          category?: string | null
+          collab_brand?: string | null
+          cover_url: string
+          created_at?: string
+          creator_id: string
+          id?: string
+          media_url?: string | null
+          title: string
+          trailer_url?: string | null
+          type: string
+        }
+        Update: {
+          caption?: string | null
+          category?: string | null
+          collab_brand?: string | null
+          cover_url?: string
+          created_at?: string
+          creator_id?: string
+          id?: string
+          media_url?: string | null
+          title?: string
+          trailer_url?: string | null
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "posts_creator_id_fkey"
+            columns: ["creator_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          avatar_url: string | null
+          bio: string | null
+          categories: string[] | null
+          created_at: string
+          display_name: string
+          handle: string
+          id: string
+          rate_photo: number | null
+          rate_reel: number | null
+          rate_video: number | null
+          tier: string
+          updated_at: string
+          verified: boolean
+        }
+        Insert: {
+          avatar_url?: string | null
+          bio?: string | null
+          categories?: string[] | null
+          created_at?: string
+          display_name: string
+          handle: string
+          id: string
+          rate_photo?: number | null
+          rate_reel?: number | null
+          rate_video?: number | null
+          tier?: string
+          updated_at?: string
+          verified?: boolean
+        }
+        Update: {
+          avatar_url?: string | null
+          bio?: string | null
+          categories?: string[] | null
+          created_at?: string
+          display_name?: string
+          handle?: string
+          id?: string
+          rate_photo?: number | null
+          rate_reel?: number | null
+          rate_video?: number | null
+          tier?: string
+          updated_at?: string
+          verified?: boolean
+        }
+        Relationships: []
+      }
+      subscriptions: {
+        Row: {
+          created_at: string
+          creator_id: string
+          subscriber_id: string
+        }
+        Insert: {
+          created_at?: string
+          creator_id: string
+          subscriber_id: string
+        }
+        Update: {
+          created_at?: string
+          creator_id?: string
+          subscriber_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subscriptions_creator_id_fkey"
+            columns: ["creator_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
