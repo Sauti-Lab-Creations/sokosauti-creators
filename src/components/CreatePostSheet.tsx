@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { createPost } from "@/lib/posts.functions";
 import { CATEGORIES, INDUSTRIES } from "@/lib/creator-data";
+import { shouldTranscode, transcodeToMp4 } from "@/lib/transcode-video";
 
 type PostType = "Photo" | "Video" | "Reel" | "Write";
 
@@ -31,10 +32,11 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
   const [industry, setIndustry] = useState<string>("Fashion");
   const [isHd, setIsHd] = useState<boolean>(false);
   const [collab, setCollab] = useState("");
+  const [transcodePct, setTranscodePct] = useState<number | null>(null);
 
   const createFn = useServerFn(createPost);
 
-  const reset = () => { setType(null); setFile(null); setCoverFile(null); setTitle(""); setCaption(""); setCollab(""); setIsHd(false); };
+  const reset = () => { setType(null); setFile(null); setCoverFile(null); setTitle(""); setCaption(""); setCollab(""); setIsHd(false); setTranscodePct(null); };
   const close = () => { reset(); onClose(); };
 
   const mut = useMutation({
@@ -58,7 +60,20 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
       };
 
       if (isMedia) {
-        const mediaUrl = await uploadOne(file!, "media");
+        let mediaFile = file!;
+        // Auto-transcode .mov / non-mp4 videos to streaming-friendly MP4 in the browser.
+        if ((type === "Reel" || type === "Video") && shouldTranscode(mediaFile)) {
+          setTranscodePct(0);
+          try {
+            mediaFile = await transcodeToMp4(mediaFile, (p) => setTranscodePct(Math.round(p * 100)));
+          } catch (err) {
+            console.error("Transcode failed, uploading original:", err);
+            toast.message("Couldn't optimize video — uploading the original.");
+          } finally {
+            setTranscodePct(null);
+          }
+        }
+        const mediaUrl = await uploadOne(mediaFile, "media");
         if (type === "Reel" || type === "Video") {
           cover_url = coverFile ? await uploadOne(coverFile, "cover") : mediaUrl;
           media_url = mediaUrl;
@@ -183,8 +198,15 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
           className="mt-2 flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60"
         >
           {mut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-          {mut.isPending ? "Publishing…" : "Publish"}
+          {transcodePct !== null
+            ? `Optimizing video… ${transcodePct}%`
+            : mut.isPending ? "Publishing…" : "Publish"}
         </button>
+        {transcodePct !== null && (
+          <p className="mt-1 text-center text-[10px] text-muted-foreground">
+            Converting to MP4 for instant playback — stays on your device.
+          </p>
+        )}
       </div>
     </Sheet>
   );
