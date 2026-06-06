@@ -19,7 +19,7 @@ export const Route = createFileRoute("/c/$handle")({
   }),
   component: CreatorProfilePage,
   errorComponent: ({ error }) => (
-    <div className="p-6 text-sm text-muted-foreground">Couldn't load profile: {error.message}</div>
+    <div className="p-6 text-sm text-muted-foreground">Couldn&#39;t load profile. Please try again.</div>
   ),
   notFoundComponent: () => <div className="p-6">Creator not found</div>,
 });
