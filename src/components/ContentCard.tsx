@@ -1,4 +1,4 @@
-import { Play } from "lucide-react";
+import { Play, Film } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type FeedPost } from "@/lib/posts.functions";
 import { supabase } from "@/integrations/supabase/client";
