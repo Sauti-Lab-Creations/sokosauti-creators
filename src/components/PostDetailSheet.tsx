@@ -1,4 +1,4 @@
-import { Heart, MessageCircle, Share2, UserPlus, BadgeCheck, Eye, X, Sparkles } from "lucide-react";
+import { Heart, MessageCircle, Share2, UserPlus, BadgeCheck, Eye, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
