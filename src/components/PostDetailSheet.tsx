@@ -77,13 +77,17 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
               src={trailer}
               poster={post.cover_url}
               autoPlay
+              muted
               loop
               playsInline
               controls
+              preload="auto"
               disablePictureInPicture
               disableRemotePlayback
               controlsList="nodownload noplaybackrate noremoteplayback"
               className="h-full w-full object-cover"
+              onLoadedMetadata={(e) => { e.currentTarget.play().catch(() => {}); }}
+              onCanPlay={(e) => { e.currentTarget.play().catch(() => {}); }}
               onContextMenu={(e) => e.preventDefault()}
             />
           ) : (
