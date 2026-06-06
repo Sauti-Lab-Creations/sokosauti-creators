@@ -120,13 +120,17 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
             {post.creator.avatar_url && (
               <img src={post.creator.avatar_url} alt="" className="h-10 w-10 rounded-full object-cover ring-1 ring-border" />
             )}
-            <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => { onClose(); navigate({ to: "/c/$handle", params: { handle: post.creator.handle } }); }}
+              className="min-w-0 flex-1 text-left"
+            >
               <p className="flex items-center gap-1 truncate text-sm font-semibold">
                 {post.creator.display_name}
                 {post.creator.verified && <BadgeCheck className="h-3.5 w-3.5 text-primary" />}
               </p>
               <p className="truncate text-xs text-muted-foreground">@{post.creator.handle}</p>
-            </div>
+            </button>
             {isVideo && (
               <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
                 <Eye className="h-3.5 w-3.5" /> {formatCount(post.views)}
