@@ -1,13 +1,14 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BadgeCheck, Settings, TrendingUp, Users, Heart, DollarSign, Sparkles, LogOut, Loader2 } from "lucide-react";
+import { BadgeCheck, TrendingUp, Users, Heart, Eye, LogOut, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 import { supabase } from "@/integrations/supabase/client";
 import { myProfile, myPosts } from "@/lib/posts.functions";
 import { formatCount } from "@/lib/creator-data";
+import { requestVerification, foundingVerifiedCount } from "@/lib/creator-profile.functions";
 
 export const Route = createFileRoute("/account")({
   head: () => ({
@@ -113,27 +114,14 @@ function AccountPage() {
           {profile?.bio && <p className="mt-3 text-sm text-foreground/90">{profile.bio}</p>}
         </section>
 
-        <section className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-primary text-primary-foreground">
-            <Sparkles className="h-5 w-5" />
-          </span>
-          <div className="flex-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-primary">{profile?.tier ?? "Starter"}</p>
-            <p className="text-sm text-foreground">
-              {profile?.verified ? "Verified · listed on SokoSauti Marketplace" : "Verify your account to unlock brand collabs"}
-            </p>
-          </div>
-          <button className="rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
-            {profile?.verified ? "Manage" : "Verify"}
-          </button>
-        </section>
+        <VerifyAndPremium profile={profile} />
 
         <section>
           <div className="grid grid-cols-4 gap-2.5">
-            <Stat icon={Users} label="Subs" value={formatCount(prof?.subscriberCount ?? 0)} />
-            <Stat icon={Heart} label="Engage" value="—" />
+            <Stat icon={Users} label="Followers" value={formatCount((prof as any)?.followerCount ?? prof?.subscriberCount ?? 0)} />
+            <Stat icon={Heart} label="Likes" value="—" />
             <Stat icon={TrendingUp} label="Posts" value={String(prof?.postCount ?? 0)} />
-            <Stat icon={DollarSign} label="Earned" value="$0" />
+            <Stat icon={Eye} label="Views" value="—" />
           </div>
         </section>
 
@@ -169,5 +157,61 @@ function AccountPage() {
         </p>
       </div>
     </AppShell>
+  );
+}
+
+function VerifyAndPremium({ profile }: { profile: any }) {
+  const qc = useQueryClient();
+  const reqFn = useServerFn(requestVerification);
+  const countFn = useServerFn(foundingVerifiedCount);
+
+  const { data: foundingCount } = useQuery({
+    queryKey: ["founding-verified-count"],
+    queryFn: () => countFn(),
+    staleTime: 60_000,
+  });
+
+  const reqMut = useMutation({
+    mutationFn: () => reqFn(),
+    onSuccess: (r) => {
+      if (r.status === "approved") toast.success("Verified! You're a founding creator 🎉");
+      else toast("Verification request submitted — we'll review shortly.");
+      qc.invalidateQueries({ queryKey: ["my-profile"] });
+      qc.invalidateQueries({ queryKey: ["founding-verified-count"] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Couldn't request verification"),
+  });
+
+  const verified = !!profile?.verified;
+  const pending = profile?.verification_status === "pending";
+  const slotsLeft = Math.max(0, (foundingCount?.slots ?? 100) - (foundingCount?.count ?? 0));
+
+  return (
+    <section className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4">
+      <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-primary text-primary-foreground">
+        {verified ? <BadgeCheck className="h-5 w-5" /> : <Sparkles className="h-5 w-5" />}
+      </span>
+      <div className="flex-1">
+        <p className="text-xs font-semibold uppercase tracking-wider text-primary">{profile?.tier ?? "Starter"}</p>
+        <p className="text-sm text-foreground">
+          {verified
+            ? "Verified · listed on SokoSauti Marketplace"
+            : pending
+              ? "Verification pending review"
+              : slotsLeft > 0
+                ? `Founding offer — ${slotsLeft} free blue ticks left`
+                : "Verification available with Premium"}
+        </p>
+      </div>
+      {!verified && (
+        <button
+          onClick={() => reqMut.mutate()}
+          disabled={reqMut.isPending || pending}
+          className="rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+        >
+          {pending ? "Pending" : reqMut.isPending ? "…" : "Verify"}
+        </button>
+      )}
+    </section>
   );
 }
