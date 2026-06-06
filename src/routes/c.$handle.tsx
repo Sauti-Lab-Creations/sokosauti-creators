@@ -114,7 +114,7 @@ function CreatorProfilePage() {
           <div className="relative flex items-start gap-4">
             <div className="relative">
               {creator.avatar_url ? (
-                <img src={creator.avatar_url} alt="" className="h-20 w-20 rounded-2xl object-cover" />
+                <img src={creator.avatar_url} alt={`${creator.display_name}'s avatar`} className="h-20 w-20 rounded-2xl object-cover" />
               ) : (
                 <div className="grid h-20 w-20 place-items-center rounded-2xl bg-gradient-primary text-2xl font-bold text-primary-foreground">
                   {creator.display_name.slice(0, 1).toUpperCase()}
