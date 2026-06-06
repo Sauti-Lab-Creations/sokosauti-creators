@@ -105,7 +105,7 @@ function CreatorProfilePage() {
   return (
     <AppShell title="Creator">
       <div className="space-y-5 pt-1">
-        <button onClick={() => navigate({ to: "/" })} className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+        <button onClick={() => navigate({ to: "/" })} aria-label="Back to feed" className="inline-flex items-center gap-1 text-xs text-muted-foreground">
           <ArrowLeft className="h-3.5 w-3.5" /> Back
         </button>
 
