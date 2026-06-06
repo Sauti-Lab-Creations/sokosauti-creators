@@ -1,5 +1,5 @@
-import { Heart, MessageCircle, MoreHorizontal, Play, Share2, UserPlus, BadgeCheck } from "lucide-react";
-import { useRef, useState } from "react";
+import { Heart, MessageCircle, MoreHorizontal, Play, Share2, UserPlus, BadgeCheck, Eye, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -7,11 +7,14 @@ import { useNavigate } from "@tanstack/react-router";
 import { useSession } from "@/hooks/use-session";
 import { formatCount } from "@/lib/creator-data";
 import { toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
+import { supabase } from "@/integrations/supabase/client";
 
 export function ContentCard({ post }: { post: FeedPost }) {
   const [liked, setLiked] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
+  const [progress, setProgress] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const viewedRef = useRef(false);
   const { user } = useSession();
   const navigate = useNavigate();
 
@@ -46,21 +49,38 @@ export function ContentCard({ post }: { post: FeedPost }) {
     } catch {}
   };
 
+  // Count one view per session once playback starts.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const onTime = () => {
+      if (v.duration > 0) setProgress((v.currentTime / v.duration) * 100);
+      if (!viewedRef.current && v.currentTime > 1.5) {
+        viewedRef.current = true;
+        supabase.rpc("increment_post_views", { _post_id: post.id }).then(() => {});
+      }
+    };
+    v.addEventListener("timeupdate", onTime);
+    return () => v.removeEventListener("timeupdate", onTime);
+  }, [post.id]);
+
   const isVideo = post.type === "Video";
+  const isMusic = (post.industry ?? "").toLowerCase().includes("music") || post.category === "Music";
   const trailer = post.trailer_url ?? post.media_url ?? undefined;
 
   return (
     <article
-      className="group relative overflow-hidden rounded-2xl bg-surface shadow-card"
+      className="group relative overflow-hidden rounded-2xl bg-surface shadow-card select-none"
       onMouseEnter={() => videoRef.current?.play().catch(() => {})}
       onMouseLeave={() => videoRef.current?.pause()}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <div className="relative aspect-[3/4] w-full overflow-hidden">
         <img
           src={post.cover_url}
           alt={post.title}
           loading="lazy"
-          className="h-full w-full object-cover"
+          className="pointer-events-none h-full w-full object-cover"
           draggable={false}
           onContextMenu={(e) => e.preventDefault()}
         />
@@ -72,17 +92,43 @@ export function ContentCard({ post }: { post: FeedPost }) {
             loop
             playsInline
             preload="none"
+            disablePictureInPicture
+            disableRemotePlayback
             className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-            controlsList="nodownload"
+            controlsList="nodownload noplaybackrate noremoteplayback"
             onContextMenu={(e) => e.preventDefault()}
           />
         )}
 
-        {post.type !== "Photo" && (
-          <span className="absolute left-2.5 top-2.5 rounded-full bg-primary px-2.5 py-0.5 text-[10px] font-semibold text-primary-foreground">
-            {post.type}
-          </span>
+        {/* brand-orange playback progress bar */}
+        {(post.type === "Reel" || post.type === "Video") && (
+          <div className="absolute bottom-0 left-0 right-0 z-20 h-[2px] bg-white/15">
+            <div
+              className="h-full bg-[oklch(0.72_0.18_55)] shadow-[0_0_8px_oklch(0.72_0.18_55)] transition-[width] duration-150"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
         )}
+
+        {/* anti-screenshot/download veil */}
+        <div className="pointer-events-none absolute inset-0 z-10 select-none" />
+
+        <div className="absolute left-2.5 top-2.5 flex flex-wrap items-center gap-1.5">
+          {post.type !== "Photo" && (
+            <span className="rounded-full bg-primary px-2.5 py-0.5 text-[10px] font-semibold text-primary-foreground">{post.type}</span>
+          )}
+          {post.is_hd && (
+            <span className="flex items-center gap-0.5 rounded-full bg-black/55 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[oklch(0.85_0.18_85)] backdrop-blur-md">
+              <Sparkles className="h-2.5 w-2.5" /> 4K
+            </span>
+          )}
+          {post.industry && (
+            <span className="rounded-full bg-white/15 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white backdrop-blur-md">
+              {post.industry}
+            </span>
+          )}
+        </div>
+
         {post.collab_brand && (
           <span className="absolute right-10 top-2.5 rounded-full bg-[oklch(0.55_0.22_295)]/90 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white">
             Collab · {post.collab_brand}
@@ -91,7 +137,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
         <button
           type="button"
           aria-label="More"
-          className="absolute right-2.5 top-2.5 grid h-7 w-7 place-items-center rounded-full bg-black/40 text-white backdrop-blur-md"
+          className="absolute right-2.5 top-2.5 z-20 grid h-7 w-7 place-items-center rounded-full bg-black/40 text-white backdrop-blur-md"
         >
           <MoreHorizontal className="h-4 w-4" />
         </button>
@@ -104,16 +150,24 @@ export function ContentCard({ post }: { post: FeedPost }) {
           </span>
         )}
 
-        <div className="absolute inset-x-0 bottom-0 bg-fade-bottom p-2.5 pt-12">
+        <div className="absolute inset-x-0 bottom-0 z-20 bg-fade-bottom p-2.5 pb-3 pt-12">
           <h3 className="line-clamp-1 text-sm font-semibold text-white drop-shadow">{post.title}</h3>
-          <div className="mt-1.5 flex items-center gap-2">
-            {post.creator.avatar_url && (
-              <img src={post.creator.avatar_url} alt="" className="h-6 w-6 rounded-full object-cover ring-1 ring-white/30" />
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {post.creator.avatar_url && (
+                <img src={post.creator.avatar_url} alt="" className="h-6 w-6 rounded-full object-cover ring-1 ring-white/30" />
+              )}
+              <p className="flex items-center gap-1 truncate text-[11px] font-medium text-white">
+                {post.creator.display_name}
+                {post.creator.verified && <BadgeCheck className="h-3 w-3 text-primary" />}
+              </p>
+            </div>
+            {isVideo && (
+              <span className="flex items-center gap-0.5 text-[10px] font-semibold text-white/90">
+                <Eye className="h-3 w-3" /> {formatCount(post.views)}
+                {isMusic && <span className="ml-0.5 text-[9px] text-white/70">views</span>}
+              </span>
             )}
-            <p className="flex items-center gap-1 text-[11px] font-medium text-white">
-              {post.creator.display_name}
-              {post.creator.verified && <BadgeCheck className="h-3 w-3 text-primary" />}
-            </p>
           </div>
 
           <div className="mt-2 flex items-center justify-between gap-1.5">
