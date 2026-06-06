@@ -186,13 +186,18 @@ export const myPosts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
+    const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
     const { data, error } = await supabase
       .from("posts")
       .select("id,type,title,cover_url,collab_brand,created_at")
       .eq("creator_id", userId)
       .order("created_at", { ascending: false });
-    if (error) throw error;
-    return data ?? [];
+    if (error) {
+      console.error("myPosts failed", error);
+      throw new Error("Failed to load posts");
+    }
+    const signed = await signMany((data ?? []).map((p: any) => p.cover_url));
+    return (data ?? []).map((p: any) => ({ ...p, cover_url: resolveMedia(p.cover_url, signed) ?? "" }));
   });
 
 export const myInteractions = createServerFn({ method: "GET" })
