@@ -1,7 +1,8 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { Home, PlaySquare, Briefcase, User, Plus, X, Film, Video as VideoIcon, Image as ImageIcon, PenLine, Bell } from "lucide-react";
+import { Home, PlaySquare, Briefcase, User, Plus, X, Bell } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
+import { CreatePostSheet } from "./CreatePostSheet";
 
 const NAV = [
   { to: "/", label: "Home", icon: Home },
@@ -9,13 +10,6 @@ const NAV = [
   { to: "/collaborations", label: "Collabs", icon: Briefcase, badge: 2 },
   { to: "/account", label: "Account", icon: User },
 ] as const;
-
-const CREATE = [
-  { label: "Reel", icon: Film, bg: "bg-[oklch(0.65_0.22_15)]" },
-  { label: "Video", icon: VideoIcon, bg: "bg-[oklch(0.55_0.22_295)]" },
-  { label: "Photo", icon: ImageIcon, bg: "bg-primary" },
-  { label: "Write", icon: PenLine, bg: "bg-[oklch(0.82_0.17_95)]" },
-];
 
 export function AppShell({ children, title, showHeader = true }: { children: ReactNode; title?: string; showHeader?: boolean }) {
   const [createOpen, setCreateOpen] = useState(false);
