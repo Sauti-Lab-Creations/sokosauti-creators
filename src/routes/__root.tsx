@@ -78,14 +78,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "SokoSauti Creators Hub" },
-      { name: "description", content: "Africa's creator economy — showcase work, collaborate with brands, monetize your craft." },
+      { title: "Lovable App" },
+      { name: "description", content: "Creator Hub Connect is a platform for creators to showcase work, manage collaborations, and grow their brand." },
       { name: "author", content: "SokoSauti" },
-      { property: "og:title", content: "SokoSauti Creators Hub" },
-      { property: "og:description", content: "Africa's creator economy — showcase work, collaborate with brands, monetize your craft." },
+      { property: "og:title", content: "Lovable App" },
+      { property: "og:description", content: "Creator Hub Connect is a platform for creators to showcase work, manage collaborations, and grow their brand." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "twitter:site", content: "@Lovable" },
+      { name: "twitter:title", content: "Lovable App" },
+      { name: "twitter:description", content: "Creator Hub Connect is a platform for creators to showcase work, manage collaborations, and grow their brand." },
+      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/b5693dc9-13b5-4689-804d-97a183e8a357/id-preview-2fc0f4e9--fea73871-7804-43e3-ab8d-22b16bb2a9fc.lovable.app-1780722267032.png" },
+      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/b5693dc9-13b5-4689-804d-97a183e8a357/id-preview-2fc0f4e9--fea73871-7804-43e3-ab8d-22b16bb2a9fc.lovable.app-1780722267032.png" },
     ],
     links: [
       {
