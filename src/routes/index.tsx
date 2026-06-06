@@ -56,7 +56,7 @@ export const Route = createFileRoute("/")({
   }),
   loader: ({ context }) => context.queryClient.ensureQueryData(postsQuery),
   component: HomePage,
-  errorComponent: ({ error }) => <div className="p-6 text-sm text-muted-foreground">Couldn't load feed: {error.message}</div>,
+  errorComponent: ({ error }) => <div className="p-6 text-sm text-muted-foreground">Couldn&#39;t load feed. Please try again.</div>,
   notFoundComponent: () => <div className="p-6">Not found</div>,
 });
 

@@ -29,6 +29,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ handle: z.string().min(1).max(40) }).parse(d))
   .handler(async ({ data }): Promise<PublicCreator | null> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
     const handle = data.handle.replace(/^@/, "").toLowerCase();
     const { data: p } = await supabaseAdmin
       .from("profiles")
@@ -54,6 +55,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
       .in("post_id", postIds.length ? postIds : ["00000000-0000-0000-0000-000000000000"]);
 
     const views = (posts ?? []).reduce((s: number, x: any) => s + (x.views ?? 0), 0);
+    const signed = await signMany((posts ?? []).map((x: any) => x.cover_url));
 
     return {
       id: p.id,
@@ -72,7 +74,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
         id: x.id,
         type: x.type,
         title: x.title,
-        cover_url: x.cover_url,
+        cover_url: resolveMedia(x.cover_url, signed) ?? "",
         collab_brand: x.collab_brand,
         created_at: x.created_at,
       })),

@@ -34,7 +34,7 @@ export const Route = createFileRoute("/videos")({
   }),
   loader: ({ context }) => context.queryClient.ensureQueryData(postsQuery),
   component: VideosPage,
-  errorComponent: ({ error }) => <div className="p-6 text-sm text-muted-foreground">Couldn't load: {error.message}</div>,
+  errorComponent: ({ error }) => <div className="p-6 text-sm text-muted-foreground">Couldn&#39;t load. Please try again.</div>,
   notFoundComponent: () => <div className="p-6">Not found</div>,
 });
 
