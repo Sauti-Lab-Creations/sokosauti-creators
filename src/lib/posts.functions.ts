@@ -32,11 +32,12 @@ export type FeedPost = {
 export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
-  // Quality-first ranking: HD/4K content surfaces above standard, then most recent.
+  // Quality-first ranking. media_url (full content) is intentionally NOT returned —
+  // clients call getPostMedia which performs a subscription/ownership entitlement check.
   const { data, error } = await supabaseAdmin
     .from("posts")
     .select(
-      "id,type,title,caption,category,industry,is_hd,views,cover_url,media_url,trailer_url,collab_brand,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
+      "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,collab_brand,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
     )
     .order("is_hd", { ascending: false })
     .order("created_at", { ascending: false })
@@ -53,7 +54,7 @@ export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
     supabaseAdmin.from("likes").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
     supabaseAdmin.from("comments").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
     supabaseAdmin.from("subscriptions").select("creator_id").in("creator_id", creatorIds.length ? creatorIds : ["00000000-0000-0000-0000-000000000000"]),
-    signMany((data ?? []).flatMap((p: any) => [p.cover_url, p.media_url, p.trailer_url])),
+    signMany((data ?? []).flatMap((p: any) => [p.cover_url, p.trailer_url])),
   ]);
 
   const count = <T extends { post_id?: string; creator_id?: string }>(rows: T[] | null, key: "post_id" | "creator_id") => {
@@ -78,7 +79,7 @@ export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
     is_hd: !!p.is_hd,
     views: p.views ?? 0,
     cover_url: resolveMedia(p.cover_url, signed) ?? "",
-    media_url: resolveMedia(p.media_url, signed),
+    media_url: null,
     trailer_url: resolveMedia(p.trailer_url, signed),
     collab_brand: p.collab_brand,
     created_at: p.created_at,
@@ -88,6 +89,37 @@ export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
     subscribers: sm.get(p.creator?.id) ?? 0,
   }));
 });
+
+// Entitlement-gated fetch for full post media. Viewer must be the creator
+// or have an active subscription to that creator.
+export const getPostMedia = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<{ media_url: string | null; entitled: boolean }> => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
+    const { data: post } = await supabaseAdmin
+      .from("posts")
+      .select("creator_id, media_url")
+      .eq("id", data.post_id)
+      .maybeSingle();
+    if (!post) return { media_url: null, entitled: false };
+    const isOwner = post.creator_id === userId;
+    let entitled = isOwner;
+    if (!entitled) {
+      const { data: sub } = await supabaseAdmin
+        .from("subscriptions")
+        .select("creator_id")
+        .eq("subscriber_id", userId)
+        .eq("creator_id", post.creator_id)
+        .maybeSingle();
+      entitled = !!sub;
+    }
+    if (!entitled || !post.media_url) return { media_url: null, entitled };
+    const signed = await signMany([post.media_url]);
+    return { media_url: resolveMedia(post.media_url, signed), entitled: true };
+  });
 
 const CreateSchema = z.object({
   type: z.enum(["Photo", "Video", "Reel", "Write"]),

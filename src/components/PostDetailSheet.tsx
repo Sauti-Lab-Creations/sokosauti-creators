@@ -1,13 +1,13 @@
 import { Heart, MessageCircle, Share2, UserPlus, BadgeCheck, Eye, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { formatCount } from "@/lib/creator-data";
-import { toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
+import { toggleLike, toggleSubscribe, getPostMedia, type FeedPost } from "@/lib/posts.functions";
 
 export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
   const { user } = useSession();
@@ -53,7 +53,15 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const isVideo = post.type === "Video";
   const isMotion = isVideo || post.type === "Reel";
   const isMusic = (post.industry ?? "").toLowerCase().includes("music") || post.category === "Music";
-  const trailer = post.trailer_url ?? post.media_url ?? undefined;
+  const mediaFn = useServerFn(getPostMedia);
+  const { data: mediaData } = useQuery({
+    queryKey: ["post-media", post.id, user?.id ?? "anon"],
+    queryFn: () => mediaFn({ data: { post_id: post.id } }),
+    enabled: !!user,
+    staleTime: 5 * 60 * 1000,
+  });
+  // Trailer is a public teaser; full media only shows when entitled (owner or subscriber).
+  const trailer = mediaData?.media_url ?? post.trailer_url ?? undefined;
 
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 backdrop-blur-sm" onClick={onClose}>

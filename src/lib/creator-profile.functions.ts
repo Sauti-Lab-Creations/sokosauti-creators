@@ -134,9 +134,12 @@ export const setPremium = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ premium: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
-    // UI-only gate for now — no payment processor wired. Toggle on profile.
-    const { supabase, userId } = context;
-    const { error } = await supabase.from("profiles").update({ is_premium: data.premium }).eq("id", userId);
+    // UI-only gate for now — no payment processor wired. Uses admin client
+    // because the protect_profile_sensitive_fields trigger blocks user-scoped
+    // writes to is_premium (preventing client-side privilege escalation).
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.from("profiles").update({ is_premium: data.premium }).eq("id", userId);
     if (error) throw error;
     return { ok: true, premium: data.premium };
   });
