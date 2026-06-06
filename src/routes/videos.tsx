@@ -1,7 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
 import { AppShell } from "@/components/AppShell";
 import { ContentCard } from "@/components/ContentCard";
-import { POSTS } from "@/lib/creator-data";
+import { listPosts } from "@/lib/posts.functions";
+
+const postsQuery = queryOptions({ queryKey: ["posts"], queryFn: () => listPosts() });
 
 export const Route = createFileRoute("/videos")({
   head: () => ({
@@ -10,11 +13,15 @@ export const Route = createFileRoute("/videos")({
       { name: "description", content: "Watch reels and long-form videos from African creators." },
     ],
   }),
+  loader: ({ context }) => context.queryClient.ensureQueryData(postsQuery),
   component: VideosPage,
+  errorComponent: ({ error }) => <div className="p-6 text-sm text-muted-foreground">Couldn't load: {error.message}</div>,
+  notFoundComponent: () => <div className="p-6">Not found</div>,
 });
 
 function VideosPage() {
-  const videos = POSTS.filter((p) => p.type === "Video" || p.type === "Reel");
+  const { data: posts } = useSuspenseQuery(postsQuery);
+  const videos = posts.filter((p) => p.type === "Video" || p.type === "Reel");
 
   return (
     <AppShell title="Videos">
@@ -24,9 +31,10 @@ function VideosPage() {
           <p className="text-sm text-muted-foreground">Hover or tap a card to preview the trailer.</p>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          {videos.map((p) => (
-            <ContentCard key={p.id} post={p} />
-          ))}
+          {videos.map((p) => <ContentCard key={p.id} post={p} />)}
+          {videos.length === 0 && (
+            <p className="col-span-2 py-12 text-center text-sm text-muted-foreground">No videos yet.</p>
+          )}
         </div>
       </div>
     </AppShell>

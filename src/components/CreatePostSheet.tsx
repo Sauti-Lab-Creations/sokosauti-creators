@@ -57,13 +57,11 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
 
       if (isMedia) {
         const mediaUrl = await uploadOne(file!, "media");
-        if (type === "Photo" || type === "Write") {
-          cover_url = mediaUrl;
-        } else {
-          // video/reel — separate cover (poster) optional, fallback to media
-          if (coverFile) cover_url = await uploadOne(coverFile, "cover");
-          else cover_url = mediaUrl;
+        if (type === "Reel" || type === "Video") {
+          cover_url = coverFile ? await uploadOne(coverFile, "cover") : mediaUrl;
           media_url = mediaUrl;
+        } else {
+          cover_url = mediaUrl;
         }
       }
 
@@ -122,7 +120,6 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
   }
 
   const cur = TYPE_OPTS.find((t) => t.v === type)!;
-  const isMedia = type !== "Write" || type === "Photo";
   const acceptMedia = cur.accept;
 
   return (
