@@ -198,8 +198,15 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
           className="mt-2 flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60"
         >
           {mut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-          {mut.isPending ? "Publishing…" : "Publish"}
+          {transcodePct !== null
+            ? `Optimizing video… ${transcodePct}%`
+            : mut.isPending ? "Publishing…" : "Publish"}
         </button>
+        {transcodePct !== null && (
+          <p className="mt-1 text-center text-[10px] text-muted-foreground">
+            Converting to MP4 for instant playback — stays on your device.
+          </p>
+        )}
       </div>
     </Sheet>
   );
