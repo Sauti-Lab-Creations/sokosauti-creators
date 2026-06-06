@@ -183,3 +183,18 @@ export const myPosts = createServerFn({ method: "GET" })
     if (error) throw error;
     return data ?? [];
   });
+
+export const myInteractions = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const [{ data: likes }, { data: subs }] = await Promise.all([
+      supabase.from("likes").select("post_id").eq("user_id", userId),
+      supabase.from("subscriptions").select("creator_id").eq("subscriber_id", userId),
+    ]);
+    return {
+      likedPostIds: (likes ?? []).map((r: any) => r.post_id as string),
+      subscribedCreatorIds: (subs ?? []).map((r: any) => r.creator_id as string),
+    };
+  });
+
