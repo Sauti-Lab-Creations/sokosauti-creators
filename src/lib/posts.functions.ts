@@ -96,9 +96,9 @@ const CreateSchema = z.object({
   category: z.string().max(40).optional().nullable(),
   industry: z.string().max(40).optional().nullable(),
   is_hd: z.boolean().optional().default(false),
-  cover_url: z.string().url(),
-  media_url: z.string().url().nullable().optional(),
-  trailer_url: z.string().url().nullable().optional(),
+  cover_url: z.string().min(1).max(500),
+  media_url: z.string().min(1).max(500).nullable().optional(),
+  trailer_url: z.string().min(1).max(500).nullable().optional(),
   collab_brand: z.string().max(80).optional().nullable(),
 });
 
