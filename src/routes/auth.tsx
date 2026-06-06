@@ -44,6 +44,9 @@ function AuthPage() {
     setBusy(true);
     try {
       if (mode === "signup") {
+        if (!acceptPrivacy || !acceptTerms) {
+          throw new Error("You must agree to the Privacy Policy and Terms & Conditions to sign up.");
+        }
         const cleanHandle = normalizeHandle(handle);
         if (!cleanHandle || cleanHandle.length < 3) {
           throw new Error("Username must be at least 3 characters (letters, numbers, _)");
@@ -60,6 +63,7 @@ function AuthPage() {
         });
         if (error) throw error;
         toast.success(`Welcome @${cleanHandle}!`);
+        await recordLegalConsent({ data: {} });
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -72,6 +76,10 @@ function AuthPage() {
   };
 
   const google = async () => {
+    if (mode === "signup" && (!acceptPrivacy || !acceptTerms)) {
+      toast.error("You must agree to the Privacy Policy and Terms & Conditions to sign up.");
+      return;
+    }
     setBusy(true);
     const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin + "/account" });
     if (res.error) { toast.error(res.error.message ?? "Google sign-in failed"); setBusy(false); }
