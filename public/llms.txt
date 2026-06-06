@@ -1,0 +1,14 @@
+# SokoSauti Creators Hub
+
+> A digital library of Africa's most creative voices. Verified creators showcase photo, reel and video work; brands discover and collaborate. Subdomain of sokosauti.com.
+
+SokoSauti Creators Hub is the creator-side companion to the SokoSauti marketplace. Creators publish 4K-quality photos, reels and long-form videos tagged by industry. Fans can subscribe to video creators; brands can run paid collaborations.
+
+## Pages
+
+- [Home — creator feed](/): Mixed feed of photos, reels and videos from verified creators, ranked by quality.
+- [Videos & Reels](/videos): Long-form videos and short reels — including music, fashion, film and lifestyle.
+
+## Optional
+
+- [SokoSauti marketplace](https://sokosauti.com): Parent platform where creators are discovered and hired by brands.
