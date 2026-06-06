@@ -8,6 +8,9 @@ export type FeedPost = {
   title: string;
   caption: string;
   category: string | null;
+  industry: string | null;
+  is_hd: boolean;
+  views: number;
   cover_url: string;
   media_url: string | null;
   trailer_url: string | null;
@@ -27,11 +30,13 @@ export type FeedPost = {
 
 export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  // Quality-first ranking: HD/4K content surfaces above standard, then most recent.
   const { data, error } = await supabaseAdmin
     .from("posts")
     .select(
-      "id,type,title,caption,category,cover_url,media_url,trailer_url,collab_brand,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
+      "id,type,title,caption,category,industry,is_hd,views,cover_url,media_url,trailer_url,collab_brand,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
     )
+    .order("is_hd", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(60);
   if (error) throw error;
@@ -63,6 +68,9 @@ export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
     title: p.title,
     caption: p.caption ?? "",
     category: p.category,
+    industry: p.industry,
+    is_hd: !!p.is_hd,
+    views: p.views ?? 0,
     cover_url: p.cover_url,
     media_url: p.media_url,
     trailer_url: p.trailer_url,
@@ -80,6 +88,8 @@ const CreateSchema = z.object({
   title: z.string().min(1).max(140),
   caption: z.string().max(2000).optional().default(""),
   category: z.string().max(40).optional().nullable(),
+  industry: z.string().max(40).optional().nullable(),
+  is_hd: z.boolean().optional().default(false),
   cover_url: z.string().url(),
   media_url: z.string().url().nullable().optional(),
   trailer_url: z.string().url().nullable().optional(),

@@ -35,6 +35,26 @@ export const CATEGORIES = [
   "Art",
 ] as const;
 
+export const INDUSTRIES = [
+  "Fashion",
+  "Beauty & Skincare",
+  "Music",
+  "Film & TV",
+  "Photography",
+  "Art & Design",
+  "Lifestyle",
+  "Travel",
+  "Food & Drink",
+  "Tech",
+  "Fitness & Sport",
+  "Automotive",
+  "Real Estate",
+  "Business",
+  "Education",
+  "Comedy",
+  "Other",
+] as const;
+
 export const POSTS: CreatorPost[] = [
   {
     id: "1",
