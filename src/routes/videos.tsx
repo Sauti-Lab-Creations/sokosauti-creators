@@ -9,8 +9,27 @@ const postsQuery = queryOptions({ queryKey: ["posts"], queryFn: () => listPosts(
 export const Route = createFileRoute("/videos")({
   head: () => ({
     meta: [
-      { title: "Videos · SokoSauti Creators Hub" },
-      { name: "description", content: "Watch reels and long-form videos from African creators." },
+      { title: "Videos & Reels · SokoSauti Creators Hub" },
+      { name: "description", content: "Watch reels and long-form videos from African creators on SokoSauti." },
+      { property: "og:title", content: "Videos & Reels · SokoSauti Creators Hub" },
+      { property: "og:description", content: "Watch reels and long-form videos from African creators on SokoSauti." },
+      { property: "og:url", content: "https://creators.sokosauti.com/videos" },
+      { property: "og:type", content: "website" },
+    ],
+    links: [
+      { rel: "canonical", href: "https://creators.sokosauti.com/videos" },
+    ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          name: "Videos & Reels",
+          url: "https://creators.sokosauti.com/videos",
+          description: "Long-form videos and short reels from verified creators.",
+        }),
+      },
     ],
   }),
   loader: ({ context }) => context.queryClient.ensureQueryData(postsQuery),

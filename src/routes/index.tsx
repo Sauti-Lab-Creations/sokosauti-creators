@@ -15,8 +15,43 @@ const postsQuery = queryOptions({
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "SokoSauti Creators Hub — Discover. Get inspired. Collaborate." },
+      { title: "SokoSauti Creators Hub — Discover & Collaborate" },
       { name: "description", content: "A digital library of Africa's most creative voices. Discover photo, video and reel work from verified creators." },
+      { property: "og:title", content: "SokoSauti Creators Hub — Discover & Collaborate" },
+      { property: "og:description", content: "A digital library of Africa's most creative voices. Discover photo, video and reel work from verified creators." },
+      { property: "og:url", content: "https://creators.sokosauti.com/" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:title", content: "SokoSauti Creators Hub" },
+      { name: "twitter:description", content: "A digital library of Africa's most creative voices." },
+    ],
+    links: [
+      { rel: "canonical", href: "https://creators.sokosauti.com/" },
+    ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "WebSite",
+          name: "SokoSauti Creators Hub",
+          url: "https://creators.sokosauti.com/",
+          potentialAction: {
+            "@type": "SearchAction",
+            target: "https://creators.sokosauti.com/?q={search_term_string}",
+            "query-input": "required name=search_term_string",
+          },
+        }),
+      },
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          name: "SokoSauti Creators Hub Feed",
+          url: "https://creators.sokosauti.com/",
+          description: "Curated photos, reels and videos from verified African creators.",
+        }),
+      },
     ],
   }),
   loader: ({ context }) => context.queryClient.ensureQueryData(postsQuery),
