@@ -84,12 +84,11 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
               ref={videoRef}
               src={trailer}
               poster={post.cover_url}
-              autoPlay
               muted
               loop
               playsInline
               controls
-              preload="auto"
+              preload="metadata"
               disablePictureInPicture
               disableRemotePlayback
               controlsList="nodownload noplaybackrate noremoteplayback"

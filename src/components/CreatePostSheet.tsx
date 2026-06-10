@@ -16,8 +16,8 @@ type PostType = "Photo" | "Video" | "Reel" | "Write";
 
 const TYPE_OPTS: { v: PostType; label: string; icon: typeof Film; bg: string; accept: string }[] = [
   { v: "Photo", label: "Photo", icon: ImageIcon, bg: "bg-primary", accept: "image/*" },
-  { v: "Reel", label: "Reel", icon: Film, bg: "bg-[oklch(0.65_0.22_15)]", accept: "video/*" },
-  { v: "Video", label: "Video", icon: VideoIcon, bg: "bg-[oklch(0.55_0.22_295)]", accept: "video/*" },
+  { v: "Reel", label: "Reel", icon: Film, bg: "bg-[oklch(0.65_0.22_15)]", accept: "video/*,.mov,.mkv,.avi,.3gp,.flv,.wmv,.ts,.mts,.m2ts,.hevc" },
+  { v: "Video", label: "Video", icon: VideoIcon, bg: "bg-[oklch(0.55_0.22_295)]", accept: "video/*,.mov,.mkv,.avi,.3gp,.flv,.wmv,.ts,.mts,.m2ts,.hevc" },
   { v: "Write", label: "Write", icon: PenLine, bg: "bg-[oklch(0.82_0.17_95)]", accept: "image/*" },
 ];
 
@@ -64,6 +64,10 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
 
       if (isMedia) {
         let mediaFile = file!;
+        // Guard against files too large for ffmpeg.wasm to handle in-browser
+        if ((type === "Reel" || type === "Video") && mediaFile.size > 2 * 1024 * 1024 * 1024) {
+          throw new Error("Video must be under 2 GB");
+        }
         // Auto-transcode .mov / non-mp4 videos to streaming-friendly MP4 in the browser.
         if ((type === "Reel" || type === "Video") && shouldTranscode(mediaFile)) {
           setTranscodePct(0);

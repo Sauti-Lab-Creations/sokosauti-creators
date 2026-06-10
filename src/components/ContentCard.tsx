@@ -58,7 +58,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
               muted
               loop
               playsInline
-              preload="metadata"
+              preload="none"
               className="pointer-events-none h-full w-full object-cover"
               onContextMenu={(e) => e.preventDefault()}
             />
@@ -71,7 +71,8 @@ export function ContentCard({ post }: { post: FeedPost }) {
               muted
               loop
               playsInline
-              preload="metadata"
+              preload="none"
+              crossOrigin="anonymous"
               disablePictureInPicture
               disableRemotePlayback
               className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300 group-hover:opacity-100"

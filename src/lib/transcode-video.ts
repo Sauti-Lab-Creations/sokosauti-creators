@@ -28,10 +28,11 @@ async function getFFmpeg() {
 }
 
 export function shouldTranscode(file: File): boolean {
-  if (!file.type.startsWith("video/") && !/\.(mov|m4v|mkv|avi|webm|hevc)$/i.test(file.name)) return false;
-  // Already a browser-friendly MP4 — skip
+  if (!file.type.startsWith("video/") && !/\.(mov|m4v|mkv|avi|webm|hevc|mp4|3gp|flv|wmv|ts|mts|m2ts)$/i.test(file.name)) return false;
   const isMp4 = file.type === "video/mp4" || /\.mp4$/i.test(file.name);
-  return !isMp4;
+  // Re-encode large MP4s too — they likely lack +faststart and will buffer heavily
+  const isLargeMp4 = isMp4 && file.size > 80 * 1024 * 1024;
+  return !isMp4 || isLargeMp4;
 }
 
 export async function transcodeToMp4(
