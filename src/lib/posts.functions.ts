@@ -149,7 +149,7 @@ export const createPost = createServerFn({ method: "POST" })
     if (!mod.ok) throw new Error(mod.reason);
     const { data: row, error } = await supabase
       .from("posts")
-      .insert({ ...data, creator_id: userId })
+      .insert({ ...data, creator_id: userId } as any)
       .select("id")
       .single();
     if (error) throw error;
