@@ -39,7 +39,7 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
 
   const createFn = useServerFn(createPost);
 
-  const reset = () => { setType(null); setFile(null); setCoverFile(null); setTitle(""); setCaption(""); setCollab(""); setIsHd(false); setTranscodePct(null); };
+  const reset = () => { setType(null); setFile(null); setExtraPhotos([]); setCoverFile(null); setTitle(""); setCaption(""); setCollab(""); setIsHd(false); setTranscodePct(null); };
   const close = () => { reset(); onClose(); };
 
   const mut = useMutation({
