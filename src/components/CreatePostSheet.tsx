@@ -170,6 +170,25 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
         {(type === "Reel" || type === "Video") && (
           <FilePick label="Cover image (optional)" accept="image/*" file={coverFile} onChange={setCoverFile} />
         )}
+        {type === "Photo" && (
+          <Field label={`Add more photos (optional, up to 9)`}>
+            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-border bg-surface-elevated px-3 py-3 text-sm">
+              <span className="truncate text-muted-foreground">
+                {extraPhotos.length ? `${extraPhotos.length} extra selected` : "Tap to add slides…"}
+              </span>
+              <Upload className="h-4 w-4 text-primary" />
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => setExtraPhotos(Array.from(e.target.files ?? []).slice(0, 9))}
+              />
+            </label>
+            <span className="mt-1 block text-[10px] text-muted-foreground">First photo above is slide 1. These appear as additional swipeable slides.</span>
+          </Field>
+        )}
+
 
         <Field label="Title">
           <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={140}
