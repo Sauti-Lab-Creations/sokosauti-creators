@@ -27,6 +27,7 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
   const qc = useQueryClient();
   const [type, setType] = useState<PostType | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [extraPhotos, setExtraPhotos] = useState<File[]>([]);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
@@ -38,7 +39,7 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
 
   const createFn = useServerFn(createPost);
 
-  const reset = () => { setType(null); setFile(null); setCoverFile(null); setTitle(""); setCaption(""); setCollab(""); setIsHd(false); setTranscodePct(null); };
+  const reset = () => { setType(null); setFile(null); setExtraPhotos([]); setCoverFile(null); setTitle(""); setCaption(""); setCollab(""); setIsHd(false); setTranscodePct(null); };
   const close = () => { reset(); onClose(); };
 
   const mut = useMutation({
@@ -52,23 +53,21 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
 
       let media_url: string | null = null;
       let cover_url = "";
+      let slides: string[] = [];
 
-      const uploadOne = async (f: File, kind: "cover" | "media") => {
+      const uploadOne = async (f: File, kind: "cover" | "media" | "slide") => {
         const ext = f.name.split(".").pop() ?? "bin";
-        const path = `${user.id}/${Date.now()}-${kind}.${ext}`;
+        const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${kind}.${ext}`;
         const { error } = await supabase.storage.from("creator-media").upload(path, f, { upsert: false, contentType: f.type });
         if (error) throw error;
-        // Store the storage path — server signs short-lived URLs on read.
         return path;
       };
 
       if (isMedia) {
         let mediaFile = file!;
-        // Guard against files too large for ffmpeg.wasm to handle in-browser
         if ((type === "Reel" || type === "Video") && mediaFile.size > 2 * 1024 * 1024 * 1024) {
           throw new Error("Video must be under 2 GB");
         }
-        // Auto-transcode .mov / non-mp4 videos to streaming-friendly MP4 in the browser.
         if ((type === "Reel" || type === "Video") && shouldTranscode(mediaFile)) {
           setTranscodePct(0);
           try {
@@ -90,6 +89,10 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
           media_url = mediaUrl;
         } else {
           cover_url = mediaUrl;
+          if (type === "Photo" && extraPhotos.length > 0) {
+            const extraPaths = await Promise.all(extraPhotos.slice(0, 9).map((f) => uploadOne(f, "slide")));
+            slides = [mediaUrl, ...extraPaths];
+          }
         }
       }
 
@@ -104,6 +107,7 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
           cover_url,
           media_url,
           trailer_url: media_url,
+          slides,
           collab_brand: collab || null,
         },
       });
@@ -166,6 +170,25 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
         {(type === "Reel" || type === "Video") && (
           <FilePick label="Cover image (optional)" accept="image/*" file={coverFile} onChange={setCoverFile} />
         )}
+        {type === "Photo" && (
+          <Field label={`Add more photos (optional, up to 9)`}>
+            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-border bg-surface-elevated px-3 py-3 text-sm">
+              <span className="truncate text-muted-foreground">
+                {extraPhotos.length ? `${extraPhotos.length} extra selected` : "Tap to add slides…"}
+              </span>
+              <Upload className="h-4 w-4 text-primary" />
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => setExtraPhotos(Array.from(e.target.files ?? []).slice(0, 9))}
+              />
+            </label>
+            <span className="mt-1 block text-[10px] text-muted-foreground">First photo above is slide 1. These appear as additional swipeable slides.</span>
+          </Field>
+        )}
+
 
         <Field label="Title">
           <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={140}

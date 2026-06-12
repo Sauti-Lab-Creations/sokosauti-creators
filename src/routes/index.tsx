@@ -8,8 +8,8 @@ import { SearchBar } from "@/components/SearchBar";
 import { listPosts } from "@/lib/posts.functions";
 
 const postsQuery = queryOptions({
-  queryKey: ["posts"],
-  queryFn: () => listPosts(),
+  queryKey: ["posts", "home"],
+  queryFn: () => listPosts({ data: { scope: "home" } }),
 });
 
 export const Route = createFileRoute("/")({

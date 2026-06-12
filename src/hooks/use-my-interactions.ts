@@ -17,6 +17,8 @@ export function useMyInteractions() {
   return {
     likedPostIds: new Set(q.data?.likedPostIds ?? []),
     subscribedCreatorIds: new Set(q.data?.subscribedCreatorIds ?? []),
+    followingIds: new Set(q.data?.followingIds ?? []),
+    savedPostIds: new Set(q.data?.savedPostIds ?? []),
   };
 }
 

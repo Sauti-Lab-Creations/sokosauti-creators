@@ -4,7 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { ContentCard } from "@/components/ContentCard";
 import { listPosts } from "@/lib/posts.functions";
 
-const postsQuery = queryOptions({ queryKey: ["posts"], queryFn: () => listPosts() });
+const postsQuery = queryOptions({ queryKey: ["posts", "videos"], queryFn: () => listPosts({ data: { scope: "videos" } }) });
 
 export const Route = createFileRoute("/videos")({
   head: () => ({
@@ -40,18 +40,17 @@ export const Route = createFileRoute("/videos")({
 
 function VideosPage() {
   const { data: posts } = useSuspenseQuery(postsQuery);
-  const videos = posts.filter((p) => p.type === "Video" || p.type === "Reel");
 
   return (
     <AppShell title="Videos">
       <div className="space-y-4 pt-1">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Reels & Videos</h1>
-          <p className="text-sm text-muted-foreground">Hover or tap a card to preview the trailer.</p>
+          <h1 className="font-display text-2xl font-bold tracking-tight">Videos library</h1>
+          <p className="text-sm text-muted-foreground">Long-form work from verified creators.</p>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          {videos.map((p) => <ContentCard key={p.id} post={p} />)}
-          {videos.length === 0 && (
+          {posts.map((p) => <ContentCard key={p.id} post={p} />)}
+          {posts.length === 0 && (
             <p className="col-span-2 py-12 text-center text-sm text-muted-foreground">No videos yet.</p>
           )}
         </div>
