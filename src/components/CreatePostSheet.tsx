@@ -53,23 +53,21 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
 
       let media_url: string | null = null;
       let cover_url = "";
+      let slides: string[] = [];
 
-      const uploadOne = async (f: File, kind: "cover" | "media") => {
+      const uploadOne = async (f: File, kind: "cover" | "media" | "slide") => {
         const ext = f.name.split(".").pop() ?? "bin";
-        const path = `${user.id}/${Date.now()}-${kind}.${ext}`;
+        const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${kind}.${ext}`;
         const { error } = await supabase.storage.from("creator-media").upload(path, f, { upsert: false, contentType: f.type });
         if (error) throw error;
-        // Store the storage path — server signs short-lived URLs on read.
         return path;
       };
 
       if (isMedia) {
         let mediaFile = file!;
-        // Guard against files too large for ffmpeg.wasm to handle in-browser
         if ((type === "Reel" || type === "Video") && mediaFile.size > 2 * 1024 * 1024 * 1024) {
           throw new Error("Video must be under 2 GB");
         }
-        // Auto-transcode .mov / non-mp4 videos to streaming-friendly MP4 in the browser.
         if ((type === "Reel" || type === "Video") && shouldTranscode(mediaFile)) {
           setTranscodePct(0);
           try {
@@ -91,6 +89,10 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
           media_url = mediaUrl;
         } else {
           cover_url = mediaUrl;
+          if (type === "Photo" && extraPhotos.length > 0) {
+            const extraPaths = await Promise.all(extraPhotos.slice(0, 9).map((f) => uploadOne(f, "slide")));
+            slides = [mediaUrl, ...extraPaths];
+          }
         }
       }
 
@@ -105,6 +107,7 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
           cover_url,
           media_url,
           trailer_url: media_url,
+          slides,
           collab_brand: collab || null,
         },
       });
