@@ -102,6 +102,7 @@ export type Database = {
           industry: string | null
           is_hd: boolean
           media_url: string | null
+          slides: string[]
           title: string
           trailer_url: string | null
           type: string
@@ -118,6 +119,7 @@ export type Database = {
           industry?: string | null
           is_hd?: boolean
           media_url?: string | null
+          slides?: string[]
           title: string
           trailer_url?: string | null
           type: string
@@ -134,6 +136,7 @@ export type Database = {
           industry?: string | null
           is_hd?: boolean
           media_url?: string | null
+          slides?: string[]
           title?: string
           trailer_url?: string | null
           type?: string
@@ -214,6 +217,32 @@ export type Database = {
           verified_at?: string | null
         }
         Relationships: []
+      }
+      saves: {
+        Row: {
+          created_at: string
+          post_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          post_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          post_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "saves_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       subscriptions: {
         Row: {
