@@ -27,6 +27,7 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
   const qc = useQueryClient();
   const [type, setType] = useState<PostType | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [extraPhotos, setExtraPhotos] = useState<File[]>([]);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
