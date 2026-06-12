@@ -15,6 +15,7 @@ export type FeedPost = {
   cover_url: string;
   media_url: string | null;
   trailer_url: string | null;
+  slides: string[];
   collab_brand: string | null;
   created_at: string;
   creator: {
@@ -29,37 +30,42 @@ export type FeedPost = {
   subscribers: number;
 };
 
-export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
+const HomeFeedSchema = z.object({ scope: z.enum(["home", "videos", "all"]).optional().default("home") });
+
+export const listPosts = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => HomeFeedSchema.parse(d ?? {}))
+  .handler(async ({ data }) => {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
-  // Quality-first ranking. media_url (full content) is intentionally NOT returned —
-  // clients call getPostMedia which performs a subscription/ownership entitlement check.
-  const { data, error } = await supabaseAdmin
+  let q = supabaseAdmin
     .from("posts")
     .select(
-      "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,collab_brand,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
+      "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
     )
     .order("is_hd", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(60);
+  if (data.scope === "home") q = q.neq("type", "Video");
+  if (data.scope === "videos") q = q.eq("type", "Video");
+  const { data: rows, error } = await q;
   if (error) {
     console.error("listPosts failed", error);
     throw new Error("Failed to load feed");
   }
 
-  const ids = (data ?? []).map((p: any) => p.id);
-  const creatorIds = Array.from(new Set((data ?? []).map((p: any) => p.creator?.id).filter(Boolean)));
+  const ids = (rows ?? []).map((p: any) => p.id);
+  const creatorIds = Array.from(new Set((rows ?? []).map((p: any) => p.creator?.id).filter(Boolean)));
 
   const [{ data: likes }, { data: comments }, { data: subs }, signed] = await Promise.all([
     supabaseAdmin.from("likes").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
     supabaseAdmin.from("comments").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
     supabaseAdmin.from("subscriptions").select("creator_id").in("creator_id", creatorIds.length ? creatorIds : ["00000000-0000-0000-0000-000000000000"]),
-    signMany((data ?? []).flatMap((p: any) => [p.cover_url, p.trailer_url])),
+    signMany((rows ?? []).flatMap((p: any) => [p.cover_url, p.trailer_url, ...((p.slides as string[]) ?? [])])),
   ]);
 
-  const count = <T extends { post_id?: string; creator_id?: string }>(rows: T[] | null, key: "post_id" | "creator_id") => {
+  const count = <T extends { post_id?: string; creator_id?: string }>(arr: T[] | null, key: "post_id" | "creator_id") => {
     const m = new Map<string, number>();
-    (rows ?? []).forEach((r) => {
+    (arr ?? []).forEach((r) => {
       const k = (r as any)[key];
       m.set(k, (m.get(k) ?? 0) + 1);
     });
@@ -69,7 +75,7 @@ export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
   const cm = count(comments as any, "post_id");
   const sm = count(subs as any, "creator_id");
 
-  return (data ?? []).map((p: any): FeedPost => ({
+  return (rows ?? []).map((p: any): FeedPost => ({
     id: p.id,
     type: p.type,
     title: p.title,
@@ -81,6 +87,7 @@ export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
     cover_url: resolveMedia(p.cover_url, signed) ?? "",
     media_url: null,
     trailer_url: resolveMedia(p.trailer_url, signed),
+    slides: ((p.slides as string[]) ?? []).map((s) => resolveMedia(s, signed)).filter((u): u is string => !!u),
     collab_brand: p.collab_brand,
     created_at: p.created_at,
     creator: p.creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
@@ -90,8 +97,6 @@ export const listPosts = createServerFn({ method: "GET" }).handler(async () => {
   }));
 });
 
-// Entitlement-gated fetch for full post media. Viewer must be the creator
-// or have an active subscription to that creator.
 export const getPostMedia = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
@@ -131,6 +136,7 @@ const CreateSchema = z.object({
   cover_url: z.string().min(1).max(500),
   media_url: z.string().min(1).max(500).nullable().optional(),
   trailer_url: z.string().min(1).max(500).nullable().optional(),
+  slides: z.array(z.string().min(1).max(500)).max(10).optional().default([]),
   collab_brand: z.string().max(80).optional().nullable(),
 });
 
@@ -188,6 +194,25 @@ export const toggleSubscribe = createServerFn({ method: "POST" })
     return { subscribed: true };
   });
 
+export const toggleSave = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: existing } = await (supabase as any)
+      .from("saves")
+      .select("post_id")
+      .eq("user_id", userId)
+      .eq("post_id", data.post_id)
+      .maybeSingle();
+    if (existing) {
+      await (supabase as any).from("saves").delete().eq("user_id", userId).eq("post_id", data.post_id);
+      return { saved: false };
+    }
+    await (supabase as any).from("saves").insert({ user_id: userId, post_id: data.post_id });
+    return { saved: true };
+  });
+
 export const addComment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid(), body: z.string().min(1).max(1000) }).parse(d))
@@ -198,6 +223,31 @@ export const addComment = createServerFn({ method: "POST" })
     const { error } = await supabase.from("comments").insert({ post_id: data.post_id, user_id: userId, body: data.body });
     if (error) throw error;
     return { ok: true };
+  });
+
+export type FeedComment = {
+  id: string;
+  body: string;
+  created_at: string;
+  user: { handle: string; display_name: string; avatar_url: string | null };
+};
+
+export const listComments = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }): Promise<FeedComment[]> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows } = await supabaseAdmin
+      .from("comments")
+      .select("id,body,created_at,user:profiles!comments_user_id_fkey(handle,display_name,avatar_url)")
+      .eq("post_id", data.post_id)
+      .order("created_at", { ascending: false })
+      .limit(100);
+    return (rows ?? []).map((r: any) => ({
+      id: r.id,
+      body: r.body,
+      created_at: r.created_at,
+      user: r.user ?? { handle: "user", display_name: "User", avatar_url: null },
+    }));
   });
 
 export const myProfile = createServerFn({ method: "GET" })
@@ -236,13 +286,16 @@ export const myInteractions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    const [{ data: likes }, { data: subs }] = await Promise.all([
+    const [{ data: likes }, { data: subs }, { data: follows }, savesRes] = await Promise.all([
       supabase.from("likes").select("post_id").eq("user_id", userId),
       supabase.from("subscriptions").select("creator_id").eq("subscriber_id", userId),
+      supabase.from("follows").select("following_id").eq("follower_id", userId),
+      (supabase as any).from("saves").select("post_id").eq("user_id", userId),
     ]);
     return {
       likedPostIds: (likes ?? []).map((r: any) => r.post_id as string),
       subscribedCreatorIds: (subs ?? []).map((r: any) => r.creator_id as string),
+      followingIds: (follows ?? []).map((r: any) => r.following_id as string),
+      savedPostIds: ((savesRes?.data as any[]) ?? []).map((r: any) => r.post_id as string),
     };
   });
-
