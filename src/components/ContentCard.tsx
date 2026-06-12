@@ -1,21 +1,40 @@
-import { Play } from "lucide-react";
+import { Volume2, VolumeX, Layers } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type FeedPost } from "@/lib/posts.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { PostDetailSheet } from "./PostDetailSheet";
 
+function fmtTime(s: number) {
+  if (!isFinite(s) || s < 0) return "0:00";
+  const m = Math.floor(s / 60);
+  const r = Math.floor(s % 60).toString().padStart(2, "0");
+  return `${m}:${r}`;
+}
+
 export function ContentCard({ post }: { post: FeedPost }) {
   const [open, setOpen] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [muted, setMuted] = useState(true);
+  const [remaining, setRemaining] = useState<number | null>(null);
+  const [slideIdx, setSlideIdx] = useState(0);
   const [coverFailed, setCoverFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
 
+  const isReel = post.type === "Reel";
+  const isVideo = post.type === "Video";
+  const hasSlides = post.type === "Photo" && post.slides && post.slides.length > 1;
+  const allSlides = hasSlides ? post.slides : [];
+
+  // Reel autoplay (muted) on mount, with countdown of remaining time.
   useEffect(() => {
+    if (!isReel) return;
     const v = videoRef.current;
     if (!v) return;
+    v.muted = true;
+    v.play().catch(() => {});
     const onTime = () => {
-      if (v.duration > 0) setProgress((v.currentTime / v.duration) * 100);
+      const left = (v.duration || 0) - v.currentTime;
+      setRemaining(left);
       if (!viewedRef.current && v.currentTime > 1.5) {
         viewedRef.current = true;
         supabase.rpc("increment_post_views", { _post_id: post.id }).then(() => {});
@@ -23,80 +42,112 @@ export function ContentCard({ post }: { post: FeedPost }) {
     };
     v.addEventListener("timeupdate", onTime);
     return () => v.removeEventListener("timeupdate", onTime);
-  }, [post.id]);
+  }, [isReel, post.id]);
 
-  const trailer = post.trailer_url ?? post.media_url ?? undefined;
-  const isMotion = post.type === "Reel" || post.type === "Video";
-  // If the "cover" is actually the video file (legacy posts), or the image failed, use video as the still.
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.muted = muted;
+  }, [muted]);
+
+  const trailer = post.trailer_url ?? undefined;
   const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);
-  const showVideoAsCover = isMotion && (coverIsVideo || coverFailed);
 
   return (
     <>
       <article
         className="group relative cursor-pointer overflow-hidden rounded-2xl bg-surface shadow-card select-none"
         onClick={() => setOpen(true)}
-        onMouseEnter={() => videoRef.current?.play().catch(() => {})}
-        onMouseLeave={() => videoRef.current?.pause()}
         onContextMenu={(e) => e.preventDefault()}
       >
         <div className="relative aspect-[3/4] w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface">
-          {!showVideoAsCover && post.cover_url && (
+          {/* Multi-photo dot indicator (top of card) */}
+          {hasSlides && (
+            <div className="pointer-events-none absolute left-0 right-0 top-2 z-20 flex items-center justify-center gap-1">
+              {allSlides.map((_, i) => (
+                <span
+                  key={i}
+                  className={`h-1.5 rounded-full transition-all ${i === slideIdx ? "w-4 bg-white" : "w-1.5 bg-white/50"}`}
+                />
+              ))}
+            </div>
+          )}
+          {hasSlides && (
+            <span className="absolute right-2 top-2 z-20 flex items-center gap-1 rounded-full bg-black/55 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur-md">
+              <Layers className="h-3 w-3" /> {allSlides.length}
+            </span>
+          )}
+
+          {/* Visual */}
+          {isReel ? (
+            <video
+              ref={videoRef}
+              src={trailer}
+              poster={post.cover_url}
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              disablePictureInPicture
+              disableRemotePlayback
+              className="pointer-events-none h-full w-full object-cover"
+              controlsList="nodownload noplaybackrate noremoteplayback"
+              onContextMenu={(e) => e.preventDefault()}
+            />
+          ) : isVideo ? (
+            // safety: home filters videos, but if rendered, show cover only
+            <img src={post.cover_url} alt={post.title} className="pointer-events-none h-full w-full object-cover" />
+          ) : hasSlides ? (
+            <div
+              className="flex h-full w-full transition-transform duration-300"
+              style={{ transform: `translateX(-${slideIdx * 100}%)` }}
+              onTouchStart={(e) => ((e.currentTarget as any)._x = e.touches[0].clientX)}
+              onTouchEnd={(e) => {
+                const start = (e.currentTarget as any)._x ?? 0;
+                const dx = e.changedTouches[0].clientX - start;
+                if (dx < -30 && slideIdx < allSlides.length - 1) setSlideIdx((i) => i + 1);
+                else if (dx > 30 && slideIdx > 0) setSlideIdx((i) => i - 1);
+              }}
+            >
+              {allSlides.map((src, i) => (
+                <img
+                  key={i}
+                  src={src}
+                  alt={`${post.title} ${i + 1}`}
+                  loading={i === 0 ? "eager" : "lazy"}
+                  draggable={false}
+                  className="h-full w-full shrink-0 object-cover"
+                />
+              ))}
+            </div>
+          ) : !coverFailed && post.cover_url && !coverIsVideo ? (
             <img
               src={post.cover_url}
               alt={post.title}
               loading="lazy"
               onError={() => setCoverFailed(true)}
-              className="pointer-events-none h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
               draggable={false}
-              onContextMenu={(e) => e.preventDefault()}
-            />
-          )}
-          {showVideoAsCover && trailer && (
-            <video
-              src={trailer}
-              muted
-              loop
-              playsInline
-              preload="none"
               className="pointer-events-none h-full w-full object-cover"
-              onContextMenu={(e) => e.preventDefault()}
             />
-          )}
-          {trailer && isMotion && !showVideoAsCover && (
-            <video
-              ref={videoRef}
-              src={trailer}
-              poster={post.cover_url}
-              muted
-              loop
-              playsInline
-              preload="none"
-              crossOrigin="anonymous"
-              disablePictureInPicture
-              disableRemotePlayback
-              className="absolute inset-0 h-full w-full object-cover opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-              controlsList="nodownload noplaybackrate noremoteplayback"
-              onContextMenu={(e) => e.preventDefault()}
-            />
-          )}
-
-          {isMotion && (
-            <div className="absolute bottom-0 left-0 right-0 z-20 h-[2px] bg-white/15">
-              <div
-                className="h-full bg-[oklch(0.72_0.18_55)] shadow-[0_0_8px_oklch(0.72_0.18_55)] transition-[width] duration-150"
-                style={{ width: `${progress}%` }}
-              />
+          ) : (
+            <div className="grid h-full w-full place-items-center p-4 text-center">
+              <p className="font-display text-base font-semibold leading-snug">{post.title}</p>
             </div>
           )}
 
-
-          {isMotion && (
-            <span className="pointer-events-none absolute inset-0 grid place-items-center">
-              <span className="grid h-12 w-12 place-items-center rounded-full bg-black/50 backdrop-blur-md shadow-card">
-                <Play className="h-5 w-5 translate-x-0.5 fill-primary text-primary" />
+          {/* Reel overlays: countdown top-left, mute toggle top-right */}
+          {isReel && (
+            <>
+              <span className="absolute left-2 top-2 z-20 rounded-md bg-black/55 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white backdrop-blur-md">
+                {fmtTime(remaining ?? 0)}
               </span>
-            </span>
+              <button
+                onClick={(e) => { e.stopPropagation(); setMuted((m) => !m); }}
+                aria-label={muted ? "Unmute" : "Mute"}
+                className="absolute right-2 top-2 z-20 grid h-7 w-7 place-items-center rounded-full bg-black/55 text-white backdrop-blur-md"
+              >
+                {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              </button>
+            </>
           )}
 
           <div className="pointer-events-none absolute inset-0 z-[1] select-none" />
