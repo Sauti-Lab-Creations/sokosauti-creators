@@ -4,7 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { ContentCard } from "@/components/ContentCard";
 import { listPosts } from "@/lib/posts.functions";
 
-const postsQuery = queryOptions({ queryKey: ["posts"], queryFn: () => listPosts() });
+const postsQuery = queryOptions({ queryKey: ["posts", "videos"], queryFn: () => listPosts({ data: { scope: "videos" } }) });
 
 export const Route = createFileRoute("/videos")({
   head: () => ({
