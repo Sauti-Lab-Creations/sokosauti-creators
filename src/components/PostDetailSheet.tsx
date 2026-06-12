@@ -1,28 +1,50 @@
-import { Heart, MessageCircle, Share2, UserPlus, BadgeCheck, Eye, X } from "lucide-react";
+import { Heart, MessageCircle, Share2, ArrowLeft, BadgeCheck, Bookmark, ChevronDown, Send, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
+import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { formatCount } from "@/lib/creator-data";
-import { toggleLike, toggleSubscribe, getPostMedia, type FeedPost } from "@/lib/posts.functions";
+import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, listPosts, type FeedPost } from "@/lib/posts.functions";
+import { toggleFollow } from "@/lib/creator-profile.functions";
+import { ContentCard } from "./ContentCard";
+
+const exploreQuery = queryOptions({
+  queryKey: ["posts", "home"],
+  queryFn: () => listPosts({ data: { scope: "home" } }),
+});
 
 export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
   const { user } = useSession();
   const navigate = useNavigate();
-  const { likedPostIds, subscribedCreatorIds } = useMyInteractions();
+  const qc = useQueryClient();
+  const { likedPostIds, followingIds, savedPostIds } = useMyInteractions();
   const invalidate = useInvalidateMyInteractions();
   const [liked, setLiked] = useState(false);
-  const [subscribed, setSubscribed] = useState(false);
+  const [following, setFollowing] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [expandCaption, setExpandCaption] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [commentText, setCommentText] = useState("");
+  const [commentsOpen, setCommentsOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => { setLiked(likedPostIds.has(post.id)); }, [likedPostIds, post.id]);
-  useEffect(() => { setSubscribed(subscribedCreatorIds.has(post.creator.id)); }, [subscribedCreatorIds, post.creator.id]);
+  useEffect(() => { setFollowing(followingIds.has(post.creator.id)); }, [followingIds, post.creator.id]);
+  useEffect(() => { setSaved(savedPostIds.has(post.id)); }, [savedPostIds, post.id]);
+  useEffect(() => { if (videoRef.current) videoRef.current.muted = muted; }, [muted]);
 
   const likeFn = useServerFn(toggleLike);
+  const followFn = useServerFn(toggleFollow);
+  const saveFn = useServerFn(toggleSave);
   const subFn = useServerFn(toggleSubscribe);
+  const mediaFn = useServerFn(getPostMedia);
+  const listCommentsFn = useServerFn(listComments);
+  const addCommentFn = useServerFn(addComment);
 
   const likeMut = useMutation({
     mutationFn: () => likeFn({ data: { post_id: post.id } }),
@@ -30,10 +52,20 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
     onError: () => { setLiked((v) => !v); toast.error("Could not save"); },
     onSettled: () => invalidate(),
   });
+  const followMut = useMutation({
+    mutationFn: () => followFn({ data: { creator_id: post.creator.id } }),
+    onMutate: () => setFollowing((v) => !v),
+    onError: () => { setFollowing((v) => !v); toast.error("Could not follow"); },
+    onSettled: () => invalidate(),
+  });
+  const saveMut = useMutation({
+    mutationFn: () => saveFn({ data: { post_id: post.id } }),
+    onMutate: () => setSaved((v) => !v),
+    onError: () => { setSaved((v) => !v); toast.error("Could not save"); },
+    onSettled: () => invalidate(),
+  });
   const subMut = useMutation({
     mutationFn: () => subFn({ data: { creator_id: post.creator.id } }),
-    onMutate: () => setSubscribed((v) => !v),
-    onError: () => { setSubscribed((v) => !v); toast.error("Could not subscribe"); },
     onSettled: () => invalidate(),
   });
 
@@ -45,140 +77,313 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const onShare = async () => {
     const url = typeof window !== "undefined" ? window.location.origin + "/?p=" + post.id : "";
     try {
-      if (navigator.share) await navigator.share({ title: post.title, url });
+      if (typeof navigator !== "undefined" && navigator.share) await navigator.share({ title: post.title, url });
       else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
     } catch {}
   };
 
+  const isReel = post.type === "Reel";
   const isVideo = post.type === "Video";
-  const isMotion = isVideo || post.type === "Reel";
-  const isMusic = (post.industry ?? "").toLowerCase().includes("music") || post.category === "Music";
-  const mediaFn = useServerFn(getPostMedia);
+  const isMotion = isReel || isVideo;
+  const hasSlides = post.type === "Photo" && post.slides && post.slides.length > 1;
+  const slides = hasSlides ? post.slides : [];
+
   const { data: mediaData } = useQuery({
     queryKey: ["post-media", post.id, user?.id ?? "anon"],
     queryFn: () => mediaFn({ data: { post_id: post.id } }),
-    enabled: !!user,
+    enabled: !!user && isMotion,
     staleTime: 5 * 60 * 1000,
   });
-  // Trailer is a public teaser; full media only shows when entitled (owner or subscriber).
   const trailer = mediaData?.media_url ?? post.trailer_url ?? undefined;
 
+  const commentsQ = useQuery({
+    queryKey: ["comments", post.id],
+    queryFn: () => listCommentsFn({ data: { post_id: post.id } }),
+    enabled: commentsOpen,
+  });
+  const commentMut = useMutation({
+    mutationFn: (body: string) => addCommentFn({ data: { post_id: post.id, body } }),
+    onSuccess: () => {
+      setCommentText("");
+      qc.invalidateQueries({ queryKey: ["comments", post.id] });
+      qc.invalidateQueries({ queryKey: ["posts", "home"] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Could not post comment"),
+  });
+
+  const captionShort = (post.caption || "").split("\n")[0];
+  const captionIsLong = (post.caption || "").length > 80 || (post.caption || "").includes("\n");
+
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 backdrop-blur-sm" onClick={onClose}>
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/80 backdrop-blur-sm" onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
         onContextMenu={(e) => e.preventDefault()}
-        className="relative max-h-[92vh] w-full max-w-[480px] overflow-y-auto rounded-t-3xl bg-popover pb-8 shadow-glow"
+        className="relative h-[100dvh] w-full max-w-[480px] overflow-y-auto bg-background pb-24"
       >
-        <button
-          onClick={onClose}
-          aria-label="Close"
-          className="absolute right-3 top-3 z-30 grid h-9 w-9 place-items-center rounded-full bg-black/50 text-white backdrop-blur-md"
-        >
-          <X className="h-4 w-4" />
-        </button>
-
-        <div className="relative aspect-[3/4] w-full overflow-hidden rounded-t-3xl bg-black">
-          {isMotion && trailer ? (
-            <video
-              ref={videoRef}
-              src={trailer}
-              poster={post.cover_url}
-              muted
-              loop
-              playsInline
-              controls
-              preload="metadata"
-              disablePictureInPicture
-              disableRemotePlayback
-              controlsList="nodownload noplaybackrate noremoteplayback"
-              className="h-full w-full object-cover"
-              onLoadedMetadata={(e) => { e.currentTarget.play().catch(() => {}); }}
-              onCanPlay={(e) => { e.currentTarget.play().catch(() => {}); }}
-              onContextMenu={(e) => e.preventDefault()}
-            />
-          ) : (
-            <img
-              src={post.cover_url}
-              alt={post.title}
-              draggable={false}
-              className="h-full w-full object-cover"
-              onContextMenu={(e) => e.preventDefault()}
-            />
-          )}
-
-
-          {/* Subscribe lives bottom-right on detail for videos */}
-          {isVideo && (
-            <button
-              onClick={() => requireAuth(() => subMut.mutate())}
-              className={`absolute bottom-3 right-3 z-20 flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-semibold shadow-card ${
-                subscribed ? "bg-white/20 text-white backdrop-blur-md" : "bg-primary text-primary-foreground"
-              }`}
-            >
-              <UserPlus className="h-3.5 w-3.5" />
-              {subscribed ? "Subscribed" : "Subscribe"}
-            </button>
-          )}
+        {/* Back button — top left, ABOVE the media per sketch */}
+        <div className="sticky top-0 z-40 flex items-center justify-between bg-background/85 px-3 py-2.5 backdrop-blur-xl">
+          <button
+            onClick={onClose}
+            aria-label="Back to feed"
+            className="grid h-10 w-10 place-items-center rounded-full bg-surface-elevated shadow-card"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
         </div>
 
-        <div className="space-y-3 p-5">
-          <div className="flex items-center gap-3">
-            {post.creator.avatar_url && (
-              <img src={post.creator.avatar_url} alt="" className="h-10 w-10 rounded-full object-cover ring-1 ring-border" />
+        {/* MEDIA */}
+        <div className="relative mx-3 overflow-hidden rounded-2xl bg-black">
+          <div className="relative aspect-[4/5] w-full">
+            {isMotion && trailer ? (
+              <video
+                ref={videoRef}
+                src={trailer}
+                poster={post.cover_url}
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="metadata"
+                disablePictureInPicture
+                disableRemotePlayback
+                controlsList="nodownload noplaybackrate noremoteplayback"
+                className="h-full w-full object-cover"
+                onContextMenu={(e) => e.preventDefault()}
+              />
+            ) : hasSlides ? (
+              <>
+                <div
+                  className="flex h-full w-full transition-transform duration-300"
+                  style={{ transform: `translateX(-${slideIdx * 100}%)` }}
+                  onTouchStart={(e) => ((e.currentTarget as any)._x = e.touches[0].clientX)}
+                  onTouchEnd={(e) => {
+                    const start = (e.currentTarget as any)._x ?? 0;
+                    const dx = e.changedTouches[0].clientX - start;
+                    if (dx < -30 && slideIdx < slides.length - 1) setSlideIdx((i) => i + 1);
+                    else if (dx > 30 && slideIdx > 0) setSlideIdx((i) => i - 1);
+                  }}
+                >
+                  {slides.map((src, i) => (
+                    <img key={i} src={src} alt={`${post.title} ${i + 1}`} draggable={false}
+                      className="h-full w-full shrink-0 object-cover" />
+                  ))}
+                </div>
+                <div className="pointer-events-none absolute left-0 right-0 top-2 flex items-center justify-center gap-1">
+                  {slides.map((_, i) => (
+                    <span key={i}
+                      className={`h-1.5 rounded-full transition-all ${i === slideIdx ? "w-5 bg-white" : "w-1.5 bg-white/55"}`} />
+                  ))}
+                </div>
+              </>
+            ) : (
+              <img src={post.cover_url} alt={post.title} draggable={false} className="h-full w-full object-cover" />
             )}
+
+            {/* Mute toggle for reel/video */}
+            {isMotion && (
+              <button
+                onClick={() => setMuted((m) => !m)}
+                aria-label={muted ? "Unmute" : "Mute"}
+                className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-black/55 text-white backdrop-blur-md"
+              >
+                {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Action row: like/comment/share bottom-left, save bottom-right */}
+        <div className="mt-3 flex items-center justify-between px-4">
+          <div className="flex items-center gap-1">
             <button
-              type="button"
-              onClick={() => { onClose(); navigate({ to: "/c/$handle", params: { handle: post.creator.handle } }); }}
-              className="min-w-0 flex-1 text-left"
+              onClick={() => requireAuth(() => likeMut.mutate())}
+              aria-label="Like"
+              className="flex items-center gap-1.5 rounded-full px-2.5 py-2 text-sm font-semibold"
             >
-              <p className="flex items-center gap-1 truncate text-sm font-semibold">
-                {post.creator.display_name}
-                {post.creator.verified && <BadgeCheck className="h-3.5 w-3.5 text-primary" />}
-              </p>
-              <p className="truncate text-xs text-muted-foreground">@{post.creator.handle}</p>
+              <Heart className={`h-6 w-6 ${liked ? "fill-primary text-primary" : ""}`} />
+              <span className="text-xs">{formatCount(post.likes + (liked ? 1 : 0))}</span>
             </button>
-            {isVideo && (
-              <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
-                <Eye className="h-3.5 w-3.5" /> {formatCount(post.views)}
-                {isMusic && <span className="text-[10px]">views</span>}
-              </span>
+            <button
+              onClick={() => requireAuth(() => setCommentsOpen(true))}
+              aria-label="Comments"
+              className="flex items-center gap-1.5 rounded-full px-2.5 py-2 text-sm font-semibold"
+            >
+              <MessageCircle className="h-6 w-6" />
+              <span className="text-xs">{formatCount(post.comments)}</span>
+            </button>
+            <button onClick={onShare} aria-label="Share" className="grid h-10 w-10 place-items-center rounded-full">
+              <Share2 className="h-6 w-6" />
+            </button>
+          </div>
+          <button
+            onClick={() => requireAuth(() => saveMut.mutate())}
+            aria-label={saved ? "Unsave" : "Save"}
+            className={`flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold shadow-card ${
+              saved ? "bg-surface-elevated text-foreground" : "bg-primary text-primary-foreground"
+            }`}
+          >
+            <Bookmark className={`h-4 w-4 ${saved ? "fill-current" : ""}`} />
+            {saved ? "Saved" : "Save"}
+          </button>
+        </div>
+
+        {/* Profile row */}
+        <div className="mt-4 flex items-center gap-3 px-4">
+          {post.creator.avatar_url ? (
+            <img src={post.creator.avatar_url} alt={`${post.creator.display_name} avatar`}
+              className="h-11 w-11 rounded-full object-cover ring-1 ring-border" />
+          ) : (
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-surface-elevated text-sm font-bold">
+              {post.creator.display_name.charAt(0)}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => { onClose(); navigate({ to: "/c/$handle", params: { handle: post.creator.handle } }); }}
+            className="min-w-0 flex-1 text-left"
+          >
+            <p className="flex items-center gap-1 truncate text-sm font-semibold">
+              {post.creator.display_name}
+              {post.creator.verified && <BadgeCheck className="h-3.5 w-3.5 text-primary" />}
+            </p>
+            <p className="truncate text-xs text-muted-foreground">@{post.creator.handle}</p>
+          </button>
+        </div>
+
+        {/* Title + one-line description w/ dropdown expand */}
+        <div className="mt-3 space-y-2 px-4">
+          <h2 className="font-display text-lg font-bold leading-tight">{post.title}</h2>
+          {post.caption && (
+            <div>
+              <div className="flex items-start gap-1">
+                <p className={`flex-1 whitespace-pre-wrap text-sm text-muted-foreground ${expandCaption ? "" : "line-clamp-1"}`}>
+                  {expandCaption ? post.caption : captionShort}
+                </p>
+                {captionIsLong && (
+                  <button
+                    onClick={() => setExpandCaption((v) => !v)}
+                    aria-label={expandCaption ? "Collapse description" : "Expand description"}
+                    className="shrink-0 grid h-6 w-6 place-items-center rounded-full bg-surface-elevated"
+                  >
+                    <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expandCaption ? "rotate-180" : ""}`} />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Follow / Visit profile */}
+          <div className="pt-1">
+            {following ? (
+              <button
+                onClick={() => { onClose(); navigate({ to: "/c/$handle", params: { handle: post.creator.handle } }); }}
+                className="w-full rounded-full bg-surface-elevated py-2.5 text-sm font-semibold"
+              >
+                Visit profile
+              </button>
+            ) : (
+              <button
+                onClick={() => requireAuth(() => followMut.mutate())}
+                className="w-full rounded-full bg-primary py-2.5 text-sm font-semibold text-primary-foreground"
+              >
+                Follow
+              </button>
             )}
           </div>
 
-          <h2 className="font-display text-lg font-bold leading-tight">{post.title}</h2>
-          {post.caption && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{post.caption}</p>}
+          {isVideo && (
+            <button
+              onClick={() => requireAuth(() => subMut.mutate())}
+              className="mt-1 w-full rounded-full border border-border bg-transparent py-2 text-xs font-semibold text-muted-foreground"
+            >
+              Subscribe for full video access
+            </button>
+          )}
 
           {post.collab_brand && (
             <span className="inline-flex rounded-full bg-[oklch(0.55_0.22_295)]/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[oklch(0.55_0.22_295)]">
               Collab · {post.collab_brand}
             </span>
           )}
-
-          <div className="flex items-center gap-2 pt-2">
-            <button
-              onClick={() => requireAuth(() => likeMut.mutate())}
-              className={`flex items-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-xs font-semibold ${liked ? "text-primary" : "text-foreground"}`}
-            >
-              <Heart className={`h-4 w-4 ${liked ? "fill-primary text-primary" : ""}`} />
-              {formatCount(post.likes + (liked ? 1 : 0))}
-            </button>
-            <button
-              onClick={() => requireAuth(() => toast("Comments coming soon"))}
-              className="flex items-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-xs font-semibold"
-            >
-              <MessageCircle className="h-4 w-4" />
-              {formatCount(post.comments)}
-            </button>
-            <button
-              onClick={onShare}
-              aria-label="Share"
-              className="ml-auto grid h-9 w-9 place-items-center rounded-full bg-surface-elevated"
-            >
-              <Share2 className="h-4 w-4" />
-            </button>
-          </div>
         </div>
+
+        {/* Explore more */}
+        <ExploreMore currentId={post.id} onOpenAnother={() => { /* card opens its own sheet */ }} />
+
+        {/* Comments drawer */}
+        {commentsOpen && (
+          <div className="fixed inset-0 z-[80] flex items-end bg-black/70" onClick={() => setCommentsOpen(false)}>
+            <div onClick={(e) => e.stopPropagation()} className="relative max-h-[75dvh] w-full max-w-[480px] overflow-y-auto rounded-t-3xl bg-popover p-4 pb-24 shadow-glow">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="font-display text-base font-bold">Comments</h3>
+                <button onClick={() => setCommentsOpen(false)} className="text-xs text-muted-foreground">Close</button>
+              </div>
+              {commentsQ.isLoading && <p className="py-6 text-center text-xs text-muted-foreground">Loading…</p>}
+              <ul className="space-y-3">
+                {(commentsQ.data ?? []).map((c) => (
+                  <li key={c.id} className="flex items-start gap-2">
+                    {c.user.avatar_url ? (
+                      <img src={c.user.avatar_url} alt="" className="h-8 w-8 rounded-full object-cover" />
+                    ) : (
+                      <span className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-xs font-bold">
+                        {c.user.display_name.charAt(0)}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold">{c.user.display_name} <span className="font-normal text-muted-foreground">@{c.user.handle}</span></p>
+                      <p className="whitespace-pre-wrap break-words text-sm">{c.body}</p>
+                    </div>
+                  </li>
+                ))}
+                {commentsQ.data?.length === 0 && (
+                  <li className="py-6 text-center text-xs text-muted-foreground">Be the first to comment.</li>
+                )}
+              </ul>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!user) { toast("Sign in to comment"); navigate({ to: "/auth" }); return; }
+                  if (!commentText.trim()) return;
+                  commentMut.mutate(commentText.trim());
+                }}
+                className="fixed inset-x-0 bottom-0 mx-auto max-w-[480px] border-t border-border bg-popover p-3"
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    maxLength={1000}
+                    placeholder="Add a comment…"
+                    className="flex-1 rounded-full bg-surface-elevated px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
+                  />
+                  <button
+                    type="submit"
+                    disabled={commentMut.isPending || !commentText.trim()}
+                    className="grid h-10 w-10 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ExploreMore({ currentId }: { currentId: string; onOpenAnother: () => void }) {
+  const { data } = useSuspenseQuery(exploreQuery);
+  const more = data.filter((p) => p.id !== currentId).slice(0, 8);
+  if (more.length === 0) return null;
+  return (
+    <div className="mt-6 px-4">
+      <h3 className="mb-3 font-display text-base font-bold">Explore more</h3>
+      <div className="grid grid-cols-2 gap-3">
+        {more.map((p) => <ContentCard key={p.id} post={p} />)}
       </div>
     </div>
   );
