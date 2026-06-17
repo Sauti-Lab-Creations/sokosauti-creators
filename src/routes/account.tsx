@@ -44,6 +44,7 @@ function AccountPage() {
   const qc = useQueryClient();
   const profileFn = useServerFn(myProfile);
   const postsFn = useServerFn(myPosts);
+  const engFn = useServerFn(myEngagement);
 
   const { data: prof, isLoading: pLoading } = useQuery({
     queryKey: ["my-profile", user?.id],
@@ -53,6 +54,11 @@ function AccountPage() {
   const { data: posts } = useQuery({
     queryKey: ["my-posts", user?.id],
     queryFn: () => postsFn(),
+    enabled: !!user,
+  });
+  const { data: eng } = useQuery({
+    queryKey: ["my-engagement", user?.id],
+    queryFn: () => engFn(),
     enabled: !!user,
   });
 
