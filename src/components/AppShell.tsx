@@ -3,6 +3,8 @@ import { Home, PlaySquare, Briefcase, User, Plus, X, Bell } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
+import { NotificationsSheet } from "./NotificationsSheet";
+import { useUnreadNotifications } from "@/hooks/use-notifications";
 
 const NAV = [
   { to: "/", label: "Home", icon: Home },
