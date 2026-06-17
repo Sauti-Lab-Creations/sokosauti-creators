@@ -25,7 +25,7 @@ export const updateProfile = createServerFn({ method: "POST" })
         .maybeSingle();
       if (clash) throw new Error("That username is taken");
     }
-    const { error } = await supabase.from("profiles").update(patch).eq("id", userId);
+    const { error } = await supabase.from("profiles").update(patch as any).eq("id", userId);
     if (error) throw error;
     return { ok: true };
   });
