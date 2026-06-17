@@ -1,59 +1,128 @@
-import { useState } from "react";
-import { X, Film, Video as VideoIcon, Image as ImageIcon, PenLine, Loader2, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  X, ArrowLeft, ChevronDown, ChevronRight, Loader2, Upload, Pencil,
+  Globe2, AlignLeft, MapPin, DollarSign, Image as ImageIcon, Plus,
+} from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
-import { createPost } from "@/lib/posts.functions";
+import { createPost, myProfile } from "@/lib/posts.functions";
 import { CATEGORIES, INDUSTRIES } from "@/lib/creator-data";
 import { shouldTranscode, transcodeToMp4 } from "@/lib/transcode-video";
 import { captureVideoPoster } from "@/lib/capture-video-poster";
 import { moderateText } from "@/lib/moderation";
 
-type PostType = "Photo" | "Video" | "Reel" | "Write";
+type PostType = "Video" | "Reel" | "Photo" | "Post";
+type Visibility = "Public" | "Subscribers" | "Private";
 
-const TYPE_OPTS: { v: PostType; label: string; icon: typeof Film; bg: string; accept: string }[] = [
-  { v: "Photo", label: "Photo", icon: ImageIcon, bg: "bg-primary", accept: "image/*" },
-  { v: "Reel", label: "Reel", icon: Film, bg: "bg-[oklch(0.65_0.22_15)]", accept: "video/*,.mov,.mkv,.avi,.3gp,.flv,.wmv,.ts,.mts,.m2ts,.hevc" },
-  { v: "Video", label: "Video", icon: VideoIcon, bg: "bg-[oklch(0.55_0.22_295)]", accept: "video/*,.mov,.mkv,.avi,.3gp,.flv,.wmv,.ts,.mts,.m2ts,.hevc" },
-  { v: "Write", label: "Write", icon: PenLine, bg: "bg-[oklch(0.82_0.17_95)]", accept: "image/*" },
+const TABS: { v: PostType; label: string }[] = [
+  { v: "Video", label: "Video" },
+  { v: "Reel", label: "Reel" },
+  { v: "Photo", label: "Photo" },
+  { v: "Post", label: "Post" },
 ];
+
+const ACCEPT: Record<PostType, string> = {
+  Video: "video/*,.mov,.mkv,.avi,.3gp,.flv,.wmv,.ts,.mts,.m2ts,.hevc",
+  Reel: "video/*,.mov,.mkv,.avi,.3gp,.flv,.wmv,.ts,.mts,.m2ts,.hevc",
+  Photo: "image/*",
+  Post: "image/*",
+};
+
+type Picked = {
+  file: File;
+  url: string;
+  kind: "video" | "image";
+  duration?: number;
+};
 
 export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [type, setType] = useState<PostType | null>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [extraPhotos, setExtraPhotos] = useState<File[]>([]);
-  const [coverFile, setCoverFile] = useState<File | null>(null);
-  const [title, setTitle] = useState("");
+
+  const [step, setStep] = useState<"pick" | "details">("pick");
+  const [type, setType] = useState<PostType>("Video");
+  const [picked, setPicked] = useState<Picked[]>([]);
   const [caption, setCaption] = useState("");
-  const [category, setCategory] = useState<string>("Fashion");
-  const [industry, setIndustry] = useState<string>("Fashion");
-  const [isHd, setIsHd] = useState<boolean>(false);
-  const [collab, setCollab] = useState("");
+  const [visibility, setVisibility] = useState<Visibility>("Public");
+  const [category, setCategory] = useState("Fashion");
+  const [industry, setIndustry] = useState("Fashion");
+  const [location, setLocation] = useState("");
+  const [paidBrand, setPaidBrand] = useState("");
+  const [isHd, setIsHd] = useState(false);
+  const [showDesc, setShowDesc] = useState(false);
+  const [showPaid, setShowPaid] = useState(false);
   const [transcodePct, setTranscodePct] = useState<number | null>(null);
 
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const createFn = useServerFn(createPost);
+  const profileFn = useServerFn(myProfile);
+  const profileQ = useQuery({
+    queryKey: ["my-profile-mini"],
+    queryFn: () => profileFn(),
+    enabled: !!user && open,
+  });
 
-  const reset = () => { setType(null); setFile(null); setExtraPhotos([]); setCoverFile(null); setTitle(""); setCaption(""); setCollab(""); setIsHd(false); setTranscodePct(null); };
+  const reset = () => {
+    picked.forEach((p) => URL.revokeObjectURL(p.url));
+    setStep("pick"); setType("Video"); setPicked([]);
+    setCaption(""); setVisibility("Public"); setLocation(""); setPaidBrand("");
+    setIsHd(false); setShowDesc(false); setShowPaid(false); setTranscodePct(null);
+  };
   const close = () => { reset(); onClose(); };
+
+  useEffect(() => () => picked.forEach((p) => URL.revokeObjectURL(p.url)), [picked]);
+
+  const openPicker = () => inputRef.current?.click();
+
+  const onFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const arr = Array.from(files);
+    const allowMulti = type === "Photo" || type === "Post";
+    const list = allowMulti ? arr.slice(0, 10) : arr.slice(0, 1);
+    const next: Picked[] = await Promise.all(list.map(async (f) => {
+      const url = URL.createObjectURL(f);
+      const kind: "video" | "image" = f.type.startsWith("video") ? "video" : "image";
+      let duration: number | undefined;
+      if (kind === "video") {
+        try {
+          duration = await new Promise<number>((res, rej) => {
+            const v = document.createElement("video");
+            v.preload = "metadata";
+            v.onloadedmetadata = () => res(v.duration);
+            v.onerror = () => rej(new Error("metadata"));
+            v.src = url;
+          });
+        } catch { /* noop */ }
+      }
+      return { file: f, url, kind, duration };
+    }));
+    setPicked(next);
+    setStep("details");
+  };
+
+  const removePicked = (idx: number) => {
+    setPicked((cur) => {
+      const copy = [...cur];
+      const [r] = copy.splice(idx, 1);
+      if (r) URL.revokeObjectURL(r.url);
+      return copy;
+    });
+  };
 
   const mut = useMutation({
     mutationFn: async () => {
-      if (!type || !title) throw new Error("Title required");
       if (!user) throw new Error("Sign in required");
-      const mod = moderateText(title, caption, collab);
+      const requiresMedia = type !== "Post";
+      if (requiresMedia && picked.length === 0) throw new Error("Pick a file");
+      if (!caption.trim() && type === "Post" && picked.length === 0) throw new Error("Write something");
+      const title = caption.trim().split("\n")[0]?.slice(0, 140) || (type + " by you");
+      const mod = moderateText(title, caption, paidBrand, category, industry, location);
       if (!mod.ok) throw new Error(mod.reason);
-      const isMedia = type === "Photo" || type === "Reel" || type === "Video";
-      if (isMedia && !file) throw new Error("Pick a file");
-
-      let media_url: string | null = null;
-      let cover_url = "";
-      let slides: string[] = [];
 
       const uploadOne = async (f: File, kind: "cover" | "media" | "slide") => {
         const ext = f.name.split(".").pop() ?? "bin";
@@ -63,42 +132,40 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
         return path;
       };
 
-      if (isMedia) {
-        let mediaFile = file!;
-        if ((type === "Reel" || type === "Video") && mediaFile.size > 2 * 1024 * 1024 * 1024) {
-          throw new Error("Video must be under 2 GB");
-        }
-        if ((type === "Reel" || type === "Video") && shouldTranscode(mediaFile)) {
-          setTranscodePct(0);
-          try {
-            mediaFile = await transcodeToMp4(mediaFile, (p) => setTranscodePct(Math.round(p * 100)));
-          } catch (err) {
-            console.error("Transcode failed, uploading original:", err);
-            toast.message("Couldn't optimize video — uploading the original.");
-          } finally {
-            setTranscodePct(null);
+      const dbType: "Photo" | "Video" | "Reel" | "Write" =
+        type === "Post" ? (picked.length ? "Photo" : "Write") :
+        type === "Photo" ? "Photo" : type === "Reel" ? "Reel" : "Video";
+
+      let cover_url = ""; let media_url: string | null = null; let slides: string[] = [];
+
+      if (picked.length > 0) {
+        if (dbType === "Reel" || dbType === "Video") {
+          let mediaFile = picked[0].file;
+          if (mediaFile.size > 2 * 1024 * 1024 * 1024) throw new Error("Video must be under 2 GB");
+          if (shouldTranscode(mediaFile)) {
+            setTranscodePct(0);
+            try { mediaFile = await transcodeToMp4(mediaFile, (p) => setTranscodePct(Math.round(p * 100))); }
+            catch { toast.message("Couldn't optimize — uploading original."); }
+            finally { setTranscodePct(null); }
           }
-        }
-        const mediaUrl = await uploadOne(mediaFile, "media");
-        if (type === "Reel" || type === "Video") {
-          let poster: File | null = coverFile;
-          if (!poster) {
-            try { poster = await captureVideoPoster(mediaFile); } catch { poster = null; }
-          }
-          cover_url = poster ? await uploadOne(poster, "cover") : mediaUrl;
-          media_url = mediaUrl;
+          const mediaPath = await uploadOne(mediaFile, "media");
+          let poster: File | null = null;
+          try { poster = await captureVideoPoster(mediaFile); } catch { /* noop */ }
+          cover_url = poster ? await uploadOne(poster, "cover") : mediaPath;
+          media_url = mediaPath;
         } else {
-          cover_url = mediaUrl;
-          if (type === "Photo" && extraPhotos.length > 0) {
-            const extraPaths = await Promise.all(extraPhotos.slice(0, 9).map((f) => uploadOne(f, "slide")));
-            slides = [mediaUrl, ...extraPaths];
-          }
+          const paths = await Promise.all(picked.map((p, i) => uploadOne(p.file, i === 0 ? "cover" : "slide")));
+          cover_url = paths[0];
+          if (paths.length > 1) slides = paths;
         }
+      } else {
+        // Text-only Post → use a tiny svg placeholder? require client-side fallback.
+        throw new Error("Add an image to share your post");
       }
 
       await createFn({
         data: {
-          type,
+          type: dbType,
           title,
           caption,
           category,
@@ -108,180 +175,353 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
           media_url,
           trailer_url: media_url,
           slides,
-          collab_brand: collab || null,
+          collab_brand: paidBrand || null,
         },
       });
     },
     onSuccess: () => {
-      toast.success("Posted!");
+      toast.success("Published");
       qc.invalidateQueries({ queryKey: ["posts"] });
       close();
     },
-    onError: (e: any) => toast.error(e?.message ?? "Failed to post"),
+    onError: (e: any) => toast.error(e?.message ?? "Failed to publish"),
   });
 
   if (!open) return null;
 
   if (!user) {
     return (
-      <Sheet onClose={onClose} title="Sign in to post">
-        <p className="text-sm text-muted-foreground">Create a creator account to upload photos, reels, videos and written work.</p>
-        <button
-          onClick={() => { onClose(); navigate({ to: "/auth" }); }}
-          className="mt-4 w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground"
-        >
-          Sign in / Sign up
-        </button>
-      </Sheet>
-    );
-  }
-
-  if (!type) {
-    return (
-      <Sheet onClose={close} title="Create">
-        <div className="grid grid-cols-2 gap-3 pt-2">
-          {TYPE_OPTS.map((t) => (
-            <button key={t.v} onClick={() => setType(t.v)} className="flex flex-col items-center gap-2 rounded-2xl bg-surface-elevated p-5">
-              <span className={`grid h-14 w-14 place-items-center rounded-2xl ${t.bg} text-white shadow-card`}>
-                <t.icon className="h-7 w-7" />
-              </span>
-              <span className="font-semibold">{t.label}</span>
-            </button>
-          ))}
+      <Shell onClose={close}>
+        <Header title="Create" onClose={close} />
+        <div className="px-5 pb-8 pt-2">
+          <p className="text-sm text-muted-foreground">Create a creator account to upload videos, reels, photos and posts.</p>
+          <button
+            onClick={() => { onClose(); navigate({ to: "/auth" }); }}
+            className="mt-4 w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground"
+          >
+            Sign in / Sign up
+          </button>
         </div>
-      </Sheet>
+      </Shell>
     );
   }
 
-  const cur = TYPE_OPTS.find((t) => t.v === type)!;
-  const acceptMedia = cur.accept;
+  // ---------------- STEP 1: PICK ----------------
+  if (step === "pick") {
+    const isMedia = type !== "Post";
+    return (
+      <Shell onClose={close}>
+        <input
+          ref={inputRef}
+          type="file"
+          accept={ACCEPT[type]}
+          multiple={type === "Photo" || type === "Post"}
+          hidden
+          onChange={(e) => onFiles(e.target.files)}
+        />
+        <div className="flex items-center justify-between px-4 pt-4">
+          <button onClick={close} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full bg-surface-elevated">
+            <X className="h-4 w-4" />
+          </button>
+          <div className="flex items-center gap-1.5 text-sm font-semibold">
+            <span>{type === "Post" ? "Posts" : type === "Photo" ? "Photos" : type === "Reel" ? "Reels" : "Videos"}</span>
+            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          </div>
+          <span className="h-9 w-9" />
+        </div>
+
+        <div className="flex-1 overflow-hidden px-1 pt-4">
+          <button
+            onClick={openPicker}
+            className="grid h-full min-h-[55vh] w-full place-items-center rounded-2xl border border-dashed border-border bg-surface-elevated text-center"
+          >
+            <div className="flex flex-col items-center gap-3 px-6">
+              <span className="grid h-16 w-16 place-items-center rounded-2xl bg-primary/15 text-primary">
+                {isMedia ? <ImageIcon className="h-8 w-8" /> : <AlignLeft className="h-8 w-8" />}
+              </span>
+              <span className="font-display text-lg font-bold">
+                Allow SokoSauti to access your gallery
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {type === "Video" && "Pick a video from your device to upload."}
+                {type === "Reel" && "Pick a short vertical video for your reel."}
+                {type === "Photo" && "Pick up to 10 photos for a slide post."}
+                {type === "Post" && "Pick a photo to start a caption contest."}
+              </span>
+              <span className="mt-2 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground">
+                <Plus className="h-4 w-4" /> Open gallery
+              </span>
+            </div>
+          </button>
+        </div>
+
+        <div className="px-4 pb-6 pt-4">
+          <div className="mx-auto flex w-full max-w-sm items-center justify-between rounded-full bg-surface-elevated p-1">
+            {TABS.map((t) => (
+              <button
+                key={t.v}
+                onClick={() => setType(t.v)}
+                className={`flex-1 rounded-full px-3 py-2 text-xs font-semibold transition ${
+                  type === t.v ? "bg-primary text-primary-foreground shadow" : "text-muted-foreground"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Shell>
+    );
+  }
+
+  // ---------------- STEP 2: DETAILS ----------------
+  const first = picked[0];
+  const isVideo = first?.kind === "video";
+  const isPostText = type === "Post";
+  const profile: any = profileQ.data?.profile;
+  const handle = profile?.handle ?? user.email?.split("@")[0] ?? "you";
+  const displayName = profile?.display_name ?? handle;
+  const avatar = profile?.avatar_url ?? null;
 
   return (
-    <Sheet onClose={close} title={`New ${cur.label}`}>
-      <div className="space-y-3">
-        {(type === "Photo" || type === "Reel" || type === "Video" || type === "Write") && (
-          <FilePick
-            label={type === "Write" ? "Cover image" : `Upload ${type.toLowerCase()}`}
-            accept={acceptMedia}
-            file={file}
-            onChange={setFile}
-          />
+    <Shell onClose={close}>
+      <div className="flex items-center justify-between px-4 pt-4">
+        <button onClick={() => setStep("pick")} aria-label="Back" className="grid h-9 w-9 place-items-center rounded-full bg-surface-elevated">
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+        <h2 className="font-display text-base font-bold">
+          {isPostText ? "Create post" : "Add details"}
+        </h2>
+        <button
+          disabled={mut.isPending}
+          onClick={() => mut.mutate()}
+          className="rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          {mut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : (isPostText ? "Post" : "Publish")}
+        </button>
+      </div>
+
+      <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-6 pt-4">
+        {/* Media preview row */}
+        {first && (
+          <div className={isPostText ? "" : "flex gap-3"}>
+            <div className="relative shrink-0">
+              {isVideo ? (
+                <div className="relative h-28 w-20 overflow-hidden rounded-xl bg-black">
+                  <video src={first.url} className="h-full w-full object-cover" muted playsInline />
+                  {first.duration ? (
+                    <span className="absolute bottom-1 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      {fmtDur(first.duration)}
+                    </span>
+                  ) : null}
+                  <span className="absolute left-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-black/60">
+                    <Pencil className="h-3 w-3 text-white" />
+                  </span>
+                </div>
+              ) : (
+                <div className="relative h-28 w-28 overflow-hidden rounded-xl bg-black">
+                  <img src={first.url} alt="" className="h-full w-full object-cover" />
+                </div>
+              )}
+            </div>
+            {!isPostText && (
+              <div className="min-w-0 flex-1">
+                <textarea
+                  value={caption}
+                  onChange={(e) => setCaption(e.target.value)}
+                  rows={4}
+                  maxLength={2000}
+                  placeholder={isVideo ? "Caption your video…" : "Caption your photo…"}
+                  className="h-28 w-full resize-none rounded-xl bg-surface-elevated px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+            )}
+          </div>
         )}
-        {(type === "Reel" || type === "Video") && (
-          <FilePick label="Cover image (optional)" accept="image/*" file={coverFile} onChange={setCoverFile} />
+
+        {/* Post text-mode caption */}
+        {isPostText && (
+          <>
+            <textarea
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              rows={4}
+              maxLength={2000}
+              placeholder="Share an image to start a caption contest"
+              className="min-h-28 w-full resize-none rounded-xl bg-surface-elevated px-3 py-3 text-sm outline-none focus:ring-2 focus:ring-primary"
+            />
+            {picked.length > 1 && (
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {picked.map((p, i) => (
+                  <div key={i} className="relative h-20 w-20 shrink-0 overflow-hidden rounded-lg">
+                    <img src={p.url} alt="" className="h-full w-full object-cover" />
+                    <button
+                      onClick={() => removePicked(i)}
+                      className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-black/70 text-white"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
         )}
-        {type === "Photo" && (
-          <Field label={`Add more photos (optional, up to 9)`}>
-            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-border bg-surface-elevated px-3 py-3 text-sm">
-              <span className="truncate text-muted-foreground">
-                {extraPhotos.length ? `${extraPhotos.length} extra selected` : "Tap to add slides…"}
-              </span>
-              <Upload className="h-4 w-4 text-primary" />
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(e) => setExtraPhotos(Array.from(e.target.files ?? []).slice(0, 9))}
-              />
+
+        {/* Profile row */}
+        <div className="flex items-center gap-3 border-t border-border pt-4">
+          {avatar ? (
+            <img src={avatar} alt="" className="h-10 w-10 rounded-full object-cover" />
+          ) : (
+            <div className="grid h-10 w-10 place-items-center rounded-full bg-primary/20 text-sm font-bold text-primary">
+              {displayName.slice(0, 1).toUpperCase()}
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-semibold">{displayName}</div>
+            <div className="truncate text-xs text-muted-foreground">@{handle}</div>
+          </div>
+        </div>
+
+        {/* Visibility */}
+        <Row icon={<Globe2 className="h-5 w-5" />} label="Visibility" value={visibility}>
+          <select
+            value={visibility}
+            onChange={(e) => setVisibility(e.target.value as Visibility)}
+            className="absolute inset-0 cursor-pointer opacity-0"
+            aria-label="Visibility"
+          >
+            <option value="Public">Public</option>
+            <option value="Subscribers">Subscribers only</option>
+            <option value="Private">Private</option>
+          </select>
+        </Row>
+
+        {/* Description toggle */}
+        <button
+          onClick={() => setShowDesc((s) => !s)}
+          className="flex w-full items-center gap-3 py-2 text-left"
+        >
+          <span className="grid h-9 w-9 place-items-center rounded-full bg-surface-elevated text-foreground"><AlignLeft className="h-5 w-5" /></span>
+          <span className="flex-1 text-sm font-medium">Add description</span>
+          <ChevronRight className={`h-4 w-4 text-muted-foreground transition ${showDesc ? "rotate-90" : ""}`} />
+        </button>
+        {showDesc && (
+          <div className="space-y-2 pl-12">
+            <select
+              value={industry}
+              onChange={(e) => setIndustry(e.target.value)}
+              className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
+            >
+              {INDUSTRIES.map((c) => <option key={c} value={c}>Industry · {c}</option>)}
+            </select>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
+            >
+              {CATEGORIES.filter((c) => c !== "All").map((c) => <option key={c} value={c}>Category · {c}</option>)}
+            </select>
+            <label className="flex items-center justify-between gap-3 rounded-xl bg-surface-elevated px-3 py-3">
+              <span className="text-sm">4K / HD quality boost</span>
+              <input type="checkbox" checked={isHd} onChange={(e) => setIsHd(e.target.checked)} className="h-5 w-5 accent-primary" />
             </label>
-            <span className="mt-1 block text-[10px] text-muted-foreground">First photo above is slide 1. These appear as additional swipeable slides.</span>
-          </Field>
+          </div>
         )}
 
+        {/* Location */}
+        <Row icon={<MapPin className="h-5 w-5" />} label="Location" value={location || "Add"}>
+          <input
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+            maxLength={80}
+            placeholder="Nairobi, Kenya"
+            className="absolute inset-0 bg-transparent px-12 text-right text-xs outline-none"
+            aria-label="Location"
+          />
+        </Row>
 
-        <Field label="Title">
-          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={140}
-            className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
-            placeholder="Give it a catchy title" />
-        </Field>
-        <Field label="Caption">
-          <textarea value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={2000} rows={3}
-            className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
-            placeholder="Tell the story…" />
-        </Field>
-        <Field label="Category">
-          <select value={category} onChange={(e) => setCategory(e.target.value)}
-            className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary">
-            {CATEGORIES.filter((c) => c !== "All").map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </Field>
-        <Field label="Industry">
-          <select value={industry} onChange={(e) => setIndustry(e.target.value)}
-            className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary">
-            {INDUSTRIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <span className="mt-1 block text-[10px] text-muted-foreground">Helps the algorithm surface your work to the right audience.</span>
-        </Field>
-        <label className="flex items-center justify-between gap-3 rounded-xl bg-surface-elevated px-3 py-3">
-          <span>
-            <span className="block text-sm font-semibold">4K / HD quality</span>
-            <span className="block text-[10px] text-muted-foreground">Crisp, cinematic visuals get boosted to the top of the feed.</span>
-          </span>
-          <input type="checkbox" checked={isHd} onChange={(e) => setIsHd(e.target.checked)} className="h-5 w-5 accent-[oklch(0.72_0.18_55)]" />
-        </label>
-        <Field label="Brand collab (optional)">
-          <input value={collab} onChange={(e) => setCollab(e.target.value)} maxLength={80}
-            className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
-            placeholder="Brand name if this is sponsored" />
-        </Field>
+        {/* Paid promotion */}
+        <button
+          onClick={() => setShowPaid((s) => !s)}
+          className="flex w-full items-center gap-3 py-2 text-left"
+        >
+          <span className="grid h-9 w-9 place-items-center rounded-full bg-surface-elevated"><DollarSign className="h-5 w-5" /></span>
+          <span className="flex-1 text-sm font-medium">Paid promotion and brand</span>
+          <ChevronRight className={`h-4 w-4 text-muted-foreground transition ${showPaid ? "rotate-90" : ""}`} />
+        </button>
+        {showPaid && (
+          <div className="pl-12">
+            <input
+              value={paidBrand}
+              onChange={(e) => setPaidBrand(e.target.value)}
+              maxLength={80}
+              placeholder="Brand name (if sponsored)"
+              className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
+            />
+          </div>
+        )}
 
         <button
           disabled={mut.isPending}
           onClick={() => mut.mutate()}
-          className="mt-2 flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-foreground py-3.5 text-sm font-semibold text-background disabled:opacity-50"
         >
           {mut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
           {transcodePct !== null
-            ? `Optimizing video… ${transcodePct}%`
-            : mut.isPending ? "Publishing…" : "Publish"}
+            ? `Optimizing… ${transcodePct}%`
+            : mut.isPending ? "Publishing…" : isPostText ? "Publish post" : isVideo ? "Publish video" : "Publish photo"}
         </button>
-        {transcodePct !== null && (
-          <p className="mt-1 text-center text-[10px] text-muted-foreground">
-            Converting to MP4 for instant playback — stays on your device.
-          </p>
-        )}
-        <p className="mt-2 text-center text-[10px] text-muted-foreground">
-          No sexual, nude or adult content. Posts that break our community guidelines are removed.
+        <p className="pb-2 text-center text-[10px] text-muted-foreground">
+          No sexual, nude or adult content. Posts that break our guidelines are removed.
         </p>
       </div>
-    </Sheet>
+    </Shell>
   );
 }
 
-function Sheet({ children, onClose, title }: { children: React.ReactNode; onClose: () => void; title: string }) {
+function fmtDur(s: number) {
+  if (!isFinite(s) || s <= 0) return "0:00";
+  const m = Math.floor(s / 60);
+  const r = Math.floor(s % 60);
+  return `${m}:${r.toString().padStart(2, "0")}`;
+}
+
+function Shell({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="max-h-[88vh] w-full max-w-[480px] overflow-y-auto rounded-t-3xl bg-popover p-5 pb-10 shadow-glow">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-display text-lg font-bold">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full bg-surface-elevated">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 backdrop-blur-sm" onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex h-[94vh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-3xl bg-background shadow-glow sm:h-[88vh] sm:rounded-3xl"
+      >
         {children}
       </div>
     </div>
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Header({ title, onClose }: { title: string; onClose: () => void }) {
   return (
-    <label className="block">
-      <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
-      {children}
-    </label>
+    <div className="flex items-center justify-between px-4 pt-4">
+      <button onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full bg-surface-elevated">
+        <X className="h-4 w-4" />
+      </button>
+      <h2 className="font-display text-base font-bold">{title}</h2>
+      <span className="h-9 w-9" />
+    </div>
   );
 }
 
-function FilePick({ label, accept, file, onChange }: { label: string; accept: string; file: File | null; onChange: (f: File | null) => void }) {
+function Row({
+  icon, label, value, children,
+}: { icon: React.ReactNode; label: string; value: string; children?: React.ReactNode }) {
   return (
-    <Field label={label}>
-      <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-border bg-surface-elevated px-3 py-3 text-sm">
-        <span className="truncate text-muted-foreground">{file ? file.name : "Tap to choose…"}</span>
-        <Upload className="h-4 w-4 text-primary" />
-        <input type="file" accept={accept} hidden onChange={(e) => onChange(e.target.files?.[0] ?? null)} />
-      </label>
-    </Field>
+    <div className="relative flex items-center gap-3 rounded-xl px-1 py-2">
+      <span className="grid h-9 w-9 place-items-center rounded-full bg-surface-elevated">{icon}</span>
+      <span className="flex-1 text-sm font-medium">{label}</span>
+      <span className="truncate pr-5 text-right text-xs text-muted-foreground">{value}</span>
+      <ChevronRight className="absolute right-1 h-4 w-4 text-muted-foreground" />
+      {children}
+    </div>
   );
 }
