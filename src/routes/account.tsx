@@ -1,12 +1,13 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BadgeCheck, TrendingUp, Users, Heart, Eye, LogOut, Loader2, Sparkles } from "lucide-react";
+import { BadgeCheck, TrendingUp, Users, Heart, Eye, LogOut, Loader2, Sparkles, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 import { supabase } from "@/integrations/supabase/client";
 import { myProfile, myPosts } from "@/lib/posts.functions";
+import { myEngagement } from "@/lib/account.functions";
 import { formatCount } from "@/lib/creator-data";
 import { requestVerification, foundingVerifiedCount } from "@/lib/creator-profile.functions";
 
@@ -43,6 +44,7 @@ function AccountPage() {
   const qc = useQueryClient();
   const profileFn = useServerFn(myProfile);
   const postsFn = useServerFn(myPosts);
+  const engFn = useServerFn(myEngagement);
 
   const { data: prof, isLoading: pLoading } = useQuery({
     queryKey: ["my-profile", user?.id],
@@ -52,6 +54,11 @@ function AccountPage() {
   const { data: posts } = useQuery({
     queryKey: ["my-posts", user?.id],
     queryFn: () => postsFn(),
+    enabled: !!user,
+  });
+  const { data: eng } = useQuery({
+    queryKey: ["my-engagement", user?.id],
+    queryFn: () => engFn(),
     enabled: !!user,
   });
 
@@ -105,9 +112,14 @@ function AccountPage() {
                   <h1 className="font-display text-xl font-bold leading-tight">{profile?.display_name ?? "Creator"}</h1>
                   <p className="text-sm text-muted-foreground">@{profile?.handle ?? "—"}</p>
                 </div>
-                <button onClick={signOut} className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground" aria-label="Sign out">
-                  <LogOut className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <Link to="/settings" aria-label="Settings" className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground">
+                    <Settings className="h-4 w-4" />
+                  </Link>
+                  <button onClick={signOut} className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground" aria-label="Sign out">
+                    <LogOut className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -119,9 +131,9 @@ function AccountPage() {
         <section>
           <div className="grid grid-cols-4 gap-2.5">
             <Stat icon={Users} label="Followers" value={formatCount((prof as any)?.followerCount ?? prof?.subscriberCount ?? 0)} />
-            <Stat icon={Heart} label="Likes" value="—" />
+            <Stat icon={Heart} label="Likes" value={formatCount(eng?.likes ?? 0)} />
             <Stat icon={TrendingUp} label="Posts" value={String(prof?.postCount ?? 0)} />
-            <Stat icon={Eye} label="Views" value="—" />
+            <Stat icon={Eye} label="Views" value={formatCount(eng?.views ?? 0)} />
           </div>
         </section>
 

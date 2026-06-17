@@ -90,6 +90,47 @@ export type Database = {
           },
         ]
       }
+      notifications: {
+        Row: {
+          actor_id: string | null
+          body: string | null
+          created_at: string
+          id: string
+          post_id: string | null
+          read: boolean
+          type: string
+          user_id: string
+        }
+        Insert: {
+          actor_id?: string | null
+          body?: string | null
+          created_at?: string
+          id?: string
+          post_id?: string | null
+          read?: boolean
+          type: string
+          user_id: string
+        }
+        Update: {
+          actor_id?: string | null
+          body?: string | null
+          created_at?: string
+          id?: string
+          post_id?: string | null
+          read?: boolean
+          type?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notifications_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       posts: {
         Row: {
           caption: string | null
@@ -160,10 +201,14 @@ export type Database = {
           bio: string | null
           categories: string[] | null
           created_at: string
+          disabled: boolean
           display_name: string
           handle: string
           id: string
           is_premium: boolean
+          notif_comments: boolean
+          notif_follows: boolean
+          notif_likes: boolean
           rate_photo: number | null
           rate_reel: number | null
           rate_video: number | null
@@ -181,10 +226,14 @@ export type Database = {
           bio?: string | null
           categories?: string[] | null
           created_at?: string
+          disabled?: boolean
           display_name: string
           handle: string
           id: string
           is_premium?: boolean
+          notif_comments?: boolean
+          notif_follows?: boolean
+          notif_likes?: boolean
           rate_photo?: number | null
           rate_reel?: number | null
           rate_video?: number | null
@@ -202,10 +251,14 @@ export type Database = {
           bio?: string | null
           categories?: string[] | null
           created_at?: string
+          disabled?: boolean
           display_name?: string
           handle?: string
           id?: string
           is_premium?: boolean
+          notif_comments?: boolean
+          notif_follows?: boolean
+          notif_likes?: boolean
           rate_photo?: number | null
           rate_reel?: number | null
           rate_video?: number | null

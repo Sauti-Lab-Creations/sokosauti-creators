@@ -3,6 +3,8 @@ import { Home, PlaySquare, Briefcase, User, Plus, X, Bell } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
+import { NotificationsSheet } from "./NotificationsSheet";
+import { useUnreadNotifications } from "@/hooks/use-notifications";
 
 const NAV = [
   { to: "/", label: "Home", icon: Home },
@@ -13,7 +15,9 @@ const NAV = [
 
 export function AppShell({ children, title, showHeader = true }: { children: ReactNode; title?: string; showHeader?: boolean }) {
   const [createOpen, setCreateOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const { pathname } = useLocation();
+  const unread = useUnreadNotifications();
 
   return (
     <div className="relative mx-auto min-h-screen w-full max-w-[480px] bg-background pb-32">
@@ -27,13 +31,16 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
           </Link>
           <button
             type="button"
+            onClick={() => setNotifOpen(true)}
             className="relative grid h-10 w-10 place-items-center rounded-full bg-surface text-foreground"
             aria-label="Notifications"
           >
             <Bell className="h-5 w-5" />
-            <span className="absolute -right-0.5 -top-0.5 grid h-5 w-5 place-items-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-              3
-            </span>
+            {unread > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                {unread > 99 ? "99+" : unread}
+              </span>
+            )}
           </button>
         </header>
       )}
@@ -41,6 +48,8 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
       <main className="px-5">{children}</main>
 
       <CreatePostSheet open={createOpen} onClose={() => setCreateOpen(false)} />
+      <NotificationsSheet open={notifOpen} onClose={() => setNotifOpen(false)} />
+
 
       {/* Bottom dock */}
       <nav className="fixed bottom-4 left-1/2 z-50 w-[calc(100%-2rem)] max-w-[448px] -translate-x-1/2">

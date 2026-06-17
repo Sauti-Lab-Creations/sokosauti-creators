@@ -30,7 +30,7 @@ export type FeedPost = {
   subscribers: number;
 };
 
-const HomeFeedSchema = z.object({ scope: z.enum(["home", "videos", "all"]).optional().default("home") });
+const HomeFeedSchema = z.object({ scope: z.enum(["home", "videos", "watch", "all"]).optional().default("home") });
 
 export const listPosts = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => HomeFeedSchema.parse(d ?? {}))
@@ -47,6 +47,7 @@ export const listPosts = createServerFn({ method: "GET" })
     .limit(60);
   if (data.scope === "home") q = q.neq("type", "Video");
   if (data.scope === "videos") q = q.eq("type", "Video");
+  if (data.scope === "watch") q = q.in("type", ["Video", "Reel"]);
   const { data: rows, error } = await q;
   if (error) {
     console.error("listPosts failed", error);

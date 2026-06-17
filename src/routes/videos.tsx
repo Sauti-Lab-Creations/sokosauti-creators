@@ -1,10 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
-import { AppShell } from "@/components/AppShell";
-import { ContentCard } from "@/components/ContentCard";
-import { listPosts } from "@/lib/posts.functions";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useSuspenseQuery, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Heart, MessageCircle, Share2, BadgeCheck, Volume2, VolumeX, Sparkles, ChevronLeft } from "lucide-react";
+import { toast } from "sonner";
+import { listPosts, toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
+import { toggleFollow } from "@/lib/creator-profile.functions";
+import { supabase } from "@/integrations/supabase/client";
+import { formatCount } from "@/lib/creator-data";
+import { useSession } from "@/hooks/use-session";
+import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
+import { usePostMetrics } from "@/hooks/use-notifications";
 
-const postsQuery = queryOptions({ queryKey: ["posts", "videos"], queryFn: () => listPosts({ data: { scope: "videos" } }) });
+const watchQuery = queryOptions({ queryKey: ["posts", "watch"], queryFn: () => listPosts({ data: { scope: "watch" } }) });
 
 export const Route = createFileRoute("/videos")({
   head: () => ({
@@ -16,45 +24,258 @@ export const Route = createFileRoute("/videos")({
       { property: "og:url", content: "https://creators.sokosauti.com/videos" },
       { property: "og:type", content: "website" },
     ],
-    links: [
-      { rel: "canonical", href: "https://creators.sokosauti.com/videos" },
-    ],
-    scripts: [
-      {
-        type: "application/ld+json",
-        children: JSON.stringify({
-          "@context": "https://schema.org",
-          "@type": "CollectionPage",
-          name: "Videos & Reels",
-          url: "https://creators.sokosauti.com/videos",
-          description: "Long-form videos and short reels from verified creators.",
-        }),
-      },
-    ],
+    links: [{ rel: "canonical", href: "https://creators.sokosauti.com/videos" }],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(postsQuery),
+  loader: ({ context }) => context.queryClient.ensureQueryData(watchQuery),
   component: VideosPage,
-  errorComponent: ({ error }) => <div className="p-6 text-sm text-muted-foreground">Couldn&#39;t load. Please try again.</div>,
+  errorComponent: () => <div className="p-6 text-sm text-muted-foreground">Couldn&#39;t load. Please try again.</div>,
   notFoundComponent: () => <div className="p-6">Not found</div>,
 });
 
+type Tab = "explore" | "foryou" | "following";
+
 function VideosPage() {
-  const { data: posts } = useSuspenseQuery(postsQuery);
+  const { data: posts } = useSuspenseQuery(watchQuery);
+  const [tab, setTab] = useState<Tab>("foryou");
+  const { followingIds, subscribedCreatorIds } = useMyInteractions();
+  const navigate = useNavigate();
+  const [muted, setMuted] = useState(true);
+
+  const list = useMemo(() => {
+    if (tab === "following") return posts.filter((p) => followingIds.has(p.creator.id) || subscribedCreatorIds.has(p.creator.id));
+    if (tab === "explore") return [...posts].reverse();
+    return posts;
+  }, [posts, tab, followingIds, subscribedCreatorIds]);
 
   return (
-    <AppShell title="Videos">
-      <div className="space-y-4 pt-1">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Videos library</h1>
-          <p className="text-sm text-muted-foreground">Long-form work from verified creators.</p>
+    <div className="fixed inset-0 z-40 bg-black text-white">
+      {/* Top overlay: back + tabs */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent px-4 pt-6 pb-10">
+        <button
+          onClick={() => navigate({ to: "/" })}
+          aria-label="Back"
+          className="pointer-events-auto grid h-10 w-10 place-items-center rounded-full bg-white/10 backdrop-blur-md"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <div className="pointer-events-auto flex items-center gap-4 text-sm font-semibold">
+          {(["explore", "foryou", "following"] as Tab[]).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`relative pb-1 ${tab === t ? "text-white" : "text-white/60"}`}
+            >
+              {t === "foryou" ? "For You" : t === "following" ? "Following" : "Explore"}
+              {tab === t && <span className="absolute -bottom-0 left-1/2 h-0.5 w-6 -translate-x-1/2 rounded-full bg-white" />}
+            </button>
+          ))}
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          {posts.map((p) => <ContentCard key={p.id} post={p} />)}
-          {posts.length === 0 && (
-            <p className="col-span-2 py-12 text-center text-sm text-muted-foreground">No videos yet.</p>
-          )}
-        </div>
+        <button
+          onClick={() => setMuted((m) => !m)}
+          aria-label={muted ? "Unmute" : "Mute"}
+          className="pointer-events-auto grid h-10 w-10 place-items-center rounded-full bg-white/10 backdrop-blur-md"
+        >
+          {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+        </button>
       </div>
-    </AppShell>
+
+      {/* Snap-scroll feed */}
+      <div className="h-[100dvh] w-full snap-y snap-mandatory overflow-y-auto overscroll-none">
+        {list.length === 0 ? (
+          <div className="grid h-full w-full place-items-center text-center text-sm text-white/70">
+            <div>
+              <p className="font-semibold">No videos here yet</p>
+              <p className="mt-1 text-xs">{tab === "following" ? "Follow creators to see their work." : "Check back soon."}</p>
+            </div>
+          </div>
+        ) : (
+          list.map((p, i) => <VideoSlide key={p.id} post={p} muted={muted} priority={i < 2} />)
+        )}
+      </div>
+    </div>
+  );
+}
+
+function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean; priority: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const vref = useRef<HTMLVideoElement>(null);
+  const [visible, setVisible] = useState(priority);
+  const viewed = useRef(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      ([e]) => {
+        const v = vref.current;
+        if (!v) return;
+        if (e.isIntersecting && e.intersectionRatio > 0.6) {
+          setVisible(true);
+          v.play().catch(() => {});
+          if (!viewed.current) {
+            viewed.current = true;
+            supabase.rpc("increment_post_views", { _post_id: post.id }).then(() => {});
+          }
+        } else {
+          v.pause();
+        }
+      },
+      { threshold: [0, 0.6, 1] },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [post.id]);
+
+  useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
+
+  const src = post.trailer_url ?? undefined;
+
+  return (
+    <section ref={ref} className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden bg-black">
+      {src && visible ? (
+        <video
+          ref={vref}
+          src={src}
+          poster={post.cover_url}
+          loop
+          playsInline
+          muted={muted}
+          preload={priority ? "auto" : "metadata"}
+          disablePictureInPicture
+          disableRemotePlayback
+          controlsList="nodownload noremoteplayback noplaybackrate"
+          className="absolute inset-0 h-full w-full object-cover"
+          onContextMenu={(e) => e.preventDefault()}
+        />
+      ) : (
+        <img src={post.cover_url} alt={post.title} className="absolute inset-0 h-full w-full object-cover" />
+      )}
+
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
+
+      {/* Right-side rail */}
+      <SlideRail post={post} />
+
+      {/* Bottom caption */}
+      <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-28 pr-20 text-white">
+        <p className="text-sm font-semibold">
+          @{post.creator.handle}
+          {post.creator.verified && <BadgeCheck className="ml-1 inline h-3.5 w-3.5" />}
+        </p>
+        <h2 className="mt-1 font-display text-base font-bold leading-tight">{post.title}</h2>
+        {post.caption && (
+          <p className="mt-1 line-clamp-2 text-xs text-white/85">{post.caption}</p>
+        )}
+        {post.collab_brand && (
+          <span className="mt-2 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
+            Paid · {post.collab_brand}
+          </span>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SlideRail({ post }: { post: FeedPost }) {
+  const { user } = useSession();
+  const navigate = useNavigate();
+  const { likedPostIds, followingIds, subscribedCreatorIds } = useMyInteractions();
+  const invalidate = useInvalidateMyInteractions();
+  const qc = useQueryClient();
+  const metrics = usePostMetrics(post.id, { likes: post.likes, comments: post.comments, views: post.views });
+
+  const likeFn = useServerFn(toggleLike);
+  const followFn = useServerFn(toggleFollow);
+  const subFn = useServerFn(toggleSubscribe);
+
+  const liked = likedPostIds.has(post.id);
+  const following = followingIds.has(post.creator.id);
+  const subscribed = subscribedCreatorIds.has(post.creator.id);
+
+  const requireAuth = (cb: () => void) => {
+    if (!user) { toast("Sign in to continue"); navigate({ to: "/auth" }); return; }
+    cb();
+  };
+
+  const likeMut = useMutation({
+    mutationFn: () => likeFn({ data: { post_id: post.id } }),
+    onSettled: () => { invalidate(); qc.invalidateQueries({ queryKey: ["posts", "watch"] }); },
+  });
+  const followMut = useMutation({
+    mutationFn: () => followFn({ data: { creator_id: post.creator.id } }),
+    onSettled: () => invalidate(),
+  });
+  const subMut = useMutation({
+    mutationFn: () => subFn({ data: { creator_id: post.creator.id } }),
+    onSettled: () => invalidate(),
+  });
+
+  const onShare = async () => {
+    const url = window.location.origin + "/?p=" + post.id;
+    try {
+      if (navigator.share) await navigator.share({ title: post.title, url });
+      else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
+    } catch {}
+  };
+
+  return (
+    <div className="absolute bottom-28 right-3 z-20 flex flex-col items-center gap-5">
+      {/* Avatar + follow */}
+      <div className="relative">
+        <button
+          onClick={() => navigate({ to: "/c/$handle", params: { handle: post.creator.handle } })}
+          className="block"
+        >
+          {post.creator.avatar_url ? (
+            <img src={post.creator.avatar_url} alt={post.creator.display_name} className="h-12 w-12 rounded-full object-cover ring-2 ring-white" />
+          ) : (
+            <span className="grid h-12 w-12 place-items-center rounded-full bg-surface-elevated text-sm font-bold ring-2 ring-white">
+              {post.creator.display_name.charAt(0)}
+            </span>
+          )}
+        </button>
+        {!following && (
+          <button
+            onClick={() => requireAuth(() => followMut.mutate())}
+            aria-label="Follow"
+            className="absolute -bottom-2 left-1/2 grid h-5 w-5 -translate-x-1/2 place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-black"
+          >
+            +
+          </button>
+        )}
+      </div>
+
+      <RailButton
+        icon={<Heart className={`h-7 w-7 ${liked ? "fill-primary text-primary" : ""}`} />}
+        label={formatCount(metrics.likes)}
+        onClick={() => requireAuth(() => likeMut.mutate())}
+      />
+      <RailButton
+        icon={<MessageCircle className="h-7 w-7" />}
+        label={formatCount(metrics.comments)}
+        onClick={() => navigate({ to: "/" })}
+      />
+      <RailButton icon={<Share2 className="h-7 w-7" />} label="Share" onClick={onShare} />
+
+      {post.type === "Video" && (
+        <button
+          onClick={() => requireAuth(() => subMut.mutate())}
+          className={`mt-1 rounded-full px-3 py-1.5 text-[11px] font-bold ${
+            subscribed ? "bg-white/20 text-white" : "bg-primary text-primary-foreground"
+          }`}
+        >
+          <span className="flex items-center gap-1"><Sparkles className="h-3 w-3" />{subscribed ? "Subscribed" : "Subscribe"}</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+function RailButton({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="flex flex-col items-center gap-1 text-white">
+      <span className="grid h-12 w-12 place-items-center">{icon}</span>
+      <span className="text-[11px] font-semibold tabular-nums">{label}</span>
+    </button>
   );
 }
