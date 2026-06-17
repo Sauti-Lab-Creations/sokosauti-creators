@@ -112,9 +112,14 @@ function AccountPage() {
                   <h1 className="font-display text-xl font-bold leading-tight">{profile?.display_name ?? "Creator"}</h1>
                   <p className="text-sm text-muted-foreground">@{profile?.handle ?? "—"}</p>
                 </div>
-                <button onClick={signOut} className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground" aria-label="Sign out">
-                  <LogOut className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <Link to="/settings" aria-label="Settings" className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground">
+                    <Settings className="h-4 w-4" />
+                  </Link>
+                  <button onClick={signOut} className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground" aria-label="Sign out">
+                    <LogOut className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -126,9 +131,9 @@ function AccountPage() {
         <section>
           <div className="grid grid-cols-4 gap-2.5">
             <Stat icon={Users} label="Followers" value={formatCount((prof as any)?.followerCount ?? prof?.subscriberCount ?? 0)} />
-            <Stat icon={Heart} label="Likes" value="—" />
+            <Stat icon={Heart} label="Likes" value={formatCount(eng?.likes ?? 0)} />
             <Stat icon={TrendingUp} label="Posts" value={String(prof?.postCount ?? 0)} />
-            <Stat icon={Eye} label="Views" value="—" />
+            <Stat icon={Eye} label="Views" value={formatCount(eng?.views ?? 0)} />
           </div>
         </section>
 
