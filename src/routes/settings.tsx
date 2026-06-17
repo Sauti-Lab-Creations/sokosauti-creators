@@ -1,0 +1,265 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useState, useRef, useEffect } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { ArrowLeft, Camera, Loader2, Bell, Lock, Trash2, PauseCircle, LogOut } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useSession } from "@/hooks/use-session";
+import { myProfile } from "@/lib/posts.functions";
+import { updateProfile, disableAccount, deleteAccount } from "@/lib/account.functions";
+import { updateNotifPrefs } from "@/lib/notifications.functions";
+
+export const Route = createFileRoute("/settings")({
+  head: () => ({
+    meta: [
+      { title: "Account settings · SokoSauti Creators Hub" },
+      { name: "description", content: "Manage your profile, password and notification preferences." },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+  }),
+  component: SettingsPage,
+});
+
+function SettingsPage() {
+  const { user, loading } = useSession();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const profFn = useServerFn(myProfile);
+  const updFn = useServerFn(updateProfile);
+  const prefFn = useServerFn(updateNotifPrefs);
+  const disableFn = useServerFn(disableAccount);
+  const deleteFn = useServerFn(deleteAccount);
+
+  const { data } = useQuery({ queryKey: ["my-profile", user?.id], queryFn: () => profFn(), enabled: !!user });
+  const profile = data?.profile;
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const [displayName, setDisplayName] = useState("");
+  const [handle, setHandle] = useState("");
+  const [bio, setBio] = useState("");
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    if (!profile) return;
+    setDisplayName(profile.display_name ?? "");
+    setHandle(profile.handle ?? "");
+    setBio((profile as any).bio ?? "");
+  }, [profile]);
+
+  if (loading) return <div className="grid min-h-screen place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
+  if (!user) { navigate({ to: "/auth" }); return null; }
+
+  const saveProfile = useMutation({
+    mutationFn: () => updFn({ data: { display_name: displayName, handle, bio } }),
+    onSuccess: () => { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["my-profile"] }); },
+    onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
+  });
+
+  const prefMut = useMutation({
+    mutationFn: (patch: { notif_likes?: boolean; notif_comments?: boolean; notif_follows?: boolean }) => prefFn({ data: patch }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["my-profile"] }),
+  });
+
+  const onAvatar = async (file: File) => {
+    if (!user) return;
+    setUploading(true);
+    try {
+      const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+      const path = `avatars/${user.id}/${Date.now()}.${ext}`;
+      const { error: upErr } = await supabase.storage.from("creator-media").upload(path, file, { upsert: true, contentType: file.type });
+      if (upErr) throw upErr;
+      const { data: pub } = supabase.storage.from("creator-media").getPublicUrl(path);
+      await updFn({ data: { avatar_url: pub.publicUrl } });
+      toast.success("Profile picture updated");
+      qc.invalidateQueries({ queryKey: ["my-profile"] });
+    } catch (e: any) {
+      toast.error(e?.message ?? "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const changePassword = async () => {
+    if (pw.length < 8) return toast.error("Password must be at least 8 characters");
+    if (pw !== pw2) return toast.error("Passwords don't match");
+    const { error } = await supabase.auth.updateUser({ password: pw });
+    if (error) toast.error(error.message);
+    else { toast.success("Password updated"); setPw(""); setPw2(""); }
+  };
+
+  const onDisable = async () => {
+    if (!confirm("Disable your account? You can re-enable by signing back in.")) return;
+    await disableFn();
+    await supabase.auth.signOut();
+    toast("Account disabled");
+    navigate({ to: "/" });
+  };
+
+  const onDelete = async () => {
+    const c = prompt("Type DELETE to permanently remove your account and all data.");
+    if (c !== "DELETE") return;
+    try {
+      await deleteFn();
+      await supabase.auth.signOut();
+      qc.clear();
+      toast("Account deleted");
+      navigate({ to: "/" });
+    } catch (e: any) {
+      toast.error(e?.message ?? "Couldn't delete account");
+    }
+  };
+
+  const signOut = async () => { await supabase.auth.signOut(); qc.clear(); navigate({ to: "/" }); };
+
+  return (
+    <div className="mx-auto min-h-screen w-full max-w-[480px] bg-background pb-16">
+      <header className="sticky top-0 z-30 flex items-center gap-3 bg-background/85 px-4 pt-5 pb-3 backdrop-blur-lg">
+        <Link to="/account" aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full bg-surface">
+          <ArrowLeft className="h-4 w-4" />
+        </Link>
+        <h1 className="font-display text-xl font-bold">Settings</h1>
+      </header>
+
+      <div className="space-y-6 px-5 pt-2">
+        {/* Avatar */}
+        <section className="flex items-center gap-4">
+          <button
+            onClick={() => fileRef.current?.click()}
+            className="relative h-20 w-20 overflow-hidden rounded-2xl bg-surface-elevated"
+            aria-label="Change profile picture"
+          >
+            {profile?.avatar_url ? (
+              <img src={profile.avatar_url} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <span className="grid h-full w-full place-items-center bg-gradient-primary text-2xl font-bold text-primary-foreground">
+                {(profile?.display_name ?? "C").slice(0, 1).toUpperCase()}
+              </span>
+            )}
+            <span className="absolute inset-x-0 bottom-0 grid place-items-center bg-black/50 py-1 text-white">
+              {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
+            </span>
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) onAvatar(f); }}
+          />
+          <div>
+            <p className="font-display text-lg font-bold">{profile?.display_name ?? "Creator"}</p>
+            <p className="text-sm text-muted-foreground">@{profile?.handle}</p>
+          </div>
+        </section>
+
+        {/* Profile fields */}
+        <section className="space-y-3">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Profile</h2>
+          <Field label="Display name" value={displayName} onChange={setDisplayName} />
+          <Field label="Username" value={handle} onChange={setHandle} prefix="@" />
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-muted-foreground">Bio</label>
+            <textarea
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              rows={3}
+              maxLength={500}
+              className="w-full resize-none rounded-2xl bg-surface px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary"
+            />
+          </div>
+          <button
+            onClick={() => saveProfile.mutate()}
+            disabled={saveProfile.isPending}
+            className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
+          >
+            {saveProfile.isPending ? "Saving…" : "Save profile"}
+          </button>
+        </section>
+
+        {/* Notifications */}
+        <section className="space-y-2">
+          <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            <Bell className="h-3.5 w-3.5" /> Notifications
+          </h2>
+          <Toggle
+            label="Likes"
+            checked={(profile as any)?.notif_likes ?? true}
+            onChange={(v) => prefMut.mutate({ notif_likes: v })}
+          />
+          <Toggle
+            label="Comments"
+            checked={(profile as any)?.notif_comments ?? true}
+            onChange={(v) => prefMut.mutate({ notif_comments: v })}
+          />
+          <Toggle
+            label="New followers"
+            checked={(profile as any)?.notif_follows ?? true}
+            onChange={(v) => prefMut.mutate({ notif_follows: v })}
+          />
+        </section>
+
+        {/* Password */}
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            <Lock className="h-3.5 w-3.5" /> Password
+          </h2>
+          <input type="password" placeholder="New password" value={pw} onChange={(e) => setPw(e.target.value)}
+            className="w-full rounded-2xl bg-surface px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+          <input type="password" placeholder="Confirm new password" value={pw2} onChange={(e) => setPw2(e.target.value)}
+            className="w-full rounded-2xl bg-surface px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+          <button onClick={changePassword} className="w-full rounded-full bg-surface-elevated py-3 text-sm font-semibold">
+            Update password
+          </button>
+        </section>
+
+        {/* Danger zone */}
+        <section className="space-y-2 rounded-2xl border border-destructive/40 bg-destructive/5 p-4">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-destructive">Account</h2>
+          <button onClick={signOut} className="flex w-full items-center gap-3 rounded-xl bg-surface px-3 py-3 text-sm font-semibold">
+            <LogOut className="h-4 w-4" /> Sign out
+          </button>
+          <button onClick={onDisable} className="flex w-full items-center gap-3 rounded-xl bg-surface px-3 py-3 text-sm font-semibold">
+            <PauseCircle className="h-4 w-4" /> Disable account
+          </button>
+          <button onClick={onDelete} className="flex w-full items-center gap-3 rounded-xl bg-destructive/15 px-3 py-3 text-sm font-semibold text-destructive">
+            <Trash2 className="h-4 w-4" /> Delete account
+          </button>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, value, onChange, prefix }: { label: string; value: string; onChange: (v: string) => void; prefix?: string }) {
+  return (
+    <div>
+      <label className="mb-1 block text-xs font-semibold text-muted-foreground">{label}</label>
+      <div className="flex items-center rounded-2xl bg-surface px-4">
+        {prefix && <span className="text-sm text-muted-foreground">{prefix}</span>}
+        <input
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="flex-1 bg-transparent py-3 text-sm outline-none"
+        />
+      </div>
+    </div>
+  );
+}
+
+function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-center justify-between rounded-2xl bg-surface px-4 py-3 text-sm font-semibold"
+    >
+      <span>{label}</span>
+      <span className={`relative h-6 w-10 rounded-full transition-colors ${checked ? "bg-primary" : "bg-muted"}`}>
+        <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-transform ${checked ? "translate-x-[18px]" : "translate-x-0.5"}`} />
+      </span>
+    </button>
+  );
+}
