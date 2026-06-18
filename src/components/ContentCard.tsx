@@ -81,7 +81,6 @@ export function ContentCard({ post }: { post: FeedPost }) {
             <video
               ref={videoRef}
               src={trailer}
-              poster={post.cover_url}
               autoPlay
               muted
               loop
@@ -89,7 +88,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
               preload="metadata"
               disablePictureInPicture
               disableRemotePlayback
-              className="pointer-events-none h-full w-full object-cover"
+              className="pointer-events-none h-full w-full bg-black object-contain"
               controlsList="nodownload noplaybackrate noremoteplayback"
               onContextMenu={(e) => e.preventDefault()}
             />
