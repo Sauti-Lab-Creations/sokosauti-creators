@@ -157,6 +157,23 @@ export const createPost = createServerFn({ method: "POST" })
     return { id: row.id };
   });
 
+export const deletePost = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: post, error: gErr } = await supabase
+      .from("posts")
+      .select("id,creator_id")
+      .eq("id", data.post_id)
+      .maybeSingle();
+    if (gErr) throw gErr;
+    if (!post || post.creator_id !== userId) throw new Error("Not authorized");
+    const { error } = await supabase.from("posts").delete().eq("id", data.post_id);
+    if (error) throw error;
+    return { ok: true };
+  });
+
 export const toggleLike = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
