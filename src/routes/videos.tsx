@@ -99,7 +99,6 @@ function VideosPage() {
 function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean; priority: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
-  const [visible, setVisible] = useState(priority);
   const viewed = useRef(false);
 
   useEffect(() => {
@@ -110,7 +109,6 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
         const v = vref.current;
         if (!v) return;
         if (e.isIntersecting && e.intersectionRatio > 0.6) {
-          setVisible(true);
           v.play().catch(() => {});
           if (!viewed.current) {
             viewed.current = true;
@@ -123,8 +121,10 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
       { threshold: [0, 0.6, 1] },
     );
     io.observe(el);
+    // Kick off autoplay for first slide immediately
+    if (priority) vref.current?.play().catch(() => {});
     return () => io.disconnect();
-  }, [post.id]);
+  }, [post.id, priority]);
 
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
 
