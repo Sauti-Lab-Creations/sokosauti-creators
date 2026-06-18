@@ -113,8 +113,8 @@ function AccountPage() {
                   <p className="text-sm text-muted-foreground">@{profile?.handle ?? "—"}</p>
                 </div>
                 <div className="flex items-center gap-1">
-                  <Link to="/settings" aria-label="Settings" className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground">
-                    <Settings className="h-4 w-4" />
+                  <Link to="/settings" aria-label="Settings" className="flex items-center gap-1 rounded-full bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-foreground">
+                    <Settings className="h-4 w-4" /> Settings
                   </Link>
                   <button onClick={signOut} className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground" aria-label="Sign out">
                     <LogOut className="h-4 w-4" />
