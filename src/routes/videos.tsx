@@ -132,11 +132,11 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
 
   return (
     <section ref={ref} className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden bg-black">
-      {src && visible ? (
+      {src ? (
         <video
           ref={vref}
           src={src}
-          poster={post.cover_url}
+          autoPlay
           loop
           playsInline
           muted={muted}
@@ -144,20 +144,20 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
           disablePictureInPicture
           disableRemotePlayback
           controlsList="nodownload noremoteplayback noplaybackrate"
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full bg-black object-contain"
           onContextMenu={(e) => e.preventDefault()}
         />
       ) : (
-        <img src={post.cover_url} alt={post.title} className="absolute inset-0 h-full w-full object-cover" />
+        <div className="absolute inset-0 grid place-items-center text-xs text-white/60">No video</div>
       )}
 
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
 
-      {/* Right-side rail */}
+      {/* Left-side rail */}
       <SlideRail post={post} />
 
-      {/* Bottom caption */}
-      <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-28 pr-20 text-white">
+      {/* Bottom caption — pushed to bottom edge, leaves room for nav */}
+      <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-6 pl-20 pr-4 text-white">
         <p className="text-sm font-semibold">
           @{post.creator.handle}
           {post.creator.verified && <BadgeCheck className="ml-1 inline h-3.5 w-3.5" />}
