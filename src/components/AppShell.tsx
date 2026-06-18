@@ -51,9 +51,9 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
       <NotificationsSheet open={notifOpen} onClose={() => setNotifOpen(false)} />
 
 
-      {/* Bottom dock */}
-      <nav className="fixed bottom-4 left-1/2 z-50 w-[calc(100%-2rem)] max-w-[448px] -translate-x-1/2">
-        <div className="relative flex items-center justify-between rounded-full bg-popover/95 px-3 py-2.5 shadow-card backdrop-blur-xl">
+      {/* Bottom dock — flush to bottom edge */}
+      <nav className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)]">
+        <div className="relative flex items-center justify-between border-t border-border/40 bg-popover/95 px-3 pt-2 pb-2 backdrop-blur-xl">
           {NAV.slice(0, 2).map((item) => (
             <NavItem key={item.to} item={item} active={pathname === item.to} />
           ))}
@@ -63,7 +63,7 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
             type="button"
             onClick={() => setCreateOpen((o) => !o)}
             aria-label="Create"
-            className="relative -mt-8 grid h-14 w-14 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
+            className="relative -mt-7 grid h-14 w-14 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
           >
             {createOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
           </button>

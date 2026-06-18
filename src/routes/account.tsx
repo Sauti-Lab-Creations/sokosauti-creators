@@ -1,12 +1,12 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BadgeCheck, TrendingUp, Users, Heart, Eye, LogOut, Loader2, Sparkles, Settings } from "lucide-react";
+import { BadgeCheck, TrendingUp, Users, Heart, Eye, LogOut, Loader2, Sparkles, Settings, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 import { supabase } from "@/integrations/supabase/client";
-import { myProfile, myPosts } from "@/lib/posts.functions";
+import { myProfile, myPosts, deletePost } from "@/lib/posts.functions";
 import { myEngagement } from "@/lib/account.functions";
 import { formatCount } from "@/lib/creator-data";
 import { requestVerification, foundingVerifiedCount } from "@/lib/creator-profile.functions";
@@ -113,8 +113,8 @@ function AccountPage() {
                   <p className="text-sm text-muted-foreground">@{profile?.handle ?? "—"}</p>
                 </div>
                 <div className="flex items-center gap-1">
-                  <Link to="/settings" aria-label="Settings" className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground">
-                    <Settings className="h-4 w-4" />
+                  <Link to="/settings" aria-label="Settings" className="flex items-center gap-1 rounded-full bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-foreground">
+                    <Settings className="h-4 w-4" /> Settings
                   </Link>
                   <button onClick={signOut} className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground" aria-label="Sign out">
                     <LogOut className="h-4 w-4" />
@@ -145,15 +145,7 @@ function AccountPage() {
           {posts && posts.length > 0 ? (
             <div className="grid grid-cols-3 gap-2">
               {posts.map((p) => (
-                <div key={p.id} className="group relative aspect-square overflow-hidden rounded-xl bg-surface">
-                  <img src={p.cover_url} alt={p.title} className="h-full w-full object-cover"
-                    onContextMenu={(e) => e.preventDefault()} draggable={false} />
-                  {p.collab_brand && (
-                    <span className="absolute left-1 top-1 rounded-full bg-[oklch(0.55_0.22_295)] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
-                      Collab
-                    </span>
-                  )}
-                </div>
+                <PortfolioTile key={p.id} post={p} />
               ))}
             </div>
           ) : (
@@ -169,6 +161,42 @@ function AccountPage() {
         </p>
       </div>
     </AppShell>
+  );
+}
+
+function PortfolioTile({ post }: { post: { id: string; cover_url: string; title: string; collab_brand: string | null } }) {
+  const qc = useQueryClient();
+  const delFn = useServerFn(deletePost);
+  const delMut = useMutation({
+    mutationFn: () => delFn({ data: { post_id: post.id } }),
+    onSuccess: () => {
+      toast.success("Post deleted");
+      qc.invalidateQueries({ queryKey: ["my-posts"] });
+      qc.invalidateQueries({ queryKey: ["posts"] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Couldn't delete"),
+  });
+  return (
+    <div className="group relative aspect-square overflow-hidden rounded-xl bg-surface">
+      <img src={post.cover_url} alt={post.title} className="h-full w-full object-cover"
+        onContextMenu={(e) => e.preventDefault()} draggable={false} />
+      {post.collab_brand && (
+        <span className="absolute left-1 top-1 rounded-full bg-[oklch(0.55_0.22_295)] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
+          Collab
+        </span>
+      )}
+      <button
+        type="button"
+        aria-label="Delete post"
+        onClick={() => {
+          if (confirm("Delete this post? This cannot be undone.")) delMut.mutate();
+        }}
+        disabled={delMut.isPending}
+        className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white backdrop-blur-md transition active:scale-95 disabled:opacity-50"
+      >
+        {delMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+      </button>
+    </div>
   );
 }
 

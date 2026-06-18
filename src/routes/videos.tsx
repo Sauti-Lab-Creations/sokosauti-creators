@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useSuspenseQuery, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, BadgeCheck, Volume2, VolumeX, Sparkles, ChevronLeft } from "lucide-react";
+import { Heart, MessageCircle, Share2, BadgeCheck, Volume2, VolumeX, Sparkles, ChevronLeft, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { listPosts, toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
@@ -99,7 +99,6 @@ function VideosPage() {
 function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean; priority: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
-  const [visible, setVisible] = useState(priority);
   const viewed = useRef(false);
 
   useEffect(() => {
@@ -110,7 +109,6 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
         const v = vref.current;
         if (!v) return;
         if (e.isIntersecting && e.intersectionRatio > 0.6) {
-          setVisible(true);
           v.play().catch(() => {});
           if (!viewed.current) {
             viewed.current = true;
@@ -123,8 +121,10 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
       { threshold: [0, 0.6, 1] },
     );
     io.observe(el);
+    // Kick off autoplay for first slide immediately
+    if (priority) vref.current?.play().catch(() => {});
     return () => io.disconnect();
-  }, [post.id]);
+  }, [post.id, priority]);
 
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
 
@@ -132,11 +132,11 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
 
   return (
     <section ref={ref} className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden bg-black">
-      {src && visible ? (
+      {src ? (
         <video
           ref={vref}
           src={src}
-          poster={post.cover_url}
+          autoPlay
           loop
           playsInline
           muted={muted}
@@ -144,20 +144,20 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
           disablePictureInPicture
           disableRemotePlayback
           controlsList="nodownload noremoteplayback noplaybackrate"
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full bg-black object-contain"
           onContextMenu={(e) => e.preventDefault()}
         />
       ) : (
-        <img src={post.cover_url} alt={post.title} className="absolute inset-0 h-full w-full object-cover" />
+        <div className="absolute inset-0 grid place-items-center text-xs text-white/60">No video</div>
       )}
 
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
 
-      {/* Right-side rail */}
+      {/* Left-side rail */}
       <SlideRail post={post} />
 
-      {/* Bottom caption */}
-      <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-28 pr-20 text-white">
+      {/* Bottom caption — pushed to bottom edge, leaves room for nav */}
+      <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-6 pl-20 pr-4 text-white">
         <p className="text-sm font-semibold">
           @{post.creator.handle}
           {post.creator.verified && <BadgeCheck className="ml-1 inline h-3.5 w-3.5" />}
@@ -219,7 +219,7 @@ function SlideRail({ post }: { post: FeedPost }) {
   };
 
   return (
-    <div className="absolute bottom-28 right-3 z-20 flex flex-col items-center gap-5">
+    <div className="absolute bottom-32 left-3 z-20 flex flex-col items-center gap-5">
       {/* Avatar + follow */}
       <div className="relative">
         <button
@@ -254,6 +254,11 @@ function SlideRail({ post }: { post: FeedPost }) {
         icon={<MessageCircle className="h-7 w-7" />}
         label={formatCount(metrics.comments)}
         onClick={() => navigate({ to: "/" })}
+      />
+      <RailButton
+        icon={<Eye className="h-7 w-7" />}
+        label={formatCount(metrics.views)}
+        onClick={() => {}}
       />
       <RailButton icon={<Share2 className="h-7 w-7" />} label="Share" onClick={onShare} />
 
