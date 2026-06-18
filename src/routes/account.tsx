@@ -164,6 +164,42 @@ function AccountPage() {
   );
 }
 
+function PortfolioTile({ post }: { post: { id: string; cover_url: string; title: string; collab_brand: string | null } }) {
+  const qc = useQueryClient();
+  const delFn = useServerFn(deletePost);
+  const delMut = useMutation({
+    mutationFn: () => delFn({ data: { post_id: post.id } }),
+    onSuccess: () => {
+      toast.success("Post deleted");
+      qc.invalidateQueries({ queryKey: ["my-posts"] });
+      qc.invalidateQueries({ queryKey: ["posts"] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Couldn't delete"),
+  });
+  return (
+    <div className="group relative aspect-square overflow-hidden rounded-xl bg-surface">
+      <img src={post.cover_url} alt={post.title} className="h-full w-full object-cover"
+        onContextMenu={(e) => e.preventDefault()} draggable={false} />
+      {post.collab_brand && (
+        <span className="absolute left-1 top-1 rounded-full bg-[oklch(0.55_0.22_295)] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
+          Collab
+        </span>
+      )}
+      <button
+        type="button"
+        aria-label="Delete post"
+        onClick={() => {
+          if (confirm("Delete this post? This cannot be undone.")) delMut.mutate();
+        }}
+        disabled={delMut.isPending}
+        className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white backdrop-blur-md transition active:scale-95 disabled:opacity-50"
+      >
+        {delMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+      </button>
+    </div>
+  );
+}
+
 function VerifyAndPremium({ profile }: { profile: any }) {
   const qc = useQueryClient();
   const reqFn = useServerFn(requestVerification);
