@@ -219,7 +219,7 @@ function SlideRail({ post }: { post: FeedPost }) {
   };
 
   return (
-    <div className="absolute bottom-28 right-3 z-20 flex flex-col items-center gap-5">
+    <div className="absolute bottom-32 left-3 z-20 flex flex-col items-center gap-5">
       {/* Avatar + follow */}
       <div className="relative">
         <button
@@ -254,6 +254,11 @@ function SlideRail({ post }: { post: FeedPost }) {
         icon={<MessageCircle className="h-7 w-7" />}
         label={formatCount(metrics.comments)}
         onClick={() => navigate({ to: "/" })}
+      />
+      <RailButton
+        icon={<Eye className="h-7 w-7" />}
+        label={formatCount(metrics.views)}
+        onClick={() => {}}
       />
       <RailButton icon={<Share2 className="h-7 w-7" />} label="Share" onClick={onShare} />
 
