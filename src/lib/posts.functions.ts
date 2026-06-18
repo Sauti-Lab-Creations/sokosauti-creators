@@ -47,7 +47,7 @@ export const listPosts = createServerFn({ method: "GET" })
     .limit(60);
   if (data.scope === "home") q = q.neq("type", "Video");
   if (data.scope === "videos") q = q.eq("type", "Video");
-  if (data.scope === "watch") q = q.in("type", ["Video", "Reel"]);
+  if (data.scope === "watch") q = q.eq("type", "Video");
   const { data: rows, error } = await q;
   if (error) {
     console.error("listPosts failed", error);
