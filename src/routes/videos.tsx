@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useSuspenseQuery, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, BadgeCheck, Volume2, VolumeX, Sparkles, ChevronLeft } from "lucide-react";
+import { Heart, MessageCircle, Share2, BadgeCheck, Volume2, VolumeX, Sparkles, ChevronLeft, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { listPosts, toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
