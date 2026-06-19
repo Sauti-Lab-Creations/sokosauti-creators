@@ -156,18 +156,18 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
       {/* Left-side rail */}
       <SlideRail post={post} />
 
-      {/* Bottom caption — pushed to bottom edge, leaves room for nav */}
-      <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-6 pl-20 pr-4 text-white">
+      {/* Bottom caption — flush with bottom edge */}
+      <div className="absolute inset-x-0 bottom-2 z-20 px-4 pl-16 text-white">
         <p className="text-sm font-semibold">
           @{post.creator.handle}
           {post.creator.verified && <BadgeCheck className="ml-1 inline h-3.5 w-3.5" />}
         </p>
-        <h2 className="mt-1 font-display text-base font-bold leading-tight">{post.title}</h2>
+        <h2 className="mt-0.5 font-display text-base font-bold leading-tight">{post.title}</h2>
         {post.caption && (
-          <p className="mt-1 line-clamp-2 text-xs text-white/85">{post.caption}</p>
+          <p className="mt-0.5 line-clamp-2 text-xs text-white/85">{post.caption}</p>
         )}
         {post.collab_brand && (
-          <span className="mt-2 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
+          <span className="mt-1 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
             Paid · {post.collab_brand}
           </span>
         )}
