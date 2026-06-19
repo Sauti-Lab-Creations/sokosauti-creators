@@ -156,18 +156,18 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
       {/* Left-side rail */}
       <SlideRail post={post} />
 
-      {/* Bottom caption — pushed to bottom edge, leaves room for nav */}
-      <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-6 pl-20 pr-4 text-white">
+      {/* Bottom caption — flush with bottom edge */}
+      <div className="absolute inset-x-0 bottom-2 z-20 px-4 pl-16 text-white">
         <p className="text-sm font-semibold">
           @{post.creator.handle}
           {post.creator.verified && <BadgeCheck className="ml-1 inline h-3.5 w-3.5" />}
         </p>
-        <h2 className="mt-1 font-display text-base font-bold leading-tight">{post.title}</h2>
+        <h2 className="mt-0.5 font-display text-base font-bold leading-tight">{post.title}</h2>
         {post.caption && (
-          <p className="mt-1 line-clamp-2 text-xs text-white/85">{post.caption}</p>
+          <p className="mt-0.5 line-clamp-2 text-xs text-white/85">{post.caption}</p>
         )}
         {post.collab_brand && (
-          <span className="mt-2 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
+          <span className="mt-1 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
             Paid · {post.collab_brand}
           </span>
         )}
@@ -219,7 +219,7 @@ function SlideRail({ post }: { post: FeedPost }) {
   };
 
   return (
-    <div className="absolute bottom-32 left-3 z-20 flex flex-col items-center gap-5">
+    <div className="absolute bottom-24 left-2 z-20 flex flex-col items-center gap-3">
       {/* Avatar + follow */}
       <div className="relative">
         <button
@@ -227,9 +227,9 @@ function SlideRail({ post }: { post: FeedPost }) {
           className="block"
         >
           {post.creator.avatar_url ? (
-            <img src={post.creator.avatar_url} alt={post.creator.display_name} className="h-12 w-12 rounded-full object-cover ring-2 ring-white" />
+            <img src={post.creator.avatar_url} alt={post.creator.display_name} className="h-10 w-10 rounded-full object-cover ring-2 ring-white" />
           ) : (
-            <span className="grid h-12 w-12 place-items-center rounded-full bg-surface-elevated text-sm font-bold ring-2 ring-white">
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-surface-elevated text-xs font-bold ring-2 ring-white">
               {post.creator.display_name.charAt(0)}
             </span>
           )}
@@ -238,7 +238,7 @@ function SlideRail({ post }: { post: FeedPost }) {
           <button
             onClick={() => requireAuth(() => followMut.mutate())}
             aria-label="Follow"
-            className="absolute -bottom-2 left-1/2 grid h-5 w-5 -translate-x-1/2 place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-black"
+            className="absolute -bottom-1.5 left-1/2 grid h-4 w-4 -translate-x-1/2 place-items-center rounded-full bg-primary text-[10px] leading-none text-primary-foreground ring-2 ring-black"
           >
             +
           </button>
@@ -246,26 +246,26 @@ function SlideRail({ post }: { post: FeedPost }) {
       </div>
 
       <RailButton
-        icon={<Heart className={`h-7 w-7 ${liked ? "fill-primary text-primary" : ""}`} />}
+        icon={<Heart className={`h-6 w-6 ${liked ? "fill-primary text-primary" : ""}`} />}
         label={formatCount(metrics.likes)}
         onClick={() => requireAuth(() => likeMut.mutate())}
       />
       <RailButton
-        icon={<MessageCircle className="h-7 w-7" />}
+        icon={<MessageCircle className="h-6 w-6" />}
         label={formatCount(metrics.comments)}
         onClick={() => navigate({ to: "/" })}
       />
       <RailButton
-        icon={<Eye className="h-7 w-7" />}
+        icon={<Eye className="h-6 w-6" />}
         label={formatCount(metrics.views)}
         onClick={() => {}}
       />
-      <RailButton icon={<Share2 className="h-7 w-7" />} label="Share" onClick={onShare} />
+      <RailButton icon={<Share2 className="h-6 w-6" />} label="Share" onClick={onShare} />
 
       {post.type === "Video" && (
         <button
           onClick={() => requireAuth(() => subMut.mutate())}
-          className={`mt-1 rounded-full px-3 py-1.5 text-[11px] font-bold ${
+          className={`mt-0.5 rounded-full px-2.5 py-1 text-[10px] font-bold ${
             subscribed ? "bg-white/20 text-white" : "bg-primary text-primary-foreground"
           }`}
         >
@@ -278,9 +278,9 @@ function SlideRail({ post }: { post: FeedPost }) {
 
 function RailButton({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="flex flex-col items-center gap-1 text-white">
-      <span className="grid h-12 w-12 place-items-center">{icon}</span>
-      <span className="text-[11px] font-semibold tabular-nums">{label}</span>
+    <button onClick={onClick} className="flex flex-col items-center gap-0.5 text-white">
+      <span className="grid h-9 w-9 place-items-center">{icon}</span>
+      <span className="text-[10px] font-semibold leading-none tabular-nums">{label}</span>
     </button>
   );
 }
