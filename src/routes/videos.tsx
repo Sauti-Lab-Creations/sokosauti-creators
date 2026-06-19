@@ -96,10 +96,20 @@ function VideosPage() {
   );
 }
 
+// Coordinator: only one <video> plays at a time across the feed.
+function pauseAllExcept(active: HTMLVideoElement) {
+  document.querySelectorAll<HTMLVideoElement>("video[data-feed='1']").forEach((v) => {
+    if (v !== active && !v.paused) {
+      v.pause();
+    }
+  });
+}
+
 function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean; priority: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
   const viewed = useRef(false);
+  const [active, setActive] = useState(priority);
 
   useEffect(() => {
     const el = ref.current;
@@ -107,8 +117,11 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
     const io = new IntersectionObserver(
       ([e]) => {
         const v = vref.current;
+        const isActive = e.isIntersecting && e.intersectionRatio > 0.6;
+        setActive(isActive);
         if (!v) return;
-        if (e.isIntersecting && e.intersectionRatio > 0.6) {
+        if (isActive) {
+          pauseAllExcept(v);
           v.play().catch(() => {});
           if (!viewed.current) {
             viewed.current = true;
@@ -121,10 +134,8 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
       { threshold: [0, 0.6, 1] },
     );
     io.observe(el);
-    // Kick off autoplay for first slide immediately
-    if (priority) vref.current?.play().catch(() => {});
     return () => io.disconnect();
-  }, [post.id, priority]);
+  }, [post.id]);
 
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
 
@@ -136,15 +147,17 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
         <video
           ref={vref}
           src={src}
-          autoPlay
+          data-feed="1"
+          autoPlay={priority}
           loop
           playsInline
           muted={muted}
-          preload={priority ? "auto" : "metadata"}
+          preload={active || priority ? "auto" : "metadata"}
           disablePictureInPicture
           disableRemotePlayback
           controlsList="nodownload noremoteplayback noplaybackrate"
           className="absolute inset-0 h-full w-full bg-black object-contain"
+          onPlay={(e) => pauseAllExcept(e.currentTarget)}
           onContextMenu={(e) => e.preventDefault()}
         />
       ) : (
@@ -156,8 +169,8 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
       {/* Left-side rail */}
       <SlideRail post={post} />
 
-      {/* Bottom caption — flush with bottom edge */}
-      <div className="absolute inset-x-0 bottom-2 z-20 px-4 pl-16 text-white">
+      {/* Bottom caption — flush-left edge */}
+      <div className="absolute inset-x-0 bottom-2 z-20 pl-2 pr-3 text-white">
         <p className="text-sm font-semibold">
           @{post.creator.handle}
           {post.creator.verified && <BadgeCheck className="ml-1 inline h-3.5 w-3.5" />}
@@ -219,7 +232,7 @@ function SlideRail({ post }: { post: FeedPost }) {
   };
 
   return (
-    <div className="absolute bottom-24 left-2 z-20 flex flex-col items-center gap-3">
+    <div className="absolute bottom-28 left-1 z-20 flex flex-col items-start gap-3 pl-1">
       {/* Avatar + follow */}
       <div className="relative">
         <button
