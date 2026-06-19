@@ -232,7 +232,7 @@ function SlideRail({ post }: { post: FeedPost }) {
   };
 
   return (
-    <div className="absolute bottom-24 left-2 z-20 flex flex-col items-center gap-3">
+    <div className="absolute bottom-28 left-1 z-20 flex flex-col items-start gap-3 pl-1">
       {/* Avatar + follow */}
       <div className="relative">
         <button
