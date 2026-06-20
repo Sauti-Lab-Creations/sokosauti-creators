@@ -31,10 +31,8 @@ async function sendRawEmail(to, subject, htmlBody) {
     `--${boundary}--`,
   ].join("\r\n");
 
-  const raw = btoa(emailText)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+  const raw = Buffer.from(emailText)
+    .toString("base64url");
 
   const res = await fetch(`${GATEWAY}/users/me/messages/send`, {
     method: "POST",
