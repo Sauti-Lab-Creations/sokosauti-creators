@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { type FeedPost } from "@/lib/posts.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { PostDetailSheet } from "./PostDetailSheet";
+import { AdaptiveVideo } from "./AdaptiveVideo";
 
 function fmtTime(s: number) {
   if (!isFinite(s) || s < 0) return "0:00";
@@ -78,24 +79,34 @@ export function ContentCard({ post }: { post: FeedPost }) {
 
           {/* Visual */}
           {isReel ? (
-            <video
-              ref={videoRef}
-              src={trailer}
-              poster={post.cover_url && !coverIsVideo ? post.cover_url : undefined}
-              autoPlay
-              muted
-              loop
-              playsInline
-              preload="auto"
-              disablePictureInPicture
-              disableRemotePlayback
-              className="pointer-events-none h-full w-full bg-black object-contain"
-              controlsList="nodownload noplaybackrate noremoteplayback"
-              onContextMenu={(e) => e.preventDefault()}
-            />
+            <>
+              {/* Blurred backdrop so letterboxed videos still fill the card */}
+              {post.cover_url && !coverIsVideo && (
+                <img
+                  src={post.cover_url}
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
+                />
+              )}
+              <AdaptiveVideo
+                ref={videoRef}
+                src={trailer}
+                poster={post.cover_url && !coverIsVideo ? post.cover_url : undefined}
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="auto"
+                disablePictureInPicture
+                disableRemotePlayback
+                className="pointer-events-none relative h-full w-full object-contain"
+                controlsList="nodownload noplaybackrate noremoteplayback"
+                onContextMenu={(e) => e.preventDefault()}
+              />
+            </>
           ) : isVideo ? (
-            // safety: home filters videos, but if rendered, show cover only
-            <img src={post.cover_url} alt={post.title} className="pointer-events-none h-full w-full object-cover" />
+            <img src={post.cover_url} alt={post.title} className="pointer-events-none h-full w-full object-contain" />
           ) : hasSlides ? (
             <div
               className="flex h-full w-full transition-transform duration-300"
@@ -109,25 +120,40 @@ export function ContentCard({ post }: { post: FeedPost }) {
               }}
             >
               {allSlides.map((src, i) => (
-                <img
-                  key={i}
-                  src={src}
-                  alt={`${post.title} ${i + 1}`}
-                  loading={i === 0 ? "eager" : "lazy"}
-                  draggable={false}
-                  className="h-full w-full shrink-0 object-cover"
-                />
+                <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
+                  <img
+                    src={src}
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
+                  />
+                  <img
+                    src={src}
+                    alt={`${post.title} ${i + 1}`}
+                    loading={i === 0 ? "eager" : "lazy"}
+                    draggable={false}
+                    className="relative h-full w-full object-contain"
+                  />
+                </div>
               ))}
             </div>
           ) : !coverFailed && post.cover_url && !coverIsVideo ? (
-            <img
-              src={post.cover_url}
-              alt={post.title}
-              loading="lazy"
-              onError={() => setCoverFailed(true)}
-              draggable={false}
-              className="pointer-events-none h-full w-full object-cover"
-            />
+            <>
+              <img
+                src={post.cover_url}
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
+              />
+              <img
+                src={post.cover_url}
+                alt={post.title}
+                loading="lazy"
+                onError={() => setCoverFailed(true)}
+                draggable={false}
+                className="pointer-events-none relative h-full w-full object-contain"
+              />
+            </>
           ) : (
             <div className="grid h-full w-full place-items-center p-4 text-center">
               <p className="font-display text-base font-semibold leading-snug">{post.title}</p>

@@ -11,6 +11,7 @@ import { formatCount } from "@/lib/creator-data";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { usePostMetrics } from "@/hooks/use-notifications";
+import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 
 const watchQuery = queryOptions({ queryKey: ["posts", "watch"], queryFn: () => listPosts({ data: { scope: "watch" } }) });
 
@@ -153,7 +154,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   return (
     <section ref={ref} className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden bg-black">
       {src ? (
-        <video
+        <AdaptiveVideo
           ref={vref}
           src={src}
           poster={poster}
@@ -174,16 +175,22 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
         <div className="absolute inset-0 grid place-items-center text-xs text-white/60">No video</div>
       )}
 
-      {/* Warm the next slide's video into cache while this one is active */}
+      {/* Warm the next slide into cache while this one is active.
+          For HLS (.m3u8) we prefetch the manifest; for MP4 we let the browser
+          start buffering via a hidden <video preload="auto">. */}
       {active && nextSrc && (
-        <video
-          src={nextSrc}
-          preload="auto"
-          muted
-          playsInline
-          aria-hidden="true"
-          className="pointer-events-none absolute h-0 w-0 opacity-0"
-        />
+        /\.m3u8(\?|$)/i.test(nextSrc) ? (
+          <link rel="prefetch" as="fetch" href={nextSrc} crossOrigin="anonymous" />
+        ) : (
+          <video
+            src={nextSrc}
+            preload="auto"
+            muted
+            playsInline
+            aria-hidden="true"
+            className="pointer-events-none absolute h-0 w-0 opacity-0"
+          />
+        )
       )}
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
