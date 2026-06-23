@@ -11,6 +11,7 @@ import { formatCount } from "@/lib/creator-data";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { usePostMetrics } from "@/hooks/use-notifications";
+import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 
 const watchQuery = queryOptions({ queryKey: ["posts", "watch"], queryFn: () => listPosts({ data: { scope: "watch" } }) });
 
