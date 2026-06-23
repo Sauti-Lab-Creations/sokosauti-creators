@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { type FeedPost } from "@/lib/posts.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { PostDetailSheet } from "./PostDetailSheet";
+import { AdaptiveVideo } from "./AdaptiveVideo";
 
 function fmtTime(s: number) {
   if (!isFinite(s) || s < 0) return "0:00";
