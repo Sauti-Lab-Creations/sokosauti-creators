@@ -113,7 +113,7 @@ function pauseAllExcept(active: HTMLVideoElement) {
   });
 }
 
-function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean; priority: boolean }) {
+function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted: boolean; priority: boolean; nextSrc?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
   const viewed = useRef(false);
@@ -148,6 +148,7 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
 
   const src = post.trailer_url ?? undefined;
+  const poster = post.cover_url || undefined;
 
   return (
     <section ref={ref} className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden bg-black">
@@ -155,6 +156,7 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
         <video
           ref={vref}
           src={src}
+          poster={poster}
           data-feed="1"
           autoPlay={priority}
           loop
@@ -170,6 +172,18 @@ function VideoSlide({ post, muted, priority }: { post: FeedPost; muted: boolean;
         />
       ) : (
         <div className="absolute inset-0 grid place-items-center text-xs text-white/60">No video</div>
+      )}
+
+      {/* Warm the next slide's video into cache while this one is active */}
+      {active && nextSrc && (
+        <video
+          src={nextSrc}
+          preload="auto"
+          muted
+          playsInline
+          aria-hidden="true"
+          className="pointer-events-none absolute h-0 w-0 opacity-0"
+        />
       )}
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
