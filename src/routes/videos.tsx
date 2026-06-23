@@ -154,7 +154,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   return (
     <section ref={ref} className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden bg-black">
       {src ? (
-        <video
+        <AdaptiveVideo
           ref={vref}
           src={src}
           poster={poster}
