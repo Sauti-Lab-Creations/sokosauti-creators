@@ -89,7 +89,15 @@ function VideosPage() {
             </div>
           </div>
         ) : (
-          list.map((p, i) => <VideoSlide key={p.id} post={p} muted={muted} priority={i < 2} />)
+          list.map((p, i) => (
+            <VideoSlide
+              key={p.id}
+              post={p}
+              muted={muted}
+              priority={i < 3}
+              nextSrc={list[i + 1]?.trailer_url ?? undefined}
+            />
+          ))
         )}
       </div>
     </div>
