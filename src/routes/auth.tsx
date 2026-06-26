@@ -48,6 +48,16 @@ function AuthPage() {
   const submit = async () => {
     setBusy(true);
     try {
+      if (mode === "forgot") {
+        if (!email) throw new Error("Enter the email on your account");
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined,
+        });
+        if (error) throw error;
+        setSentTo(email);
+        toast.success("Password reset link sent");
+        return;
+      }
       if (mode === "signup") {
         if (!acceptPrivacy || !acceptTerms) {
           throw new Error("You must agree to the Privacy Policy and Terms & Conditions to sign up.");
@@ -56,7 +66,7 @@ function AuthPage() {
         if (!cleanHandle || cleanHandle.length < 3) {
           throw new Error("Username must be at least 3 characters (letters, numbers, _)");
         }
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email, password,
           options: {
             emailRedirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
@@ -67,6 +77,12 @@ function AuthPage() {
           },
         });
         if (error) throw error;
+        // If email confirmation is required, no session yet — show "check your inbox" state.
+        if (!data.session) {
+          setSentTo(email);
+          toast.success("Verification email sent");
+          return;
+        }
         toast.success(`Welcome @${cleanHandle}!`);
         await recordLegalConsent({ data: {} });
       } else {
@@ -89,6 +105,30 @@ function AuthPage() {
     const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin + "/account" });
     if (res.error) { toast.error(res.error.message ?? "Google sign-in failed"); setBusy(false); }
   };
+
+  // After signup, show a "check your email" confirmation screen
+  if (sentTo && mode !== "forgot") {
+    return (
+      <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-background px-6 pt-16">
+        <img src={logo.url} alt="" className="h-12 w-12" />
+        <h1 className="mt-6 font-display text-3xl font-bold">Check your email</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          We sent a verification link to <span className="font-semibold text-foreground">{sentTo}</span> from{" "}
+          <span className="font-semibold text-foreground">no-reply@sokosauti.com</span>. Tap it to activate your account.
+        </p>
+        <p className="mt-3 text-xs text-muted-foreground">
+          Didn't get it? Check spam, or wait a minute and try again.
+        </p>
+        <button
+          onClick={() => { setSentTo(null); setMode("signin"); }}
+          className="mt-8 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground"
+        >
+          Back to sign in
+        </button>
+      </div>
+    );
+  }
+
 
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-background px-6 pt-16">
