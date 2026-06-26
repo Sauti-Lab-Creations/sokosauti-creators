@@ -262,9 +262,6 @@ function AuthPage() {
     </div>
   );
 }
-    </div>
-  );
-}
 
 function GoogleIcon() {
   return (
