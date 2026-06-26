@@ -127,6 +127,17 @@ export const getPostMedia = createServerFn({ method: "POST" })
     return { media_url: resolveMedia(post.media_url, signed), entitled: true };
   });
 
+// Media fields must be relative storage paths inside the `creator-media`
+// bucket — never absolute URLs. This blocks tracking-pixel / third-party
+// origin injection into the public feed.
+const mediaPath = z
+  .string()
+  .min(1)
+  .max(500)
+  .refine((v) => !/^[a-z][a-z0-9+.-]*:\/\//i.test(v) && !v.startsWith("//"), {
+    message: "Media must be an internal storage path, not an external URL",
+  });
+
 const CreateSchema = z.object({
   type: z.enum(["Photo", "Video", "Reel", "Write"]),
   title: z.string().min(1).max(140),
@@ -134,12 +145,13 @@ const CreateSchema = z.object({
   category: z.string().max(40).optional().nullable(),
   industry: z.string().max(40).optional().nullable(),
   is_hd: z.boolean().optional().default(false),
-  cover_url: z.string().min(1).max(500),
-  media_url: z.string().min(1).max(500).nullable().optional(),
-  trailer_url: z.string().min(1).max(500).nullable().optional(),
-  slides: z.array(z.string().min(1).max(500)).max(10).optional().default([]),
+  cover_url: mediaPath,
+  media_url: mediaPath.nullable().optional(),
+  trailer_url: mediaPath.nullable().optional(),
+  slides: z.array(mediaPath).max(10).optional().default([]),
   collab_brand: z.string().max(80).optional().nullable(),
 });
+
 
 export const createPost = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
