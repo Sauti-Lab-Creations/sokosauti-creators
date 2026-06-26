@@ -86,7 +86,7 @@ export const AdaptiveVideo = forwardRef<HTMLVideoElement, Props>(function Adapti
     if (!preload) {
       video.preload = slow ? "metadata" : "auto";
     } else {
-      video.preload = preload;
+      video.preload = preload as "" | "auto" | "metadata" | "none";
     }
 
     const isHls = /\.m3u8(\?|$)/i.test(src);
