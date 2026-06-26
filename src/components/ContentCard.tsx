@@ -62,7 +62,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
 
   // Reel autoplay (muted) on mount, with countdown of remaining time.
   useEffect(() => {
-    if (!isReel) return;
+    if (!isReel || !inView) return;
     const v = videoRef.current;
     if (!v) return;
     v.muted = true;
@@ -75,9 +75,14 @@ export function ContentCard({ post }: { post: FeedPost }) {
         supabase.rpc("increment_post_views", { _post_id: post.id }).then(() => {});
       }
     };
+    const onReady = () => setVideoReady(true);
     v.addEventListener("timeupdate", onTime);
-    return () => v.removeEventListener("timeupdate", onTime);
-  }, [isReel, post.id]);
+    v.addEventListener("loadeddata", onReady);
+    return () => {
+      v.removeEventListener("timeupdate", onTime);
+      v.removeEventListener("loadeddata", onReady);
+    };
+  }, [isReel, inView, post.id]);
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.muted = muted;
