@@ -94,12 +94,11 @@ function CollabsPage() {
   });
 
   const upgradeMut = useMutation({
-    mutationFn: () => setPremiumFn({ data: { premium: true } }),
-    onSuccess: () => {
-      toast.success("Premium activated — Collabs unlocked");
-      qc.invalidateQueries({ queryKey: ["my-profile"] });
+    mutationFn: async () => {
+      // Payment integration pending — no self-grant of premium allowed.
+      throw new Error("Premium is launching soon. We'll notify you when payments open.");
     },
-    onError: (e: any) => toast.error(e?.message ?? "Couldn't upgrade"),
+    onError: (e: any) => toast.message(e?.message ?? "Premium launching soon"),
   });
 
   if (loading) return <AppShell title="Collaborations"><div className="pt-10 text-center text-sm text-muted-foreground">Loading…</div></AppShell>;
