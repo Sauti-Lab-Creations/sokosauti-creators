@@ -6,8 +6,18 @@ const UpdateSchema = z.object({
   display_name: z.string().min(1).max(80).optional(),
   handle: z.string().min(2).max(40).regex(/^[a-z0-9_]+$/i, "Letters, numbers, underscores only").optional(),
   bio: z.string().max(500).optional().nullable(),
-  avatar_url: z.string().max(500).optional().nullable(),
+  // Avatar must be a relative storage path inside our bucket — never an
+  // arbitrary external URL (prevents tracking-pixel injection).
+  avatar_url: z
+    .string()
+    .max(500)
+    .refine((v) => v === "" || (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v) && !v.startsWith("//")), {
+      message: "Avatar must be an internal storage path",
+    })
+    .optional()
+    .nullable(),
 });
+
 
 export const updateProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
