@@ -5,24 +5,89 @@ type Props = React.VideoHTMLAttributes<HTMLVideoElement> & {
 };
 
 /**
- * AdaptiveVideo
- * - If `src` is an HLS manifest (`.m3u8`), play via hls.js with adaptive bitrate.
- * - On Safari/iOS, native HLS is used (no extra JS).
- * - Otherwise plays the URL directly (MP4/WebM).
+ * Network-aware video player.
  *
- * To get true ABR + instant start, point `src` at an HLS manifest from
- * Cloudflare Stream / Mux / Bunny Stream. Existing MP4 URLs keep working.
+ * - HLS (`.m3u8`): adaptive bitrate via hls.js with an ABR config tuned to
+ *   the user's current connection (Network Information API). Slow networks
+ *   start at the lowest rendition and are capped so we never try to pull a
+ *   bitrate the link can't sustain. Fast networks get auto / highest.
+ * - Native HLS (Safari/iOS): uses the built-in player.
+ * - MP4/WebM: plays directly with stall-recovery — if the player stalls
+ *   (`waiting`/`stalled`) we nudge `currentTime` so playback resumes
+ *   instead of freezing mid-clip. `preload` is downgraded on slow links.
+ *
+ * Quality stays high when bandwidth allows; on weak networks the player
+ * drops to a lighter stream/buffer instead of stuttering.
  */
+
+type Eff = "slow-2g" | "2g" | "3g" | "4g" | "5g" | undefined;
+
+function readConnection(): { effectiveType: Eff; saveData: boolean; downlink: number } {
+  if (typeof navigator === "undefined") return { effectiveType: undefined, saveData: false, downlink: 10 };
+  const c = (navigator as any).connection || (navigator as any).mozConnection || (navigator as any).webkitConnection;
+  return {
+    effectiveType: c?.effectiveType as Eff,
+    saveData: !!c?.saveData,
+    downlink: typeof c?.downlink === "number" ? c.downlink : 10,
+  };
+}
+
+function isSlow(eff: Eff, saveData: boolean) {
+  if (saveData) return true;
+  return eff === "slow-2g" || eff === "2g" || eff === "3g";
+}
+
 export const AdaptiveVideo = forwardRef<HTMLVideoElement, Props>(function AdaptiveVideo(
-  { src, ...rest },
+  { src, preload, ...rest },
   ref,
 ) {
   const innerRef = useRef<HTMLVideoElement | null>(null);
   useImperativeHandle(ref, () => innerRef.current as HTMLVideoElement);
 
+  // Stall recovery for plain MP4/WebM — when the buffer underruns on a weak
+  // network, browsers sometimes sit on `waiting` indefinitely. Nudging
+  // currentTime forces a fresh range request and playback resumes.
+  useEffect(() => {
+    const video = innerRef.current;
+    if (!video) return;
+    let stallTimer: number | undefined;
+    const onWaiting = () => {
+      window.clearTimeout(stallTimer);
+      stallTimer = window.setTimeout(() => {
+        try {
+          if (video.readyState < 3 && !video.paused) {
+            // tiny seek forward to kick the buffer
+            video.currentTime = Math.max(0, video.currentTime + 0.01);
+          }
+        } catch {}
+      }, 4000);
+    };
+    const onPlaying = () => window.clearTimeout(stallTimer);
+    video.addEventListener("waiting", onWaiting);
+    video.addEventListener("stalled", onWaiting);
+    video.addEventListener("playing", onPlaying);
+    return () => {
+      window.clearTimeout(stallTimer);
+      video.removeEventListener("waiting", onWaiting);
+      video.removeEventListener("stalled", onWaiting);
+      video.removeEventListener("playing", onPlaying);
+    };
+  }, [src]);
+
   useEffect(() => {
     const video = innerRef.current;
     if (!video || !src) return;
+
+    const { effectiveType, saveData, downlink } = readConnection();
+    const slow = isSlow(effectiveType, saveData);
+
+    // Network-aware preload override. Caller's `preload` wins if explicit
+    // "none"/"metadata"; otherwise we downgrade on slow links.
+    if (!preload) {
+      video.preload = slow ? "metadata" : "auto";
+    } else {
+      video.preload = preload as "" | "auto" | "metadata" | "none";
+    }
 
     const isHls = /\.m3u8(\?|$)/i.test(src);
     if (!isHls) {
@@ -30,7 +95,7 @@ export const AdaptiveVideo = forwardRef<HTMLVideoElement, Props>(function Adapti
       return;
     }
 
-    // Safari / iOS — native HLS
+    // Safari / iOS — native HLS handles ABR internally
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = src;
       return;
@@ -46,25 +111,50 @@ export const AdaptiveVideo = forwardRef<HTMLVideoElement, Props>(function Adapti
         video.src = src;
         return;
       }
+      // Bandwidth cap (bits/sec) derived from Network Information API.
+      // downlink is in Mbps; we use 70% of it as a safety margin.
+      const capBps = Math.max(300_000, Math.floor(downlink * 1_000_000 * 0.7));
+
       hls = new Hls({
         lowLatencyMode: true,
         enableWorker: true,
-        // Aggressive ABR for poor networks
-        maxBufferLength: 15,
-        maxMaxBufferLength: 30,
-        backBufferLength: 10,
-        startLevel: -1, // auto pick start quality
+        // On slow links: smaller buffer + start at lowest rendition so the
+        // first frame paints fast and we never queue more than we can play.
+        maxBufferLength: slow ? 8 : 20,
+        maxMaxBufferLength: slow ? 15 : 45,
+        backBufferLength: slow ? 5 : 15,
+        startLevel: slow ? 0 : -1,
         capLevelToPlayerSize: true,
+        abrEwmaDefaultEstimate: slow ? 500_000 : 2_000_000,
+        maxStarvationDelay: 4,
+        maxLoadingDelay: 4,
       });
       hls.loadSource(src);
       hls.attachMedia(video);
+      // Hard cap quality to what the connection can actually carry — keeps
+      // ABR from oscillating up into a rendition that will stall.
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (!hls) return;
+        const levels = hls.levels || [];
+        const maxIdx = levels.reduce((best, lvl, idx) => (lvl.bitrate <= capBps ? idx : best), 0);
+        hls.autoLevelCapping = Math.max(0, maxIdx);
+      });
+      // Auto-recover from transient network/media errors instead of dying.
+      hls.on(Hls.Events.ERROR, (_e, data) => {
+        if (!hls || !data.fatal) return;
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          try { hls.startLoad(); } catch {}
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          try { hls.recoverMediaError(); } catch {}
+        }
+      });
     })();
 
     return () => {
       destroyed = true;
       try { hls?.destroy(); } catch {}
     };
-  }, [src]);
+  }, [src, preload]);
 
-  return <video ref={innerRef} {...rest} />;
+  return <video ref={innerRef} preload={preload} {...rest} />;
 });
