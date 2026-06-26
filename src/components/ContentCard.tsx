@@ -2,8 +2,32 @@ import { Volume2, VolumeX, Layers } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type FeedPost } from "@/lib/posts.functions";
 import { supabase } from "@/integrations/supabase/client";
+import { useInView } from "@/hooks/use-in-view";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
+
+/**
+ * Try to ask Supabase Storage to return a width-optimized variant.
+ * Works for public/signed object URLs that go through `/object/`.
+ * Falls back to the original URL when it's not a recognizable Supabase URL.
+ */
+function thumb(url: string | null | undefined, width: number): string | undefined {
+  if (!url) return undefined;
+  try {
+    const u = new URL(url);
+    if (u.pathname.includes("/storage/v1/object/")) {
+      u.pathname = u.pathname.replace("/object/", "/render/image/");
+      u.searchParams.set("width", String(width));
+      u.searchParams.set("resize", "cover");
+      u.searchParams.set("quality", "70");
+      return u.toString();
+    }
+  } catch {
+    /* not a URL — return as-is */
+  }
+  return url;
+}
 
 function fmtTime(s: number) {
   if (!isFinite(s) || s < 0) return "0:00";
@@ -18,17 +42,27 @@ export function ContentCard({ post }: { post: FeedPost }) {
   const [remaining, setRemaining] = useState<number | null>(null);
   const [slideIdx, setSlideIdx] = useState(0);
   const [coverFailed, setCoverFailed] = useState(false);
+  const [coverLoaded, setCoverLoaded] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
+  const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
 
   const isReel = post.type === "Reel";
   const isVideo = post.type === "Video";
   const hasSlides = post.type === "Photo" && post.slides && post.slides.length > 1;
   const allSlides = hasSlides ? post.slides : [];
 
+  // Responsive thumbnail sized to a 2-column grid card on phones (~220px).
+  const coverThumb = thumb(post.cover_url, 480);
+  const coverSrcSet = post.cover_url
+    ? `${thumb(post.cover_url, 320)} 320w, ${thumb(post.cover_url, 480)} 480w, ${thumb(post.cover_url, 720)} 720w`
+    : undefined;
+  const coverSizes = "(max-width: 640px) 50vw, 240px";
+
   // Reel autoplay (muted) on mount, with countdown of remaining time.
   useEffect(() => {
-    if (!isReel) return;
+    if (!isReel || !inView) return;
     const v = videoRef.current;
     if (!v) return;
     v.muted = true;
@@ -41,9 +75,14 @@ export function ContentCard({ post }: { post: FeedPost }) {
         supabase.rpc("increment_post_views", { _post_id: post.id }).then(() => {});
       }
     };
+    const onReady = () => setVideoReady(true);
     v.addEventListener("timeupdate", onTime);
-    return () => v.removeEventListener("timeupdate", onTime);
-  }, [isReel, post.id]);
+    v.addEventListener("loadeddata", onReady);
+    return () => {
+      v.removeEventListener("timeupdate", onTime);
+      v.removeEventListener("loadeddata", onReady);
+    };
+  }, [isReel, inView, post.id]);
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.muted = muted;
@@ -55,11 +94,17 @@ export function ContentCard({ post }: { post: FeedPost }) {
   return (
     <>
       <article
+        ref={cardRef}
         className="group relative cursor-pointer overflow-hidden rounded-2xl bg-surface shadow-card select-none"
         onClick={() => setOpen(true)}
         onContextMenu={(e) => e.preventDefault()}
       >
         <div className="relative aspect-[3/4] w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface">
+          {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
+          {(!inView || (!isReel && !isVideo && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
+            <Skeleton className="absolute inset-0 h-full w-full rounded-none" />
+          )}
+
           {/* Multi-photo dot indicator (top of card) */}
           {hasSlides && (
             <div className="pointer-events-none absolute left-0 right-0 top-2 z-20 flex items-center justify-center gap-1">
@@ -77,22 +122,23 @@ export function ContentCard({ post }: { post: FeedPost }) {
             </span>
           )}
 
-          {/* Visual */}
-          {isReel ? (
+          {/* Visual — only mount once near viewport */}
+          {inView && (isReel ? (
             <>
-              {/* Blurred backdrop so letterboxed videos still fill the card */}
               {post.cover_url && !coverIsVideo && (
                 <img
-                  src={post.cover_url}
+                  src={thumb(post.cover_url, 320)}
                   alt=""
                   aria-hidden="true"
+                  loading="lazy"
+                  decoding="async"
                   className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
                 />
               )}
               <AdaptiveVideo
                 ref={videoRef}
                 src={trailer}
-                poster={post.cover_url && !coverIsVideo ? post.cover_url : undefined}
+                poster={post.cover_url && !coverIsVideo ? thumb(post.cover_url, 480) : undefined}
                 autoPlay
                 muted
                 loop
@@ -106,7 +152,16 @@ export function ContentCard({ post }: { post: FeedPost }) {
               />
             </>
           ) : isVideo ? (
-            <img src={post.cover_url} alt={post.title} className="pointer-events-none h-full w-full object-contain" />
+            <img
+              src={thumb(post.cover_url, 480)}
+              srcSet={coverSrcSet}
+              sizes={coverSizes}
+              alt={post.title}
+              loading="lazy"
+              decoding="async"
+              onLoad={() => setCoverLoaded(true)}
+              className="pointer-events-none h-full w-full object-contain"
+            />
           ) : hasSlides ? (
             <div
               className="flex h-full w-full transition-transform duration-300"
@@ -119,46 +174,61 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 else if (dx > 30 && slideIdx > 0) setSlideIdx((i) => i - 1);
               }}
             >
-              {allSlides.map((src, i) => (
-                <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
-                  <img
-                    src={src}
-                    alt=""
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
-                  />
-                  <img
-                    src={src}
-                    alt={`${post.title} ${i + 1}`}
-                    loading={i === 0 ? "eager" : "lazy"}
-                    draggable={false}
-                    className="relative h-full w-full object-contain"
-                  />
-                </div>
-              ))}
+              {allSlides.map((src, i) => {
+                const srcSet = `${thumb(src, 320)} 320w, ${thumb(src, 480)} 480w, ${thumb(src, 720)} 720w`;
+                return (
+                  <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
+                    <img
+                      src={thumb(src, 320)}
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      decoding="async"
+                      className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
+                    />
+                    <img
+                      src={thumb(src, 480)}
+                      srcSet={srcSet}
+                      sizes={coverSizes}
+                      alt={`${post.title} ${i + 1}`}
+                      loading={i === 0 ? "eager" : "lazy"}
+                      decoding="async"
+                      fetchPriority={i === 0 ? "high" : "auto"}
+                      draggable={false}
+                      className="relative h-full w-full object-contain"
+                    />
+                  </div>
+                );
+              })}
             </div>
           ) : !coverFailed && post.cover_url && !coverIsVideo ? (
             <>
               <img
-                src={post.cover_url}
+                src={thumb(post.cover_url, 320)}
                 alt=""
                 aria-hidden="true"
+                loading="lazy"
+                decoding="async"
                 className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
               />
               <img
-                src={post.cover_url}
+                src={coverThumb}
+                srcSet={coverSrcSet}
+                sizes={coverSizes}
                 alt={post.title}
                 loading="lazy"
+                decoding="async"
+                onLoad={() => setCoverLoaded(true)}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className="pointer-events-none relative h-full w-full object-contain"
+                className={`pointer-events-none relative h-full w-full object-contain transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
             <div className="grid h-full w-full place-items-center p-4 text-center">
               <p className="font-display text-base font-semibold leading-snug">{post.title}</p>
             </div>
-          )}
+          ))}
 
           {/* Reel overlays: countdown top-left, mute toggle top-right */}
           {isReel && (
