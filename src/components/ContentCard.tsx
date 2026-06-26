@@ -94,11 +94,17 @@ export function ContentCard({ post }: { post: FeedPost }) {
   return (
     <>
       <article
+        ref={cardRef}
         className="group relative cursor-pointer overflow-hidden rounded-2xl bg-surface shadow-card select-none"
         onClick={() => setOpen(true)}
         onContextMenu={(e) => e.preventDefault()}
       >
         <div className="relative aspect-[3/4] w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface">
+          {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
+          {(!inView || (!isReel && !isVideo && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
+            <Skeleton className="absolute inset-0 h-full w-full rounded-none" />
+          )}
+
           {/* Multi-photo dot indicator (top of card) */}
           {hasSlides && (
             <div className="pointer-events-none absolute left-0 right-0 top-2 z-20 flex items-center justify-center gap-1">
@@ -116,22 +122,23 @@ export function ContentCard({ post }: { post: FeedPost }) {
             </span>
           )}
 
-          {/* Visual */}
-          {isReel ? (
+          {/* Visual — only mount once near viewport */}
+          {inView && (isReel ? (
             <>
-              {/* Blurred backdrop so letterboxed videos still fill the card */}
               {post.cover_url && !coverIsVideo && (
                 <img
-                  src={post.cover_url}
+                  src={thumb(post.cover_url, 320)}
                   alt=""
                   aria-hidden="true"
+                  loading="lazy"
+                  decoding="async"
                   className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
                 />
               )}
               <AdaptiveVideo
                 ref={videoRef}
                 src={trailer}
-                poster={post.cover_url && !coverIsVideo ? post.cover_url : undefined}
+                poster={post.cover_url && !coverIsVideo ? thumb(post.cover_url, 480) : undefined}
                 autoPlay
                 muted
                 loop
@@ -145,7 +152,16 @@ export function ContentCard({ post }: { post: FeedPost }) {
               />
             </>
           ) : isVideo ? (
-            <img src={post.cover_url} alt={post.title} className="pointer-events-none h-full w-full object-contain" />
+            <img
+              src={thumb(post.cover_url, 480)}
+              srcSet={coverSrcSet}
+              sizes={coverSizes}
+              alt={post.title}
+              loading="lazy"
+              decoding="async"
+              onLoad={() => setCoverLoaded(true)}
+              className="pointer-events-none h-full w-full object-contain"
+            />
           ) : hasSlides ? (
             <div
               className="flex h-full w-full transition-transform duration-300"
@@ -158,46 +174,61 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 else if (dx > 30 && slideIdx > 0) setSlideIdx((i) => i - 1);
               }}
             >
-              {allSlides.map((src, i) => (
-                <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
-                  <img
-                    src={src}
-                    alt=""
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
-                  />
-                  <img
-                    src={src}
-                    alt={`${post.title} ${i + 1}`}
-                    loading={i === 0 ? "eager" : "lazy"}
-                    draggable={false}
-                    className="relative h-full w-full object-contain"
-                  />
-                </div>
-              ))}
+              {allSlides.map((src, i) => {
+                const srcSet = `${thumb(src, 320)} 320w, ${thumb(src, 480)} 480w, ${thumb(src, 720)} 720w`;
+                return (
+                  <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
+                    <img
+                      src={thumb(src, 320)}
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      decoding="async"
+                      className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
+                    />
+                    <img
+                      src={thumb(src, 480)}
+                      srcSet={srcSet}
+                      sizes={coverSizes}
+                      alt={`${post.title} ${i + 1}`}
+                      loading={i === 0 ? "eager" : "lazy"}
+                      decoding="async"
+                      fetchPriority={i === 0 ? "high" : "auto"}
+                      draggable={false}
+                      className="relative h-full w-full object-contain"
+                    />
+                  </div>
+                );
+              })}
             </div>
           ) : !coverFailed && post.cover_url && !coverIsVideo ? (
             <>
               <img
-                src={post.cover_url}
+                src={thumb(post.cover_url, 320)}
                 alt=""
                 aria-hidden="true"
+                loading="lazy"
+                decoding="async"
                 className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
               />
               <img
-                src={post.cover_url}
+                src={coverThumb}
+                srcSet={coverSrcSet}
+                sizes={coverSizes}
                 alt={post.title}
                 loading="lazy"
+                decoding="async"
+                onLoad={() => setCoverLoaded(true)}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className="pointer-events-none relative h-full w-full object-contain"
+                className={`pointer-events-none relative h-full w-full object-contain transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
             <div className="grid h-full w-full place-items-center p-4 text-center">
               <p className="font-display text-base font-semibold leading-snug">{post.title}</p>
             </div>
-          )}
+          ))}
 
           {/* Reel overlays: countdown top-left, mute toggle top-right */}
           {isReel && (
