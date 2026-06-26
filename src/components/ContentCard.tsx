@@ -42,13 +42,23 @@ export function ContentCard({ post }: { post: FeedPost }) {
   const [remaining, setRemaining] = useState<number | null>(null);
   const [slideIdx, setSlideIdx] = useState(0);
   const [coverFailed, setCoverFailed] = useState(false);
+  const [coverLoaded, setCoverLoaded] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
+  const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
 
   const isReel = post.type === "Reel";
   const isVideo = post.type === "Video";
   const hasSlides = post.type === "Photo" && post.slides && post.slides.length > 1;
   const allSlides = hasSlides ? post.slides : [];
+
+  // Responsive thumbnail sized to a 2-column grid card on phones (~220px).
+  const coverThumb = thumb(post.cover_url, 480);
+  const coverSrcSet = post.cover_url
+    ? `${thumb(post.cover_url, 320)} 320w, ${thumb(post.cover_url, 480)} 480w, ${thumb(post.cover_url, 720)} 720w`
+    : undefined;
+  const coverSizes = "(max-width: 640px) 50vw, 240px";
 
   // Reel autoplay (muted) on mount, with countdown of remaining time.
   useEffect(() => {
