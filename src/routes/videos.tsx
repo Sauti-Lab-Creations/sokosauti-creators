@@ -50,6 +50,7 @@ function VideosPage() {
 
   return (
     <div className="fixed inset-0 z-40 bg-black text-white">
+      <h1 className="sr-only">Creator Videos and Reels</h1>
       {/* Top overlay: back + tabs */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent px-4 pt-6 pb-10">
         <button
