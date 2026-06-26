@@ -19,9 +19,26 @@ export const Route = createFileRoute("/sitemap.xml")({
           { path: "/collaborations", changefreq: "weekly", priority: "0.7" },
           { path: "/auth", changefreq: "monthly", priority: "0.3" },
           { path: "/account", changefreq: "monthly", priority: "0.3" },
+          { path: "/settings", changefreq: "monthly", priority: "0.3" },
           { path: "/privacy", changefreq: "yearly", priority: "0.3" },
           { path: "/terms", changefreq: "yearly", priority: "0.3" },
         ];
+
+        // Dynamic creator profile entries
+        try {
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const { data } = await supabaseAdmin
+            .from("profiles")
+            .select("handle")
+            .not("handle", "is", null);
+          for (const row of data ?? []) {
+            if (row.handle) {
+              entries.push({ path: `/c/${row.handle}`, changefreq: "weekly", priority: "0.6" });
+            }
+          }
+        } catch {
+          // ignore: sitemap still served with static entries
+        }
 
         const urls = entries.map((e) =>
           [
