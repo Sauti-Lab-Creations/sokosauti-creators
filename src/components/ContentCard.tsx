@@ -159,9 +159,11 @@ export function ContentCard({ post }: { post: FeedPost }) {
               alt={post.title}
               loading="lazy"
               decoding="async"
+              fetchPriority="low"
               onLoad={() => setCoverLoaded(true)}
               className="pointer-events-none h-full w-full object-contain"
             />
+
           ) : hasSlides ? (
             <div
               className="flex h-full w-full transition-transform duration-300"

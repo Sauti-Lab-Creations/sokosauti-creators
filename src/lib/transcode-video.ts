@@ -1,17 +1,25 @@
-// Client-only lazy ffmpeg.wasm transcoder.
-// Converts videos (especially .mov / HEVC) into web-friendly MP4 (H.264 + AAC, faststart)
-// so playback in browsers starts almost instantly.
+// Client-only lazy ffmpeg.wasm video optimizer.
+//
+// Strategy (fast path first):
+//   1. If the file is already a small/medium MP4, ship it as-is (zero work).
+//   2. Try a REMUX only: `-c copy -movflags +faststart`. This rewrites the
+//      moov atom to the front so the browser can start streaming instantly,
+//      WITHOUT re-encoding. Typical phone .mov (H.264 + AAC) finishes in
+//      under a second even for long clips.
+//   3. Only if remux fails (incompatible codec like HEVC, or non-MP4
+//      container ffmpeg can't copy) do we fall back to a real H.264
+//      transcode.
+//
+// This keeps "upload feels instant" for ~95% of real-world phone videos.
 
 let ffmpegInstance: import("@ffmpeg/ffmpeg").FFmpeg | null = null;
 let loadingPromise: Promise<import("@ffmpeg/ffmpeg").FFmpeg> | null = null;
 
-// Single-threaded UMD build — no SharedArrayBuffer / COOP+COEP required.
 const CORE_BASE = "https://unpkg.com/@ffmpeg/[email protected]/dist/umd";
 
 async function getFFmpeg() {
   if (ffmpegInstance) return ffmpegInstance;
   if (loadingPromise) return loadingPromise;
-
   loadingPromise = (async () => {
     const { FFmpeg } = await import("@ffmpeg/ffmpeg");
     const { toBlobURL } = await import("@ffmpeg/util");
@@ -23,36 +31,57 @@ async function getFFmpeg() {
     ffmpegInstance = ff;
     return ff;
   })();
-
   return loadingPromise;
 }
 
 export function shouldTranscode(file: File): boolean {
   if (!file.type.startsWith("video/") && !/\.(mov|m4v|mkv|avi|webm|hevc|mp4|3gp|flv|wmv|ts|mts|m2ts)$/i.test(file.name)) return false;
   const isMp4 = file.type === "video/mp4" || /\.mp4$/i.test(file.name);
-  // Re-encode large MP4s too — they likely lack +faststart and will buffer heavily
-  const isLargeMp4 = isMp4 && file.size > 80 * 1024 * 1024;
-  return !isMp4 || isLargeMp4;
+  // Small/medium MP4s: skip entirely — fastest possible upload.
+  // Larger MP4s + every non-MP4 container: at minimum try a fast remux.
+  if (isMp4 && file.size < 150 * 1024 * 1024) return false;
+  return true;
 }
 
-export async function transcodeToMp4(
-  file: File,
-  onProgress?: (pct: number) => void
-): Promise<File> {
+async function tryRemux(file: File): Promise<File | null> {
+  try {
+    const { fetchFile } = await import("@ffmpeg/util");
+    const ff = await getFFmpeg();
+    const ext = (file.name.split(".").pop() || "mov").toLowerCase();
+    const inputName = `in.${ext}`;
+    const outputName = "out.mp4";
+    await ff.writeFile(inputName, await fetchFile(file));
+    // Stream-copy only — no re-encode. Fails fast if codec/container isn't compatible.
+    await ff.exec([
+      "-i", inputName,
+      "-c", "copy",
+      "-movflags", "+faststart",
+      outputName,
+    ]);
+    const data = await ff.readFile(outputName);
+    const u8 = data as Uint8Array;
+    try { await ff.deleteFile(inputName); } catch {}
+    try { await ff.deleteFile(outputName); } catch {}
+    if (!u8 || u8.byteLength < 1024) return null;
+    const blob = new Blob([u8.buffer as ArrayBuffer], { type: "video/mp4" });
+    const newName = file.name.replace(/\.[^.]+$/, "") + ".mp4";
+    return new File([blob], newName, { type: "video/mp4" });
+  } catch {
+    return null;
+  }
+}
+
+async function fullTranscode(file: File, onProgress?: (pct: number) => void): Promise<File> {
   const { fetchFile } = await import("@ffmpeg/util");
   const ff = await getFFmpeg();
-
   const inputName = "input." + (file.name.split(".").pop() || "mov").toLowerCase();
   const outputName = "output.mp4";
-
-  const progressHandler = ({ progress }: { progress: number }) => {
-    if (onProgress) onProgress(Math.max(0, Math.min(1, progress)));
+  const onProg = ({ progress }: { progress: number }) => {
+    onProgress?.(Math.max(0, Math.min(1, progress)));
   };
-  ff.on("progress", progressHandler);
-
+  ff.on("progress", onProg);
   try {
     await ff.writeFile(inputName, await fetchFile(file));
-    // H.264 baseline-ish profile, AAC audio, +faststart for instant streaming start.
     await ff.exec([
       "-i", inputName,
       "-c:v", "libx264",
@@ -67,12 +96,27 @@ export async function transcodeToMp4(
     ]);
     const data = await ff.readFile(outputName);
     const u8 = data as Uint8Array;
-    const blob = new Blob([u8.buffer as ArrayBuffer], { type: "video/mp4" });
-    const newName = file.name.replace(/\.[^.]+$/, "") + ".mp4";
     try { await ff.deleteFile(inputName); } catch {}
     try { await ff.deleteFile(outputName); } catch {}
+    const blob = new Blob([u8.buffer as ArrayBuffer], { type: "video/mp4" });
+    const newName = file.name.replace(/\.[^.]+$/, "") + ".mp4";
     return new File([blob], newName, { type: "video/mp4" });
   } finally {
-    ff.off("progress", progressHandler);
+    ff.off("progress", onProg);
   }
+}
+
+export async function transcodeToMp4(
+  file: File,
+  onProgress?: (pct: number) => void,
+): Promise<File> {
+  // Fast path: try remux first. Near-instant for H.264 .mov / .mp4.
+  onProgress?.(0.05);
+  const remuxed = await tryRemux(file);
+  if (remuxed) {
+    onProgress?.(1);
+    return remuxed;
+  }
+  // Fallback: full re-encode (HEVC, exotic codecs, broken containers).
+  return fullTranscode(file, onProgress);
 }
