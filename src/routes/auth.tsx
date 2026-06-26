@@ -30,7 +30,7 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const navigate = useNavigate();
   const { user, loading } = useSession();
-  const [mode, setMode] = useState<"signin" | "signup">("signup");
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signup");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -38,6 +38,7 @@ function AuthPage() {
   const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
 
   useEffect(() => { if (!loading && user) navigate({ to: "/account" }); }, [user, loading, navigate]);
 
@@ -47,6 +48,16 @@ function AuthPage() {
   const submit = async () => {
     setBusy(true);
     try {
+      if (mode === "forgot") {
+        if (!email) throw new Error("Enter the email on your account");
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined,
+        });
+        if (error) throw error;
+        setSentTo(email);
+        toast.success("Password reset link sent");
+        return;
+      }
       if (mode === "signup") {
         if (!acceptPrivacy || !acceptTerms) {
           throw new Error("You must agree to the Privacy Policy and Terms & Conditions to sign up.");
@@ -55,7 +66,7 @@ function AuthPage() {
         if (!cleanHandle || cleanHandle.length < 3) {
           throw new Error("Username must be at least 3 characters (letters, numbers, _)");
         }
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email, password,
           options: {
             emailRedirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
@@ -66,6 +77,12 @@ function AuthPage() {
           },
         });
         if (error) throw error;
+        // If email confirmation is required, no session yet — show "check your inbox" state.
+        if (!data.session) {
+          setSentTo(email);
+          toast.success("Verification email sent");
+          return;
+        }
         toast.success(`Welcome @${cleanHandle}!`);
         await recordLegalConsent({ data: {} });
       } else {
@@ -89,25 +106,59 @@ function AuthPage() {
     if (res.error) { toast.error(res.error.message ?? "Google sign-in failed"); setBusy(false); }
   };
 
+  // After signup, show a "check your email" confirmation screen
+  if (sentTo && mode !== "forgot") {
+    return (
+      <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-background px-6 pt-16">
+        <img src={logo.url} alt="" className="h-12 w-12" />
+        <h1 className="mt-6 font-display text-3xl font-bold">Check your email</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          We sent a verification link to <span className="font-semibold text-foreground">{sentTo}</span> from{" "}
+          <span className="font-semibold text-foreground">no-reply@sokosauti.com</span>. Tap it to activate your account.
+        </p>
+        <p className="mt-3 text-xs text-muted-foreground">
+          Didn't get it? Check spam, or wait a minute and try again.
+        </p>
+        <button
+          onClick={() => { setSentTo(null); setMode("signin"); }}
+          className="mt-8 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground"
+        >
+          Back to sign in
+        </button>
+      </div>
+    );
+  }
+
+
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-background px-6 pt-16">
       <img src={logo.url} alt="" className="h-12 w-12" />
-      <h1 className="mt-6 font-display text-3xl font-bold">{mode === "signup" ? "Become a creator" : "Welcome back"}</h1>
+      <h1 className="mt-6 font-display text-3xl font-bold">
+        {mode === "signup" ? "Become a creator" : mode === "forgot" ? "Reset your password" : "Welcome back"}
+      </h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        {mode === "signup" ? "Showcase your work. Earn from brand collabs." : "Sign in to keep creating."}
+        {mode === "signup"
+          ? "Showcase your work. Earn from brand collabs."
+          : mode === "forgot"
+            ? "Enter your email and we'll send you a reset link from sokosauti.com."
+            : "Sign in to keep creating."}
       </p>
 
-      <button
-        onClick={google}
-        disabled={busy}
-        className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-white py-3 text-sm font-semibold text-black disabled:opacity-60"
-      >
-        <GoogleIcon /> Continue with Google
-      </button>
+      {mode !== "forgot" && (
+        <>
+          <button
+            onClick={google}
+            disabled={busy}
+            className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-white py-3 text-sm font-semibold text-black disabled:opacity-60"
+          >
+            <GoogleIcon /> Continue with Google
+          </button>
 
-      <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-muted-foreground">
-        <span className="h-px flex-1 bg-border" /> or email <span className="h-px flex-1 bg-border" />
-      </div>
+          <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-muted-foreground">
+            <span className="h-px flex-1 bg-border" /> or email <span className="h-px flex-1 bg-border" />
+          </div>
+        </>
+      )}
 
       <div className="space-y-3">
         {mode === "signup" && (
@@ -132,9 +183,19 @@ function AuthPage() {
           </>
         )}
         <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email"
-          className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
-        <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password"
-          className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+          className={mode === "forgot" ? "mt-6 w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" : "w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary"} />
+        {mode !== "forgot" && (
+          <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password"
+            className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+        )}
+
+        {mode === "signin" && (
+          <div className="flex justify-end">
+            <button onClick={() => { setMode("forgot"); setSentTo(null); }} className="text-xs font-semibold text-primary">
+              Forgot password?
+            </button>
+          </div>
+        )}
 
         {mode === "signup" && (
           <div className="space-y-2 rounded-xl bg-surface-elevated p-4">
@@ -170,15 +231,33 @@ function AuthPage() {
         <button onClick={submit} disabled={busy}
           className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60">
           {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-          {mode === "signup" ? "Create account" : "Sign in"}
+          {mode === "signup" ? "Create account" : mode === "forgot" ? "Send reset link" : "Sign in"}
         </button>
+
+        {mode === "forgot" && sentTo && (
+          <p className="rounded-xl bg-surface-elevated p-3 text-xs text-muted-foreground">
+            Reset link sent to <span className="font-semibold text-foreground">{sentTo}</span> from{" "}
+            <span className="font-semibold text-foreground">no-reply@sokosauti.com</span>. Check your inbox.
+          </p>
+        )}
       </div>
 
       <p className="mt-5 text-center text-sm text-muted-foreground">
-        {mode === "signup" ? "Already a creator? " : "New here? "}
-        <button onClick={() => setMode(mode === "signup" ? "signin" : "signup")} className="font-semibold text-primary">
-          {mode === "signup" ? "Sign in" : "Create account"}
-        </button>
+        {mode === "forgot" ? (
+          <>
+            Remembered it?{" "}
+            <button onClick={() => { setMode("signin"); setSentTo(null); }} className="font-semibold text-primary">
+              Back to sign in
+            </button>
+          </>
+        ) : (
+          <>
+            {mode === "signup" ? "Already a creator? " : "New here? "}
+            <button onClick={() => setMode(mode === "signup" ? "signin" : "signup")} className="font-semibold text-primary">
+              {mode === "signup" ? "Sign in" : "Create account"}
+            </button>
+          </>
+        )}
       </p>
     </div>
   );
