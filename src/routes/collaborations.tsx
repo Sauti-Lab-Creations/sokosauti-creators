@@ -144,7 +144,7 @@ function CollabsPage() {
               className="mt-4 inline-flex items-center gap-1 rounded-full bg-black/25 px-4 py-2 text-sm font-semibold"
             >
               <Sparkles className="h-4 w-4" />
-              {upgradeMut.isPending ? "Activating…" : "Activate Premium (free preview)"}
+              {upgradeMut.isPending ? "…" : "Join Premium waitlist"}
             </button>
           </section>
 
