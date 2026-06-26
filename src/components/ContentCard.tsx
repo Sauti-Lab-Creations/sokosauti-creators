@@ -2,8 +2,32 @@ import { Volume2, VolumeX, Layers } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type FeedPost } from "@/lib/posts.functions";
 import { supabase } from "@/integrations/supabase/client";
+import { useInView } from "@/hooks/use-in-view";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
+
+/**
+ * Try to ask Supabase Storage to return a width-optimized variant.
+ * Works for public/signed object URLs that go through `/object/`.
+ * Falls back to the original URL when it's not a recognizable Supabase URL.
+ */
+function thumb(url: string | null | undefined, width: number): string | undefined {
+  if (!url) return undefined;
+  try {
+    const u = new URL(url);
+    if (u.pathname.includes("/storage/v1/object/")) {
+      u.pathname = u.pathname.replace("/object/", "/render/image/");
+      u.searchParams.set("width", String(width));
+      u.searchParams.set("resize", "cover");
+      u.searchParams.set("quality", "70");
+      return u.toString();
+    }
+  } catch {
+    /* not a URL — return as-is */
+  }
+  return url;
+}
 
 function fmtTime(s: number) {
   if (!isFinite(s) || s < 0) return "0:00";
