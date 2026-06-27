@@ -96,8 +96,10 @@ async function loadCreatorPayload(creatorId: string) {
     avatar_url: p.avatar_url ?? null,
     cover_url: p.cover_url ?? null,
     banner_url: p.cover_url ?? null,
-    is_verified: !!p.verified && !!p.is_premium,
-    premium_expires_at: p.premium_expires_at,
+    is_verified: hasActivePremium,
+    is_premium: hasActivePremium,
+    premium_expires_at: activeGrant?.expires_at ?? p.premium_expires_at,
+
     niche: p.niche ?? null,
     region: p.region ?? null,
     city: p.city ?? null,
