@@ -99,7 +99,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
         onClick={() => setOpen(true)}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <div className="relative aspect-[3/4] w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface">
+        <div className="relative w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface min-h-[200px]">
           {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
           {(!inView || (!isReel && !isVideo && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
             <Skeleton className="absolute inset-0 h-full w-full rounded-none" />
@@ -146,10 +146,11 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className="pointer-events-none relative h-full w-full object-contain"
+                className="pointer-events-none relative block h-auto w-full"
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
               />
+
             </>
           ) : isVideo ? (
             <>
@@ -172,14 +173,14 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 decoding="async"
                 fetchPriority="low"
                 onLoad={() => setCoverLoaded(true)}
-                className="pointer-events-none relative h-full w-full object-contain"
+                className="pointer-events-none relative block h-auto w-full"
               />
             </>
 
 
           ) : hasSlides ? (
             <div
-              className="flex h-full w-full transition-transform duration-300"
+              className="flex aspect-[4/5] w-full transition-transform duration-300"
               style={{ transform: `translateX(-${slideIdx * 100}%)` }}
               onTouchStart={(e) => ((e.currentTarget as any)._x = e.touches[0].clientX)}
               onTouchEnd={(e) => {
@@ -236,7 +237,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 onLoad={() => setCoverLoaded(true)}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none relative h-full w-full object-contain transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none relative block h-auto w-full transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
