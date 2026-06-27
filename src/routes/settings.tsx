@@ -64,9 +64,6 @@ function SettingsPage() {
   }, [profile]);
 
 
-  if (loading) return <div className="grid min-h-screen place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
-  if (!user) { navigate({ to: "/auth" }); return null; }
-
   const saveProfile = useMutation({
     mutationFn: () => updFn({ data: { display_name: displayName, handle, bio } }),
     onSuccess: () => { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["my-profile"] }); },
@@ -93,6 +90,13 @@ function SettingsPage() {
     mutationFn: (patch: { notif_likes?: boolean; notif_comments?: boolean; notif_follows?: boolean }) => prefFn({ data: patch }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["my-profile"] }),
   });
+
+  useEffect(() => {
+    if (!loading && !user) navigate({ to: "/auth" });
+  }, [loading, user, navigate]);
+
+  if (loading || !user) return <div className="grid min-h-screen place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
+
 
   const onAvatar = async (file: File) => {
     if (!user) return;
