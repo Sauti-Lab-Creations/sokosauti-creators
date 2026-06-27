@@ -239,6 +239,31 @@ function SettingsPage() {
           </button>
         </section>
 
+        {/* Marketplace profile — required before upgrading to Premium */}
+        <section className="space-y-3 rounded-2xl bg-surface p-5">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            Marketplace profile
+          </h2>
+          <p className="text-[11px] text-muted-foreground">
+            Required to be listed on the SokoSauti brands marketplace. Brands filter by niche, region and language.
+          </p>
+          <Field label="Niche (e.g. Fashion, Tech, Food, Beauty)" value={niche} onChange={setNiche} />
+          <Field label="Region / Country (e.g. Kenya, Tanzania)" value={region} onChange={setRegion} />
+          <Field label="City (e.g. Nairobi)" value={city} onChange={setCity} />
+          <Field
+            label="Languages — comma separated (e.g. English, Swahili)"
+            value={languages}
+            onChange={setLanguages}
+          />
+          <button
+            onClick={() => saveMarketplace.mutate()}
+            disabled={saveMarketplace.isPending}
+            className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
+          >
+            {saveMarketplace.isPending ? "Saving…" : "Save marketplace profile"}
+          </button>
+        </section>
+
         {/* Premium subscription */}
         <PaystackUpgradeCard />
 
