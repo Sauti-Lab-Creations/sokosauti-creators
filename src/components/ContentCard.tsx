@@ -236,7 +236,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 onLoad={() => setCoverLoaded(true)}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none relative h-full w-full object-cover transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none relative h-full w-full object-contain transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
