@@ -8,6 +8,7 @@ export type PublicCreator = {
   display_name: string;
   bio: string;
   avatar_url: string | null;
+  cover_url: string | null;
   verified: boolean;
   is_premium: boolean;
   followers: number;
@@ -33,7 +34,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
     const handle = data.handle.replace(/^@/, "").toLowerCase();
     const { data: p } = await supabaseAdmin
       .from("profiles")
-      .select("id,handle,display_name,bio,avatar_url,verified,is_premium")
+      .select("id,handle,display_name,bio,avatar_url,cover_url,verified,is_premium")
       .eq("handle", handle)
       .maybeSingle();
     if (!p) return null;
@@ -63,6 +64,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
       display_name: p.display_name,
       bio: p.bio ?? "",
       avatar_url: p.avatar_url,
+      cover_url: (p as any).cover_url ?? null,
       verified: !!p.verified,
       is_premium: !!p.is_premium,
       followers: followers ?? 0,
