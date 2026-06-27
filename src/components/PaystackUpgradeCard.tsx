@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { BadgeCheck, Crown, Loader2, Sparkles, Tag } from "lucide-react";
+import { Crown, Loader2, Sparkles, Tag } from "lucide-react";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import {
   beta50SlotsRemaining,
   cancelPremium,
