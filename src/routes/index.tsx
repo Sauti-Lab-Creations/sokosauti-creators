@@ -62,16 +62,12 @@ export const Route = createFileRoute("/")({
 
 function HomePage() {
   const [category, setCategory] = useState<string>("All");
-  const [ratios, setRatios] = useState<Record<string, number>>({});
   const { data: posts } = useSuspenseQuery(postsQuery);
 
   const feed = useMemo(
     () => (category === "All" ? posts : posts.filter((p) => p.category === category)),
     [category, posts],
   );
-
-  const handleRatio = (id: string, r: number) =>
-    setRatios((prev) => (prev[id] === r ? prev : { ...prev, [id]: r }));
 
   return (
     <AppShell>
@@ -86,19 +82,14 @@ function HomePage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 pt-1 [grid-auto-flow:dense]">
-          {feed.map((post) => {
-            const ratio = ratios[post.id];
-            // Tall posts (taller than 4:5) take the full row so their length isn't squashed.
-            const isTall = ratio !== undefined && ratio < 0.8;
-            return (
-              <div key={post.id} className={isTall ? "col-span-2" : ""}>
-                <ContentCard post={post} onRatio={handleRatio} />
-              </div>
-            );
-          })}
+        <div className="columns-2 gap-3 pt-1 [column-fill:_balance]">
+          {feed.map((post) => (
+            <div key={post.id} className="mb-3 break-inside-avoid">
+              <ContentCard post={post} />
+            </div>
+          ))}
           {feed.length === 0 && (
-            <div className="col-span-2 rounded-2xl bg-surface p-8 text-center">
+            <div className="rounded-2xl bg-surface p-8 text-center">
               <p className="text-sm font-semibold">No posts yet</p>
               <p className="mt-1 text-xs text-muted-foreground">Be the first creator to publish. Tap the + button.</p>
             </div>
