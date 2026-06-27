@@ -22,6 +22,16 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
   const [notifOpen, setNotifOpen] = useState(false);
   const { pathname } = useLocation();
   const unread = useUnreadNotifications();
+  const { user } = useSession();
+  const profileFn = useServerFn(myProfile);
+  const { data: prof } = useQuery({
+    queryKey: ["my-profile", user?.id],
+    queryFn: () => profileFn(),
+    enabled: !!user,
+  });
+  const isPremium = !!(prof?.profile as { is_premium?: boolean } | undefined)?.is_premium;
+  const leftNav = [HOME_NAV, VIDEOS_NAV];
+  const rightNav = isPremium ? [COLLABS_NAV, ACCOUNT_NAV] : [ACCOUNT_NAV];
 
   return (
     <div className="relative mx-auto min-h-screen w-full max-w-[480px] bg-background pb-32">
