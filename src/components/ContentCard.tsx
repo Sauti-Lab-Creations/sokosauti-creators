@@ -146,7 +146,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className="pointer-events-none relative block h-auto w-full"
+                className="pointer-events-none absolute inset-0 h-full w-full object-contain"
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
               />
