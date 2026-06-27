@@ -168,7 +168,7 @@ function CreatorProfilePage() {
             <div className="mt-3 pb-4">
               <h1 className="flex items-center gap-1 font-display text-xl font-bold leading-tight">
                 {creator.display_name}
-                {creator.verified && creator.is_premium && <BadgeCheck className="h-4 w-4 text-primary" />}
+                {creator.verified && creator.is_premium && <VerifiedBadge className="h-5 w-5" />}
               </h1>
               <p className="text-sm text-muted-foreground">@{creator.handle}</p>
               {creator.is_premium && (
