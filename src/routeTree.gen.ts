@@ -23,6 +23,7 @@ import { Route as CHandleRouteImport } from './routes/c.$handle'
 import { Route as LovableEmailQueueProcessRouteImport } from './routes/lovable/email/queue/process'
 import { Route as LovableEmailAuthWebhookRouteImport } from './routes/lovable/email/auth/webhook'
 import { Route as LovableEmailAuthPreviewRouteImport } from './routes/lovable/email/auth/preview'
+import { Route as ApiPublicWebhooksPaystackRelayRouteImport } from './routes/api/public/webhooks/paystack-relay'
 import { Route as ApiPublicWebhooksPaystackRouteImport } from './routes/api/public/webhooks/paystack'
 
 const VideosRoute = VideosRouteImport.update({
@@ -96,6 +97,12 @@ const LovableEmailAuthPreviewRoute = LovableEmailAuthPreviewRouteImport.update({
   path: '/lovable/email/auth/preview',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicWebhooksPaystackRelayRoute =
+  ApiPublicWebhooksPaystackRelayRouteImport.update({
+    id: '/api/public/webhooks/paystack-relay',
+    path: '/api/public/webhooks/paystack-relay',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicWebhooksPaystackRoute =
   ApiPublicWebhooksPaystackRouteImport.update({
     id: '/api/public/webhooks/paystack',
@@ -116,6 +123,7 @@ export interface FileRoutesByFullPath {
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
+  '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
   '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
   '/lovable/email/queue/process': typeof LovableEmailQueueProcessRoute
@@ -133,6 +141,7 @@ export interface FileRoutesByTo {
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
+  '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
   '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
   '/lovable/email/queue/process': typeof LovableEmailQueueProcessRoute
@@ -151,6 +160,7 @@ export interface FileRoutesById {
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
+  '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
   '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
   '/lovable/email/queue/process': typeof LovableEmailQueueProcessRoute
@@ -170,6 +180,7 @@ export interface FileRouteTypes {
     | '/videos'
     | '/c/$handle'
     | '/api/public/webhooks/paystack'
+    | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
     | '/lovable/email/auth/webhook'
     | '/lovable/email/queue/process'
@@ -187,6 +198,7 @@ export interface FileRouteTypes {
     | '/videos'
     | '/c/$handle'
     | '/api/public/webhooks/paystack'
+    | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
     | '/lovable/email/auth/webhook'
     | '/lovable/email/queue/process'
@@ -204,6 +216,7 @@ export interface FileRouteTypes {
     | '/videos'
     | '/c/$handle'
     | '/api/public/webhooks/paystack'
+    | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
     | '/lovable/email/auth/webhook'
     | '/lovable/email/queue/process'
@@ -222,6 +235,7 @@ export interface RootRouteChildren {
   VideosRoute: typeof VideosRoute
   CHandleRoute: typeof CHandleRoute
   ApiPublicWebhooksPaystackRoute: typeof ApiPublicWebhooksPaystackRoute
+  ApiPublicWebhooksPaystackRelayRoute: typeof ApiPublicWebhooksPaystackRelayRoute
   LovableEmailAuthPreviewRoute: typeof LovableEmailAuthPreviewRoute
   LovableEmailAuthWebhookRoute: typeof LovableEmailAuthWebhookRoute
   LovableEmailQueueProcessRoute: typeof LovableEmailQueueProcessRoute
@@ -327,6 +341,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LovableEmailAuthPreviewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/webhooks/paystack-relay': {
+      id: '/api/public/webhooks/paystack-relay'
+      path: '/api/public/webhooks/paystack-relay'
+      fullPath: '/api/public/webhooks/paystack-relay'
+      preLoaderRoute: typeof ApiPublicWebhooksPaystackRelayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/webhooks/paystack': {
       id: '/api/public/webhooks/paystack'
       path: '/api/public/webhooks/paystack'
@@ -350,6 +371,7 @@ const rootRouteChildren: RootRouteChildren = {
   VideosRoute: VideosRoute,
   CHandleRoute: CHandleRoute,
   ApiPublicWebhooksPaystackRoute: ApiPublicWebhooksPaystackRoute,
+  ApiPublicWebhooksPaystackRelayRoute: ApiPublicWebhooksPaystackRelayRoute,
   LovableEmailAuthPreviewRoute: LovableEmailAuthPreviewRoute,
   LovableEmailAuthWebhookRoute: LovableEmailAuthWebhookRoute,
   LovableEmailQueueProcessRoute: LovableEmailQueueProcessRoute,
