@@ -204,7 +204,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
       <div className="absolute inset-x-0 bottom-2 z-20 pl-2 pr-3 text-white">
         <p className="text-sm font-semibold">
           @{post.creator.handle}
-          {post.creator.verified && <BadgeCheck className="ml-1 inline h-3.5 w-3.5" />}
+          {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />}
         </p>
         <h2 className="mt-0.5 font-display text-base font-bold leading-tight">{post.title}</h2>
         {post.caption && (
