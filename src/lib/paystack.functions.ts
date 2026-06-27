@@ -2,14 +2,17 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-const PREMIUM_PRICE_CENTS = 2000; // USD 20.00
-const PREMIUM_CURRENCY = "USD" as const;
+// Kenyan Paystack accounts charge in KES. Smallest unit = kobo-equivalent (cents).
+// KES 2,600 ≈ USD 20 at writing.
+const PREMIUM_PRICE_CENTS = 260000; // KES 2,600.00
+const PREMIUM_CURRENCY = "KES" as const;
 const BETA50_CODE = "betacreator-50";
 
-export const getPaystackPublicKey = createServerFn({ method: "GET" }).handler(async () => {
-  const { publicKey } = await import("@/lib/paystack.server");
-  return { public_key: publicKey() };
-});
+// NOTE: The Paystack public key is intentionally NOT exposed to the client.
+// We use Paystack Inline v2's `resumeTransaction(access_code)` flow — the access code
+// is minted server-side with the secret key, so the browser never needs any Paystack key.
+
+
 
 export const beta50SlotsRemaining = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -132,5 +135,31 @@ export const myPremiumStatus = createServerFn({ method: "GET" })
     return {
       is_premium: !!data && data.is_active && new Date(data.expires_at) > new Date(),
       grant: data ?? null,
+    };
+  });
+
+// Honest marketplace-listing status. Reads the most recent successful push for this user.
+// Until MARKETPLACE_WEBHOOK_URL is configured and a sync returns 2xx, this returns `pending`.
+export const myMarketplaceListingStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data } = await supabaseAdmin
+      .from("marketplace_sync_log")
+      .select("event,status_code,sent_at,response_body")
+      .eq("creator_id", context.userId)
+      .order("sent_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const live =
+      !!data &&
+      data.event === "upserted" &&
+      typeof data.status_code === "number" &&
+      data.status_code >= 200 &&
+      data.status_code < 300;
+    return {
+      status: live ? ("listed" as const) : ("pending" as const),
+      last_attempt_at: data?.sent_at ?? null,
+      last_status_code: data?.status_code ?? null,
     };
   });

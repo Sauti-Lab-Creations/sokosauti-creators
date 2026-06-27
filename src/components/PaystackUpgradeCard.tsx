@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -7,15 +7,16 @@ import {
   beta50SlotsRemaining,
   cancelPremium,
   createPaystackUpgrade,
-  getPaystackPublicKey,
+  myMarketplaceListingStatus,
   myPremiumStatus,
   verifyPaystackUpgrade,
 } from "@/lib/paystack.functions";
 
 declare global {
   interface Window {
-    PaystackPop?: {
+    PaystackPop?: new () => {
       resumeTransaction: (accessCode: string) => void;
+      newTransaction: (args: Record<string, unknown>) => void;
     };
   }
 }
@@ -48,21 +49,24 @@ export function PaystackUpgradeCard() {
   const createFn = useServerFn(createPaystackUpgrade);
   const verifyFn = useServerFn(verifyPaystackUpgrade);
   const cancelFn = useServerFn(cancelPremium);
-  const pubKeyFn = useServerFn(getPaystackPublicKey);
+  const listingFn = useServerFn(myMarketplaceListingStatus);
 
   const { data: status } = useQuery({ queryKey: ["premium-status"], queryFn: () => statusFn() });
   const { data: slots } = useQuery({ queryKey: ["beta50-slots"], queryFn: () => slotsFn() });
-  useQuery({ queryKey: ["paystack-pubkey"], queryFn: () => pubKeyFn(), staleTime: Infinity });
+  const isPremium = !!status?.is_premium;
+  const { data: listing } = useQuery({
+    queryKey: ["marketplace-listing"],
+    queryFn: () => listingFn(),
+    enabled: isPremium,
+  });
 
   const [promo, setPromo] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const isPremium = !!status?.is_premium;
   const expiresAt = status?.grant?.expires_at ? new Date(status.grant.expires_at) : null;
   const cancelled = !!status?.grant?.cancelled_at;
 
   useEffect(() => {
-    // Pre-load Paystack JS so first click feels instant
     if (!isPremium) loadPaystackInline().catch(() => {});
   }, [isPremium]);
 
@@ -75,33 +79,36 @@ export function PaystackUpgradeCard() {
         qc.invalidateQueries({ queryKey: ["premium-status"] });
         qc.invalidateQueries({ queryKey: ["my-profile"] });
         qc.invalidateQueries({ queryKey: ["beta50-slots"] });
+        qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
         setPromo("");
         return;
       }
-      // Paid — open Paystack inline popup
       await loadPaystackInline();
       if (!window.PaystackPop) throw new Error("Paystack failed to load");
-      window.PaystackPop.resumeTransaction(res.access_code);
-      // Poll verification for up to 2 min
+      const popup = new window.PaystackPop();
+      popup.resumeTransaction(res.access_code);
+
       const reference = res.reference;
       const start = Date.now();
-      while (Date.now() - start < 120_000) {
+      while (Date.now() - start < 180_000) {
         await new Promise((r) => setTimeout(r, 4000));
         try {
           const v = await verifyFn({ data: { reference } });
           if (v.ok) {
-            toast.success("Premium activated. Welcome to the marketplace.");
+            toast.success("Premium activated.");
             qc.invalidateQueries({ queryKey: ["premium-status"] });
             qc.invalidateQueries({ queryKey: ["my-profile"] });
+            qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
             return;
           }
         } catch {
-          // keep polling; webhook is the source of truth
+          // keep polling; webhook is source of truth
         }
       }
-      toast.message("Still confirming your payment. We'll activate Premium as soon as it clears.");
-    } catch (e: any) {
-      toast.error(e?.message ?? "Couldn't start upgrade");
+      toast.message("Still confirming your payment. Premium activates as soon as it clears.");
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Couldn't start upgrade";
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -113,10 +120,11 @@ export function PaystackUpgradeCard() {
       toast("Premium will end on the expiry date.");
       qc.invalidateQueries({ queryKey: ["premium-status"] });
     },
-    onError: (e: any) => toast.error(e?.message ?? "Couldn't cancel"),
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Couldn't cancel"),
   });
 
   const slotsRemaining = slots?.remaining ?? null;
+  const listed = listing?.status === "listed";
 
   if (isPremium) {
     return (
@@ -127,9 +135,14 @@ export function PaystackUpgradeCard() {
         </div>
         <ul className="space-y-1 text-xs opacity-90">
           <li>· Blue tick on your profile</li>
-          <li>· Listed in the SokoSauti creators marketplace</li>
-          <li>· Brand collabs land in your inbox</li>
+          <li>· Brand collab briefs land in your inbox</li>
           <li>· Ad-free across the app</li>
+          <li>
+            ·{" "}
+            {listed
+              ? "Live on the SokoSauti brands marketplace"
+              : "Marketplace listing: pending — goes live the moment the brands marketplace is wired up"}
+          </li>
         </ul>
         {expiresAt && (
           <p className="text-xs opacity-90">
@@ -153,13 +166,13 @@ export function PaystackUpgradeCard() {
     <section className="space-y-3 rounded-2xl bg-surface p-5">
       <div className="flex items-center gap-2">
         <Crown className="h-5 w-5 text-primary" />
-        <h2 className="font-display text-lg font-bold">Go Premium · $20/month</h2>
+        <h2 className="font-display text-lg font-bold">Go Premium · KES 2,600 / month</h2>
       </div>
       <ul className="space-y-1 text-xs text-muted-foreground">
         <li>✓ Verified blue tick</li>
-        <li>✓ Listed in the SokoSauti brands marketplace</li>
         <li>✓ Receive brand collab briefs in your inbox</li>
         <li>✓ Ad-free experience</li>
+        <li>✓ Eligible for the SokoSauti brands marketplace (rolling out)</li>
       </ul>
       {slotsRemaining !== null && slotsRemaining > 0 && (
         <p className="rounded-xl bg-primary/10 px-3 py-2 text-xs font-semibold text-primary">
@@ -182,10 +195,16 @@ export function PaystackUpgradeCard() {
         disabled={busy}
         className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
       >
-        {busy ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : promo.trim() ? "Apply promo" : "Upgrade — $20/month"}
+        {busy ? (
+          <Loader2 className="mx-auto h-4 w-4 animate-spin" />
+        ) : promo.trim() ? (
+          "Apply promo"
+        ) : (
+          "Upgrade — KES 2,600 / month"
+        )}
       </button>
       <p className="text-[10px] text-muted-foreground">
-        Secure payment by Paystack. We never store your card details.
+        Secure payment by Paystack. Card details never touch our servers.
       </p>
     </section>
   );
