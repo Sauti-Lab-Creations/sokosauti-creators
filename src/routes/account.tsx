@@ -101,9 +101,7 @@ function AccountPage() {
                 </div>
               )}
               {profile?.verified && (
-                <span className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full bg-primary text-primary-foreground ring-4 ring-surface">
-                  <BadgeCheck className="h-3.5 w-3.5" />
-                </span>
+                <VerifiedBadge className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full ring-4 ring-surface" />
               )}
             </div>
             <div className="flex-1">
