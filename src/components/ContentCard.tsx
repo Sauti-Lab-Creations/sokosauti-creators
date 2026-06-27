@@ -173,7 +173,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 decoding="async"
                 fetchPriority="low"
                 onLoad={() => setCoverLoaded(true)}
-                className="pointer-events-none relative block h-auto w-full"
+                className="pointer-events-none absolute inset-0 h-full w-full object-contain"
               />
             </>
 
