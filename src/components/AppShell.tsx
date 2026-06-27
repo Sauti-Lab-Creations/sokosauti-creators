@@ -29,7 +29,7 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
     queryFn: () => profileFn(),
     enabled: !!user,
   });
-  const isPremium = !!(prof?.profile as { is_premium?: boolean } | undefined)?.is_premium;
+  void prof;
   const leftNav = [HOME_NAV, VIDEOS_NAV];
   const rightNav = [COLLABS_NAV, ACCOUNT_NAV];
 
