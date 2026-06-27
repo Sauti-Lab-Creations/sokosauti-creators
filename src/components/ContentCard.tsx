@@ -255,10 +255,10 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 alt={post.title}
                 loading="lazy"
                 decoding="async"
-                onLoad={() => setCoverLoaded(true)}
+                onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
