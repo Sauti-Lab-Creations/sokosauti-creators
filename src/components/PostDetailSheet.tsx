@@ -246,7 +246,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
           >
             <p className="flex items-center gap-1 truncate text-sm font-semibold">
               {post.creator.display_name}
-              {post.creator.verified && <BadgeCheck className="h-3.5 w-3.5 text-primary" />}
+              {post.creator.verified && <VerifiedBadge className="h-3.5 w-3.5" />}
             </p>
             <p className="truncate text-xs text-muted-foreground">@{post.creator.handle}</p>
           </button>
