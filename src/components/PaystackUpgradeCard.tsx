@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { BadgeCheck, Crown, Loader2, Sparkles, Tag } from "lucide-react";
+import { Crown, Loader2, Sparkles, Tag } from "lucide-react";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import {
   beta50SlotsRemaining,
   cancelPremium,
@@ -130,7 +131,7 @@ export function PaystackUpgradeCard() {
     return (
       <section className="space-y-3 rounded-2xl bg-gradient-primary p-5 text-primary-foreground shadow-glow">
         <div className="flex items-center gap-2">
-          <BadgeCheck className="h-5 w-5" />
+          <VerifiedBadge className="h-6 w-6" />
           <h2 className="font-display text-lg font-bold">Premium · Verified</h2>
         </div>
         <ul className="space-y-1 text-xs opacity-90">
