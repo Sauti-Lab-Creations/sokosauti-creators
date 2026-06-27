@@ -177,6 +177,39 @@ export type Database = {
           },
         ]
       }
+      marketplace_sync_log: {
+        Row: {
+          attempt: number
+          creator_id: string | null
+          error: string | null
+          event: string
+          id: string
+          response_body: string | null
+          sent_at: string
+          status_code: number | null
+        }
+        Insert: {
+          attempt?: number
+          creator_id?: string | null
+          error?: string | null
+          event: string
+          id?: string
+          response_body?: string | null
+          sent_at?: string
+          status_code?: number | null
+        }
+        Update: {
+          attempt?: number
+          creator_id?: string | null
+          error?: string | null
+          event?: string
+          id?: string
+          response_body?: string | null
+          sent_at?: string
+          status_code?: number | null
+        }
+        Relationships: []
+      }
       notifications: {
         Row: {
           actor_id: string | null
@@ -306,6 +339,48 @@ export type Database = {
           },
         ]
       }
+      premium_grants: {
+        Row: {
+          amount_cents: number | null
+          cancelled_at: string | null
+          created_at: string
+          creator_id: string
+          currency: string | null
+          expires_at: string
+          grant_type: string
+          granted_at: string
+          id: string
+          is_active: boolean
+          paystack_reference: string | null
+        }
+        Insert: {
+          amount_cents?: number | null
+          cancelled_at?: string | null
+          created_at?: string
+          creator_id: string
+          currency?: string | null
+          expires_at: string
+          grant_type: string
+          granted_at?: string
+          id?: string
+          is_active?: boolean
+          paystack_reference?: string | null
+        }
+        Update: {
+          amount_cents?: number | null
+          cancelled_at?: string | null
+          created_at?: string
+          creator_id?: string
+          currency?: string | null
+          expires_at?: string
+          grant_type?: string
+          granted_at?: string
+          id?: string
+          is_active?: boolean
+          paystack_reference?: string | null
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           accepted_privacy_at: string | null
@@ -318,19 +393,26 @@ export type Database = {
           display_name: string
           handle: string
           id: string
+          instagram_followers: number | null
+          instagram_handle: string | null
           is_premium: boolean
           notif_comments: boolean
           notif_follows: boolean
           notif_likes: boolean
+          premium_expires_at: string | null
           rate_photo: number | null
           rate_reel: number | null
           rate_video: number | null
           tier: string
+          tiktok_followers: number | null
+          tiktok_handle: string | null
           updated_at: string
           verification_requested_at: string | null
           verification_status: string
           verified: boolean
           verified_at: string | null
+          x_followers: number | null
+          x_handle: string | null
         }
         Insert: {
           accepted_privacy_at?: string | null
@@ -343,19 +425,26 @@ export type Database = {
           display_name: string
           handle: string
           id: string
+          instagram_followers?: number | null
+          instagram_handle?: string | null
           is_premium?: boolean
           notif_comments?: boolean
           notif_follows?: boolean
           notif_likes?: boolean
+          premium_expires_at?: string | null
           rate_photo?: number | null
           rate_reel?: number | null
           rate_video?: number | null
           tier?: string
+          tiktok_followers?: number | null
+          tiktok_handle?: string | null
           updated_at?: string
           verification_requested_at?: string | null
           verification_status?: string
           verified?: boolean
           verified_at?: string | null
+          x_followers?: number | null
+          x_handle?: string | null
         }
         Update: {
           accepted_privacy_at?: string | null
@@ -368,19 +457,47 @@ export type Database = {
           display_name?: string
           handle?: string
           id?: string
+          instagram_followers?: number | null
+          instagram_handle?: string | null
           is_premium?: boolean
           notif_comments?: boolean
           notif_follows?: boolean
           notif_likes?: boolean
+          premium_expires_at?: string | null
           rate_photo?: number | null
           rate_reel?: number | null
           rate_video?: number | null
           tier?: string
+          tiktok_followers?: number | null
+          tiktok_handle?: string | null
           updated_at?: string
           verification_requested_at?: string | null
           verification_status?: string
           verified?: boolean
           verified_at?: string | null
+          x_followers?: number | null
+          x_handle?: string | null
+        }
+        Relationships: []
+      }
+      promo_redemptions: {
+        Row: {
+          code: string
+          id: string
+          redeemed_at: string
+          user_id: string
+        }
+        Insert: {
+          code: string
+          id?: string
+          redeemed_at?: string
+          user_id: string
+        }
+        Update: {
+          code?: string
+          id?: string
+          redeemed_at?: string
+          user_id?: string
         }
         Relationships: []
       }
@@ -465,7 +582,19 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      activate_paid_grant: {
+        Args: {
+          _cents: number
+          _currency: string
+          _ref: string
+          _user_id: string
+        }
+        Returns: string
+      }
       approved_verified_count: { Args: never; Returns: number }
+      beta50_slots_remaining: { Args: never; Returns: number }
+      cancel_premium: { Args: { _user_id: string }; Returns: boolean }
+      claim_beta50_slot: { Args: { _user_id: string }; Returns: string }
       delete_email: {
         Args: { message_id: number; queue_name: string }
         Returns: boolean
