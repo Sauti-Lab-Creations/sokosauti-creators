@@ -29,7 +29,7 @@ async function loadCreatorPayload(creatorId: string) {
     .maybeSingle();
   if (!p) return null;
 
-  const [{ count: followers }, { count: posts }] = await Promise.all([
+  const [{ count: followers }, { count: posts }, { data: activeGrant }] = await Promise.all([
     supabaseAdmin
       .from("follows")
       .select("follower_id", { count: "exact", head: true })
@@ -38,7 +38,19 @@ async function loadCreatorPayload(creatorId: string) {
       .from("posts")
       .select("id", { count: "exact", head: true })
       .eq("creator_id", creatorId),
+    supabaseAdmin
+      .from("premium_grants")
+      .select("expires_at,is_active,cancelled_at")
+      .eq("creator_id", creatorId)
+      .eq("is_active", true)
+      .is("cancelled_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .order("granted_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
+  const hasActivePremium = !!activeGrant;
+
 
   const platforms: Array<Record<string, unknown>> = [];
   if (p.instagram_handle) {
