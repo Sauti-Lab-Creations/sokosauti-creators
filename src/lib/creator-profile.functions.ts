@@ -64,6 +64,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
       display_name: p.display_name,
       bio: p.bio ?? "",
       avatar_url: p.avatar_url,
+      cover_url: (p as any).cover_url ?? null,
       verified: !!p.verified,
       is_premium: !!p.is_premium,
       followers: followers ?? 0,
