@@ -205,8 +205,8 @@ function VerifyAndPremium({ profile }: { profile: any }) {
 
   return (
     <section className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4">
-      <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-primary text-primary-foreground">
-        {verified && premium ? <BadgeCheck className="h-5 w-5" /> : <Sparkles className="h-5 w-5" />}
+      <span className="grid h-10 w-10 place-items-center rounded-xl bg-surface-elevated">
+        {verified && premium ? <VerifiedBadge className="h-7 w-7" /> : <Sparkles className="h-5 w-5 text-primary" />}
       </span>
       <div className="flex-1">
         <p className="text-xs font-semibold uppercase tracking-wider text-primary">
