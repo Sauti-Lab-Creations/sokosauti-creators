@@ -120,7 +120,7 @@ function CreatorProfilePage() {
                   {creator.display_name.slice(0, 1).toUpperCase()}
                 </div>
               )}
-              {creator.verified && (
+              {creator.verified && creator.is_premium && (
                 <span className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full bg-primary text-primary-foreground ring-4 ring-surface" aria-label="Verified creator">
                   <BadgeCheck className="h-3.5 w-3.5" />
                 </span>
@@ -129,8 +129,9 @@ function CreatorProfilePage() {
             <div className="flex-1">
               <h1 className="flex items-center gap-1 font-display text-xl font-bold leading-tight">
                 {creator.display_name}
-                {creator.verified && <BadgeCheck className="h-4 w-4 text-primary" />}
+                {creator.verified && creator.is_premium && <BadgeCheck className="h-4 w-4 text-primary" />}
               </h1>
+
               <p className="text-sm text-muted-foreground">@{creator.handle}</p>
               {creator.is_premium && (
                 <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary">

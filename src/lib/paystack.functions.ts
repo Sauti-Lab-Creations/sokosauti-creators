@@ -1,0 +1,136 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+
+const PREMIUM_PRICE_CENTS = 2000; // USD 20.00
+const PREMIUM_CURRENCY = "USD" as const;
+const BETA50_CODE = "betacreator-50";
+
+export const getPaystackPublicKey = createServerFn({ method: "GET" }).handler(async () => {
+  const { publicKey } = await import("@/lib/paystack.server");
+  return { public_key: publicKey() };
+});
+
+export const beta50SlotsRemaining = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await context.supabase.rpc("beta50_slots_remaining");
+    if (error) throw error;
+    return { remaining: (data as number) ?? 0 };
+  });
+
+export const createPaystackUpgrade = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        promo_code: z.string().trim().max(64).optional().nullable(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId, claims } = context;
+    const email = (claims?.email as string | undefined) ?? "";
+
+    // Promo branch — first 50 free
+    if (data.promo_code && data.promo_code.toLowerCase() === BETA50_CODE) {
+      const { data: result, error } = await supabase.rpc("claim_beta50_slot", { _user_id: userId });
+      if (error) throw new Error(error.message);
+      const status = result as string;
+      if (status === "granted") {
+        // Fire marketplace push (don't block on it)
+        try {
+          const { pushToMarketplace } = await import("@/lib/marketplace.server");
+          await pushToMarketplace(userId, "upserted");
+        } catch (e) {
+          console.error("[marketplace push failed]", e);
+        }
+        return { kind: "free" as const, status };
+      }
+      if (status === "already_premium") throw new Error("You're already on Premium.");
+      if (status === "already_claimed") throw new Error("You've already used this promo code.");
+      if (status === "exhausted") throw new Error("All 50 free Beta Creator slots are gone. Please pay to upgrade.");
+      throw new Error(`Unexpected promo status: ${status}`);
+    }
+
+    // Wrong promo code
+    if (data.promo_code && data.promo_code.trim().length > 0) {
+      throw new Error("Invalid promo code.");
+    }
+
+    // Paid branch — initialize Paystack transaction
+    if (!email) throw new Error("Your account has no email on file. Add one in Settings.");
+
+    const reference = `ss_premium_${userId.replace(/-/g, "")}_${Date.now()}`;
+    const { initializeTransaction } = await import("@/lib/paystack.server");
+    const data2 = await initializeTransaction({
+      email,
+      amount_cents: PREMIUM_PRICE_CENTS,
+      currency: PREMIUM_CURRENCY,
+      reference,
+      metadata: { user_id: userId, purpose: "premium_subscription_1mo" },
+    });
+    return {
+      kind: "paid" as const,
+      access_code: data2.access_code,
+      reference: data2.reference,
+      amount_cents: PREMIUM_PRICE_CENTS,
+      currency: PREMIUM_CURRENCY,
+      email,
+    };
+  });
+
+export const verifyPaystackUpgrade = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ reference: z.string().min(8).max(120) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { verifyTransaction } = await import("@/lib/paystack.server");
+    const result = await verifyTransaction(data.reference);
+    if (result.status !== "success") {
+      return { ok: false as const, status: result.status };
+    }
+    const metaUserId = (result.metadata as any)?.user_id;
+    if (metaUserId !== context.userId) {
+      throw new Error("Reference does not belong to the current user.");
+    }
+    // Service-role grant activation (idempotent on reference)
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.rpc("activate_paid_grant", {
+      _user_id: context.userId,
+      _ref: result.reference,
+      _cents: result.amount,
+      _currency: result.currency,
+    });
+    if (error) throw new Error(error.message);
+    try {
+      const { pushToMarketplace } = await import("@/lib/marketplace.server");
+      await pushToMarketplace(context.userId, "upserted");
+    } catch (e) {
+      console.error("[marketplace push failed]", e);
+    }
+    return { ok: true as const, status: "success" };
+  });
+
+export const cancelPremium = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { error } = await context.supabase.rpc("cancel_premium", { _user_id: context.userId });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const myPremiumStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data } = await context.supabase
+      .from("premium_grants")
+      .select("grant_type,expires_at,cancelled_at,is_active,granted_at")
+      .eq("creator_id", context.userId)
+      .order("granted_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return {
+      is_premium: !!data && data.is_active && new Date(data.expires_at) > new Date(),
+      grant: data ?? null,
+    };
+  });

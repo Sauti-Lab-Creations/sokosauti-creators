@@ -3,12 +3,14 @@ import { useState, useRef, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowLeft, Camera, Loader2, Bell, Lock, Trash2, PauseCircle, LogOut } from "lucide-react";
+import { ArrowLeft, Camera, Loader2, Bell, Lock, Trash2, PauseCircle, LogOut, Share2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { myProfile } from "@/lib/posts.functions";
 import { updateProfile, disableAccount, deleteAccount } from "@/lib/account.functions";
 import { updateNotifPrefs } from "@/lib/notifications.functions";
+import { PaystackUpgradeCard } from "@/components/PaystackUpgradeCard";
+
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -38,6 +40,12 @@ function SettingsPage() {
   const [displayName, setDisplayName] = useState("");
   const [handle, setHandle] = useState("");
   const [bio, setBio] = useState("");
+  const [igHandle, setIgHandle] = useState("");
+  const [ttHandle, setTtHandle] = useState("");
+  const [xHandle, setXHandle] = useState("");
+  const [igFollowers, setIgFollowers] = useState("");
+  const [ttFollowers, setTtFollowers] = useState("");
+  const [xFollowers, setXFollowers] = useState("");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -47,7 +55,14 @@ function SettingsPage() {
     setDisplayName(profile.display_name ?? "");
     setHandle(profile.handle ?? "");
     setBio((profile as any).bio ?? "");
+    setIgHandle((profile as any).instagram_handle ?? "");
+    setTtHandle((profile as any).tiktok_handle ?? "");
+    setXHandle((profile as any).x_handle ?? "");
+    setIgFollowers((profile as any).instagram_followers?.toString() ?? "");
+    setTtFollowers((profile as any).tiktok_followers?.toString() ?? "");
+    setXFollowers((profile as any).x_followers?.toString() ?? "");
   }, [profile]);
+
 
   if (loading) return <div className="grid min-h-screen place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
   if (!user) { navigate({ to: "/auth" }); return null; }
@@ -57,6 +72,22 @@ function SettingsPage() {
     onSuccess: () => { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["my-profile"] }); },
     onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
   });
+
+  const saveSocials = useMutation({
+    mutationFn: () => updFn({
+      data: {
+        instagram_handle: igHandle.trim() || null,
+        tiktok_handle: ttHandle.trim() || null,
+        x_handle: xHandle.trim() || null,
+        instagram_followers: igFollowers ? Number(igFollowers) : null,
+        tiktok_followers: ttFollowers ? Number(ttFollowers) : null,
+        x_followers: xFollowers ? Number(xFollowers) : null,
+      },
+    }),
+    onSuccess: () => { toast.success("Social handles saved"); qc.invalidateQueries({ queryKey: ["my-profile"] }); },
+    onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
+  });
+
 
   const prefMut = useMutation({
     mutationFn: (patch: { notif_likes?: boolean; notif_comments?: boolean; notif_follows?: boolean }) => prefFn({ data: patch }),
@@ -179,8 +210,35 @@ function SettingsPage() {
           </button>
         </section>
 
+        {/* Premium subscription */}
+        <PaystackUpgradeCard />
+
+        {/* Social handles */}
+        <section className="space-y-3 rounded-2xl bg-surface p-5">
+          <div className="flex items-center gap-2">
+            <Share2 className="h-4 w-4 text-primary" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Social handles (for marketplace listing)
+            </h2>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Optional. Self-reported for now — primary metric brands see is your SokoSauti follower count.
+          </p>
+          <SocialRow platform="Instagram" handle={igHandle} setHandle={setIgHandle} followers={igFollowers} setFollowers={setIgFollowers} />
+          <SocialRow platform="TikTok" handle={ttHandle} setHandle={setTtHandle} followers={ttFollowers} setFollowers={setTtFollowers} />
+          <SocialRow platform="X" handle={xHandle} setHandle={setXHandle} followers={xFollowers} setFollowers={setXFollowers} />
+          <button
+            onClick={() => saveSocials.mutate()}
+            disabled={saveSocials.isPending}
+            className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
+          >
+            {saveSocials.isPending ? "Saving…" : "Save social handles"}
+          </button>
+        </section>
+
         {/* Notifications */}
         <section className="space-y-2">
+
           <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
             <Bell className="h-3.5 w-3.5" /> Notifications
           </h2>
@@ -263,3 +321,42 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
     </button>
   );
 }
+
+function SocialRow({
+  platform,
+  handle,
+  setHandle,
+  followers,
+  setFollowers,
+}: {
+  platform: string;
+  handle: string;
+  setHandle: (v: string) => void;
+  followers: string;
+  setFollowers: (v: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{platform}</label>
+      <div className="flex gap-2">
+        <div className="flex flex-1 items-center rounded-2xl bg-surface-elevated px-3">
+          <span className="text-sm text-muted-foreground">@</span>
+          <input
+            value={handle.replace(/^@/, "")}
+            onChange={(e) => setHandle(e.target.value.replace(/^@/, ""))}
+            placeholder="handle"
+            className="flex-1 bg-transparent py-2.5 text-sm outline-none"
+          />
+        </div>
+        <input
+          value={followers}
+          onChange={(e) => setFollowers(e.target.value.replace(/\D/g, ""))}
+          placeholder="followers"
+          inputMode="numeric"
+          className="w-28 rounded-2xl bg-surface-elevated px-3 py-2.5 text-sm outline-none"
+        />
+      </div>
+    </div>
+  );
+}
+

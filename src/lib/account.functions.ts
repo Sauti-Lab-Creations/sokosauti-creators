@@ -2,6 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
+const handleRe = /^@?[a-zA-Z0-9_.]{1,40}$/;
+
 const UpdateSchema = z.object({
   display_name: z.string().min(1).max(80).optional(),
   handle: z.string().min(2).max(40).regex(/^[a-z0-9_]+$/i, "Letters, numbers, underscores only").optional(),
@@ -16,7 +18,15 @@ const UpdateSchema = z.object({
     })
     .optional()
     .nullable(),
+  // Optional social handles (self-reported) for marketplace listing
+  instagram_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
+  tiktok_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
+  x_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
+  instagram_followers: z.number().int().min(0).max(10_000_000_000).optional().nullable(),
+  tiktok_followers: z.number().int().min(0).max(10_000_000_000).optional().nullable(),
+  x_followers: z.number().int().min(0).max(10_000_000_000).optional().nullable(),
 });
+
 
 
 export const updateProfile = createServerFn({ method: "POST" })
@@ -37,8 +47,23 @@ export const updateProfile = createServerFn({ method: "POST" })
     }
     const { error } = await supabase.from("profiles").update(patch as any).eq("id", userId);
     if (error) throw error;
+    // Re-push to marketplace if the profile is premium (handle/bio/socials may have changed)
+    try {
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("is_premium")
+        .eq("id", userId)
+        .maybeSingle();
+      if (prof?.is_premium) {
+        const { pushToMarketplace } = await import("@/lib/marketplace.server");
+        await pushToMarketplace(userId, "upserted");
+      }
+    } catch (e) {
+      console.error("[updateProfile marketplace push]", e);
+    }
     return { ok: true };
   });
+
 
 export const disableAccount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

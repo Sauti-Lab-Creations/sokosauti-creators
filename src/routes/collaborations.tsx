@@ -1,13 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles } from "lucide-react";
-import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 import { COLLABS, CURRENT_CREATOR, type Collaboration } from "@/lib/creator-data";
 import { myProfile } from "@/lib/posts.functions";
-import { setPremium } from "@/lib/creator-profile.functions";
+
 
 export const Route = createFileRoute("/collaborations")({
   head: () => ({
@@ -83,9 +82,9 @@ function CollabCard({ collab }: { collab: Collaboration }) {
 
 function CollabsPage() {
   const { user, loading } = useSession();
-  const qc = useQueryClient();
   const profileFn = useServerFn(myProfile);
-  const setPremiumFn = useServerFn(setPremium);
+
+
 
   const { data: prof } = useQuery({
     queryKey: ["my-profile", user?.id],
@@ -93,13 +92,8 @@ function CollabsPage() {
     enabled: !!user,
   });
 
-  const upgradeMut = useMutation({
-    mutationFn: async () => {
-      // Payment integration pending — no self-grant of premium allowed.
-      throw new Error("Premium is launching soon. We'll notify you when payments open.");
-    },
-    onError: (e: any) => toast.message(e?.message ?? "Premium launching soon"),
-  });
+  // Upgrade now lives in Settings — Collabs only links there.
+
 
   if (loading) return <AppShell title="Collaborations"><div className="pt-10 text-center text-sm text-muted-foreground">Loading…</div></AppShell>;
 
@@ -138,14 +132,14 @@ function CollabsPage() {
               Premium creators get listed in the SokoSauti Marketplace with a verified blue tick, and receive
               brand briefs directly here.
             </p>
-            <button
-              onClick={() => upgradeMut.mutate()}
-              disabled={upgradeMut.isPending}
+            <Link
+              to="/settings"
               className="mt-4 inline-flex items-center gap-1 rounded-full bg-black/25 px-4 py-2 text-sm font-semibold"
             >
               <Sparkles className="h-4 w-4" />
-              {upgradeMut.isPending ? "…" : "Join Premium waitlist"}
-            </button>
+              Go Premium in Settings
+            </Link>
+
           </section>
 
           <div className="rounded-2xl bg-surface p-4 text-sm">
