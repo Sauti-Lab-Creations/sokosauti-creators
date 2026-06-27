@@ -1,7 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BadgeCheck, Users, Heart, Eye, TrendingUp, UserPlus, UserMinus, ArrowLeft, Loader2, Crown } from "lucide-react";
+import { Users, Heart, Eye, TrendingUp, UserPlus, UserMinus, ArrowLeft, Loader2, Crown } from "lucide-react";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
