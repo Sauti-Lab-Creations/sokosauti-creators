@@ -51,16 +51,16 @@ export function ContentCard({ post }: { post: FeedPost }) {
   const handleImgRatio = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (img.naturalWidth && img.naturalHeight) {
-      // Clamp ratio so very wide / very tall media stays readable in a Pinterest grid.
+      // Allow full portrait (9:16 reels) up through landscape (16:9) so tall stays tall and wide stays wide.
       const r = img.naturalWidth / img.naturalHeight;
-      setMediaRatio(Math.min(Math.max(r, 0.5), 1.6));
+      setMediaRatio(Math.min(Math.max(r, 9 / 16), 16 / 9));
     }
   };
   const handleVideoRatio = () => {
     const v = videoRef.current;
     if (v && v.videoWidth && v.videoHeight) {
       const r = v.videoWidth / v.videoHeight;
-      setMediaRatio(Math.min(Math.max(r, 0.5), 1.6));
+      setMediaRatio(Math.min(Math.max(r, 9 / 16), 16 / 9));
     }
   };
 
