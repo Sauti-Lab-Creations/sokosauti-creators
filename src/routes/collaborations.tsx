@@ -93,13 +93,8 @@ function CollabsPage() {
     enabled: !!user,
   });
 
-  const upgradeMut = useMutation({
-    mutationFn: async () => {
-      // Payment integration pending — no self-grant of premium allowed.
-      throw new Error("Premium is launching soon. We'll notify you when payments open.");
-    },
-    onError: (e: any) => toast.message(e?.message ?? "Premium launching soon"),
-  });
+  // Upgrade now lives in Settings — Collabs only links there.
+
 
   if (loading) return <AppShell title="Collaborations"><div className="pt-10 text-center text-sm text-muted-foreground">Loading…</div></AppShell>;
 
@@ -138,14 +133,14 @@ function CollabsPage() {
               Premium creators get listed in the SokoSauti Marketplace with a verified blue tick, and receive
               brand briefs directly here.
             </p>
-            <button
-              onClick={() => upgradeMut.mutate()}
-              disabled={upgradeMut.isPending}
+            <Link
+              to="/settings"
               className="mt-4 inline-flex items-center gap-1 rounded-full bg-black/25 px-4 py-2 text-sm font-semibold"
             >
               <Sparkles className="h-4 w-4" />
-              {upgradeMut.isPending ? "…" : "Join Premium waitlist"}
-            </button>
+              Go Premium in Settings
+            </Link>
+
           </section>
 
           <div className="rounded-2xl bg-surface p-4 text-sm">
