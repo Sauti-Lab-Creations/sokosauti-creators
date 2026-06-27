@@ -23,7 +23,7 @@ async function loadCreatorPayload(creatorId: string) {
   const { data: p } = await supabaseAdmin
     .from("profiles")
     .select(
-      "id,handle,display_name,bio,avatar_url,verified,is_premium,premium_expires_at,instagram_handle,tiktok_handle,x_handle,instagram_followers,tiktok_followers,x_followers",
+      "id,handle,display_name,bio,avatar_url,verified,is_premium,premium_expires_at,instagram_handle,tiktok_handle,x_handle,instagram_followers,tiktok_followers,x_followers,niche,region,city,languages",
     )
     .eq("id", creatorId)
     .maybeSingle();
