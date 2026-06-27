@@ -231,7 +231,8 @@ export function ContentCard({ post }: { post: FeedPost }) {
                       decoding="async"
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
-                      className="relative h-full w-full object-contain"
+                      onLoad={i === 0 ? handleImgRatio : undefined}
+                      className="relative h-full w-full object-cover"
                     />
                   </div>
                 );
