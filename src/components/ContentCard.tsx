@@ -152,17 +152,30 @@ export function ContentCard({ post }: { post: FeedPost }) {
               />
             </>
           ) : isVideo ? (
-            <img
-              src={thumb(post.cover_url, 480)}
-              srcSet={coverSrcSet}
-              sizes={coverSizes}
-              alt={post.title}
-              loading="lazy"
-              decoding="async"
-              fetchPriority="low"
-              onLoad={() => setCoverLoaded(true)}
-              className="pointer-events-none h-full w-full object-cover"
-            />
+            <>
+              {post.cover_url && (
+                <img
+                  src={thumb(post.cover_url, 320)}
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  decoding="async"
+                  className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
+                />
+              )}
+              <img
+                src={thumb(post.cover_url, 480)}
+                srcSet={coverSrcSet}
+                sizes={coverSizes}
+                alt={post.title}
+                loading="lazy"
+                decoding="async"
+                fetchPriority="low"
+                onLoad={() => setCoverLoaded(true)}
+                className="pointer-events-none relative h-full w-full object-contain"
+              />
+            </>
+
 
           ) : hasSlides ? (
             <div
