@@ -1,14 +1,10 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { Home, PlaySquare, Briefcase, User, Plus, X, Bell } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
 import { NotificationsSheet } from "./NotificationsSheet";
 import { useUnreadNotifications } from "@/hooks/use-notifications";
-import { useSession } from "@/hooks/use-session";
-import { myProfile } from "@/lib/posts.functions";
 
 type NavItemDef = { to: string; label: string; icon: typeof Home; badge?: number };
 
@@ -22,14 +18,6 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
   const [notifOpen, setNotifOpen] = useState(false);
   const { pathname } = useLocation();
   const unread = useUnreadNotifications();
-  const { user } = useSession();
-  const profileFn = useServerFn(myProfile);
-  const { data: prof } = useQuery({
-    queryKey: ["my-profile", user?.id],
-    queryFn: () => profileFn(),
-    enabled: !!user,
-  });
-  void prof;
   const leftNav = [HOME_NAV, VIDEOS_NAV];
   const rightNav = [COLLABS_NAV, ACCOUNT_NAV];
 
