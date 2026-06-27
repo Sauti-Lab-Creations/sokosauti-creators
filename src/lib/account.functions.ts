@@ -8,8 +8,6 @@ const UpdateSchema = z.object({
   display_name: z.string().min(1).max(80).optional(),
   handle: z.string().min(2).max(40).regex(/^[a-z0-9_]+$/i, "Letters, numbers, underscores only").optional(),
   bio: z.string().max(500).optional().nullable(),
-  // Avatar must be a relative storage path inside our bucket — never an
-  // arbitrary external URL (prevents tracking-pixel injection).
   avatar_url: z
     .string()
     .max(500)
@@ -18,13 +16,17 @@ const UpdateSchema = z.object({
     })
     .optional()
     .nullable(),
-  // Optional social handles (self-reported) for marketplace listing
   instagram_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
   tiktok_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
   x_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
   instagram_followers: z.number().int().min(0).max(10_000_000_000).optional().nullable(),
   tiktok_followers: z.number().int().min(0).max(10_000_000_000).optional().nullable(),
   x_followers: z.number().int().min(0).max(10_000_000_000).optional().nullable(),
+  // Marketplace listing fields (required to upgrade)
+  niche: z.string().min(2).max(60).optional().nullable(),
+  region: z.string().min(2).max(60).optional().nullable(),
+  city: z.string().min(2).max(60).optional().nullable(),
+  languages: z.array(z.string().min(2).max(40)).max(10).optional().nullable(),
 });
 
 
