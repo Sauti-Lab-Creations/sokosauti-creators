@@ -36,7 +36,7 @@ function fmtTime(s: number) {
   return `${m}:${r}`;
 }
 
-export function ContentCard({ post }: { post: FeedPost }) {
+export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (postId: string, ratio: number) => void }) {
   const [open, setOpen] = useState(false);
   const [muted, setMuted] = useState(true);
   const [remaining, setRemaining] = useState<number | null>(null);
@@ -48,19 +48,21 @@ export function ContentCard({ post }: { post: FeedPost }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
+  const reportRatio = (r: number) => {
+    const clamped = Math.min(Math.max(r, 9 / 16), 16 / 9);
+    setMediaRatio(clamped);
+    onRatio?.(post.id, clamped);
+  };
   const handleImgRatio = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (img.naturalWidth && img.naturalHeight) {
-      // Allow full portrait (9:16 reels) up through landscape (16:9) so tall stays tall and wide stays wide.
-      const r = img.naturalWidth / img.naturalHeight;
-      setMediaRatio(Math.min(Math.max(r, 9 / 16), 16 / 9));
+      reportRatio(img.naturalWidth / img.naturalHeight);
     }
   };
   const handleVideoRatio = () => {
     const v = videoRef.current;
     if (v && v.videoWidth && v.videoHeight) {
-      const r = v.videoWidth / v.videoHeight;
-      setMediaRatio(Math.min(Math.max(r, 9 / 16), 16 / 9));
+      reportRatio(v.videoWidth / v.videoHeight);
     }
   };
 
