@@ -40,6 +40,10 @@ function SettingsPage() {
   const [displayName, setDisplayName] = useState("");
   const [handle, setHandle] = useState("");
   const [bio, setBio] = useState("");
+  const [niche, setNiche] = useState("");
+  const [region, setRegion] = useState("");
+  const [city, setCity] = useState("");
+  const [languages, setLanguages] = useState(""); // comma-separated
   const [igHandle, setIgHandle] = useState("");
   const [ttHandle, setTtHandle] = useState("");
   const [xHandle, setXHandle] = useState("");
@@ -55,6 +59,10 @@ function SettingsPage() {
     setDisplayName(profile.display_name ?? "");
     setHandle(profile.handle ?? "");
     setBio((profile as any).bio ?? "");
+    setNiche((profile as any).niche ?? "");
+    setRegion((profile as any).region ?? "");
+    setCity((profile as any).city ?? "");
+    setLanguages(((profile as any).languages ?? []).join(", "));
     setIgHandle((profile as any).instagram_handle ?? "");
     setTtHandle((profile as any).tiktok_handle ?? "");
     setXHandle((profile as any).x_handle ?? "");
@@ -67,6 +75,23 @@ function SettingsPage() {
   const saveProfile = useMutation({
     mutationFn: () => updFn({ data: { display_name: displayName, handle, bio } }),
     onSuccess: () => { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["my-profile"] }); },
+    onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
+  });
+
+  const saveMarketplace = useMutation({
+    mutationFn: () => updFn({
+      data: {
+        niche: niche.trim() || null,
+        region: region.trim() || null,
+        city: city.trim() || null,
+        languages: languages
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => s.length >= 2)
+          .slice(0, 10),
+      },
+    }),
+    onSuccess: () => { toast.success("Marketplace profile saved"); qc.invalidateQueries({ queryKey: ["my-profile"] }); },
     onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
   });
 
@@ -211,6 +236,31 @@ function SettingsPage() {
             className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
           >
             {saveProfile.isPending ? "Saving…" : "Save profile"}
+          </button>
+        </section>
+
+        {/* Marketplace profile — required before upgrading to Premium */}
+        <section className="space-y-3 rounded-2xl bg-surface p-5">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+            Marketplace profile
+          </h2>
+          <p className="text-[11px] text-muted-foreground">
+            Required to be listed on the SokoSauti brands marketplace. Brands filter by niche, region and language.
+          </p>
+          <Field label="Niche (e.g. Fashion, Tech, Food, Beauty)" value={niche} onChange={setNiche} />
+          <Field label="Region / Country (e.g. Kenya, Tanzania)" value={region} onChange={setRegion} />
+          <Field label="City (e.g. Nairobi)" value={city} onChange={setCity} />
+          <Field
+            label="Languages — comma separated (e.g. English, Swahili)"
+            value={languages}
+            onChange={setLanguages}
+          />
+          <button
+            onClick={() => saveMarketplace.mutate()}
+            disabled={saveMarketplace.isPending}
+            className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
+          >
+            {saveMarketplace.isPending ? "Saving…" : "Save marketplace profile"}
           </button>
         </section>
 

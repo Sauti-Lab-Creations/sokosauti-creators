@@ -388,6 +388,7 @@ export type Database = {
           avatar_url: string | null
           bio: string | null
           categories: string[] | null
+          city: string | null
           created_at: string
           disabled: boolean
           display_name: string
@@ -396,6 +397,8 @@ export type Database = {
           instagram_followers: number | null
           instagram_handle: string | null
           is_premium: boolean
+          languages: string[] | null
+          niche: string | null
           notif_comments: boolean
           notif_follows: boolean
           notif_likes: boolean
@@ -403,6 +406,7 @@ export type Database = {
           rate_photo: number | null
           rate_reel: number | null
           rate_video: number | null
+          region: string | null
           tier: string
           tiktok_followers: number | null
           tiktok_handle: string | null
@@ -420,6 +424,7 @@ export type Database = {
           avatar_url?: string | null
           bio?: string | null
           categories?: string[] | null
+          city?: string | null
           created_at?: string
           disabled?: boolean
           display_name: string
@@ -428,6 +433,8 @@ export type Database = {
           instagram_followers?: number | null
           instagram_handle?: string | null
           is_premium?: boolean
+          languages?: string[] | null
+          niche?: string | null
           notif_comments?: boolean
           notif_follows?: boolean
           notif_likes?: boolean
@@ -435,6 +442,7 @@ export type Database = {
           rate_photo?: number | null
           rate_reel?: number | null
           rate_video?: number | null
+          region?: string | null
           tier?: string
           tiktok_followers?: number | null
           tiktok_handle?: string | null
@@ -452,6 +460,7 @@ export type Database = {
           avatar_url?: string | null
           bio?: string | null
           categories?: string[] | null
+          city?: string | null
           created_at?: string
           disabled?: boolean
           display_name?: string
@@ -460,6 +469,8 @@ export type Database = {
           instagram_followers?: number | null
           instagram_handle?: string | null
           is_premium?: boolean
+          languages?: string[] | null
+          niche?: string | null
           notif_comments?: boolean
           notif_follows?: boolean
           notif_likes?: boolean
@@ -467,6 +478,7 @@ export type Database = {
           rate_photo?: number | null
           rate_reel?: number | null
           rate_video?: number | null
+          region?: string | null
           tier?: string
           tiktok_followers?: number | null
           tiktok_handle?: string | null

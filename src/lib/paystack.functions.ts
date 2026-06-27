@@ -35,6 +35,24 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
     const { supabase, userId, claims } = context;
     const email = (claims?.email as string | undefined) ?? "";
 
+    // Gate: marketplace requires niche/region/city/languages + bio + display_name
+    const { data: prof } = await supabase
+      .from("profiles")
+      .select("display_name,bio,niche,region,city,languages")
+      .eq("id", userId)
+      .maybeSingle();
+    const missing: string[] = [];
+    if (!prof?.display_name?.trim()) missing.push("display name");
+    if (!prof?.bio?.trim() || prof.bio.trim().length < 30) missing.push("bio (min 30 chars)");
+    if (!prof?.niche?.trim()) missing.push("niche");
+    if (!prof?.region?.trim()) missing.push("region");
+    if (!prof?.city?.trim()) missing.push("city");
+    if (!prof?.languages || (prof.languages as string[]).length === 0) missing.push("at least one language");
+    if (missing.length > 0) {
+      throw new Error(`Complete your marketplace profile before upgrading: ${missing.join(", ")}.`);
+    }
+
+
     // Promo branch — first 50 free
     if (data.promo_code && data.promo_code.toLowerCase() === BETA50_CODE) {
       const { data: result, error } = await supabase.rpc("claim_beta50_slot", { _user_id: userId });
