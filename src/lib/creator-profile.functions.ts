@@ -8,6 +8,7 @@ export type PublicCreator = {
   display_name: string;
   bio: string;
   avatar_url: string | null;
+  cover_url: string | null;
   verified: boolean;
   is_premium: boolean;
   followers: number;
