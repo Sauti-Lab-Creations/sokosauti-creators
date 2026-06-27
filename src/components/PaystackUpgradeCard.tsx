@@ -131,7 +131,7 @@ export function PaystackUpgradeCard() {
     return (
       <section className="space-y-3 rounded-2xl bg-gradient-primary p-5 text-primary-foreground shadow-glow">
         <div className="flex items-center gap-2">
-          <BadgeCheck className="h-5 w-5" />
+          <VerifiedBadge className="h-6 w-6" />
           <h2 className="font-display text-lg font-bold">Premium · Verified</h2>
         </div>
         <ul className="space-y-1 text-xs opacity-90">
