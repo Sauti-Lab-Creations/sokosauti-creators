@@ -146,7 +146,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className="pointer-events-none relative h-full w-full object-contain"
+                className="pointer-events-none relative h-full w-full object-cover"
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
               />
@@ -161,7 +161,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
               decoding="async"
               fetchPriority="low"
               onLoad={() => setCoverLoaded(true)}
-              className="pointer-events-none h-full w-full object-contain"
+              className="pointer-events-none h-full w-full object-cover"
             />
 
           ) : hasSlides ? (
@@ -197,7 +197,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
                       decoding="async"
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
-                      className="relative h-full w-full object-contain"
+                      className="relative h-full w-full object-cover"
                     />
                   </div>
                 );
@@ -223,7 +223,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 onLoad={() => setCoverLoaded(true)}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none relative h-full w-full object-contain transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none relative h-full w-full object-cover transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
