@@ -82,19 +82,18 @@ function HomePage() {
           </div>
         </div>
 
-        <div className="columns-2 gap-3 pt-1 [column-fill:_balance]">
+        <div className="grid grid-cols-2 gap-3 pt-1">
           {feed.map((post) => (
-            <div key={post.id} className="mb-3 break-inside-avoid">
-              <ContentCard post={post} />
-            </div>
+            <ContentCard key={post.id} post={post} />
           ))}
           {feed.length === 0 && (
-            <div className="rounded-2xl bg-surface p-8 text-center">
+            <div className="col-span-2 rounded-2xl bg-surface p-8 text-center">
               <p className="text-sm font-semibold">No posts yet</p>
               <p className="mt-1 text-xs text-muted-foreground">Be the first creator to publish. Tap the + button.</p>
             </div>
           )}
         </div>
+
 
       </div>
     </AppShell>
