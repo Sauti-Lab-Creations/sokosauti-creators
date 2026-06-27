@@ -78,6 +78,23 @@ function SettingsPage() {
     onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
   });
 
+  const saveMarketplace = useMutation({
+    mutationFn: () => updFn({
+      data: {
+        niche: niche.trim() || null,
+        region: region.trim() || null,
+        city: city.trim() || null,
+        languages: languages
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => s.length >= 2)
+          .slice(0, 10),
+      },
+    }),
+    onSuccess: () => { toast.success("Marketplace profile saved"); qc.invalidateQueries({ queryKey: ["my-profile"] }); },
+    onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
+  });
+
   const saveSocials = useMutation({
     mutationFn: () => updFn({
       data: {
