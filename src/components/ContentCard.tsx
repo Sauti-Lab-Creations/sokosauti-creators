@@ -180,7 +180,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
 
           ) : hasSlides ? (
             <div
-              className="flex h-full w-full transition-transform duration-300"
+              className="flex aspect-[4/5] w-full transition-transform duration-300"
               style={{ transform: `translateX(-${slideIdx * 100}%)` }}
               onTouchStart={(e) => ((e.currentTarget as any)._x = e.touches[0].clientX)}
               onTouchEnd={(e) => {
