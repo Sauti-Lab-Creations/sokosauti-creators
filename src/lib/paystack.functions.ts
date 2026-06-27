@@ -2,8 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-const PREMIUM_PRICE_CENTS = 2000; // USD 20.00
-const PREMIUM_CURRENCY = "USD" as const;
+// Kenyan Paystack accounts charge in KES. Smallest unit = kobo-equivalent (cents).
+// KES 2,600 ≈ USD 20 at writing.
+const PREMIUM_PRICE_CENTS = 260000; // KES 2,600.00
+const PREMIUM_CURRENCY = "KES" as const;
 const BETA50_CODE = "betacreator-50";
 
 export const getPaystackPublicKey = createServerFn({ method: "GET" }).handler(async () => {
