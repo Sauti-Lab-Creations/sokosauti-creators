@@ -36,6 +36,7 @@ function SettingsPage() {
   const { data } = useQuery({ queryKey: ["my-profile", user?.id], queryFn: () => profFn(), enabled: !!user });
   const profile = data?.profile;
   const fileRef = useRef<HTMLInputElement>(null);
+  const coverRef = useRef<HTMLInputElement>(null);
 
   const [displayName, setDisplayName] = useState("");
   const [handle, setHandle] = useState("");
@@ -53,6 +54,7 @@ function SettingsPage() {
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [coverUploading, setCoverUploading] = useState(false);
 
   useEffect(() => {
     if (!profile) return;
@@ -71,16 +73,21 @@ function SettingsPage() {
     setXFollowers((profile as any).x_followers?.toString() ?? "");
   }, [profile]);
 
+  // "Saved" once the creator has filled the full marketplace profile at least once
+  const hasSavedBefore = !!(
+    (profile as any)?.niche &&
+    (profile as any)?.region &&
+    (profile as any)?.city &&
+    ((profile as any)?.languages?.length ?? 0) > 0 &&
+    (profile as any)?.bio
+  );
 
   const saveProfile = useMutation({
-    mutationFn: () => updFn({ data: { display_name: displayName, handle, bio } }),
-    onSuccess: () => { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["my-profile"] }); },
-    onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
-  });
-
-  const saveMarketplace = useMutation({
     mutationFn: () => updFn({
       data: {
+        display_name: displayName,
+        handle,
+        bio,
         niche: niche.trim() || null,
         region: region.trim() || null,
         city: city.trim() || null,
@@ -91,7 +98,10 @@ function SettingsPage() {
           .slice(0, 10),
       },
     }),
-    onSuccess: () => { toast.success("Marketplace profile saved"); qc.invalidateQueries({ queryKey: ["my-profile"] }); },
+    onSuccess: () => {
+      toast.success(hasSavedBefore ? "Profile updated" : "Profile saved");
+      qc.invalidateQueries({ queryKey: ["my-profile"] });
+    },
     onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
   });
 
@@ -123,24 +133,26 @@ function SettingsPage() {
   if (loading || !user) return <div className="grid min-h-screen place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
 
 
-  const onAvatar = async (file: File) => {
+  const uploadImage = async (file: File, kind: "avatar" | "cover") => {
     if (!user) return;
-    setUploading(true);
+    const setter = kind === "avatar" ? setUploading : setCoverUploading;
+    setter(true);
     try {
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const path = `avatars/${user.id}/${Date.now()}.${ext}`;
+      const path = `${kind === "avatar" ? "avatars" : "covers"}/${user.id}/${Date.now()}.${ext}`;
       const { error: upErr } = await supabase.storage.from("creator-media").upload(path, file, { upsert: true, contentType: file.type });
       if (upErr) throw upErr;
       const { data: pub } = supabase.storage.from("creator-media").getPublicUrl(path);
-      await updFn({ data: { avatar_url: pub.publicUrl } });
-      toast.success("Profile picture updated");
+      await updFn({ data: kind === "avatar" ? { avatar_url: pub.publicUrl } : { cover_url: pub.publicUrl } });
+      toast.success(kind === "avatar" ? "Profile picture updated" : "Cover image updated");
       qc.invalidateQueries({ queryKey: ["my-profile"] });
     } catch (e: any) {
       toast.error(e?.message ?? "Upload failed");
     } finally {
-      setUploading(false);
+      setter(false);
     }
   };
+
 
   const changePassword = async () => {
     if (pw.length < 8) return toast.error("Password must be at least 8 characters");
