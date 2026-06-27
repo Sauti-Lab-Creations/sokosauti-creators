@@ -99,7 +99,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
         onClick={() => setOpen(true)}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <div className="relative aspect-[3/4] w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface">
+        <div className="relative w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface min-h-[200px]">
           {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
           {(!inView || (!isReel && !isVideo && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
             <Skeleton className="absolute inset-0 h-full w-full rounded-none" />
