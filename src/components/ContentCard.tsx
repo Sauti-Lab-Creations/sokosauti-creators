@@ -146,23 +146,36 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className="pointer-events-none relative h-full w-full object-cover"
+                className="pointer-events-none relative h-full w-full object-contain"
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
               />
             </>
           ) : isVideo ? (
-            <img
-              src={thumb(post.cover_url, 480)}
-              srcSet={coverSrcSet}
-              sizes={coverSizes}
-              alt={post.title}
-              loading="lazy"
-              decoding="async"
-              fetchPriority="low"
-              onLoad={() => setCoverLoaded(true)}
-              className="pointer-events-none h-full w-full object-cover"
-            />
+            <>
+              {post.cover_url && (
+                <img
+                  src={thumb(post.cover_url, 320)}
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  decoding="async"
+                  className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
+                />
+              )}
+              <img
+                src={thumb(post.cover_url, 480)}
+                srcSet={coverSrcSet}
+                sizes={coverSizes}
+                alt={post.title}
+                loading="lazy"
+                decoding="async"
+                fetchPriority="low"
+                onLoad={() => setCoverLoaded(true)}
+                className="pointer-events-none relative h-full w-full object-contain"
+              />
+            </>
+
 
           ) : hasSlides ? (
             <div
@@ -197,7 +210,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
                       decoding="async"
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
-                      className="relative h-full w-full object-cover"
+                      className="relative h-full w-full object-contain"
                     />
                   </div>
                 );
@@ -223,7 +236,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 onLoad={() => setCoverLoaded(true)}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none relative h-full w-full object-cover transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none relative h-full w-full object-contain transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
