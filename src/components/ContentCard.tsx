@@ -146,10 +146,11 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className="pointer-events-none relative h-full w-full object-contain"
+                className="pointer-events-none relative block h-auto w-full"
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
               />
+
             </>
           ) : isVideo ? (
             <>
