@@ -1,0 +1,158 @@
+// Outbound push to the SokoSauti marketplace. Server-only.
+// No-ops (with a warning) if MARKETPLACE_WEBHOOK_URL / _SECRET aren't set yet.
+
+type MarketplaceEvent = "upserted" | "deleted";
+
+async function hmacSha256Hex(secret: string, body: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(body));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function loadCreatorPayload(creatorId: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: p } = await supabaseAdmin
+    .from("profiles")
+    .select(
+      "id,handle,display_name,bio,avatar_url,verified,is_premium,premium_expires_at,instagram_handle,tiktok_handle,x_handle,instagram_followers,tiktok_followers,x_followers",
+    )
+    .eq("id", creatorId)
+    .maybeSingle();
+  if (!p) return null;
+
+  const [{ count: followers }, { count: posts }] = await Promise.all([
+    supabaseAdmin
+      .from("follows")
+      .select("follower_id", { count: "exact", head: true })
+      .eq("following_id", creatorId),
+    supabaseAdmin
+      .from("posts")
+      .select("id", { count: "exact", head: true })
+      .eq("creator_id", creatorId),
+  ]);
+
+  const platforms: Array<Record<string, unknown>> = [];
+  if (p.instagram_handle) {
+    platforms.push({
+      platform: "instagram",
+      handle: p.instagram_handle,
+      followers: p.instagram_followers ?? null,
+      profile_url: `https://instagram.com/${String(p.instagram_handle).replace(/^@/, "")}`,
+      is_primary: false,
+    });
+  }
+  if (p.tiktok_handle) {
+    platforms.push({
+      platform: "tiktok",
+      handle: p.tiktok_handle,
+      followers: p.tiktok_followers ?? null,
+      profile_url: `https://www.tiktok.com/@${String(p.tiktok_handle).replace(/^@/, "")}`,
+      is_primary: false,
+    });
+  }
+  if (p.x_handle) {
+    platforms.push({
+      platform: "x",
+      handle: p.x_handle,
+      followers: p.x_followers ?? null,
+      profile_url: `https://x.com/${String(p.x_handle).replace(/^@/, "")}`,
+      is_primary: false,
+    });
+  }
+  // Primary metric is SokoSauti followers; expose it as a synthetic platform too
+  platforms.unshift({
+    platform: "sokosauti",
+    handle: `@${p.handle}`,
+    followers: followers ?? 0,
+    profile_url: `https://creators.sokosauti.com/c/${p.handle}`,
+    is_primary: true,
+  });
+
+  return {
+    external_id: p.id,
+    display_name: p.display_name,
+    bio: p.bio ?? "",
+    avatar_url: p.avatar_url ?? null,
+    is_verified: !!p.verified && !!p.is_premium,
+    premium_expires_at: p.premium_expires_at,
+    sokosauti_followers: followers ?? 0,
+    sokosauti_posts: posts ?? 0,
+    platforms,
+  };
+}
+
+export async function pushToMarketplace(creatorId: string, event: MarketplaceEvent): Promise<void> {
+  const url = process.env.MARKETPLACE_WEBHOOK_URL;
+  const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+  if (!url || !secret) {
+    console.warn("[marketplace] MARKETPLACE_WEBHOOK_URL / _SECRET not set — skipping push");
+    await supabaseAdmin.from("marketplace_sync_log").insert({
+      creator_id: creatorId,
+      event,
+      status_code: 0,
+      response_body: "skipped: webhook secrets not configured",
+      attempt: 0,
+      error: null,
+    });
+    return;
+  }
+
+  const creator = await loadCreatorPayload(creatorId);
+  if (!creator && event !== "deleted") {
+    console.warn(`[marketplace] creator ${creatorId} not found — skipping`);
+    return;
+  }
+
+  const body = JSON.stringify({
+    event,
+    timestamp: Date.now(),
+    creator: creator ?? { external_id: creatorId },
+  });
+  const sig = await hmacSha256Hex(secret, body);
+
+  const backoff = [1000, 4000, 16000];
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-SokoSauti-Signature": `sha256=${sig}`,
+          "X-SokoSauti-Timestamp": String(Date.now()),
+        },
+        body,
+      });
+      const text = await res.text();
+      await supabaseAdmin.from("marketplace_sync_log").insert({
+        creator_id: creatorId,
+        event,
+        status_code: res.status,
+        response_body: text.slice(0, 2000),
+        attempt,
+        error: res.ok ? null : `HTTP ${res.status}`,
+      });
+      if (res.ok) return;
+    } catch (e: unknown) {
+      await supabaseAdmin.from("marketplace_sync_log").insert({
+        creator_id: creatorId,
+        event,
+        status_code: null,
+        response_body: null,
+        attempt,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+    if (attempt < 3) await new Promise((r) => setTimeout(r, backoff[attempt - 1]));
+  }
+}
