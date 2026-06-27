@@ -68,7 +68,7 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
       {/* Bottom dock — flush to bottom edge */}
       <nav className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)]">
         <div className="relative flex items-center justify-between border-t border-border/40 bg-popover/95 px-3 pt-2 pb-2 backdrop-blur-xl">
-          {NAV.slice(0, 2).map((item) => (
+          {leftNav.map((item) => (
             <NavItem key={item.to} item={item} active={pathname === item.to} />
           ))}
 
@@ -82,7 +82,7 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
             {createOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
           </button>
 
-          {NAV.slice(2).map((item) => (
+          {rightNav.map((item) => (
             <NavItem key={item.to} item={item} active={pathname.startsWith(item.to)} />
           ))}
         </div>
