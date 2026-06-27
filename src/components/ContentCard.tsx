@@ -44,9 +44,25 @@ export function ContentCard({ post }: { post: FeedPost }) {
   const [coverFailed, setCoverFailed] = useState(false);
   const [coverLoaded, setCoverLoaded] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const [mediaRatio, setMediaRatio] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
+  const handleImgRatio = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (img.naturalWidth && img.naturalHeight) {
+      // Clamp ratio so very wide / very tall media stays readable in a Pinterest grid.
+      const r = img.naturalWidth / img.naturalHeight;
+      setMediaRatio(Math.min(Math.max(r, 0.5), 1.6));
+    }
+  };
+  const handleVideoRatio = () => {
+    const v = videoRef.current;
+    if (v && v.videoWidth && v.videoHeight) {
+      const r = v.videoWidth / v.videoHeight;
+      setMediaRatio(Math.min(Math.max(r, 0.5), 1.6));
+    }
+  };
 
   const isReel = post.type === "Reel";
   const isVideo = post.type === "Video";
