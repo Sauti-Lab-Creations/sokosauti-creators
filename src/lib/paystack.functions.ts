@@ -136,3 +136,29 @@ export const myPremiumStatus = createServerFn({ method: "GET" })
       grant: data ?? null,
     };
   });
+
+// Honest marketplace-listing status. Reads the most recent successful push for this user.
+// Until MARKETPLACE_WEBHOOK_URL is configured and a sync returns 2xx, this returns `pending`.
+export const myMarketplaceListingStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data } = await supabaseAdmin
+      .from("marketplace_sync_log")
+      .select("event,status_code,sent_at,response_body")
+      .eq("creator_id", context.userId)
+      .order("sent_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const live =
+      !!data &&
+      data.event === "upserted" &&
+      typeof data.status_code === "number" &&
+      data.status_code >= 200 &&
+      data.status_code < 300;
+    return {
+      status: live ? ("listed" as const) : ("pending" as const),
+      last_attempt_at: data?.sent_at ?? null,
+      last_status_code: data?.status_code ?? null,
+    };
+  });
