@@ -141,9 +141,7 @@ function CreatorProfilePage() {
                   </div>
                 )}
                 {creator.verified && creator.is_premium && (
-                  <span className="absolute bottom-1 right-1 grid h-6 w-6 place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-surface" aria-label="Verified creator">
-                    <BadgeCheck className="h-3.5 w-3.5" />
-                  </span>
+                  <VerifiedBadge className="absolute bottom-1 right-1 h-7 w-7 rounded-full ring-2 ring-surface" />
                 )}
               </div>
 
