@@ -1,13 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles } from "lucide-react";
-import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 import { COLLABS, CURRENT_CREATOR, type Collaboration } from "@/lib/creator-data";
 import { myProfile } from "@/lib/posts.functions";
-import { setPremium } from "@/lib/creator-profile.functions";
+
 
 export const Route = createFileRoute("/collaborations")({
   head: () => ({
@@ -83,9 +82,9 @@ function CollabCard({ collab }: { collab: Collaboration }) {
 
 function CollabsPage() {
   const { user, loading } = useSession();
-  const qc = useQueryClient();
   const profileFn = useServerFn(myProfile);
-  const setPremiumFn = useServerFn(setPremium);
+
+
 
   const { data: prof } = useQuery({
     queryKey: ["my-profile", user?.id],
