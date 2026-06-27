@@ -139,7 +139,9 @@ function SettingsPage() {
     setter(true);
     try {
       const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const path = `${kind === "avatar" ? "avatars" : "covers"}/${user.id}/${Date.now()}.${ext}`;
+      const path = kind === "avatar"
+        ? `avatars/${user.id}/${Date.now()}.${ext}`
+        : `${user.id}/covers/${Date.now()}.${ext}`;
       const { error: upErr } = await supabase.storage.from("creator-media").upload(path, file, { upsert: true, contentType: file.type });
       if (upErr) throw upErr;
       const { data: pub } = supabase.storage.from("creator-media").getPublicUrl(path);
