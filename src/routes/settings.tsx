@@ -321,3 +321,42 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
     </button>
   );
 }
+
+function SocialRow({
+  platform,
+  handle,
+  setHandle,
+  followers,
+  setFollowers,
+}: {
+  platform: string;
+  handle: string;
+  setHandle: (v: string) => void;
+  followers: string;
+  setFollowers: (v: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{platform}</label>
+      <div className="flex gap-2">
+        <div className="flex flex-1 items-center rounded-2xl bg-surface-elevated px-3">
+          <span className="text-sm text-muted-foreground">@</span>
+          <input
+            value={handle.replace(/^@/, "")}
+            onChange={(e) => setHandle(e.target.value.replace(/^@/, ""))}
+            placeholder="handle"
+            className="flex-1 bg-transparent py-2.5 text-sm outline-none"
+          />
+        </div>
+        <input
+          value={followers}
+          onChange={(e) => setFollowers(e.target.value.replace(/\D/g, ""))}
+          placeholder="followers"
+          inputMode="numeric"
+          className="w-28 rounded-2xl bg-surface-elevated px-3 py-2.5 text-sm outline-none"
+        />
+      </div>
+    </div>
+  );
+}
+
