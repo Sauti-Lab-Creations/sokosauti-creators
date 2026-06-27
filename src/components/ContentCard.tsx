@@ -44,9 +44,25 @@ export function ContentCard({ post }: { post: FeedPost }) {
   const [coverFailed, setCoverFailed] = useState(false);
   const [coverLoaded, setCoverLoaded] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+  const [mediaRatio, setMediaRatio] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
+  const handleImgRatio = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (img.naturalWidth && img.naturalHeight) {
+      // Clamp ratio so very wide / very tall media stays readable in a Pinterest grid.
+      const r = img.naturalWidth / img.naturalHeight;
+      setMediaRatio(Math.min(Math.max(r, 0.5), 1.6));
+    }
+  };
+  const handleVideoRatio = () => {
+    const v = videoRef.current;
+    if (v && v.videoWidth && v.videoHeight) {
+      const r = v.videoWidth / v.videoHeight;
+      setMediaRatio(Math.min(Math.max(r, 0.5), 1.6));
+    }
+  };
 
   const isReel = post.type === "Reel";
   const isVideo = post.type === "Video";
@@ -99,7 +115,10 @@ export function ContentCard({ post }: { post: FeedPost }) {
         onClick={() => setOpen(true)}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <div className="relative aspect-[3/4] w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface">
+        <div
+          className="relative w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface"
+          style={{ aspectRatio: mediaRatio ? `${mediaRatio}` : "3 / 4" }}
+        >
           {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
           {(!inView || (!isReel && !isVideo && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
             <Skeleton className="absolute inset-0 h-full w-full rounded-none" />
@@ -146,9 +165,10 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
+                onLoadedMetadata={handleVideoRatio}
               />
 
             </>
@@ -172,8 +192,8 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 loading="lazy"
                 decoding="async"
                 fetchPriority="low"
-                onLoad={() => setCoverLoaded(true)}
-                className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+                onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
               />
             </>
 
@@ -211,7 +231,8 @@ export function ContentCard({ post }: { post: FeedPost }) {
                       decoding="async"
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
-                      className="relative h-full w-full object-contain"
+                      onLoad={i === 0 ? handleImgRatio : undefined}
+                      className="relative h-full w-full object-cover"
                     />
                   </div>
                 );
@@ -234,10 +255,10 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 alt={post.title}
                 loading="lazy"
                 decoding="async"
-                onLoad={() => setCoverLoaded(true)}
+                onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
