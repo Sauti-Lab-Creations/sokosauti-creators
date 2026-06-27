@@ -196,8 +196,36 @@ function SettingsPage() {
       </header>
 
       <div className="space-y-6 px-5 pt-2">
+        {/* Cover image */}
+        <section>
+          <button
+            onClick={() => coverRef.current?.click()}
+            aria-label="Change cover image"
+            className="relative block h-32 w-full overflow-hidden rounded-2xl bg-surface-elevated"
+          >
+            {(profile as any)?.cover_url ? (
+              <img src={(profile as any).cover_url} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <span className="grid h-full w-full place-items-center bg-gradient-primary/30 text-xs font-semibold text-muted-foreground">
+                Tap to add a cover image
+              </span>
+            )}
+            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white">
+              {coverUploading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Camera className="h-3 w-3" />}
+              {coverUploading ? "Uploading" : "Cover"}
+            </span>
+          </button>
+          <input
+            ref={coverRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadImage(f, "cover"); }}
+          />
+        </section>
+
         {/* Avatar */}
-        <section className="flex items-center gap-4">
+        <section className="-mt-2 flex items-center gap-4">
           <button
             onClick={() => fileRef.current?.click()}
             className="relative h-20 w-20 overflow-hidden rounded-2xl bg-surface-elevated"
@@ -219,7 +247,7 @@ function SettingsPage() {
             type="file"
             accept="image/*"
             className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) onAvatar(f); }}
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadImage(f, "avatar"); }}
           />
           <div>
             <p className="font-display text-lg font-bold">{profile?.display_name ?? "Creator"}</p>
@@ -227,9 +255,13 @@ function SettingsPage() {
           </div>
         </section>
 
-        {/* Profile fields */}
-        <section className="space-y-3">
+        {/* Profile + marketplace — single form, single save/update CTA */}
+        <section className="space-y-3 rounded-2xl bg-surface p-5">
           <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Profile</h2>
+          <p className="text-[11px] text-muted-foreground">
+            Your full profile — name, bio, niche, region and languages — is what brands see on the SokoSauti
+            marketplace. Changes sync automatically once you’re premium.
+          </p>
           <Field label="Display name" value={displayName} onChange={setDisplayName} />
           <Field label="Username" value={handle} onChange={setHandle} prefix="@" />
           <div>
@@ -239,26 +271,9 @@ function SettingsPage() {
               onChange={(e) => setBio(e.target.value)}
               rows={3}
               maxLength={500}
-              className="w-full resize-none rounded-2xl bg-surface px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary"
+              className="w-full resize-none rounded-2xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
-          <button
-            onClick={() => saveProfile.mutate()}
-            disabled={saveProfile.isPending}
-            className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
-          >
-            {saveProfile.isPending ? "Saving…" : "Save profile"}
-          </button>
-        </section>
-
-        {/* Marketplace profile — required before upgrading to Premium */}
-        <section className="space-y-3 rounded-2xl bg-surface p-5">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            Marketplace profile
-          </h2>
-          <p className="text-[11px] text-muted-foreground">
-            Required to be listed on the SokoSauti brands marketplace. Brands filter by niche, region and language.
-          </p>
           <Field label="Niche (e.g. Fashion, Tech, Food, Beauty)" value={niche} onChange={setNiche} />
           <Field label="Region / Country (e.g. Kenya, Tanzania)" value={region} onChange={setRegion} />
           <Field label="City (e.g. Nairobi)" value={city} onChange={setCity} />
@@ -268,13 +283,16 @@ function SettingsPage() {
             onChange={setLanguages}
           />
           <button
-            onClick={() => saveMarketplace.mutate()}
-            disabled={saveMarketplace.isPending}
+            onClick={() => saveProfile.mutate()}
+            disabled={saveProfile.isPending}
             className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
           >
-            {saveMarketplace.isPending ? "Saving…" : "Save marketplace profile"}
+            {saveProfile.isPending
+              ? (hasSavedBefore ? "Updating…" : "Saving…")
+              : (hasSavedBefore ? "Update profile" : "Save profile")}
           </button>
         </section>
+
 
         {/* Premium subscription */}
         <PaystackUpgradeCard />
