@@ -1,7 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { BadgeCheck, Users, Heart, Eye, TrendingUp, UserPlus, UserMinus, ArrowLeft, Loader2, Crown } from "lucide-react";
+import { Users, Heart, Eye, TrendingUp, UserPlus, UserMinus, ArrowLeft, Loader2, Crown } from "lucide-react";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
@@ -140,9 +141,7 @@ function CreatorProfilePage() {
                   </div>
                 )}
                 {creator.verified && creator.is_premium && (
-                  <span className="absolute bottom-1 right-1 grid h-6 w-6 place-items-center rounded-full bg-primary text-primary-foreground ring-2 ring-surface" aria-label="Verified creator">
-                    <BadgeCheck className="h-3.5 w-3.5" />
-                  </span>
+                  <VerifiedBadge className="absolute bottom-1 right-1 h-7 w-7 rounded-full ring-2 ring-surface" />
                 )}
               </div>
 
@@ -169,7 +168,7 @@ function CreatorProfilePage() {
             <div className="mt-3 pb-4">
               <h1 className="flex items-center gap-1 font-display text-xl font-bold leading-tight">
                 {creator.display_name}
-                {creator.verified && creator.is_premium && <BadgeCheck className="h-4 w-4 text-primary" />}
+                {creator.verified && creator.is_premium && <VerifiedBadge className="h-5 w-5" />}
               </h1>
               <p className="text-sm text-muted-foreground">@{creator.handle}</p>
               {creator.is_premium && (

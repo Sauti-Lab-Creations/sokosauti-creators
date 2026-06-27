@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { BadgeCheck, TrendingUp, Users, Heart, Eye, LogOut, Loader2, Sparkles, Settings, Trash2 } from "lucide-react";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
@@ -101,9 +102,7 @@ function AccountPage() {
                 </div>
               )}
               {profile?.verified && (
-                <span className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full bg-primary text-primary-foreground ring-4 ring-surface">
-                  <BadgeCheck className="h-3.5 w-3.5" />
-                </span>
+                <VerifiedBadge className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full ring-4 ring-surface" />
               )}
             </div>
             <div className="flex-1">

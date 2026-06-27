@@ -2,7 +2,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useSuspenseQuery, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, BadgeCheck, Volume2, VolumeX, Sparkles, ChevronLeft, Eye } from "lucide-react";
+import { Heart, MessageCircle, Share2, Volume2, VolumeX, Sparkles, ChevronLeft, Eye } from "lucide-react";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
 import { listPosts, toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
@@ -203,7 +204,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
       <div className="absolute inset-x-0 bottom-2 z-20 pl-2 pr-3 text-white">
         <p className="text-sm font-semibold">
           @{post.creator.handle}
-          {post.creator.verified && <BadgeCheck className="ml-1 inline h-3.5 w-3.5" />}
+          {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />}
         </p>
         <h2 className="mt-0.5 font-display text-base font-bold leading-tight">{post.title}</h2>
         {post.caption && (
