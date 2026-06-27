@@ -8,10 +8,11 @@ const PREMIUM_PRICE_CENTS = 260000; // KES 2,600.00
 const PREMIUM_CURRENCY = "KES" as const;
 const BETA50_CODE = "betacreator-50";
 
-export const getPaystackPublicKey = createServerFn({ method: "GET" }).handler(async () => {
-  const { publicKey } = await import("@/lib/paystack.server");
-  return { public_key: publicKey() };
-});
+// NOTE: The Paystack public key is intentionally NOT exposed to the client.
+// We use Paystack Inline v2's `resumeTransaction(access_code)` flow — the access code
+// is minted server-side with the secret key, so the browser never needs any Paystack key.
+
+
 
 export const beta50SlotsRemaining = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
