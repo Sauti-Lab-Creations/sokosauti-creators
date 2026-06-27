@@ -34,7 +34,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
     const handle = data.handle.replace(/^@/, "").toLowerCase();
     const { data: p } = await supabaseAdmin
       .from("profiles")
-      .select("id,handle,display_name,bio,avatar_url,verified,is_premium")
+      .select("id,handle,display_name,bio,avatar_url,cover_url,verified,is_premium")
       .eq("handle", handle)
       .maybeSingle();
     if (!p) return null;
