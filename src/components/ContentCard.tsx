@@ -210,7 +210,7 @@ export function ContentCard({ post }: { post: FeedPost }) {
                       decoding="async"
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
-                      className="relative h-full w-full object-cover"
+                      className="relative h-full w-full object-contain"
                     />
                   </div>
                 );
