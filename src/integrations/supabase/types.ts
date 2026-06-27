@@ -389,6 +389,7 @@ export type Database = {
           bio: string | null
           categories: string[] | null
           city: string | null
+          cover_url: string | null
           created_at: string
           disabled: boolean
           display_name: string
@@ -425,6 +426,7 @@ export type Database = {
           bio?: string | null
           categories?: string[] | null
           city?: string | null
+          cover_url?: string | null
           created_at?: string
           disabled?: boolean
           display_name: string
@@ -461,6 +463,7 @@ export type Database = {
           bio?: string | null
           categories?: string[] | null
           city?: string | null
+          cover_url?: string | null
           created_at?: string
           disabled?: boolean
           display_name?: string
