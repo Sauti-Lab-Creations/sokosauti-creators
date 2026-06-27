@@ -1,17 +1,21 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { Home, PlaySquare, Briefcase, User, Plus, X, Bell } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
 import { NotificationsSheet } from "./NotificationsSheet";
 import { useUnreadNotifications } from "@/hooks/use-notifications";
+import { useSession } from "@/hooks/use-session";
+import { myProfile } from "@/lib/posts.functions";
 
-const NAV = [
-  { to: "/", label: "Home", icon: Home },
-  { to: "/videos", label: "Videos", icon: PlaySquare },
-  { to: "/collaborations", label: "Collabs", icon: Briefcase, badge: 2 },
-  { to: "/account", label: "Account", icon: User },
-] as const;
+type NavItemDef = { to: string; label: string; icon: typeof Home; badge?: number };
+
+const HOME_NAV: NavItemDef = { to: "/", label: "Home", icon: Home };
+const VIDEOS_NAV: NavItemDef = { to: "/videos", label: "Videos", icon: PlaySquare };
+const COLLABS_NAV: NavItemDef = { to: "/collaborations", label: "Collabs", icon: Briefcase };
+const ACCOUNT_NAV: NavItemDef = { to: "/account", label: "Account", icon: User };
 
 export function AppShell({ children, title, showHeader = true }: { children: ReactNode; title?: string; showHeader?: boolean }) {
   const [createOpen, setCreateOpen] = useState(false);
