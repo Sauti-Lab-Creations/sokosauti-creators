@@ -40,6 +40,10 @@ function SettingsPage() {
   const [displayName, setDisplayName] = useState("");
   const [handle, setHandle] = useState("");
   const [bio, setBio] = useState("");
+  const [niche, setNiche] = useState("");
+  const [region, setRegion] = useState("");
+  const [city, setCity] = useState("");
+  const [languages, setLanguages] = useState(""); // comma-separated
   const [igHandle, setIgHandle] = useState("");
   const [ttHandle, setTtHandle] = useState("");
   const [xHandle, setXHandle] = useState("");
@@ -55,6 +59,10 @@ function SettingsPage() {
     setDisplayName(profile.display_name ?? "");
     setHandle(profile.handle ?? "");
     setBio((profile as any).bio ?? "");
+    setNiche((profile as any).niche ?? "");
+    setRegion((profile as any).region ?? "");
+    setCity((profile as any).city ?? "");
+    setLanguages(((profile as any).languages ?? []).join(", "));
     setIgHandle((profile as any).instagram_handle ?? "");
     setTtHandle((profile as any).tiktok_handle ?? "");
     setXHandle((profile as any).x_handle ?? "");
