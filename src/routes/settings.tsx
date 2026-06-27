@@ -210,8 +210,35 @@ function SettingsPage() {
           </button>
         </section>
 
+        {/* Premium subscription */}
+        <PaystackUpgradeCard />
+
+        {/* Social handles */}
+        <section className="space-y-3 rounded-2xl bg-surface p-5">
+          <div className="flex items-center gap-2">
+            <Share2 className="h-4 w-4 text-primary" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Social handles (for marketplace listing)
+            </h2>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Optional. Self-reported for now — primary metric brands see is your SokoSauti follower count.
+          </p>
+          <SocialRow platform="Instagram" handle={igHandle} setHandle={setIgHandle} followers={igFollowers} setFollowers={setIgFollowers} />
+          <SocialRow platform="TikTok" handle={ttHandle} setHandle={setTtHandle} followers={ttFollowers} setFollowers={setTtFollowers} />
+          <SocialRow platform="X" handle={xHandle} setHandle={setXHandle} followers={xFollowers} setFollowers={setXFollowers} />
+          <button
+            onClick={() => saveSocials.mutate()}
+            disabled={saveSocials.isPending}
+            className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
+          >
+            {saveSocials.isPending ? "Saving…" : "Save social handles"}
+          </button>
+        </section>
+
         {/* Notifications */}
         <section className="space-y-2">
+
           <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
             <Bell className="h-3.5 w-3.5" /> Notifications
           </h2>
