@@ -165,9 +165,10 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
+                onLoadedMetadata={handleVideoRatio}
               />
 
             </>
@@ -191,8 +192,8 @@ export function ContentCard({ post }: { post: FeedPost }) {
                 loading="lazy"
                 decoding="async"
                 fetchPriority="low"
-                onLoad={() => setCoverLoaded(true)}
-                className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+                onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
               />
             </>
 
