@@ -3,12 +3,14 @@ import { useState, useRef, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowLeft, Camera, Loader2, Bell, Lock, Trash2, PauseCircle, LogOut } from "lucide-react";
+import { ArrowLeft, Camera, Loader2, Bell, Lock, Trash2, PauseCircle, LogOut, Share2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { myProfile } from "@/lib/posts.functions";
 import { updateProfile, disableAccount, deleteAccount } from "@/lib/account.functions";
 import { updateNotifPrefs } from "@/lib/notifications.functions";
+import { PaystackUpgradeCard } from "@/components/PaystackUpgradeCard";
+
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -38,6 +40,12 @@ function SettingsPage() {
   const [displayName, setDisplayName] = useState("");
   const [handle, setHandle] = useState("");
   const [bio, setBio] = useState("");
+  const [igHandle, setIgHandle] = useState("");
+  const [ttHandle, setTtHandle] = useState("");
+  const [xHandle, setXHandle] = useState("");
+  const [igFollowers, setIgFollowers] = useState("");
+  const [ttFollowers, setTtFollowers] = useState("");
+  const [xFollowers, setXFollowers] = useState("");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -47,7 +55,14 @@ function SettingsPage() {
     setDisplayName(profile.display_name ?? "");
     setHandle(profile.handle ?? "");
     setBio((profile as any).bio ?? "");
+    setIgHandle((profile as any).instagram_handle ?? "");
+    setTtHandle((profile as any).tiktok_handle ?? "");
+    setXHandle((profile as any).x_handle ?? "");
+    setIgFollowers((profile as any).instagram_followers?.toString() ?? "");
+    setTtFollowers((profile as any).tiktok_followers?.toString() ?? "");
+    setXFollowers((profile as any).x_followers?.toString() ?? "");
   }, [profile]);
+
 
   if (loading) return <div className="grid min-h-screen place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
   if (!user) { navigate({ to: "/auth" }); return null; }
@@ -57,6 +72,22 @@ function SettingsPage() {
     onSuccess: () => { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["my-profile"] }); },
     onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
   });
+
+  const saveSocials = useMutation({
+    mutationFn: () => updFn({
+      data: {
+        instagram_handle: igHandle.trim() || null,
+        tiktok_handle: ttHandle.trim() || null,
+        x_handle: xHandle.trim() || null,
+        instagram_followers: igFollowers ? Number(igFollowers) : null,
+        tiktok_followers: ttFollowers ? Number(ttFollowers) : null,
+        x_followers: xFollowers ? Number(xFollowers) : null,
+      },
+    }),
+    onSuccess: () => { toast.success("Social handles saved"); qc.invalidateQueries({ queryKey: ["my-profile"] }); },
+    onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
+  });
+
 
   const prefMut = useMutation({
     mutationFn: (patch: { notif_likes?: boolean; notif_comments?: boolean; notif_follows?: boolean }) => prefFn({ data: patch }),
