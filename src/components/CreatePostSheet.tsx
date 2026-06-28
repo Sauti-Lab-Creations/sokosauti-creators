@@ -48,27 +48,40 @@ type Picked = {
   duration?: number;
 };
 
-export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onClose: () => void; collab?: CollabContext }) {
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
+  const collabDefaultType: PostType = collab
+    ? (collab.contentType === "reel" ? "Reel"
+      : collab.contentType === "video" || collab.contentType === "story" ? "Video"
+      : collab.contentType === "post" ? "Post"
+      : "Photo")
+    : "Video";
+
   const [step, setStep] = useState<"pick" | "details">("pick");
-  const [type, setType] = useState<PostType>("Video");
+  const [type, setType] = useState<PostType>(collabDefaultType);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [caption, setCaption] = useState("");
   const [visibility, setVisibility] = useState<Visibility>("Public");
   const [category, setCategory] = useState("Fashion");
   const [industry, setIndustry] = useState("Fashion");
   const [location, setLocation] = useState("");
-  const [paidBrand, setPaidBrand] = useState("");
+  const [paidBrand, setPaidBrand] = useState(collab?.brandName ?? "");
   const [isHd, setIsHd] = useState(false);
   const [showDesc, setShowDesc] = useState(false);
-  const [showPaid, setShowPaid] = useState(false);
+  const [showPaid, setShowPaid] = useState(!!collab);
   const [transcodePct, setTranscodePct] = useState<number | null>(null);
+
+  const visibleTabs = useMemo(
+    () => collab?.allowedTypes?.length ? TABS.filter((t) => collab.allowedTypes!.includes(t.v)) : TABS,
+    [collab],
+  );
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const createFn = useServerFn(createPost);
+  const publishFn = useServerFn(publishDeliverable);
   const profileFn = useServerFn(myProfile);
   const profileQ = useQuery({
     queryKey: ["my-profile-mini"],
@@ -78,9 +91,10 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
 
   const reset = () => {
     picked.forEach((p) => URL.revokeObjectURL(p.url));
-    setStep("pick"); setType("Video"); setPicked([]);
-    setCaption(""); setVisibility("Public"); setLocation(""); setPaidBrand("");
-    setIsHd(false); setShowDesc(false); setShowPaid(false); setTranscodePct(null);
+    setStep("pick"); setType(collabDefaultType); setPicked([]);
+    setCaption(""); setVisibility("Public"); setLocation("");
+    setPaidBrand(collab?.brandName ?? "");
+    setIsHd(false); setShowDesc(false); setShowPaid(!!collab); setTranscodePct(null);
   };
   const close = () => { reset(); onClose(); };
 
