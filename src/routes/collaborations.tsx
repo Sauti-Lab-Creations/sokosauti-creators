@@ -134,8 +134,8 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
   });
   const fields: Array<[DType, string]> = [["photo", "Photo"], ["reel", "Reel"], ["video", "Video"], ["story", "Story"], ["post", "Post"]];
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-t-3xl bg-background p-5 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-0 pt-4 sm:items-center sm:p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-b-3xl bg-background p-5 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-display text-lg font-bold">Edit your rate card</h2>
           <button onClick={onClose} aria-label="Close"><X className="h-5 w-5" /></button>
@@ -222,8 +222,8 @@ function PublishSheet({ booking, onClose, onPublished }: { booking: Booking; onC
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-t-3xl bg-background p-5 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-0 pt-4 sm:items-center sm:p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-b-3xl bg-background p-5 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-display text-lg font-bold">Publish deliverable</h2>
           <button onClick={onClose} aria-label="Close"><X className="h-5 w-5" /></button>
@@ -424,9 +424,14 @@ function CollabsPage() {
             <RateChip label="Story" value={rate.story_rate} currency={rate.currency} />
             <RateChip label="Post" value={rate.post_rate} currency={rate.currency} />
           </div>
-          <button onClick={() => setEditOpen(true)} className="mt-3 inline-flex w-full items-center justify-center gap-1 rounded-full bg-black/25 py-2 text-xs font-semibold">
-            <Pencil className="h-3.5 w-3.5" />Edit rates
-          </button>
+          {(() => {
+            const hasRates = [rate.photo_rate, rate.reel_rate, rate.video_rate, rate.story_rate, rate.post_rate].some((v) => v != null && v > 0);
+            return (
+              <button onClick={() => setEditOpen(true)} className="mt-3 inline-flex w-full items-center justify-center gap-1 rounded-full bg-black/25 py-2 text-xs font-semibold">
+                <Pencil className="h-3.5 w-3.5" />{hasRates ? "Update rate card" : "Set your rate card"}
+              </button>
+            );
+          })()}
         </section>
 
         {bookings.length === 0 ? (
