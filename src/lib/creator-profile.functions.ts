@@ -13,9 +13,11 @@ export type PublicCreator = {
   is_premium: boolean;
   followers: number;
   following: number;
+  subscribers: number;
   posts: number;
   likes: number;
   views: number;
+  has_videos: boolean;
   posts_list: {
     id: string;
     type: string;
@@ -24,6 +26,17 @@ export type PublicCreator = {
     collab_brand: string | null;
     created_at: string;
   }[];
+};
+
+export type ProfilePreview = {
+  id: string;
+  handle: string;
+  display_name: string;
+  avatar_url: string | null;
+  cover_url: string | null;
+  verified: boolean;
+  is_premium: boolean;
+  bio: string;
 };
 
 export const getCreatorByHandle = createServerFn({ method: "GET" })
