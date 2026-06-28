@@ -134,6 +134,77 @@ export const myFollowState = createServerFn({ method: "POST" })
     return { following: !!row };
   });
 
+// Lightweight preview shown to signed-in viewers who do not yet follow
+// the creator. Returns identity + bio only — no metrics, no posts.
+export const getCreatorPreview = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ handle: z.string().min(1).max(40) }).parse(d))
+  .handler(async ({ data }): Promise<ProfilePreview | null> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const handle = data.handle.replace(/^@/, "").toLowerCase();
+    const { data: p } = await supabaseAdmin
+      .from("profiles")
+      .select("id,handle,display_name,bio,avatar_url,cover_url,verified,is_premium")
+      .eq("handle", handle)
+      .maybeSingle();
+    if (!p) return null;
+    return {
+      id: p.id,
+      handle: p.handle,
+      display_name: p.display_name,
+      avatar_url: p.avatar_url,
+      cover_url: (p as any).cover_url ?? null,
+      verified: !!p.verified,
+      is_premium: !!p.is_premium,
+      bio: p.bio ?? "",
+    };
+  });
+
+export type FollowerEntry = {
+  id: string;
+  handle: string;
+  display_name: string;
+  avatar_url: string | null;
+  verified: boolean;
+  is_premium: boolean;
+};
+
+// Returns the list of accounts that follow `creator_id`. Requires the
+// caller to be signed in AND either be the owner or already follow the
+// target creator (matches the profile-gating rule).
+export const listFollowers = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ creator_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<FollowerEntry[]> => {
+    const { supabase, userId } = context;
+    if (userId !== data.creator_id) {
+      const { data: row } = await supabase
+        .from("follows")
+        .select("follower_id")
+        .eq("follower_id", userId)
+        .eq("following_id", data.creator_id)
+        .maybeSingle();
+      if (!row) throw new Error("Follow this creator to view their followers");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows } = await supabaseAdmin
+      .from("follows")
+      .select("follower:profiles!follows_follower_id_fkey(id,handle,display_name,avatar_url,verified,is_premium)")
+      .eq("following_id", data.creator_id)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    return ((rows ?? []) as any[])
+      .map((r) => r.follower)
+      .filter(Boolean)
+      .map((f: any) => ({
+        id: f.id,
+        handle: f.handle,
+        display_name: f.display_name,
+        avatar_url: f.avatar_url,
+        verified: !!f.verified,
+        is_premium: !!f.is_premium,
+      }));
+  });
+
 export const requestVerification = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
