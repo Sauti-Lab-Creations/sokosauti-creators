@@ -211,12 +211,13 @@ function PublishSheet({ booking, onClose, onPublished }: { booking: Booking; onC
     }
   }
 
+  const qc = useQueryClient();
   const m = useMutation({
     mutationFn: async () => {
       if (!mediaUrl) throw new Error("Upload media first");
       return fn({ data: { booking_id: booking.id, content_type: contentType, media_url: mediaUrl, caption: caption || undefined } });
     },
-    onSuccess: () => { toast.success("Deliverable published."); onPublished(); onClose(); },
+    onSuccess: () => { toast.success("Deliverable published."); qc.invalidateQueries({ queryKey: ["collab", "bookings"] }); onPublished(); onClose(); },
     onError: (e: Error) => toast.error(e.message),
   });
 
