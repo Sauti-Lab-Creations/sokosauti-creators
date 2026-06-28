@@ -201,10 +201,34 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
           collab_brand: paidBrand || null,
         },
       });
+
+      // If this is a collab deliverable, also notify the brand side via the relay.
+      if (collab) {
+        const deliverableType = collab.contentType;
+        const primaryPath = (dbType === "Reel" || dbType === "Video") ? (media_url ?? cover_url) : cover_url;
+        const { data: pub } = supabase.storage.from("creator-media").getPublicUrl(primaryPath);
+        const { data: thumb } = supabase.storage.from("creator-media").getPublicUrl(cover_url);
+        try {
+          await publishFn({
+            data: {
+              booking_id: collab.bookingId,
+              content_type: deliverableType,
+              media_url: pub.publicUrl,
+              thumbnail_url: thumb.publicUrl,
+              caption: caption || undefined,
+              title,
+            },
+          });
+        } catch (e) {
+          // Post is live on creators.sokosauti.com; brand notification failed — surface but don't roll back.
+          toast.error(`Posted, but brand sync failed: ${e instanceof Error ? e.message : "unknown"}`);
+        }
+      }
     },
     onSuccess: () => {
-      toast.success("Published");
+      toast.success(collab ? `Published to brand · ${collab.campaignCode}` : "Published");
       qc.invalidateQueries({ queryKey: ["posts"] });
+      qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
       close();
     },
     onError: (e: any) => toast.error(e?.message ?? "Failed to publish"),
