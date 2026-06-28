@@ -361,7 +361,22 @@ function CollabsPage() {
       </div>
 
       {editOpen && <RateCardEditor initial={rate} onClose={() => setEditOpen(false)} onSaved={() => refetchRate()} />}
-      {publishFor && <PublishSheet booking={publishFor} onClose={() => setPublishFor(null)} onPublished={() => { /* refetch via key */ }} />}
+      {publishFor && (() => {
+        const remaining = (Object.keys(publishFor.deliverables_breakdown ?? {}) as DType[])
+          .filter((t) => (publishFor.deliverables_breakdown?.[t]?.count ?? 0) > 0);
+        const firstType: DType = (remaining[0] ?? "photo");
+        const toPost = (t: DType): "Video" | "Reel" | "Photo" | "Post" =>
+          t === "reel" ? "Reel" : t === "video" || t === "story" ? "Video" : t === "post" ? "Post" : "Photo";
+        const allowed = Array.from(new Set(remaining.map(toPost)));
+        const collab: CollabContext = {
+          bookingId: publishFor.id,
+          campaignCode: `SS-${publishFor.id.slice(0, 8).toUpperCase()}`,
+          brandName: publishFor.brand_name ?? "Brand",
+          contentType: firstType,
+          allowedTypes: allowed.length ? allowed : undefined,
+        };
+        return <CreatePostSheet open onClose={() => setPublishFor(null)} collab={collab} />;
+      })()}
     </AppShell>
   );
 }
