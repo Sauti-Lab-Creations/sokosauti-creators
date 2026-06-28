@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -12,12 +12,23 @@ import {
   upsertRateCard,
   listBookings,
   updateBookingStatus,
-  publishDeliverable,
   type Json,
 } from "@/lib/collab.functions";
-import { supabase } from "@/integrations/supabase/client";
+import { CreatePostSheet, type CollabContext } from "@/components/CreatePostSheet";
 
 export const Route = createFileRoute("/collaborations")({
+  head: () => ({
+    meta: [
+      { title: "Collaborations · SokoSauti Creators Hub" },
+      { name: "description", content: "Brand briefs, rates and deliverables for verified premium creators." },
+      { property: "og:title", content: "Collaborations · SokoSauti Creators Hub" },
+      { property: "og:description", content: "Brand briefs, rates and deliverables for verified creators." },
+      { property: "og:url", content: "https://creators.sokosauti.com/collaborations" },
+    ],
+    links: [{ rel: "canonical", href: "https://creators.sokosauti.com/collaborations" }],
+  }),
+  component: CollabsPage,
+});
   head: () => ({
     meta: [
       { title: "Collaborations · SokoSauti Creators Hub" },
