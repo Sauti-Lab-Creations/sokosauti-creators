@@ -303,8 +303,17 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
         </div>
 
         <div className="px-4 pb-6 pt-4">
+          {collab && (
+            <div className="mx-auto mb-3 flex w-full max-w-sm items-center gap-2 rounded-2xl bg-primary/10 px-3 py-2 text-xs text-primary">
+              <Briefcase className="h-4 w-4" />
+              <span className="flex-1 truncate">
+                Collab · <span className="font-semibold">{collab.brandName}</span>
+              </span>
+              <span className="font-mono text-[10px] opacity-80">{collab.campaignCode}</span>
+            </div>
+          )}
           <div className="mx-auto flex w-full max-w-sm items-center justify-between rounded-full bg-surface-elevated p-1">
-            {TABS.map((t) => (
+            {visibleTabs.map((t) => (
               <button
                 key={t.v}
                 onClick={() => setType(t.v)}
