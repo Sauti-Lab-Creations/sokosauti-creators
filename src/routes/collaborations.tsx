@@ -424,9 +424,14 @@ function CollabsPage() {
             <RateChip label="Story" value={rate.story_rate} currency={rate.currency} />
             <RateChip label="Post" value={rate.post_rate} currency={rate.currency} />
           </div>
-          <button onClick={() => setEditOpen(true)} className="mt-3 inline-flex w-full items-center justify-center gap-1 rounded-full bg-black/25 py-2 text-xs font-semibold">
-            <Pencil className="h-3.5 w-3.5" />Edit rates
-          </button>
+          {(() => {
+            const hasRates = [rate.photo_rate, rate.reel_rate, rate.video_rate, rate.story_rate, rate.post_rate].some((v) => v != null && v > 0);
+            return (
+              <button onClick={() => setEditOpen(true)} className="mt-3 inline-flex w-full items-center justify-center gap-1 rounded-full bg-black/25 py-2 text-xs font-semibold">
+                <Pencil className="h-3.5 w-3.5" />{hasRates ? "Update rate card" : "Set your rate card"}
+              </button>
+            );
+          })()}
         </section>
 
         {bookings.length === 0 ? (
