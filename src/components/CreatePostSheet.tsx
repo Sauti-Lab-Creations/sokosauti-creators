@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   X, ArrowLeft, ChevronDown, ChevronRight, Loader2, Upload, Pencil,
-  Globe2, AlignLeft, MapPin, DollarSign, Image as ImageIcon, Plus,
+  Globe2, AlignLeft, MapPin, DollarSign, Image as ImageIcon, Plus, Briefcase, Lock,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +14,15 @@ import { CATEGORIES, INDUSTRIES } from "@/lib/creator-data";
 import { shouldTranscode, transcodeToMp4 } from "@/lib/transcode-video";
 import { captureVideoPoster } from "@/lib/capture-video-poster";
 import { moderateText } from "@/lib/moderation";
+import { publishDeliverable } from "@/lib/collab.functions";
+
+export type CollabContext = {
+  bookingId: string;
+  campaignCode: string;
+  brandName: string;
+  contentType: "video" | "reel" | "photo" | "post" | "story";
+  allowedTypes?: Array<"Video" | "Reel" | "Photo" | "Post">;
+};
 
 type PostType = "Video" | "Reel" | "Photo" | "Post";
 type Visibility = "Public" | "Subscribers" | "Private";
@@ -39,27 +48,40 @@ type Picked = {
   duration?: number;
 };
 
-export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onClose: () => void; collab?: CollabContext }) {
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
+  const collabDefaultType: PostType = collab
+    ? (collab.contentType === "reel" ? "Reel"
+      : collab.contentType === "video" || collab.contentType === "story" ? "Video"
+      : collab.contentType === "post" ? "Post"
+      : "Photo")
+    : "Video";
+
   const [step, setStep] = useState<"pick" | "details">("pick");
-  const [type, setType] = useState<PostType>("Video");
+  const [type, setType] = useState<PostType>(collabDefaultType);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [caption, setCaption] = useState("");
   const [visibility, setVisibility] = useState<Visibility>("Public");
   const [category, setCategory] = useState("Fashion");
   const [industry, setIndustry] = useState("Fashion");
   const [location, setLocation] = useState("");
-  const [paidBrand, setPaidBrand] = useState("");
+  const [paidBrand, setPaidBrand] = useState(collab?.brandName ?? "");
   const [isHd, setIsHd] = useState(false);
   const [showDesc, setShowDesc] = useState(false);
-  const [showPaid, setShowPaid] = useState(false);
+  const [showPaid, setShowPaid] = useState(!!collab);
   const [transcodePct, setTranscodePct] = useState<number | null>(null);
+
+  const visibleTabs = useMemo(
+    () => collab?.allowedTypes?.length ? TABS.filter((t) => collab.allowedTypes!.includes(t.v)) : TABS,
+    [collab],
+  );
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const createFn = useServerFn(createPost);
+  const publishFn = useServerFn(publishDeliverable);
   const profileFn = useServerFn(myProfile);
   const profileQ = useQuery({
     queryKey: ["my-profile-mini"],
@@ -69,9 +91,10 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
 
   const reset = () => {
     picked.forEach((p) => URL.revokeObjectURL(p.url));
-    setStep("pick"); setType("Video"); setPicked([]);
-    setCaption(""); setVisibility("Public"); setLocation(""); setPaidBrand("");
-    setIsHd(false); setShowDesc(false); setShowPaid(false); setTranscodePct(null);
+    setStep("pick"); setType(collabDefaultType); setPicked([]);
+    setCaption(""); setVisibility("Public"); setLocation("");
+    setPaidBrand(collab?.brandName ?? "");
+    setIsHd(false); setShowDesc(false); setShowPaid(!!collab); setTranscodePct(null);
   };
   const close = () => { reset(); onClose(); };
 
@@ -178,10 +201,34 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
           collab_brand: paidBrand || null,
         },
       });
+
+      // If this is a collab deliverable, also notify the brand side via the relay.
+      if (collab) {
+        const deliverableType = collab.contentType;
+        const primaryPath = (dbType === "Reel" || dbType === "Video") ? (media_url ?? cover_url) : cover_url;
+        const { data: pub } = supabase.storage.from("creator-media").getPublicUrl(primaryPath);
+        const { data: thumb } = supabase.storage.from("creator-media").getPublicUrl(cover_url);
+        try {
+          await publishFn({
+            data: {
+              booking_id: collab.bookingId,
+              content_type: deliverableType,
+              media_url: pub.publicUrl,
+              thumbnail_url: thumb.publicUrl,
+              caption: caption || undefined,
+              title,
+            },
+          });
+        } catch (e) {
+          // Post is live on creators.sokosauti.com; brand notification failed — surface but don't roll back.
+          toast.error(`Posted, but brand sync failed: ${e instanceof Error ? e.message : "unknown"}`);
+        }
+      }
     },
     onSuccess: () => {
-      toast.success("Published");
+      toast.success(collab ? `Published to brand · ${collab.campaignCode}` : "Published");
       qc.invalidateQueries({ queryKey: ["posts"] });
+      qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
       close();
     },
     onError: (e: any) => toast.error(e?.message ?? "Failed to publish"),
@@ -256,8 +303,17 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
         </div>
 
         <div className="px-4 pb-6 pt-4">
+          {collab && (
+            <div className="mx-auto mb-3 flex w-full max-w-sm items-center gap-2 rounded-2xl bg-primary/10 px-3 py-2 text-xs text-primary">
+              <Briefcase className="h-4 w-4" />
+              <span className="flex-1 truncate">
+                Collab · <span className="font-semibold">{collab.brandName}</span>
+              </span>
+              <span className="font-mono text-[10px] opacity-80">{collab.campaignCode}</span>
+            </div>
+          )}
           <div className="mx-auto flex w-full max-w-sm items-center justify-between rounded-full bg-surface-elevated p-1">
-            {TABS.map((t) => (
+            {visibleTabs.map((t) => (
               <button
                 key={t.v}
                 onClick={() => setType(t.v)}
@@ -451,14 +507,23 @@ export function CreatePostSheet({ open, onClose }: { open: boolean; onClose: () 
           <ChevronRight className={`h-4 w-4 text-muted-foreground transition ${showPaid ? "rotate-90" : ""}`} />
         </button>
         {showPaid && (
-          <div className="pl-12">
-            <input
-              value={paidBrand}
-              onChange={(e) => setPaidBrand(e.target.value)}
-              maxLength={80}
-              placeholder="Brand name (if sponsored)"
-              className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
-            />
+          <div className="space-y-2 pl-12">
+            {collab && (
+              <div className="rounded-xl bg-primary/10 px-3 py-2 text-[11px] text-primary">
+                Booked via SokoSauti · campaign <span className="font-mono font-semibold">{collab.campaignCode}</span>
+              </div>
+            )}
+            <div className="relative">
+              <input
+                value={paidBrand}
+                onChange={(e) => !collab && setPaidBrand(e.target.value)}
+                readOnly={!!collab}
+                maxLength={80}
+                placeholder="Brand name (if sponsored)"
+                className={`w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary ${collab ? "pr-9 opacity-90" : ""}`}
+              />
+              {collab && <Lock className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />}
+            </div>
           </div>
         )}
 
