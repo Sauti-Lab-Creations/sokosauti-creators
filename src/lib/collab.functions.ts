@@ -29,13 +29,13 @@ async function hmacHex(secret: string, body: string): Promise<string> {
     .join("");
 }
 
-type RelayJson = Record<string, unknown> | null;
+export type Json = string | number | boolean | null | { [k: string]: Json } | Json[];
 
 async function callRelay(
   action: RelayAction,
   externalId: string,
   payload: Record<string, unknown>,
-): Promise<RelayJson> {
+): Promise<Json> {
   const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
   if (!secret) throw new Error("Marketplace relay secret not configured");
   const body = JSON.stringify({ action, external_id: externalId, ...payload });
@@ -50,11 +50,11 @@ async function callRelay(
     body,
   });
   const text = await res.text();
-  let json: RelayJson = null;
-  try { json = text ? (JSON.parse(text) as RelayJson) : null; } catch { /* keep null */ }
+  let json: Json = null;
+  try { json = text ? (JSON.parse(text) as Json) : null; } catch { /* keep null */ }
   if (!res.ok) {
-    const msg = json && typeof json === "object" && "error" in json
-      ? String((json as Record<string, unknown>).error)
+    const msg = json && typeof json === "object" && !Array.isArray(json) && "error" in json
+      ? String((json as { error?: unknown }).error)
       : text || `HTTP ${res.status}`;
     throw new Error(`Relay ${action} failed: ${msg}`);
   }
