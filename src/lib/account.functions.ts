@@ -4,12 +4,39 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 const handleRe = /^@?[a-zA-Z0-9_.]{1,40}$/;
 
+// Allow relative paths (starting with /) or https URLs from trusted hosts only.
+// This prevents attackers from setting external tracking URLs as avatar/cover,
+// which would leak viewers' IPs when the image loads in other users' browsers.
+const ALLOWED_MEDIA_HOST_SUFFIXES = [
+  ".supabase.co",
+  ".supabase.in",
+  ".googleusercontent.com", // OAuth-supplied avatars
+  ".sokosauti.com",
+  ".lovable.app",
+];
+const mediaUrl = z
+  .string()
+  .max(1000)
+  .refine((v) => {
+    if (!v) return true;
+    if (v.startsWith("/")) return true;
+    try {
+      const u = new URL(v);
+      if (u.protocol !== "https:") return false;
+      const host = u.hostname.toLowerCase();
+      return ALLOWED_MEDIA_HOST_SUFFIXES.some((s) => host === s.slice(1) || host.endsWith(s));
+    } catch {
+      return false;
+    }
+  }, "Media URL must be a relative path or hosted on an allowed domain");
+
 const UpdateSchema = z.object({
   display_name: z.string().min(1).max(80).optional(),
   handle: z.string().min(2).max(40).regex(/^[a-z0-9_]+$/i, "Letters, numbers, underscores only").optional(),
   bio: z.string().max(500).optional().nullable(),
-  avatar_url: z.string().max(1000).optional().nullable(),
-  cover_url: z.string().max(1000).optional().nullable(),
+  avatar_url: mediaUrl.optional().nullable(),
+  cover_url: mediaUrl.optional().nullable(),
+
   instagram_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
   tiktok_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
   x_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
