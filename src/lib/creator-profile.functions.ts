@@ -52,7 +52,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
       .maybeSingle();
     if (!p) return null;
 
-    const [{ data: posts }, { count: followers }, { count: following }] = await Promise.all([
+    const [{ data: posts }, { count: followers }, { count: following }, { count: subscribers }] = await Promise.all([
       supabaseAdmin
         .from("posts")
         .select("id,type,title,cover_url,collab_brand,created_at,views")
@@ -60,6 +60,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false }),
       supabaseAdmin.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", p.id),
       supabaseAdmin.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", p.id),
+      supabaseAdmin.from("subscriptions").select("creator_id", { count: "exact", head: true }).eq("creator_id", p.id),
     ]);
 
     const postIds = (posts ?? []).map((x: any) => x.id);
@@ -69,6 +70,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
       .in("post_id", postIds.length ? postIds : ["00000000-0000-0000-0000-000000000000"]);
 
     const views = (posts ?? []).reduce((s: number, x: any) => s + (x.views ?? 0), 0);
+    const has_videos = (posts ?? []).some((x: any) => x.type === "video" || x.type === "reel");
     const signed = await signMany((posts ?? []).map((x: any) => x.cover_url));
 
     return {
@@ -82,9 +84,11 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
       is_premium: !!p.is_premium,
       followers: followers ?? 0,
       following: following ?? 0,
+      subscribers: subscribers ?? 0,
       posts: (posts ?? []).length,
       likes: (likes ?? []).length,
       views,
+      has_videos,
       posts_list: (posts ?? []).map((x: any) => ({
         id: x.id,
         type: x.type,
