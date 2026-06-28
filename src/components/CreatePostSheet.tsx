@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   X, ArrowLeft, ChevronDown, ChevronRight, Loader2, Upload, Pencil,
-  Globe2, AlignLeft, MapPin, DollarSign, Image as ImageIcon, Plus,
+  Globe2, AlignLeft, MapPin, DollarSign, Image as ImageIcon, Plus, Briefcase, Lock,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +14,15 @@ import { CATEGORIES, INDUSTRIES } from "@/lib/creator-data";
 import { shouldTranscode, transcodeToMp4 } from "@/lib/transcode-video";
 import { captureVideoPoster } from "@/lib/capture-video-poster";
 import { moderateText } from "@/lib/moderation";
+import { publishDeliverable } from "@/lib/collab.functions";
+
+export type CollabContext = {
+  bookingId: string;
+  campaignCode: string;
+  brandName: string;
+  contentType: "video" | "reel" | "photo" | "post" | "story";
+  allowedTypes?: Array<"Video" | "Reel" | "Photo" | "Post">;
+};
 
 type PostType = "Video" | "Reel" | "Photo" | "Post";
 type Visibility = "Public" | "Subscribers" | "Private";
