@@ -29,11 +29,13 @@ async function hmacHex(secret: string, body: string): Promise<string> {
     .join("");
 }
 
+type RelayJson = Record<string, unknown> | null;
+
 async function callRelay(
   action: RelayAction,
   externalId: string,
   payload: Record<string, unknown>,
-): Promise<unknown> {
+): Promise<RelayJson> {
   const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
   if (!secret) throw new Error("Marketplace relay secret not configured");
   const body = JSON.stringify({ action, external_id: externalId, ...payload });
@@ -48,10 +50,10 @@ async function callRelay(
     body,
   });
   const text = await res.text();
-  let json: unknown = null;
-  try { json = text ? JSON.parse(text) : null; } catch { /* keep null */ }
+  let json: RelayJson = null;
+  try { json = text ? (JSON.parse(text) as RelayJson) : null; } catch { /* keep null */ }
   if (!res.ok) {
-    const msg = (json && typeof json === "object" && "error" in (json as Record<string, unknown>))
+    const msg = json && typeof json === "object" && "error" in json
       ? String((json as Record<string, unknown>).error)
       : text || `HTTP ${res.status}`;
     throw new Error(`Relay ${action} failed: ${msg}`);
@@ -59,7 +61,11 @@ async function callRelay(
   return json;
 }
 
-async function ensurePremium(supabase: ReturnType<typeof requireSupabaseAuth> extends never ? never : any, userId: string) {
+async function ensurePremium(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: any,
+  userId: string,
+): Promise<void> {
   const { data, error } = await supabase
     .from("profiles")
     .select("is_premium")
