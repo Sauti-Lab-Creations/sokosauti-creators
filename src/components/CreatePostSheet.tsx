@@ -507,14 +507,23 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
           <ChevronRight className={`h-4 w-4 text-muted-foreground transition ${showPaid ? "rotate-90" : ""}`} />
         </button>
         {showPaid && (
-          <div className="pl-12">
-            <input
-              value={paidBrand}
-              onChange={(e) => setPaidBrand(e.target.value)}
-              maxLength={80}
-              placeholder="Brand name (if sponsored)"
-              className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
-            />
+          <div className="space-y-2 pl-12">
+            {collab && (
+              <div className="rounded-xl bg-primary/10 px-3 py-2 text-[11px] text-primary">
+                Booked via SokoSauti · campaign <span className="font-mono font-semibold">{collab.campaignCode}</span>
+              </div>
+            )}
+            <div className="relative">
+              <input
+                value={paidBrand}
+                onChange={(e) => !collab && setPaidBrand(e.target.value)}
+                readOnly={!!collab}
+                maxLength={80}
+                placeholder="Brand name (if sponsored)"
+                className={`w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary ${collab ? "pr-9 opacity-90" : ""}`}
+              />
+              {collab && <Lock className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />}
+            </div>
           </div>
         )}
 
