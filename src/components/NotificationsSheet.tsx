@@ -15,8 +15,8 @@ const ICON: Record<string, typeof Heart> = {
 const VERB: Record<string, string> = {
   like: "liked your post",
   comment: "commented:",
-  follow: "started following you",
-  subscribe: "subscribed to you",
+  follow: "followed you",
+  subscribe: "subscribed to your channel",
 };
 
 export function NotificationsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
