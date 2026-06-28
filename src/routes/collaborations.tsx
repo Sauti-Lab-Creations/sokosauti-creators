@@ -29,18 +29,6 @@ export const Route = createFileRoute("/collaborations")({
   }),
   component: CollabsPage,
 });
-  head: () => ({
-    meta: [
-      { title: "Collaborations · SokoSauti Creators Hub" },
-      { name: "description", content: "Brand briefs, rates and deliverables for verified premium creators." },
-      { property: "og:title", content: "Collaborations · SokoSauti Creators Hub" },
-      { property: "og:description", content: "Brand briefs, rates and deliverables for verified creators." },
-      { property: "og:url", content: "https://creators.sokosauti.com/collaborations" },
-    ],
-    links: [{ rel: "canonical", href: "https://creators.sokosauti.com/collaborations" }],
-  }),
-  component: CollabsPage,
-});
 
 type Currency = "KES" | "USD" | "NGN" | "ZAR" | "GHS";
 type RateRow = {
