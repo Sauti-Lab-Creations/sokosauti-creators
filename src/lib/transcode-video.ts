@@ -36,10 +36,12 @@ async function getFFmpeg() {
 
 export function shouldTranscode(file: File): boolean {
   if (!file.type.startsWith("video/") && !/\.(mov|m4v|mkv|avi|webm|hevc|mp4|3gp|flv|wmv|ts|mts|m2ts)$/i.test(file.name)) return false;
-  const isMp4 = file.type === "video/mp4" || /\.mp4$/i.test(file.name);
-  // Small/medium MP4s: skip entirely — fastest possible upload.
-  // Larger MP4s + every non-MP4 container: at minimum try a fast remux.
-  if (isMp4 && file.size < 150 * 1024 * 1024) return false;
+  // Always normalize: editor exports (CapCut, InShot, Premiere) often ship
+  // variable-frame-rate MP4s with sped-up segments that lag on web playback.
+  // The remux path now does a fast CFR re-encode so even MP4 inputs are
+  // smoothed. Only skip truly huge files (>500MB) — those are too big to
+  // process client-side and need server-side handling.
+  if (file.size > 500 * 1024 * 1024) return false;
   return true;
 }
 
