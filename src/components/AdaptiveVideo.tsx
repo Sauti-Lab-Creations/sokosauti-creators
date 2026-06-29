@@ -49,6 +49,7 @@ export const AdaptiveVideo = forwardRef<HTMLVideoElement, Props>(function Adapti
   // currentTime forces a fresh range request and playback resumes.
   useEffect(() => {
     const video = innerRef.current;
+    if (!video) return;
     let stallTimer: number | undefined;
     const onLoaded = () => {
       // Some browsers cache playbackRate across <video> reuse; force 1x so
