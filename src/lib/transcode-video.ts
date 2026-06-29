@@ -89,6 +89,14 @@ async function fullTranscode(file: File, onProgress?: (pct: number) => void): Pr
       "-crf", "26",
       "-pix_fmt", "yuv420p",
       "-vf", "scale='min(1280,iw)':-2",
+      // Normalize variable-frame-rate exports (sped-up edits from CapCut /
+      // InShot / Premiere) to constant 30 fps with a keyframe every 2s so
+      // playback doesn't stall when ramping through sped-up segments.
+      "-vsync", "cfr",
+      "-r", "30",
+      "-g", "60",
+      "-keyint_min", "60",
+      "-sc_threshold", "0",
       "-c:a", "aac",
       "-b:a", "128k",
       "-movflags", "+faststart",
