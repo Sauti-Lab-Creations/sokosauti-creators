@@ -51,10 +51,23 @@ async function tryRemux(file: File): Promise<File | null> {
     const inputName = `in.${ext}`;
     const outputName = "out.mp4";
     await ff.writeFile(inputName, await fetchFile(file));
-    // Stream-copy only — no re-encode. Fails fast if codec/container isn't compatible.
+    // Normalize timing so variable-frame-rate edits (sped-up segments from
+    // CapCut/InShot/Premiere) play smoothly. Video is re-encoded ultrafast to
+    // a constant 30 fps with regular keyframes; audio is stream-copied to
+    // keep the path fast. Pure stream-copy remux preserves VFR and lags on
+    // playback, so this is the right default for upload-side processing.
     await ff.exec([
       "-i", inputName,
-      "-c", "copy",
+      "-c:v", "libx264",
+      "-preset", "ultrafast",
+      "-crf", "23",
+      "-pix_fmt", "yuv420p",
+      "-vsync", "cfr",
+      "-r", "30",
+      "-g", "60",
+      "-keyint_min", "60",
+      "-sc_threshold", "0",
+      "-c:a", "copy",
       "-movflags", "+faststart",
       outputName,
     ]);
