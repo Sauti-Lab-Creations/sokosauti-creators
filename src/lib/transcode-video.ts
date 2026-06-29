@@ -36,10 +36,12 @@ async function getFFmpeg() {
 
 export function shouldTranscode(file: File): boolean {
   if (!file.type.startsWith("video/") && !/\.(mov|m4v|mkv|avi|webm|hevc|mp4|3gp|flv|wmv|ts|mts|m2ts)$/i.test(file.name)) return false;
-  const isMp4 = file.type === "video/mp4" || /\.mp4$/i.test(file.name);
-  // Small/medium MP4s: skip entirely — fastest possible upload.
-  // Larger MP4s + every non-MP4 container: at minimum try a fast remux.
-  if (isMp4 && file.size < 150 * 1024 * 1024) return false;
+  // Always normalize: editor exports (CapCut, InShot, Premiere) often ship
+  // variable-frame-rate MP4s with sped-up segments that lag on web playback.
+  // The remux path now does a fast CFR re-encode so even MP4 inputs are
+  // smoothed. Only skip truly huge files (>500MB) — those are too big to
+  // process client-side and need server-side handling.
+  if (file.size > 500 * 1024 * 1024) return false;
   return true;
 }
 
@@ -51,10 +53,23 @@ async function tryRemux(file: File): Promise<File | null> {
     const inputName = `in.${ext}`;
     const outputName = "out.mp4";
     await ff.writeFile(inputName, await fetchFile(file));
-    // Stream-copy only — no re-encode. Fails fast if codec/container isn't compatible.
+    // Normalize timing so variable-frame-rate edits (sped-up segments from
+    // CapCut/InShot/Premiere) play smoothly. Video is re-encoded ultrafast to
+    // a constant 30 fps with regular keyframes; audio is stream-copied to
+    // keep the path fast. Pure stream-copy remux preserves VFR and lags on
+    // playback, so this is the right default for upload-side processing.
     await ff.exec([
       "-i", inputName,
-      "-c", "copy",
+      "-c:v", "libx264",
+      "-preset", "ultrafast",
+      "-crf", "23",
+      "-pix_fmt", "yuv420p",
+      "-vsync", "cfr",
+      "-r", "30",
+      "-g", "60",
+      "-keyint_min", "60",
+      "-sc_threshold", "0",
+      "-c:a", "copy",
       "-movflags", "+faststart",
       outputName,
     ]);
@@ -89,6 +104,14 @@ async function fullTranscode(file: File, onProgress?: (pct: number) => void): Pr
       "-crf", "26",
       "-pix_fmt", "yuv420p",
       "-vf", "scale='min(1280,iw)':-2",
+      // Normalize variable-frame-rate exports (sped-up edits from CapCut /
+      // InShot / Premiere) to constant 30 fps with a keyframe every 2s so
+      // playback doesn't stall when ramping through sped-up segments.
+      "-vsync", "cfr",
+      "-r", "30",
+      "-g", "60",
+      "-keyint_min", "60",
+      "-sc_threshold", "0",
       "-c:a", "aac",
       "-b:a", "128k",
       "-movflags", "+faststart",

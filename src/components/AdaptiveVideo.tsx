@@ -51,6 +51,12 @@ export const AdaptiveVideo = forwardRef<HTMLVideoElement, Props>(function Adapti
     const video = innerRef.current;
     if (!video) return;
     let stallTimer: number | undefined;
+    const onLoaded = () => {
+      // Some browsers cache playbackRate across <video> reuse; force 1x so
+      // we don't accidentally play a clip faster/slower than authored.
+      try { if (video.playbackRate !== 1) video.playbackRate = 1; } catch {}
+    };
+    video.addEventListener("loadedmetadata", onLoaded);
     const onWaiting = () => {
       window.clearTimeout(stallTimer);
       stallTimer = window.setTimeout(() => {
@@ -68,6 +74,7 @@ export const AdaptiveVideo = forwardRef<HTMLVideoElement, Props>(function Adapti
     video.addEventListener("playing", onPlaying);
     return () => {
       window.clearTimeout(stallTimer);
+      video.removeEventListener("loadedmetadata", onLoaded);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("stalled", onWaiting);
       video.removeEventListener("playing", onPlaying);
