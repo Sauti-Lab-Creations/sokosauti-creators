@@ -74,6 +74,7 @@ export const AdaptiveVideo = forwardRef<HTMLVideoElement, Props>(function Adapti
     video.addEventListener("playing", onPlaying);
     return () => {
       window.clearTimeout(stallTimer);
+      video.removeEventListener("loadedmetadata", onLoaded);
       video.removeEventListener("waiting", onWaiting);
       video.removeEventListener("stalled", onWaiting);
       video.removeEventListener("playing", onPlaying);
