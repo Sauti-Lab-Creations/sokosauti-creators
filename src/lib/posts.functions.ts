@@ -284,7 +284,12 @@ export const myProfile = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    const { data, error } = await supabase.from("profiles").select("*").eq("id", userId).single();
+    // Internal columns (notif_*, accepted_*_at, disabled) are revoked from
+    // the `authenticated` role to prevent cross-user reads. The caller is
+    // verified as the owner by `requireSupabaseAuth`, so we use the admin
+    // client to load the full row for self only.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data, error } = await supabaseAdmin.from("profiles").select("*").eq("id", userId).single();
     if (error) throw error;
     const [{ count: postCount }, { count: subCount }, { count: followerCount }] = await Promise.all([
       supabase.from("posts").select("id", { count: "exact", head: true }).eq("creator_id", userId),
