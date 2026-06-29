@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Users, Sparkles, TrendingUp, UserPlus, UserMinus, ArrowLeft, Loader2, Crown, X } from "lucide-react";
+import { Users, Sparkles, TrendingUp, UserPlus, UserMinus, ArrowLeft, Loader2, Crown, X, Share2 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
