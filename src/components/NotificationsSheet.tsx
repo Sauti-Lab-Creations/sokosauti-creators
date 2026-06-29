@@ -13,8 +13,8 @@ const ICON: Record<string, typeof Heart> = {
   subscribe: Sparkles,
 };
 const VERB: Record<string, string> = {
-  like: "liked your post",
-  comment: "commented:",
+  like: "liked this",
+  comment: "commented on your post:",
   follow: "followed you",
   subscribe: "subscribed to your channel",
 };
