@@ -160,7 +160,28 @@ function CreatorProfilePage() {
                 )}
               </div>
 
-              <div className="mb-1">
+              <div className="mb-1 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const url = `https://creators.sokosauti.com/c/${preview.handle}`;
+                    const shareData = { title: `@${preview.handle} on SokoSauti`, text: `Check out @${preview.handle} on SokoSauti Creators`, url };
+                    try {
+                      if (typeof navigator !== "undefined" && (navigator as any).share) {
+                        await (navigator as any).share(shareData);
+                      } else {
+                        await navigator.clipboard.writeText(url);
+                        toast.success("Profile link copied");
+                      }
+                    } catch {
+                      try { await navigator.clipboard.writeText(url); toast.success("Profile link copied"); } catch {}
+                    }
+                  }}
+                  aria-label="Share profile"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-elevated text-foreground"
+                >
+                  <Share2 className="h-4 w-4" />
+                </button>
                 {!isMe && user && (
                   <button
                     onClick={() => followMut.mutate()}
