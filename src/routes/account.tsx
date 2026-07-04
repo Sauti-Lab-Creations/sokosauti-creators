@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { myProfile, myPosts, deletePost } from "@/lib/posts.functions";
 import { myEngagement } from "@/lib/account.functions";
 import { formatCount } from "@/lib/creator-data";
+import { VideoNormalizerWorker } from "@/components/VideoNormalizerWorker";
 
 
 export const Route = createFileRoute("/account")({
@@ -90,6 +91,7 @@ function AccountPage() {
   return (
     <AppShell title="Profile">
       <div className="space-y-5 pt-1">
+        <VideoNormalizerWorker />
         <section className="relative overflow-hidden rounded-3xl bg-surface p-5">
           <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-gradient-primary opacity-25 blur-2xl" />
           <div className="relative flex items-start gap-4">

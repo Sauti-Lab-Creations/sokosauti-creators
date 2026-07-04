@@ -199,6 +199,9 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
           trailer_url: media_url,
           slides,
           collab_brand: paidBrand || null,
+          // Video uploads always run through the CFR-30 transcoder above, so
+          // they don't need a background re-normalization pass.
+          video_normalized: (dbType === "Video" || dbType === "Reel") ? true : true,
         },
       });
 

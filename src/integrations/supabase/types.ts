@@ -293,6 +293,7 @@ export type Database = {
           title: string
           trailer_url: string | null
           type: string
+          video_normalized: boolean
           views: number
         }
         Insert: {
@@ -310,6 +311,7 @@ export type Database = {
           title: string
           trailer_url?: string | null
           type: string
+          video_normalized?: boolean
           views?: number
         }
         Update: {
@@ -327,6 +329,7 @@ export type Database = {
           title?: string
           trailer_url?: string | null
           type?: string
+          video_normalized?: boolean
           views?: number
         }
         Relationships: [

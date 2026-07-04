@@ -150,6 +150,9 @@ const CreateSchema = z.object({
   trailer_url: mediaPath.nullable().optional(),
   slides: z.array(mediaPath).max(10).optional().default([]),
   collab_brand: z.string().max(80).optional().nullable(),
+  // Client sets true when the uploaded video went through the CFR-30 pipeline
+  // so the background worker skips it. Non-video posts are auto-marked below.
+  video_normalized: z.boolean().optional().default(false),
 });
 
 
@@ -160,13 +163,88 @@ export const createPost = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const mod = moderateText(data.title, data.caption, data.collab_brand, data.category, data.industry);
     if (!mod.ok) throw new Error(mod.reason);
+    const normalized = data.type !== "Video" && data.type !== "Reel" ? true : data.video_normalized;
     const { data: row, error } = await supabase
       .from("posts")
-      .insert({ ...data, creator_id: userId } as any)
+      .insert({ ...data, video_normalized: normalized, creator_id: userId } as any)
       .select("id")
       .single();
     if (error) throw error;
     return { id: row.id };
+  });
+
+// Background worker support: the creator's own client-side normalizer walks
+// through un-normalized older video uploads, re-encodes them to constant
+// 30fps in the browser, and swaps the storage pointer via replaceMyPostMedia.
+export const nextUnnormalizedVideo = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { data, error } = await supabase
+      .from("posts")
+      .select("id,media_url,trailer_url,cover_url")
+      .eq("creator_id", userId)
+      .in("type", ["Video", "Reel"])
+      .eq("video_normalized", false)
+      .not("media_url", "is", null)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return { post: null as null };
+    return {
+      post: {
+        id: data.id as string,
+        media_url: data.media_url as string,
+        trailer_url: (data.trailer_url as string | null) ?? null,
+        cover_url: (data.cover_url as string) ?? "",
+      },
+    };
+  });
+
+export const replaceMyPostMedia = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        post_id: z.string().uuid(),
+        media_url: mediaPath,
+        trailer_url: mediaPath.nullable().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: post, error: gErr } = await supabase
+      .from("posts")
+      .select("id,creator_id")
+      .eq("id", data.post_id)
+      .maybeSingle();
+    if (gErr) throw gErr;
+    if (!post || post.creator_id !== userId) throw new Error("Not authorized");
+    const { error } = await supabase
+      .from("posts")
+      .update({
+        media_url: data.media_url,
+        trailer_url: data.trailer_url ?? data.media_url,
+        video_normalized: true,
+      } as any)
+      .eq("id", data.post_id);
+    if (error) throw error;
+    return { ok: true };
+  });
+
+export const markMyPostNormalized = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await supabase
+      .from("posts")
+      .update({ video_normalized: true } as any)
+      .eq("id", data.post_id)
+      .eq("creator_id", userId);
+    return { ok: true };
   });
 
 export const deletePost = createServerFn({ method: "POST" })
