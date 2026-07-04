@@ -121,6 +121,10 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   const vref = useRef<HTMLVideoElement>(null);
   const viewed = useRef(false);
   const [active, setActive] = useState(priority);
+  // Only warm the next slide once THIS slide has enough buffered to play
+  // through — otherwise the next-slide preload steals bandwidth mid-playback
+  // and the current video stalls on weak connections.
+  const [canWarmNext, setCanWarmNext] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
@@ -140,6 +144,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
           }
         } else {
           v.pause();
+          setCanWarmNext(false);
         }
       },
       { threshold: [0, 0.6, 1] },
@@ -149,6 +154,22 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   }, [post.id]);
 
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
+
+  // Gate next-slide warming on the current player actually being ahead of
+  // playback. readyState >= 3 means we have enough for at least one frame
+  // beyond the current position, so prefetching next won't cause stalls.
+  useEffect(() => {
+    const v = vref.current;
+    if (!v || !active) return;
+    const check = () => { if (v.readyState >= 3) setCanWarmNext(true); };
+    check();
+    v.addEventListener("canplaythrough", check);
+    v.addEventListener("playing", check);
+    return () => {
+      v.removeEventListener("canplaythrough", check);
+      v.removeEventListener("playing", check);
+    };
+  }, [active, post.id]);
 
   const src = post.trailer_url ?? undefined;
   const poster = post.cover_url || undefined;
@@ -177,10 +198,10 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
         <div className="absolute inset-0 grid place-items-center text-xs text-white/60">No video</div>
       )}
 
-      {/* Warm the next slide into cache while this one is active.
-          For HLS (.m3u8) we prefetch the manifest; for MP4 we let the browser
-          start buffering via a hidden <video preload="auto">. */}
-      {active && nextSrc && (
+      {/* Warm the next slide only after this one is playing smoothly. For
+          HLS we prefetch the manifest; for MP4 we let the browser start
+          buffering via a hidden <video preload="auto">. */}
+      {active && canWarmNext && nextSrc && (
         /\.m3u8(\?|$)/i.test(nextSrc) ? (
           <link rel="prefetch" as="fetch" href={nextSrc} crossOrigin="anonymous" />
         ) : (
