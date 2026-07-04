@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { myProfile, myPosts, deletePost } from "@/lib/posts.functions";
 import { myEngagement } from "@/lib/account.functions";
 import { formatCount } from "@/lib/creator-data";
+import { VideoNormalizerWorker } from "@/components/VideoNormalizerWorker";
 
 
 export const Route = createFileRoute("/account")({
