@@ -37,6 +37,10 @@ export const Route = createFileRoute("/videos")({
 
 type Tab = "explore" | "foryou" | "following";
 
+function isPlayableVideoUrl(value: string | null | undefined) {
+  return !!value && /\.(mp4|m4v|mov|webm|m3u8)(\?|$)/i.test(value);
+}
+
 function VideosPage() {
   const { data: posts } = useSuspenseQuery(watchQuery);
   const [tab, setTab] = useState<Tab>("foryou");
@@ -45,9 +49,10 @@ function VideosPage() {
   const [muted, setMuted] = useState(true);
 
   const list = useMemo(() => {
-    if (tab === "following") return posts.filter((p) => followingIds.has(p.creator.id) || subscribedCreatorIds.has(p.creator.id));
-    if (tab === "explore") return [...posts].reverse();
-    return posts;
+    const playable = posts.filter((p) => isPlayableVideoUrl(p.trailer_url));
+    if (tab === "following") return playable.filter((p) => followingIds.has(p.creator.id) || subscribedCreatorIds.has(p.creator.id));
+    if (tab === "explore") return [...playable].reverse();
+    return playable;
   }, [posts, tab, followingIds, subscribedCreatorIds]);
 
   return (
