@@ -160,15 +160,20 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
         type === "Photo" ? "Photo" : type === "Reel" ? "Reel" : "Video";
 
       let cover_url = ""; let media_url: string | null = null; let slides: string[] = [];
+      let videoNormalized = true;
 
       if (picked.length > 0) {
         if (dbType === "Reel" || dbType === "Video") {
           let mediaFile = picked[0].file;
+          videoNormalized = false;
           if (mediaFile.size > 2 * 1024 * 1024 * 1024) throw new Error("Video must be under 2 GB");
           if (shouldTranscode(mediaFile)) {
             setTranscodePct(0);
-            try { mediaFile = await transcodeToMp4(mediaFile, (p) => setTranscodePct(Math.round(p * 100))); }
-            catch { toast.message("Couldn't optimize — uploading original."); }
+            try {
+              mediaFile = await transcodeToMp4(mediaFile, (p) => setTranscodePct(Math.round(p * 100)));
+              videoNormalized = true;
+            }
+            catch { toast.message("Couldn't optimize now — we'll smooth it in the background."); }
             finally { setTranscodePct(null); }
           }
           const mediaPath = await uploadOne(mediaFile, "media");
@@ -199,9 +204,10 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
           trailer_url: media_url,
           slides,
           collab_brand: paidBrand || null,
-          // Video uploads always run through the CFR-30 transcoder above, so
-          // they don't need a background re-normalization pass.
-          video_normalized: (dbType === "Video" || dbType === "Reel") ? true : true,
+          // Only mark video as normalized after the CFR-30 optimizer succeeds.
+          // If it fails, the background worker picks it up later instead of
+          // letting a VFR speed-ramped edit stay permanently laggy.
+          video_normalized: (dbType === "Video" || dbType === "Reel") ? videoNormalized : true,
         },
       });
 
