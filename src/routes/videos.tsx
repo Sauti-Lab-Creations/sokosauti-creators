@@ -127,6 +127,10 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   // through — otherwise the next-slide preload steals bandwidth mid-playback
   // and the current video stalls on weak connections.
   const [canWarmNext, setCanWarmNext] = useState(false);
+  const src = post.trailer_url ?? undefined;
+  const poster = post.cover_url || undefined;
+  const posterIsVideo = !!poster && /\.(mp4|m4v|mov|webm)(\?|$)/i.test(poster);
+  const shouldMountVideo = !!src && (active || priority);
 
   useEffect(() => {
     const el = ref.current;
@@ -180,11 +184,6 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
       v.removeEventListener("playing", check);
     };
   }, [active, post.id]);
-
-  const src = post.trailer_url ?? undefined;
-  const poster = post.cover_url || undefined;
-  const posterIsVideo = !!poster && /\.(mp4|m4v|mov|webm)(\?|$)/i.test(poster);
-  const shouldMountVideo = !!src && (active || priority);
 
   return (
     <section ref={ref} className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden bg-black">
