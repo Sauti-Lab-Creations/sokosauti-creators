@@ -136,15 +136,12 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
         const v = vref.current;
         const isActive = e.isIntersecting && e.intersectionRatio > 0.6;
         setActive(isActive);
-        if (!v) return;
         if (isActive) {
-          pauseAllExcept(v);
-          v.play().catch(() => {});
           if (!viewed.current) {
             viewed.current = true;
             supabase.rpc("increment_post_views", { _post_id: post.id }).then(() => {});
           }
-        } else {
+        } else if (v) {
           v.pause();
           setCanWarmNext(false);
         }
@@ -156,6 +153,17 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   }, [post.id]);
 
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
+
+  useEffect(() => {
+    const v = vref.current;
+    if (!v) return;
+    if (active) {
+      pauseAllExcept(v);
+      v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
+  }, [active, src]);
 
   // Gate next-slide warming on the current player actually being ahead of
   // playback. readyState >= 3 means we have enough for at least one frame
@@ -175,14 +183,16 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
 
   const src = post.trailer_url ?? undefined;
   const poster = post.cover_url || undefined;
+  const posterIsVideo = !!poster && /\.(mp4|m4v|mov|webm)(\?|$)/i.test(poster);
+  const shouldMountVideo = !!src && (active || priority);
 
   return (
     <section ref={ref} className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden bg-black">
-      {src ? (
+      {shouldMountVideo ? (
         <AdaptiveVideo
           ref={vref}
           src={src}
-          poster={poster}
+          poster={!posterIsVideo ? poster : undefined}
           data-feed="1"
           autoPlay={priority}
           loop
@@ -196,8 +206,10 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
           onPlay={(e) => pauseAllExcept(e.currentTarget)}
           onContextMenu={(e) => e.preventDefault()}
         />
+      ) : poster && !posterIsVideo ? (
+        <img src={poster} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full bg-black object-contain" />
       ) : (
-        <div className="absolute inset-0 grid place-items-center text-xs text-white/60">No video</div>
+        <div className="absolute inset-0 grid place-items-center text-xs text-white/60">Loading video…</div>
       )}
 
       {/* Only prefetch lightweight HLS manifests. MP4 preloading steals mobile
