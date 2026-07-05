@@ -1,21 +1,32 @@
 // Client-only lazy ffmpeg.wasm video optimizer.
 //
-// Strategy (fast path first):
-//   1. If the file is already a small/medium MP4, ship it as-is (zero work).
-//   2. Try a REMUX only: `-c copy -movflags +faststart`. This rewrites the
-//      moov atom to the front so the browser can start streaming instantly,
-//      WITHOUT re-encoding. Typical phone .mov (H.264 + AAC) finishes in
-//      under a second even for long clips.
-//   3. Only if remux fails (incompatible codec like HEVC, or non-MP4
-//      container ffmpeg can't copy) do we fall back to a real H.264
-//      transcode.
-//
-// This keeps "upload feels instant" for ~95% of real-world phone videos.
+// Edited videos with speed-ramped / forwarded sections often arrive as VFR
+// (variable frame rate) MP4s. Browsers can stutter on those files, especially
+// in a TikTok-style feed, so every normal-sized upload is rebuilt as a web-safe
+// H.264 + AAC MP4 at a constant 30fps with the moov atom at the front.
 
 let ffmpegInstance: import("@ffmpeg/ffmpeg").FFmpeg | null = null;
 let loadingPromise: Promise<import("@ffmpeg/ffmpeg").FFmpeg> | null = null;
+let transcodeQueue: Promise<void> = Promise.resolve();
 
-const CORE_BASE = "https://unpkg.com/@ffmpeg/[email protected]/dist/umd";
+const CORE_BASE = "https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd";
+const MAX_CLIENT_TRANSCODE_BYTES = 500 * 1024 * 1024;
+
+function uniqueName(prefix: string, ext: string) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+}
+
+async function withTranscodeLock<T>(work: () => Promise<T>): Promise<T> {
+  const previous = transcodeQueue;
+  let release: () => void = () => {};
+  transcodeQueue = new Promise<void>((resolve) => { release = resolve; });
+  await previous;
+  try {
+    return await work();
+  } finally {
+    release();
+  }
+}
 
 async function getFFmpeg() {
   if (ffmpegInstance) return ffmpegInstance;
@@ -41,38 +52,50 @@ export function shouldTranscode(file: File): boolean {
   // The remux path now does a fast CFR re-encode so even MP4 inputs are
   // smoothed. Only skip truly huge files (>500MB) — those are too big to
   // process client-side and need server-side handling.
-  if (file.size > 500 * 1024 * 1024) return false;
+  if (file.size > MAX_CLIENT_TRANSCODE_BYTES) return false;
   return true;
 }
 
-async function tryRemux(file: File): Promise<File | null> {
+function cfrArgs(crf: string) {
+  return [
+    "-fflags", "+genpts",
+    "-i",
+    "__INPUT__",
+    "-map", "0:v:0",
+    "-map", "0:a:0?",
+    "-vf", "fps=30,scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))',format=yuv420p",
+    "-fps_mode", "cfr",
+    "-c:v", "libx264",
+    "-preset", "veryfast",
+    "-crf", crf,
+    "-profile:v", "main",
+    "-level", "4.1",
+    "-g", "60",
+    "-keyint_min", "60",
+    "-sc_threshold", "0",
+    "-c:a", "aac",
+    "-b:a", "128k",
+    "-ar", "44100",
+    "-af", "aresample=async=1:first_pts=0",
+    "-movflags", "+faststart",
+    "-avoid_negative_ts", "make_zero",
+    "__OUTPUT__",
+  ];
+}
+
+function materializeArgs(args: string[], inputName: string, outputName: string) {
+  return args.map((arg) => (arg === "__INPUT__" ? inputName : arg === "__OUTPUT__" ? outputName : arg));
+}
+
+async function normalizeFast(file: File): Promise<File | null> {
   try {
     const { fetchFile } = await import("@ffmpeg/util");
     const ff = await getFFmpeg();
     const ext = (file.name.split(".").pop() || "mov").toLowerCase();
-    const inputName = `in.${ext}`;
-    const outputName = "out.mp4";
+    const inputName = uniqueName("input", ext);
+    const outputName = uniqueName("output", "mp4");
     await ff.writeFile(inputName, await fetchFile(file));
-    // Normalize timing so variable-frame-rate edits (sped-up segments from
-    // CapCut/InShot/Premiere) play smoothly. Video is re-encoded ultrafast to
-    // a constant 30 fps with regular keyframes; audio is stream-copied to
-    // keep the path fast. Pure stream-copy remux preserves VFR and lags on
-    // playback, so this is the right default for upload-side processing.
-    await ff.exec([
-      "-i", inputName,
-      "-c:v", "libx264",
-      "-preset", "ultrafast",
-      "-crf", "23",
-      "-pix_fmt", "yuv420p",
-      "-vsync", "cfr",
-      "-r", "30",
-      "-g", "60",
-      "-keyint_min", "60",
-      "-sc_threshold", "0",
-      "-c:a", "copy",
-      "-movflags", "+faststart",
-      outputName,
-    ]);
+    await ff.exec(materializeArgs(cfrArgs("25"), inputName, outputName));
     const data = await ff.readFile(outputName);
     const u8 = data as Uint8Array;
     try { await ff.deleteFile(inputName); } catch {}
@@ -89,34 +112,15 @@ async function tryRemux(file: File): Promise<File | null> {
 async function fullTranscode(file: File, onProgress?: (pct: number) => void): Promise<File> {
   const { fetchFile } = await import("@ffmpeg/util");
   const ff = await getFFmpeg();
-  const inputName = "input." + (file.name.split(".").pop() || "mov").toLowerCase();
-  const outputName = "output.mp4";
+  const inputName = uniqueName("full-input", (file.name.split(".").pop() || "mov").toLowerCase());
+  const outputName = uniqueName("full-output", "mp4");
   const onProg = ({ progress }: { progress: number }) => {
     onProgress?.(Math.max(0, Math.min(1, progress)));
   };
   ff.on("progress", onProg);
   try {
     await ff.writeFile(inputName, await fetchFile(file));
-    await ff.exec([
-      "-i", inputName,
-      "-c:v", "libx264",
-      "-preset", "ultrafast",
-      "-crf", "26",
-      "-pix_fmt", "yuv420p",
-      "-vf", "scale='min(1280,iw)':-2",
-      // Normalize variable-frame-rate exports (sped-up edits from CapCut /
-      // InShot / Premiere) to constant 30 fps with a keyframe every 2s so
-      // playback doesn't stall when ramping through sped-up segments.
-      "-vsync", "cfr",
-      "-r", "30",
-      "-g", "60",
-      "-keyint_min", "60",
-      "-sc_threshold", "0",
-      "-c:a", "aac",
-      "-b:a", "128k",
-      "-movflags", "+faststart",
-      outputName,
-    ]);
+    await ff.exec(materializeArgs(cfrArgs("27"), inputName, outputName));
     const data = await ff.readFile(outputName);
     const u8 = data as Uint8Array;
     try { await ff.deleteFile(inputName); } catch {}
@@ -133,13 +137,13 @@ export async function transcodeToMp4(
   file: File,
   onProgress?: (pct: number) => void,
 ): Promise<File> {
-  // Fast path: try remux first. Near-instant for H.264 .mov / .mp4.
-  onProgress?.(0.05);
-  const remuxed = await tryRemux(file);
-  if (remuxed) {
-    onProgress?.(1);
-    return remuxed;
-  }
-  // Fallback: full re-encode (HEVC, exotic codecs, broken containers).
-  return fullTranscode(file, onProgress);
+  return withTranscodeLock(async () => {
+    onProgress?.(0.05);
+    const normalized = await normalizeFast(file);
+    if (normalized) {
+      onProgress?.(1);
+      return normalized;
+    }
+    return fullTranscode(file, onProgress);
+  });
 }
