@@ -33,6 +33,10 @@ export type FeedPost = {
 
 const HomeFeedSchema = z.object({ scope: z.enum(["home", "videos", "watch", "all"]).optional().default("home") });
 
+function isPlayableVideoPath(value: unknown): value is string {
+  return typeof value === "string" && /\.(mp4|m4v|mov|webm|m3u8)(\?|$)/i.test(value);
+}
+
 export const listPosts = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => HomeFeedSchema.parse(d ?? {}))
   .handler(async ({ data }) => {
@@ -54,15 +58,18 @@ export const listPosts = createServerFn({ method: "GET" })
     console.error("listPosts failed", error);
     throw new Error("Failed to load feed");
   }
+  const feedRows = (data.scope === "videos" || data.scope === "watch")
+    ? (rows ?? []).filter((p: { trailer_url?: string | null }) => isPlayableVideoPath(p.trailer_url))
+    : (rows ?? []);
 
-  const ids = (rows ?? []).map((p: any) => p.id);
-  const creatorIds = Array.from(new Set((rows ?? []).map((p: any) => p.creator?.id).filter(Boolean)));
+  const ids = feedRows.map((p: any) => p.id);
+  const creatorIds = Array.from(new Set(feedRows.map((p: any) => p.creator?.id).filter(Boolean)));
 
   const [{ data: likes }, { data: comments }, { data: subs }, signed] = await Promise.all([
     supabaseAdmin.from("likes").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
     supabaseAdmin.from("comments").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
     supabaseAdmin.from("subscriptions").select("creator_id").in("creator_id", creatorIds.length ? creatorIds : ["00000000-0000-0000-0000-000000000000"]),
-    signMany((rows ?? []).flatMap((p: any) => [p.cover_url, p.trailer_url, ...((p.slides as string[]) ?? [])])),
+    signMany(feedRows.flatMap((p: any) => [p.cover_url, p.trailer_url, ...((p.slides as string[]) ?? [])])),
   ]);
 
   const count = <T extends { post_id?: string; creator_id?: string }>(arr: T[] | null, key: "post_id" | "creator_id") => {
@@ -77,7 +84,7 @@ export const listPosts = createServerFn({ method: "GET" })
   const cm = count(comments as any, "post_id");
   const sm = count(subs as any, "creator_id");
 
-  return (rows ?? []).map((p: any): FeedPost => ({
+  return feedRows.map((p: any): FeedPost => ({
     id: p.id,
     type: p.type,
     title: p.title,
