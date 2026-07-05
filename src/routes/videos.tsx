@@ -13,6 +13,7 @@ import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { usePostMetrics } from "@/hooks/use-notifications";
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
+import { VideoNormalizerWorker } from "@/components/VideoNormalizerWorker";
 
 const watchQuery = queryOptions({ queryKey: ["posts", "watch"], queryFn: () => listPosts({ data: { scope: "watch" } }) });
 
@@ -36,6 +37,10 @@ export const Route = createFileRoute("/videos")({
 
 type Tab = "explore" | "foryou" | "following";
 
+function isPlayableVideoUrl(value: string | null | undefined) {
+  return !!value && /\.(mp4|m4v|mov|webm|m3u8)(\?|$)/i.test(value);
+}
+
 function VideosPage() {
   const { data: posts } = useSuspenseQuery(watchQuery);
   const [tab, setTab] = useState<Tab>("foryou");
@@ -44,14 +49,16 @@ function VideosPage() {
   const [muted, setMuted] = useState(true);
 
   const list = useMemo(() => {
-    if (tab === "following") return posts.filter((p) => followingIds.has(p.creator.id) || subscribedCreatorIds.has(p.creator.id));
-    if (tab === "explore") return [...posts].reverse();
-    return posts;
+    const playable = posts.filter((p) => isPlayableVideoUrl(p.trailer_url));
+    if (tab === "following") return playable.filter((p) => followingIds.has(p.creator.id) || subscribedCreatorIds.has(p.creator.id));
+    if (tab === "explore") return [...playable].reverse();
+    return playable;
   }, [posts, tab, followingIds, subscribedCreatorIds]);
 
   return (
     <div className="fixed inset-0 z-40 bg-black text-white">
       <h1 className="sr-only">Creator Videos and Reels</h1>
+      <VideoNormalizerWorker compact />
       {/* Top overlay: back + tabs */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent px-4 pt-6 pb-10">
         <button
@@ -97,7 +104,7 @@ function VideosPage() {
               key={p.id}
               post={p}
               muted={muted}
-              priority={i < 3}
+              priority={i === 0}
               nextSrc={list[i + 1]?.trailer_url ?? undefined}
             />
           ))
@@ -125,6 +132,10 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   // through — otherwise the next-slide preload steals bandwidth mid-playback
   // and the current video stalls on weak connections.
   const [canWarmNext, setCanWarmNext] = useState(false);
+  const src = post.trailer_url ?? undefined;
+  const poster = post.cover_url || undefined;
+  const posterIsVideo = !!poster && /\.(mp4|m4v|mov|webm)(\?|$)/i.test(poster);
+  const shouldMountVideo = !!src && (active || priority);
 
   useEffect(() => {
     const el = ref.current;
@@ -134,15 +145,12 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
         const v = vref.current;
         const isActive = e.isIntersecting && e.intersectionRatio > 0.6;
         setActive(isActive);
-        if (!v) return;
         if (isActive) {
-          pauseAllExcept(v);
-          v.play().catch(() => {});
           if (!viewed.current) {
             viewed.current = true;
             supabase.rpc("increment_post_views", { _post_id: post.id }).then(() => {});
           }
-        } else {
+        } else if (v) {
           v.pause();
           setCanWarmNext(false);
         }
@@ -154,6 +162,17 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   }, [post.id]);
 
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
+
+  useEffect(() => {
+    const v = vref.current;
+    if (!v) return;
+    if (active) {
+      pauseAllExcept(v);
+      v.play().catch(() => {});
+    } else {
+      v.pause();
+    }
+  }, [active, src]);
 
   // Gate next-slide warming on the current player actually being ahead of
   // playback. readyState >= 3 means we have enough for at least one frame
@@ -171,16 +190,13 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
     };
   }, [active, post.id]);
 
-  const src = post.trailer_url ?? undefined;
-  const poster = post.cover_url || undefined;
-
   return (
     <section ref={ref} className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden bg-black">
-      {src ? (
+      {shouldMountVideo ? (
         <AdaptiveVideo
           ref={vref}
           src={src}
-          poster={poster}
+          poster={!posterIsVideo ? poster : undefined}
           data-feed="1"
           autoPlay={priority}
           loop
@@ -194,26 +210,16 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
           onPlay={(e) => pauseAllExcept(e.currentTarget)}
           onContextMenu={(e) => e.preventDefault()}
         />
+      ) : poster && !posterIsVideo ? (
+        <img src={poster} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full bg-black object-contain" />
       ) : (
-        <div className="absolute inset-0 grid place-items-center text-xs text-white/60">No video</div>
+        <div className="absolute inset-0 grid place-items-center text-xs text-white/60">Loading video…</div>
       )}
 
-      {/* Warm the next slide only after this one is playing smoothly. For
-          HLS we prefetch the manifest; for MP4 we let the browser start
-          buffering via a hidden <video preload="auto">. */}
-      {active && canWarmNext && nextSrc && (
-        /\.m3u8(\?|$)/i.test(nextSrc) ? (
-          <link rel="prefetch" as="fetch" href={nextSrc} crossOrigin="anonymous" />
-        ) : (
-          <video
-            src={nextSrc}
-            preload="auto"
-            muted
-            playsInline
-            aria-hidden="true"
-            className="pointer-events-none absolute h-0 w-0 opacity-0"
-          />
-        )
+      {/* Only prefetch lightweight HLS manifests. MP4 preloading steals mobile
+          bandwidth from the currently playing clip and causes pauses. */}
+      {active && canWarmNext && nextSrc && /\.m3u8(\?|$)/i.test(nextSrc) && (
+        <link rel="prefetch" as="fetch" href={nextSrc} crossOrigin="anonymous" />
       )}
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />

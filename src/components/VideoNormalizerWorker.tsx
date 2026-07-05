@@ -22,7 +22,7 @@ const MAX_ATTEMPTS = 3;
 const IDLE_POLL_MS = 60_000;
 const BUCKET = "creator-media";
 
-export function VideoNormalizerWorker() {
+export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }) {
   const { user } = useSession();
   const nextFn = useServerFn(nextUnnormalizedVideo);
   const replaceFn = useServerFn(replaceMyPostMedia);
@@ -122,6 +122,17 @@ export function VideoNormalizerWorker() {
 
   if (!user || (!busy && remaining === 0)) return null;
   if (!busy) return null;
+
+  if (compact) {
+    return (
+      <div className="fixed bottom-20 left-1/2 z-40 w-[min(92vw,440px)] -translate-x-1/2 rounded-full border border-primary/30 bg-popover/95 px-3 py-2 text-xs text-foreground shadow-lg backdrop-blur-xl">
+        <div className="flex items-center gap-2">
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
+          <span className="truncate font-semibold">Smoothing older video{progress !== null ? ` · ${progress}%` : ""}</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-3 text-xs text-foreground/90">

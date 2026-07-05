@@ -84,6 +84,8 @@ export const AdaptiveVideo = forwardRef<HTMLVideoElement, Props>(function Adapti
   useEffect(() => {
     const video = innerRef.current;
     if (!video || !src) return;
+    let fallbackObjectUrl: string | null = null;
+    let fallbackTried = false;
 
     const { effectiveType, saveData, downlink } = readConnection();
     const slow = isSlow(effectiveType, saveData);
@@ -98,8 +100,27 @@ export const AdaptiveVideo = forwardRef<HTMLVideoElement, Props>(function Adapti
 
     const isHls = /\.m3u8(\?|$)/i.test(src);
     if (!isHls) {
+      const onPlainError = async () => {
+        if (fallbackTried || !/\.mp4(\?|$)/i.test(src)) return;
+        fallbackTried = true;
+        try {
+          const resp = await fetch(src, { mode: "cors" });
+          if (!resp.ok) return;
+          const blob = await resp.blob();
+          fallbackObjectUrl = URL.createObjectURL(new Blob([blob], { type: "video/mp4" }));
+          video.src = fallbackObjectUrl;
+          video.load();
+          if (!video.paused) await video.play().catch(() => {});
+        } catch {
+          /* keep the browser error state */
+        }
+      };
+      video.addEventListener("error", onPlainError);
       if (video.src !== src) video.src = src;
-      return;
+      return () => {
+        video.removeEventListener("error", onPlainError);
+        if (fallbackObjectUrl) URL.revokeObjectURL(fallbackObjectUrl);
+      };
     }
 
     // Safari / iOS — native HLS handles ABR internally
@@ -160,6 +181,7 @@ export const AdaptiveVideo = forwardRef<HTMLVideoElement, Props>(function Adapti
     return () => {
       destroyed = true;
       try { hls?.destroy(); } catch {}
+      if (fallbackObjectUrl) URL.revokeObjectURL(fallbackObjectUrl);
     };
   }, [src, preload]);
 

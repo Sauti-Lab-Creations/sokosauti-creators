@@ -17,6 +17,7 @@ export type FeedPost = {
   trailer_url: string | null;
   slides: string[];
   collab_brand: string | null;
+  video_normalized: boolean;
   created_at: string;
   creator: {
     id: string;
@@ -32,6 +33,10 @@ export type FeedPost = {
 
 const HomeFeedSchema = z.object({ scope: z.enum(["home", "videos", "watch", "all"]).optional().default("home") });
 
+function isPlayableVideoPath(value: unknown): value is string {
+  return typeof value === "string" && /\.(mp4|m4v|mov|webm|m3u8)(\?|$)/i.test(value);
+}
+
 export const listPosts = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => HomeFeedSchema.parse(d ?? {}))
   .handler(async ({ data }) => {
@@ -40,7 +45,7 @@ export const listPosts = createServerFn({ method: "GET" })
   let q = supabaseAdmin
     .from("posts")
     .select(
-      "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
+      "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
     )
     .order("is_hd", { ascending: false })
     .order("created_at", { ascending: false })
@@ -53,15 +58,18 @@ export const listPosts = createServerFn({ method: "GET" })
     console.error("listPosts failed", error);
     throw new Error("Failed to load feed");
   }
+  const feedRows = (data.scope === "videos" || data.scope === "watch")
+    ? (rows ?? []).filter((p: { trailer_url?: string | null }) => isPlayableVideoPath(p.trailer_url))
+    : (rows ?? []);
 
-  const ids = (rows ?? []).map((p: any) => p.id);
-  const creatorIds = Array.from(new Set((rows ?? []).map((p: any) => p.creator?.id).filter(Boolean)));
+  const ids = feedRows.map((p: any) => p.id);
+  const creatorIds = Array.from(new Set(feedRows.map((p: any) => p.creator?.id).filter(Boolean)));
 
   const [{ data: likes }, { data: comments }, { data: subs }, signed] = await Promise.all([
     supabaseAdmin.from("likes").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
     supabaseAdmin.from("comments").select("post_id").in("post_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]),
     supabaseAdmin.from("subscriptions").select("creator_id").in("creator_id", creatorIds.length ? creatorIds : ["00000000-0000-0000-0000-000000000000"]),
-    signMany((rows ?? []).flatMap((p: any) => [p.cover_url, p.trailer_url, ...((p.slides as string[]) ?? [])])),
+    signMany(feedRows.flatMap((p: any) => [p.cover_url, p.trailer_url, ...((p.slides as string[]) ?? [])])),
   ]);
 
   const count = <T extends { post_id?: string; creator_id?: string }>(arr: T[] | null, key: "post_id" | "creator_id") => {
@@ -76,7 +84,7 @@ export const listPosts = createServerFn({ method: "GET" })
   const cm = count(comments as any, "post_id");
   const sm = count(subs as any, "creator_id");
 
-  return (rows ?? []).map((p: any): FeedPost => ({
+  return feedRows.map((p: any): FeedPost => ({
     id: p.id,
     type: p.type,
     title: p.title,
@@ -90,6 +98,7 @@ export const listPosts = createServerFn({ method: "GET" })
     trailer_url: resolveMedia(p.trailer_url, signed),
     slides: ((p.slides as string[]) ?? []).map((s) => resolveMedia(s, signed)).filter((u): u is string => !!u),
     collab_brand: p.collab_brand,
+    video_normalized: !!p.video_normalized,
     created_at: p.created_at,
     creator: p.creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
     likes: lm.get(p.id) ?? 0,

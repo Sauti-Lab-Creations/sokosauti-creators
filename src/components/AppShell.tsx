@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
 import { NotificationsSheet } from "./NotificationsSheet";
+import { VideoNormalizerWorker } from "./VideoNormalizerWorker";
 import { useUnreadNotifications } from "@/hooks/use-notifications";
 
 type NavItemDef = { to: string; label: string; icon: typeof Home; badge?: number };
@@ -51,6 +52,7 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
 
       <CreatePostSheet open={createOpen} onClose={() => setCreateOpen(false)} />
       <NotificationsSheet open={notifOpen} onClose={() => setNotifOpen(false)} />
+      <VideoNormalizerWorker compact />
 
 
       {/* Bottom dock — flush to bottom edge */}
