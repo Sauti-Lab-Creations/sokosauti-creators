@@ -49,9 +49,9 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
   const reportRatio = (r: number) => {
-    const clamped = Math.min(Math.max(r, 9 / 16), 16 / 9);
-    setMediaRatio(clamped);
-    onRatio?.(post.id, clamped);
+    if (!isFinite(r) || r <= 0) return;
+    setMediaRatio(r);
+    onRatio?.(post.id, r);
   };
   const handleImgRatio = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
@@ -65,6 +65,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
       reportRatio(v.videoWidth / v.videoHeight);
     }
   };
+
 
   const isReel = post.type === "Reel";
   const isVideo = post.type === "Video";
