@@ -167,7 +167,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                className="pointer-events-none absolute inset-0 h-full w-full object-contain"
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
                 onLoadedMetadata={handleVideoRatio}
@@ -195,7 +195,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 decoding="async"
                 fetchPriority="low"
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                className="pointer-events-none absolute inset-0 h-full w-full object-contain"
               />
             </>
 
@@ -234,7 +234,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
                       onLoad={i === 0 ? handleImgRatio : undefined}
-                      className="relative h-full w-full object-cover"
+                      className="relative h-full w-full object-contain"
                     />
                   </div>
                 );
@@ -260,7 +260,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
