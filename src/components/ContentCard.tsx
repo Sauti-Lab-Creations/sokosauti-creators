@@ -48,11 +48,12 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
-  // Pinterest-style clamp: never taller than 1.8x width (h/w ≤ 1.8 → w/h ≥ 0.5555),
+  // Pinterest-style clamp: never taller than 1.3x width (h/w ≤ 1.3 → w/h ≥ 0.769),
   // never wider than 1.5x height (w/h ≤ 1.5). Media outside this range is
   // cropped with object-cover, matching Pinterest's behavior.
-  const MIN_RATIO = 1 / 1.8; // ~0.5555 (tallest allowed)
+  const MIN_RATIO = 1 / 1.3; // ~0.769 (tallest allowed)
   const MAX_RATIO = 1.5;      // widest allowed
+  const MAX_CARD_PX = 400;    // absolute pixel cap on card height
   const reportRatio = (r: number) => {
     if (!isFinite(r) || r <= 0) return;
     const clamped = Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
