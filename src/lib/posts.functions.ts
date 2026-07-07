@@ -256,6 +256,93 @@ export const markMyPostNormalized = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// Community normalization: when a creator hasn't opened the app in a while,
+// their un-normalized (laggy VFR) uploads sit in the feed hurting everyone.
+// Any authenticated viewer's browser worker will pick up the oldest such
+// video from ANY creator, re-encode it locally to CFR 30fps, upload the
+// result under the helper's own storage folder (RLS-safe), and swap only
+// the `trailer_url` pointer server-side. `media_url` is left intact so the
+// original file is preserved for rollback and ownership stays with the
+// original creator.
+export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { data, error } = await supabase
+      .from("posts")
+      .select("id,media_url,trailer_url,cover_url,creator_id")
+      .neq("creator_id", userId)
+      .in("type", ["Video", "Reel"])
+      .eq("video_normalized", false)
+      .not("media_url", "is", null)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return { post: null as null };
+    return {
+      post: {
+        id: data.id as string,
+        media_url: data.media_url as string,
+        trailer_url: (data.trailer_url as string | null) ?? null,
+        cover_url: (data.cover_url as string) ?? "",
+      },
+    };
+  });
+
+export const submitCommunityNormalizedMedia = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        post_id: z.string().uuid(),
+        trailer_url: mediaPath, // must live under the helper's own user folder
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    // Enforce that the uploaded normalized file is under the caller's
+    // storage folder — matches the bucket's per-user write RLS and prevents
+    // pointing trailer_url at arbitrary paths.
+    if (!data.trailer_url.startsWith(`${userId}/`)) {
+      throw new Error("Normalized media must be uploaded to your own folder");
+    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Only swap if still un-normalized — avoids racing multiple helpers and
+    // avoids overwriting a fresh creator-side re-upload.
+    const { data: post, error: gErr } = await supabaseAdmin
+      .from("posts")
+      .select("id,video_normalized,type")
+      .eq("id", data.post_id)
+      .maybeSingle();
+    if (gErr) throw gErr;
+    if (!post) throw new Error("Post not found");
+    if (post.video_normalized) return { ok: true, skipped: true };
+    if (post.type !== "Video" && post.type !== "Reel") return { ok: true, skipped: true };
+    const { error } = await supabaseAdmin
+      .from("posts")
+      .update({ trailer_url: data.trailer_url, video_normalized: true } as any)
+      .eq("id", data.post_id);
+    if (error) throw error;
+    return { ok: true };
+  });
+
+export const markCommunityVideoUnprocessable = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    // Helper couldn't process (too big, decode failure). Mark normalized so
+    // the community queue moves on; original file keeps playing as-is.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin
+      .from("posts")
+      .update({ video_normalized: true } as any)
+      .eq("id", data.post_id)
+      .eq("video_normalized", false);
+    return { ok: true };
+  });
+
 export const deletePost = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
