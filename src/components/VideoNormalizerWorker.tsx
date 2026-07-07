@@ -154,17 +154,22 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
       window.clearInterval(iv);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [user, nextFn, replaceFn, skipFn]);
+  }, [user, nextFn, replaceFn, skipFn, nextCommunityFn, submitCommunityFn, skipCommunityFn]);
 
   if (!user || (!busy && remaining === 0)) return null;
   if (!busy) return null;
+
+  const label = mode === "community" ? "Smoothing a video for the community" : "Smoothing older video";
+  const detail = mode === "community"
+    ? "We're helping re-encode a laggy video to constant 30fps for everyone. Keep this tab open —"
+    : "We're re-encoding one of your uploads to constant 30fps so it plays without lag. Keep this tab open —";
 
   if (compact) {
     return (
       <div className="fixed bottom-20 left-1/2 z-40 w-[min(92vw,440px)] -translate-x-1/2 rounded-full border border-primary/30 bg-popover/95 px-3 py-2 text-xs text-foreground shadow-lg backdrop-blur-xl">
         <div className="flex items-center gap-2">
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
-          <span className="truncate font-semibold">Smoothing older video{progress !== null ? ` · ${progress}%` : ""}</span>
+          <span className="truncate font-semibold">{label}{progress !== null ? ` · ${progress}%` : ""}</span>
         </div>
       </div>
     );
@@ -174,9 +179,9 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
     <div className="flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-3 text-xs text-foreground/90">
       <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
       <div className="flex-1">
-        <p className="font-semibold">Smoothing an older video…</p>
+        <p className="font-semibold">{label}…</p>
         <p className="text-muted-foreground">
-          We're re-encoding one of your uploads to constant 30fps so it plays without lag. Keep this tab open —
+          {detail}
           {progress !== null ? ` ${progress}%` : " starting"}
         </p>
       </div>
