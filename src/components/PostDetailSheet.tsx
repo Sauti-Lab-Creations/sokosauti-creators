@@ -227,8 +227,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
               aria-label="Like"
               className="flex items-center gap-1.5 rounded-full px-2.5 py-2 text-sm font-semibold"
             >
-              <Heart className={`h-6 w-6 ${liked ? "fill-primary text-primary" : ""}`} />
-              <span className="text-xs">{formatCount(post.likes + (liked ? 1 : 0))}</span>
+              <Heart className={`h-6 w-6 transition-transform ${liked ? "fill-primary text-primary scale-110" : ""}`} />
+              <span className="text-xs">{formatCount(Math.max(0, post.likes + (liked ? 1 : 0) - (likedPostIds.has(post.id) ? 1 : 0)))}</span>
+
             </button>
             <button
               onClick={() => requireAuth(() => setCommentsOpen(true))}
