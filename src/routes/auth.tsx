@@ -88,6 +88,13 @@ function AuthPage() {
         if (!cleanHandle || cleanHandle.length < 3) {
           throw new Error("Username must be at least 3 characters (letters, numbers, _)");
         }
+        // Re-check availability at submit time to avoid races
+        const avail = await checkFn({ data: { handle: cleanHandle } });
+        if (!avail.available) {
+          setHandleStatus("taken");
+          throw new Error(`Username @${cleanHandle} is already taken. Please pick another.`);
+        }
+
         const { data, error } = await supabase.auth.signUp({
           email, password,
           options: {
