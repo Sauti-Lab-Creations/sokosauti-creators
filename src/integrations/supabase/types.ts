@@ -623,6 +623,7 @@ export type Database = {
         Returns: number
       }
       increment_post_views: { Args: { _post_id: string }; Returns: undefined }
+      is_handle_available: { Args: { _handle: string }; Returns: boolean }
       move_to_dlq: {
         Args: {
           dlq_name: string
