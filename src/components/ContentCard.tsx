@@ -45,15 +45,23 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
   const [coverLoaded, setCoverLoaded] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [mediaRatio, setMediaRatio] = useState<number | null>(null);
+  const [coverClamped, setCoverClamped] = useState(false);
+  const [videoClamped, setVideoClamped] = useState(false);
+  const [slideClamped, setSlideClamped] = useState<Record<number, boolean>>({});
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
-  // Pinterest-style clamp: never taller than 1.3x width (h/w ≤ 1.3 → w/h ≥ 0.769),
-  // never wider than 1.5x height (w/h ≤ 1.5). Media outside this range is
-  // cropped with object-cover, matching Pinterest's behavior.
-  const MIN_RATIO = 1 / 1.3; // ~0.769 (tallest allowed)
-  const MAX_RATIO = 1.5;      // widest allowed
-  const MAX_CARD_PX = 400;    // absolute pixel cap on card height
+  // Pinterest-style clamp: never taller than 1.3x width, never wider than 1.5x
+  // height. Media outside this range would be cropped by object-cover, so we
+  // render those with object-contain + a blurred duplicate backdrop
+  // (Spotify/Apple Music album-art style) — nothing is cut off, nothing is
+  // dead space.
+  const MIN_RATIO = 1 / 1.3;
+  const MAX_RATIO = 1.5;
+  const MAX_CARD_PX = 400;
+  const EPS = 0.01;
+  const isClampedRatio = (r: number) =>
+    isFinite(r) && r > 0 && (r < MIN_RATIO - EPS || r > MAX_RATIO + EPS);
   const reportRatio = (r: number) => {
     if (!isFinite(r) || r <= 0) return;
     const clamped = Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
@@ -63,14 +71,26 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
   const handleImgRatio = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (img.naturalWidth && img.naturalHeight) {
-      reportRatio(img.naturalWidth / img.naturalHeight);
+      const raw = img.naturalWidth / img.naturalHeight;
+      reportRatio(raw);
+      setCoverClamped(isClampedRatio(raw));
     }
   };
   const handleVideoRatio = () => {
     const v = videoRef.current;
     if (v && v.videoWidth && v.videoHeight) {
-      reportRatio(v.videoWidth / v.videoHeight);
+      const raw = v.videoWidth / v.videoHeight;
+      reportRatio(raw);
+      setVideoClamped(isClampedRatio(raw));
     }
+  };
+  const handleSlideRatio = (idx: number) => (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const raw = img.naturalWidth / img.naturalHeight;
+    if (idx === 0) reportRatio(raw);
+    const clamped = isClampedRatio(raw);
+    setSlideClamped((s) => (s[idx] === clamped ? s : { ...s, [idx]: clamped }));
   };
 
 
@@ -175,7 +195,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                className={`pointer-events-none absolute inset-0 h-full w-full ${videoClamped ? "object-contain" : "object-cover"}`}
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
                 onLoadedMetadata={handleVideoRatio}
@@ -203,7 +223,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 decoding="async"
                 fetchPriority="low"
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                className={`pointer-events-none absolute inset-0 h-full w-full ${coverClamped ? "object-contain" : "object-cover"}`}
               />
             </>
 
@@ -241,8 +261,8 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                       decoding="async"
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
-                      onLoad={i === 0 ? handleImgRatio : undefined}
-                      className="relative h-full w-full object-cover"
+                      onLoad={handleSlideRatio(i)}
+                      className={`relative h-full w-full ${slideClamped[i] ? "object-contain" : "object-cover"}`}
                     />
                   </div>
                 );
@@ -268,7 +288,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-300 ${coverClamped ? "object-contain" : "object-cover"} ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
