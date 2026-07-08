@@ -47,9 +47,8 @@ export const listPosts = createServerFn({ method: "GET" })
     .select(
       "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
     )
-    .order("is_hd", { ascending: false })
     .order("created_at", { ascending: false })
-    .limit(60);
+    .limit(120);
   if (data.scope === "home") q = q.neq("type", "Video");
   if (data.scope === "videos") q = q.eq("type", "Video");
   if (data.scope === "watch") q = q.eq("type", "Video");
@@ -84,7 +83,7 @@ export const listPosts = createServerFn({ method: "GET" })
   const cm = count(comments as any, "post_id");
   const sm = count(subs as any, "creator_id");
 
-  return feedRows.map((p: any): FeedPost => ({
+  const mapped = feedRows.map((p: any): FeedPost => ({
     id: p.id,
     type: p.type,
     title: p.title,
@@ -105,7 +104,20 @@ export const listPosts = createServerFn({ method: "GET" })
     comments: cm.get(p.id) ?? 0,
     subscribers: sm.get(p.creator?.id) ?? 0,
   }));
+
+  // Engagement-based hot ranking: weighted likes/comments/views with time decay.
+  // Score = (2*likes + 3*comments + 0.1*views + hd_bonus) / (hours_since + 2)^1.5
+  const now = Date.now();
+  const scored = mapped.map((p) => {
+    const ageH = Math.max(0, (now - new Date(p.created_at).getTime()) / 3_600_000);
+    const engagement = 2 * p.likes + 3 * p.comments + 0.1 * (p.views ?? 0) + (p.is_hd ? 1 : 0);
+    const score = (engagement + 1) / Math.pow(ageH + 2, 1.5);
+    return { p, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((s) => s.p).slice(0, 80);
 });
+
 
 export const getPostMedia = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
