@@ -288,7 +288,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-300 ${coverClamped ? "object-contain" : "object-cover"} ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
