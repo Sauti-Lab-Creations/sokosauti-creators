@@ -223,7 +223,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 decoding="async"
                 fetchPriority="low"
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                className={`pointer-events-none absolute inset-0 h-full w-full ${coverClamped ? "object-contain" : "object-cover"}`}
               />
             </>
 
