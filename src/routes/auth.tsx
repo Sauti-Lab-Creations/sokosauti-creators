@@ -42,11 +42,30 @@ function AuthPage() {
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [handleStatus, setHandleStatus] = useState<"idle" | "checking" | "available" | "taken" | "invalid">("idle");
+  const checkFn = useServerFn(checkHandleAvailable);
 
   useEffect(() => { if (!loading && user) navigate({ to: "/account" }); }, [user, loading, navigate]);
 
   const normalizeHandle = (v: string) =>
     v.replace(/^@+/, "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 24);
+
+  // Debounced username availability check
+  useEffect(() => {
+    if (mode !== "signup") return;
+    const h = normalizeHandle(handle);
+    if (!h) { setHandleStatus("idle"); return; }
+    if (h.length < 3) { setHandleStatus("invalid"); return; }
+    setHandleStatus("checking");
+    const t = setTimeout(async () => {
+      try {
+        const res = await checkFn({ data: { handle: h } });
+        setHandleStatus(res.available ? "available" : "taken");
+      } catch { setHandleStatus("idle"); }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [handle, mode, checkFn]);
+
 
   const submit = async () => {
     setBusy(true);
