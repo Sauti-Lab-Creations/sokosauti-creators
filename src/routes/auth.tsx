@@ -205,10 +205,20 @@ function AuthPage() {
                 spellCheck={false}
                 className="w-full bg-transparent py-3 pl-1 text-sm outline-none"
               />
+              {handleStatus === "checking" && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+              {handleStatus === "available" && <Check className="h-4 w-4 text-emerald-500" />}
+              {handleStatus === "taken" && <X className="h-4 w-4 text-destructive" />}
             </div>
-            <p className="-mt-1 px-1 text-[11px] text-muted-foreground">
-              Your unique creator handle across SokoSauti — used in the marketplace too.
+            <p className={`-mt-1 px-1 text-[11px] ${handleStatus === "taken" || handleStatus === "invalid" ? "text-destructive" : "text-muted-foreground"}`}>
+              {handleStatus === "taken"
+                ? `@${normalizeHandle(handle)} is already taken — try another.`
+                : handleStatus === "available"
+                  ? `@${normalizeHandle(handle)} is available!`
+                  : handleStatus === "invalid"
+                    ? "Username must be at least 3 characters."
+                    : "Your unique creator handle across SokoSauti — used in the marketplace too."}
             </p>
+
           </>
         )}
         <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email"
