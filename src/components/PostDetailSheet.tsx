@@ -51,7 +51,11 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
     mutationFn: () => likeFn({ data: { post_id: post.id } }),
     onMutate: () => setLiked((v) => !v),
     onError: () => { setLiked((v) => !v); toast.error("Could not save"); },
-    onSettled: () => invalidate(),
+    onSettled: () => {
+      invalidate();
+      qc.invalidateQueries({ queryKey: ["posts", "home"] });
+      qc.invalidateQueries({ queryKey: ["posts", "watch"] });
+    },
   });
   const followMut = useMutation({
     mutationFn: () => followFn({ data: { creator_id: post.creator.id } }),
@@ -104,13 +108,34 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   });
   const commentMut = useMutation({
     mutationFn: (body: string) => addCommentFn({ data: { post_id: post.id, body } }),
-    onSuccess: () => {
+    onMutate: async (body: string) => {
+      await qc.cancelQueries({ queryKey: ["comments", post.id] });
+      const prev = qc.getQueryData<any[]>(["comments", post.id]);
+      const optimistic = {
+        id: `temp-${Date.now()}`,
+        body,
+        created_at: new Date().toISOString(),
+        user: {
+          handle: user?.user_metadata?.handle ?? "you",
+          display_name: user?.user_metadata?.display_name ?? "You",
+          avatar_url: user?.user_metadata?.avatar_url ?? null,
+        },
+      };
+      qc.setQueryData(["comments", post.id], [optimistic, ...(prev ?? [])]);
       setCommentText("");
+      return { prev };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["comments", post.id], ctx.prev);
+      toast.error(e?.message ?? "Could not post comment");
+    },
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ["comments", post.id] });
       qc.invalidateQueries({ queryKey: ["posts", "home"] });
+      qc.invalidateQueries({ queryKey: ["posts", "watch"] });
     },
-    onError: (e: any) => toast.error(e?.message ?? "Could not post comment"),
   });
+
 
   const captionShort = (post.caption || "").split("\n")[0];
   const captionIsLong = (post.caption || "").length > 80 || (post.caption || "").includes("\n");
