@@ -1,13 +1,16 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Loader2, Check, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { useSession } from "@/hooks/use-session";
 import { recordLegalConsent } from "@/lib/auth.functions";
+import { checkHandleAvailable } from "@/lib/posts.functions";
+import { useServerFn } from "@tanstack/react-start";
 import { Checkbox } from "@/components/ui/checkbox";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
+
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
