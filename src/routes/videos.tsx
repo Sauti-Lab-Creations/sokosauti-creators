@@ -270,8 +270,13 @@ function SlideRail({ post }: { post: FeedPost }) {
 
   const likeMut = useMutation({
     mutationFn: () => likeFn({ data: { post_id: post.id } }),
-    onSettled: () => { invalidate(); qc.invalidateQueries({ queryKey: ["posts", "watch"] }); },
+    onSettled: () => {
+      invalidate();
+      qc.invalidateQueries({ queryKey: ["posts", "watch"] });
+      qc.invalidateQueries({ queryKey: ["posts", "home"] });
+    },
   });
+
   const followMut = useMutation({
     mutationFn: () => followFn({ data: { creator_id: post.creator.id } }),
     onSettled: () => invalidate(),

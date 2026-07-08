@@ -47,9 +47,8 @@ export const listPosts = createServerFn({ method: "GET" })
     .select(
       "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
     )
-    .order("is_hd", { ascending: false })
     .order("created_at", { ascending: false })
-    .limit(60);
+    .limit(120);
   if (data.scope === "home") q = q.neq("type", "Video");
   if (data.scope === "videos") q = q.eq("type", "Video");
   if (data.scope === "watch") q = q.eq("type", "Video");
@@ -84,7 +83,7 @@ export const listPosts = createServerFn({ method: "GET" })
   const cm = count(comments as any, "post_id");
   const sm = count(subs as any, "creator_id");
 
-  return feedRows.map((p: any): FeedPost => ({
+  const mapped = feedRows.map((p: any): FeedPost => ({
     id: p.id,
     type: p.type,
     title: p.title,
@@ -105,7 +104,20 @@ export const listPosts = createServerFn({ method: "GET" })
     comments: cm.get(p.id) ?? 0,
     subscribers: sm.get(p.creator?.id) ?? 0,
   }));
+
+  // Engagement-based hot ranking: weighted likes/comments/views with time decay.
+  // Score = (2*likes + 3*comments + 0.1*views + hd_bonus) / (hours_since + 2)^1.5
+  const now = Date.now();
+  const scored = mapped.map((p) => {
+    const ageH = Math.max(0, (now - new Date(p.created_at).getTime()) / 3_600_000);
+    const engagement = 2 * p.likes + 3 * p.comments + 0.1 * (p.views ?? 0) + (p.is_hd ? 1 : 0);
+    const score = (engagement + 1) / Math.pow(ageH + 2, 1.5);
+    return { p, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((s) => s.p).slice(0, 80);
 });
+
 
 export const getPostMedia = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -507,4 +519,73 @@ export const myInteractions = createServerFn({ method: "GET" })
       followingIds: (follows ?? []).map((r: any) => r.following_id as string),
       savedPostIds: ((savesRes?.data as any[]) ?? []).map((r: any) => r.post_id as string),
     };
+  });
+
+export const checkHandleAvailable = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ handle: z.string().min(3).max(24).regex(/^[a-z0-9_]+$/) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row } = await supabaseAdmin
+      .from("profiles")
+      .select("id")
+      .ilike("handle", data.handle)
+      .maybeSingle();
+    return { available: !row };
+  });
+
+export type SearchResults = {
+  creators: Array<{ id: string; handle: string; display_name: string; avatar_url: string | null; verified: boolean }>;
+  posts: FeedPost[];
+};
+
+export const searchAll = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ q: z.string().min(1).max(80) }).parse(d))
+  .handler(async ({ data }): Promise<SearchResults> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
+    const q = data.q.trim();
+    const like = `%${q.replace(/[%_]/g, "")}%`;
+
+    const [{ data: creators }, { data: postRows }] = await Promise.all([
+      supabaseAdmin
+        .from("profiles")
+        .select("id,handle,display_name,avatar_url,verified")
+        .or(`handle.ilike.${like},display_name.ilike.${like}`)
+        .limit(20),
+      supabaseAdmin
+        .from("posts")
+        .select(
+          "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
+        )
+        .or(`title.ilike.${like},caption.ilike.${like},category.ilike.${like},industry.ilike.${like},collab_brand.ilike.${like}`)
+        .order("created_at", { ascending: false })
+        .limit(40),
+    ]);
+
+    const rows = postRows ?? [];
+    const signed = await signMany(rows.flatMap((p: any) => [p.cover_url, p.trailer_url, ...((p.slides as string[]) ?? [])]));
+    const posts: FeedPost[] = rows.map((p: any) => ({
+      id: p.id,
+      type: p.type,
+      title: p.title,
+      caption: p.caption ?? "",
+      category: p.category,
+      industry: p.industry,
+      is_hd: !!p.is_hd,
+      views: p.views ?? 0,
+      cover_url: resolveMedia(p.cover_url, signed) ?? "",
+      media_url: null,
+      trailer_url: resolveMedia(p.trailer_url, signed),
+      slides: ((p.slides as string[]) ?? []).map((s: string) => resolveMedia(s, signed)).filter((u: string | null): u is string => !!u),
+      collab_brand: p.collab_brand,
+      video_normalized: !!p.video_normalized,
+      created_at: p.created_at,
+      creator: p.creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
+      likes: 0,
+      comments: 0,
+      subscribers: 0,
+    }));
+    return { creators: creators ?? [], posts };
   });

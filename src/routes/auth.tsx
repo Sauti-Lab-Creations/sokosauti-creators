@@ -1,13 +1,16 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Loader2, Check, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { useSession } from "@/hooks/use-session";
 import { recordLegalConsent } from "@/lib/auth.functions";
+import { checkHandleAvailable } from "@/lib/posts.functions";
+import { useServerFn } from "@tanstack/react-start";
 import { Checkbox } from "@/components/ui/checkbox";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
+
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -39,11 +42,30 @@ function AuthPage() {
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [handleStatus, setHandleStatus] = useState<"idle" | "checking" | "available" | "taken" | "invalid">("idle");
+  const checkFn = useServerFn(checkHandleAvailable);
 
   useEffect(() => { if (!loading && user) navigate({ to: "/account" }); }, [user, loading, navigate]);
 
   const normalizeHandle = (v: string) =>
     v.replace(/^@+/, "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 24);
+
+  // Debounced username availability check
+  useEffect(() => {
+    if (mode !== "signup") return;
+    const h = normalizeHandle(handle);
+    if (!h) { setHandleStatus("idle"); return; }
+    if (h.length < 3) { setHandleStatus("invalid"); return; }
+    setHandleStatus("checking");
+    const t = setTimeout(async () => {
+      try {
+        const res = await checkFn({ data: { handle: h } });
+        setHandleStatus(res.available ? "available" : "taken");
+      } catch { setHandleStatus("idle"); }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [handle, mode, checkFn]);
+
 
   const submit = async () => {
     setBusy(true);
@@ -66,6 +88,13 @@ function AuthPage() {
         if (!cleanHandle || cleanHandle.length < 3) {
           throw new Error("Username must be at least 3 characters (letters, numbers, _)");
         }
+        // Re-check availability at submit time to avoid races
+        const avail = await checkFn({ data: { handle: cleanHandle } });
+        if (!avail.available) {
+          setHandleStatus("taken");
+          throw new Error(`Username @${cleanHandle} is already taken. Please pick another.`);
+        }
+
         const { data, error } = await supabase.auth.signUp({
           email, password,
           options: {
@@ -176,10 +205,20 @@ function AuthPage() {
                 spellCheck={false}
                 className="w-full bg-transparent py-3 pl-1 text-sm outline-none"
               />
+              {handleStatus === "checking" && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+              {handleStatus === "available" && <Check className="h-4 w-4 text-emerald-500" />}
+              {handleStatus === "taken" && <X className="h-4 w-4 text-destructive" />}
             </div>
-            <p className="-mt-1 px-1 text-[11px] text-muted-foreground">
-              Your unique creator handle across SokoSauti — used in the marketplace too.
+            <p className={`-mt-1 px-1 text-[11px] ${handleStatus === "taken" || handleStatus === "invalid" ? "text-destructive" : "text-muted-foreground"}`}>
+              {handleStatus === "taken"
+                ? `@${normalizeHandle(handle)} is already taken — try another.`
+                : handleStatus === "available"
+                  ? `@${normalizeHandle(handle)} is available!`
+                  : handleStatus === "invalid"
+                    ? "Username must be at least 3 characters."
+                    : "Your unique creator handle across SokoSauti — used in the marketplace too."}
             </p>
+
           </>
         )}
         <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email"
