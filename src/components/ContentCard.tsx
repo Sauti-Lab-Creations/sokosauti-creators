@@ -45,17 +45,13 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
   const [coverLoaded, setCoverLoaded] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [mediaRatio, setMediaRatio] = useState<number | null>(null);
-  const [coverClamped, setCoverClamped] = useState(false);
-  const [videoClamped, setVideoClamped] = useState(false);
-  const [slideClamped, setSlideClamped] = useState<Record<number, boolean>>({});
+  const [slideRatios, setSlideRatios] = useState<Record<number, number>>({});
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
-  // Pinterest-style clamp: never taller than 1.3x width, never wider than 1.5x
-  // height. Media outside this range would be cropped by object-cover, so we
-  // render those with object-contain + a blurred duplicate backdrop
-  // (Spotify/Apple Music album-art style) — nothing is cut off, nothing is
-  // dead space.
+  // Pinterest-style clamp for normal media. Media outside the range keeps its
+  // native ratio so the sharp visual can span the full card width without blur
+  // side fill or object-contain letterboxing.
   const MIN_RATIO = 1 / 1.3;
   const MAX_RATIO = 1.5;
   const MAX_CARD_PX = 400;
@@ -64,16 +60,15 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
     isFinite(r) && r > 0 && (r < MIN_RATIO - EPS || r > MAX_RATIO + EPS);
   const reportRatio = (r: number) => {
     if (!isFinite(r) || r <= 0) return;
-    const clamped = Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
-    setMediaRatio(clamped);
-    onRatio?.(post.id, clamped);
+    const displayRatio = isClampedRatio(r) ? r : Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
+    setMediaRatio(displayRatio);
+    onRatio?.(post.id, displayRatio);
   };
   const handleImgRatio = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (img.naturalWidth && img.naturalHeight) {
       const raw = img.naturalWidth / img.naturalHeight;
       reportRatio(raw);
-      setCoverClamped(isClampedRatio(raw));
     }
   };
   const handleVideoRatio = () => {
@@ -81,16 +76,20 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
     if (v && v.videoWidth && v.videoHeight) {
       const raw = v.videoWidth / v.videoHeight;
       reportRatio(raw);
-      setVideoClamped(isClampedRatio(raw));
     }
   };
   const handleSlideRatio = (idx: number) => (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (!img.naturalWidth || !img.naturalHeight) return;
     const raw = img.naturalWidth / img.naturalHeight;
-    if (idx === 0) reportRatio(raw);
-    const clamped = isClampedRatio(raw);
-    setSlideClamped((s) => (s[idx] === clamped ? s : { ...s, [idx]: clamped }));
+    setSlideRatios((ratios) => (ratios[idx] === raw ? ratios : { ...ratios, [idx]: raw }));
+    if (idx === slideIdx) reportRatio(raw);
+  };
+
+  const showSlide = (idx: number) => {
+    setSlideIdx(idx);
+    const raw = slideRatios[idx];
+    if (raw) reportRatio(raw);
   };
 
 
@@ -136,6 +135,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
 
   const trailer = post.trailer_url ?? undefined;
   const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);
+  const mediaUsesNativeRatio = mediaRatio !== null && isClampedRatio(mediaRatio);
 
   return (
     <>
@@ -147,7 +147,10 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
       >
         <div
           className="relative w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface"
-          style={{ aspectRatio: mediaRatio ? `${mediaRatio}` : "3 / 4", maxHeight: `${MAX_CARD_PX}px` }}
+          style={{
+            aspectRatio: mediaRatio ? `${mediaRatio}` : "3 / 4",
+            maxHeight: mediaUsesNativeRatio ? undefined : `${MAX_CARD_PX}px`,
+          }}
         >
           {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
           {(!inView || (!isReel && !isVideo && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
@@ -174,16 +177,6 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
           {/* Visual — only mount once near viewport */}
           {inView && (isReel ? (
             <>
-              {post.cover_url && !coverIsVideo && (
-                <img
-                  src={thumb(post.cover_url, 320)}
-                  alt=""
-                  aria-hidden="true"
-                  loading="lazy"
-                  decoding="async"
-                  className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
-                />
-              )}
               <AdaptiveVideo
                 ref={videoRef}
                 src={trailer}
@@ -195,7 +188,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className={`pointer-events-none absolute inset-0 h-full w-full ${videoClamped ? "object-contain" : "object-cover"}`}
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
                 onLoadedMetadata={handleVideoRatio}
@@ -204,16 +197,6 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
             </>
           ) : isVideo ? (
             <>
-              {post.cover_url && (
-                <img
-                  src={thumb(post.cover_url, 320)}
-                  alt=""
-                  aria-hidden="true"
-                  loading="lazy"
-                  decoding="async"
-                  className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
-                />
-              )}
               <img
                 src={thumb(post.cover_url, 480)}
                 srcSet={coverSrcSet}
@@ -223,7 +206,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 decoding="async"
                 fetchPriority="low"
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
-                className={`pointer-events-none absolute inset-0 h-full w-full ${coverClamped ? "object-contain" : "object-cover"}`}
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
               />
             </>
 
@@ -236,22 +219,14 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
               onTouchEnd={(e) => {
                 const start = (e.currentTarget as any)._x ?? 0;
                 const dx = e.changedTouches[0].clientX - start;
-                if (dx < -30 && slideIdx < allSlides.length - 1) setSlideIdx((i) => i + 1);
-                else if (dx > 30 && slideIdx > 0) setSlideIdx((i) => i - 1);
+                if (dx < -30 && slideIdx < allSlides.length - 1) showSlide(slideIdx + 1);
+                else if (dx > 30 && slideIdx > 0) showSlide(slideIdx - 1);
               }}
             >
               {allSlides.map((src, i) => {
                 const srcSet = `${thumb(src, 320)} 320w, ${thumb(src, 480)} 480w, ${thumb(src, 720)} 720w`;
                 return (
                   <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
-                    <img
-                      src={thumb(src, 320)}
-                      alt=""
-                      aria-hidden="true"
-                      loading="lazy"
-                      decoding="async"
-                      className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
-                    />
                     <img
                       src={thumb(src, 480)}
                       srcSet={srcSet}
@@ -262,7 +237,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
                       onLoad={handleSlideRatio(i)}
-                      className={`relative h-full w-full ${slideClamped[i] ? "object-contain" : "object-cover"}`}
+                      className="relative h-full w-full object-cover"
                     />
                   </div>
                 );
@@ -270,14 +245,6 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
             </div>
           ) : !coverFailed && post.cover_url && !coverIsVideo ? (
             <>
-              <img
-                src={thumb(post.cover_url, 320)}
-                alt=""
-                aria-hidden="true"
-                loading="lazy"
-                decoding="async"
-                className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-60"
-              />
               <img
                 src={coverThumb}
                 srcSet={coverSrcSet}
@@ -288,7 +255,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-300 ${coverClamped ? "object-contain" : "object-cover"} ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
