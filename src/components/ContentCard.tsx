@@ -135,6 +135,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
 
   const trailer = post.trailer_url ?? undefined;
   const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);
+  const mediaUsesNativeRatio = mediaRatio !== null && isClampedRatio(mediaRatio);
 
   return (
     <>
@@ -146,7 +147,10 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
       >
         <div
           className="relative w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface"
-          style={{ aspectRatio: mediaRatio ? `${mediaRatio}` : "3 / 4", maxHeight: `${MAX_CARD_PX}px` }}
+          style={{
+            aspectRatio: mediaRatio ? `${mediaRatio}` : "3 / 4",
+            maxHeight: mediaUsesNativeRatio ? undefined : `${MAX_CARD_PX}px`,
+          }}
         >
           {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
           {(!inView || (!isReel && !isVideo && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
