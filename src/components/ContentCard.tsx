@@ -139,7 +139,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
 
   const trailer = post.trailer_url ?? undefined;
   const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);
-  const singleMediaFit = rawOutOfRange ? "object-contain" : "object-cover";
+  const singleMediaFit = "object-cover";
 
   return (
     <>
@@ -248,7 +248,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
                       onLoad={handleSlideRatio(i)}
-                      className={`relative h-full w-full ${slideOutOfRange[i] ? "object-contain" : "object-cover"}`}
+                      className="relative h-full w-full object-cover"
                     />
                   </div>
                 );
