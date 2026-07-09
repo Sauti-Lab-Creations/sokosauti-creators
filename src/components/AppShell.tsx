@@ -1,7 +1,7 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { Home, PlaySquare, Briefcase, User, Plus, X, Bell } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import logo from "@/assets/sokosauti-logo.png.asset.json";
+import logo from "@/assets/sokosauti-wordmark.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
 import { NotificationsSheet } from "./NotificationsSheet";
 import { VideoNormalizerWorker } from "./VideoNormalizerWorker";
@@ -26,11 +26,11 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
     <div className="relative mx-auto min-h-screen w-full max-w-[480px] bg-background pb-32">
       {showHeader && (
         <header className="sticky top-0 z-30 flex items-center justify-between bg-background/85 px-5 pt-6 pb-3 backdrop-blur-lg">
-          <Link to="/" className="flex items-center gap-2">
-            <img src={logo.url} alt="SokoSauti logo" className="h-8 w-8 object-contain" />
-            <span className="font-display text-xl font-bold text-foreground">
-              {title ?? "SokoSauti"}
-            </span>
+          <Link to="/" className="flex items-center" aria-label="SokoSauti home">
+            <img src={logo.url} alt="SokoSauti" className="h-6 w-auto object-contain" />
+            {title ? (
+              <span className="ml-2 font-display text-xl font-bold text-foreground">{title}</span>
+            ) : null}
           </Link>
           <button
             type="button"
