@@ -153,7 +153,6 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
           className="relative w-full overflow-hidden bg-surface"
           style={{
             aspectRatio: mediaRatio ? `${mediaRatio}` : "3 / 4",
-            maxHeight: `${MAX_CARD_PX}px`,
           }}
         >
           {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
