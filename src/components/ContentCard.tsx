@@ -193,7 +193,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                className={`pointer-events-none absolute inset-0 h-full w-full ${singleMediaFit}`}
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
                 onLoadedMetadata={handleVideoRatio}
