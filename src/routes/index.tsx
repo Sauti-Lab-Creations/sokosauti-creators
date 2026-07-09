@@ -75,12 +75,6 @@ function HomePage() {
         <SearchBar />
         <CategoryChips active={category} onChange={setCategory} />
 
-        <div className="flex items-end justify-between">
-          <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight">Global Creators</h1>
-            <p className="text-sm text-muted-foreground">Discover. Get inspired. Collaborate.</p>
-          </div>
-        </div>
 
         <div className="columns-2 gap-3 pt-1 [column-fill:_balance]">
           {feed.map((post) => (
