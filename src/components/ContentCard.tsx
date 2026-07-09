@@ -158,7 +158,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
           }}
         >
           {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
-          {(!inView || (!isReel && !isVideo && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
+          {(!inView || (!isReel && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
             <Skeleton className="absolute inset-0 h-full w-full rounded-none" />
           )}
 
