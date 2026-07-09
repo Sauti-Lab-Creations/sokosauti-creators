@@ -248,7 +248,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
                       onLoad={handleSlideRatio(i)}
-                      className={`relative h-full w-full ${slideOutOfRange[i] ? "object-contain" : "object-cover"}`}
+                      className="relative h-full w-full object-cover"
                     />
                   </div>
                 );
