@@ -27,7 +27,7 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
       {showHeader && (
         <header className="sticky top-0 z-30 flex items-center justify-between bg-background/85 px-5 pt-6 pb-3 backdrop-blur-lg">
           <Link to="/" className="flex items-center" aria-label="SokoSauti home">
-            <img src={logo.url} alt="SokoSauti" className="h-6 w-auto object-contain" />
+            <img src={logo.url} alt="SokoSauti" className="h-10 w-auto object-contain" />
             {title ? (
               <span className="ml-2 font-display text-xl font-bold text-foreground">{title}</span>
             ) : null}
