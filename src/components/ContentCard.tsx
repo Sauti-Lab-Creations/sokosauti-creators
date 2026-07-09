@@ -202,17 +202,24 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
             </>
           ) : isVideo ? (
             <>
-              <img
-                src={thumb(post.cover_url, 480)}
-                srcSet={coverSrcSet}
-                sizes={coverSizes}
-                alt={post.title}
-                loading="lazy"
-                decoding="async"
-                fetchPriority="low"
-                onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-              />
+              {!coverFailed && post.cover_url ? (
+                <img
+                  src={thumb(post.cover_url, 480)}
+                  srcSet={coverSrcSet}
+                  sizes={coverSizes}
+                  alt={post.title}
+                  loading="lazy"
+                  decoding="async"
+                  fetchPriority="low"
+                  onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
+                  onError={() => setCoverFailed(true)}
+                  className={`pointer-events-none absolute inset-0 h-full w-full ${singleMediaFit} transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                />
+              ) : (
+                <div className="grid h-full w-full place-items-center p-4 text-center">
+                  <p className="font-display text-base font-semibold leading-snug">{post.title}</p>
+                </div>
+              )}
             </>
 
 
