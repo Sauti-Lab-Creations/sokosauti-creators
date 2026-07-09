@@ -51,13 +51,13 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
-  // Pinterest-style clamped card box. Card height is always driven by a ratio
-  // inside [MIN,MAX] with a hard max-height cap. Media whose native ratio
-  // falls outside this range renders with object-contain so the whole image
-  // is visible; the empty area blends into the card's own dark background.
-  const MIN_RATIO = 1 / 1.3; // ~0.769 — tall portrait cap
-  const MAX_RATIO = 1.5;     // wide landscape cap
-  const MAX_CARD_PX = 400;
+  // Pinterest-style native-ratio card with a soft cap only on extremes.
+  // Media whose native ratio is within [MIN_RATIO, MAX_RATIO] renders at its
+  // native aspect ratio with zero cropping. Media outside that range is
+  // clamped to the nearest cap and object-cover crops the excess — this is
+  // the accepted tradeoff so no single card can dominate the screen.
+  const MIN_RATIO = 3 / 4;   // 0.75 — soft cap for tall portraits
+  const MAX_RATIO = 1.91;    // soft cap for extreme landscape
   const EPS = 0.01;
   const isOutOfRange = (r: number) =>
     isFinite(r) && r > 0 && (r < MIN_RATIO - EPS || r > MAX_RATIO + EPS);
