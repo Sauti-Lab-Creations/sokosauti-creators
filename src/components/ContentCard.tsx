@@ -45,51 +45,55 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
   const [coverLoaded, setCoverLoaded] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [mediaRatio, setMediaRatio] = useState<number | null>(null);
+  const [rawOutOfRange, setRawOutOfRange] = useState(false);
   const [slideRatios, setSlideRatios] = useState<Record<number, number>>({});
+  const [slideOutOfRange, setSlideOutOfRange] = useState<Record<number, boolean>>({});
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
-  // Pinterest-style clamp for normal media. Media outside the range keeps its
-  // native ratio so the sharp visual can span the full card width without blur
-  // side fill or object-contain letterboxing.
-  const MIN_RATIO = 1 / 1.3;
-  const MAX_RATIO = 1.5;
+  // Pinterest-style clamped card box. Card height is always driven by a ratio
+  // inside [MIN,MAX] with a hard max-height cap. Media whose native ratio
+  // falls outside this range renders with object-contain so the whole image
+  // is visible; the empty area blends into the card's own dark background.
+  const MIN_RATIO = 1 / 1.3; // ~0.769 — tall portrait cap
+  const MAX_RATIO = 1.5;     // wide landscape cap
   const MAX_CARD_PX = 400;
   const EPS = 0.01;
-  const isClampedRatio = (r: number) =>
+  const isOutOfRange = (r: number) =>
     isFinite(r) && r > 0 && (r < MIN_RATIO - EPS || r > MAX_RATIO + EPS);
-  const reportRatio = (r: number) => {
+  const reportRatio = (r: number, setOor: (v: boolean) => void) => {
     if (!isFinite(r) || r <= 0) return;
-    const displayRatio = isClampedRatio(r) ? r : Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
-    setMediaRatio(displayRatio);
-    onRatio?.(post.id, displayRatio);
+    const clamped = Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
+    setMediaRatio(clamped);
+    setOor(isOutOfRange(r));
+    onRatio?.(post.id, clamped);
   };
   const handleImgRatio = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (img.naturalWidth && img.naturalHeight) {
-      const raw = img.naturalWidth / img.naturalHeight;
-      reportRatio(raw);
+      reportRatio(img.naturalWidth / img.naturalHeight, setRawOutOfRange);
     }
   };
   const handleVideoRatio = () => {
     const v = videoRef.current;
     if (v && v.videoWidth && v.videoHeight) {
-      const raw = v.videoWidth / v.videoHeight;
-      reportRatio(raw);
+      reportRatio(v.videoWidth / v.videoHeight, setRawOutOfRange);
     }
   };
   const handleSlideRatio = (idx: number) => (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (!img.naturalWidth || !img.naturalHeight) return;
     const raw = img.naturalWidth / img.naturalHeight;
-    setSlideRatios((ratios) => (ratios[idx] === raw ? ratios : { ...ratios, [idx]: raw }));
-    if (idx === slideIdx) reportRatio(raw);
+    const oor = isOutOfRange(raw);
+    setSlideRatios((r) => (r[idx] === raw ? r : { ...r, [idx]: raw }));
+    setSlideOutOfRange((s) => (s[idx] === oor ? s : { ...s, [idx]: oor }));
+    if (idx === slideIdx) reportRatio(raw, setRawOutOfRange);
   };
 
   const showSlide = (idx: number) => {
     setSlideIdx(idx);
     const raw = slideRatios[idx];
-    if (raw) reportRatio(raw);
+    if (raw) reportRatio(raw, setRawOutOfRange);
   };
 
 
@@ -135,7 +139,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
 
   const trailer = post.trailer_url ?? undefined;
   const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);
-  const mediaUsesNativeRatio = mediaRatio !== null && isClampedRatio(mediaRatio);
+  const singleMediaFit = rawOutOfRange ? "object-contain" : "object-cover";
 
   return (
     <>
@@ -146,14 +150,14 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
         onContextMenu={(e) => e.preventDefault()}
       >
         <div
-          className="relative w-full overflow-hidden bg-gradient-to-br from-surface-elevated to-surface"
+          className="relative w-full overflow-hidden bg-surface"
           style={{
             aspectRatio: mediaRatio ? `${mediaRatio}` : "3 / 4",
-            maxHeight: mediaUsesNativeRatio ? undefined : `${MAX_CARD_PX}px`,
+            maxHeight: `${MAX_CARD_PX}px`,
           }}
         >
           {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
-          {(!inView || (!isReel && !isVideo && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
+          {(!inView || (!isReel && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
             <Skeleton className="absolute inset-0 h-full w-full rounded-none" />
           )}
 
@@ -188,7 +192,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                className={`pointer-events-none absolute inset-0 h-full w-full ${singleMediaFit}`}
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 onContextMenu={(e) => e.preventDefault()}
                 onLoadedMetadata={handleVideoRatio}
@@ -197,17 +201,24 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
             </>
           ) : isVideo ? (
             <>
-              <img
-                src={thumb(post.cover_url, 480)}
-                srcSet={coverSrcSet}
-                sizes={coverSizes}
-                alt={post.title}
-                loading="lazy"
-                decoding="async"
-                fetchPriority="low"
-                onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-              />
+              {!coverFailed && post.cover_url ? (
+                <img
+                  src={thumb(post.cover_url, 480)}
+                  srcSet={coverSrcSet}
+                  sizes={coverSizes}
+                  alt={post.title}
+                  loading="lazy"
+                  decoding="async"
+                  fetchPriority="low"
+                  onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
+                  onError={() => setCoverFailed(true)}
+                  className={`pointer-events-none absolute inset-0 h-full w-full ${singleMediaFit} transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                />
+              ) : (
+                <div className="grid h-full w-full place-items-center p-4 text-center">
+                  <p className="font-display text-base font-semibold leading-snug">{post.title}</p>
+                </div>
+              )}
             </>
 
 
@@ -237,7 +248,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
                       onLoad={handleSlideRatio(i)}
-                      className="relative h-full w-full object-cover"
+                      className={`relative h-full w-full ${slideOutOfRange[i] ? "object-contain" : "object-cover"}`}
                     />
                   </div>
                 );
@@ -255,7 +266,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-0 h-full w-full ${singleMediaFit} transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
