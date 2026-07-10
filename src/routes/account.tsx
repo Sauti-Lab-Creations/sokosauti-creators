@@ -41,8 +41,6 @@ function Stat({ icon: Icon, label, value }: { icon: typeof Users; label: string;
 
 function AccountPage() {
   const { user, loading } = useSession();
-  const qc = useQueryClient();
-  void qc;
   const profileFn = useServerFn(myProfile);
   const postsFn = useServerFn(myPosts);
   const engFn = useServerFn(myEngagement);
