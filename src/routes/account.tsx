@@ -1,12 +1,12 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { TrendingUp, Users, Heart, Eye, LogOut, Loader2, Sparkles, Settings, Trash2, Copy, Share2 } from "lucide-react";
+import { TrendingUp, Users, Heart, Eye, Loader2, Sparkles, Settings, Trash2, Copy, Share2 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
-import { supabase } from "@/integrations/supabase/client";
+
 import { myProfile, myPosts, deletePost } from "@/lib/posts.functions";
 import { myEngagement } from "@/lib/account.functions";
 import { formatCount } from "@/lib/creator-data";
@@ -41,8 +41,6 @@ function Stat({ icon: Icon, label, value }: { icon: typeof Users; label: string;
 
 function AccountPage() {
   const { user, loading } = useSession();
-  const navigate = useNavigate();
-  const qc = useQueryClient();
   const profileFn = useServerFn(myProfile);
   const postsFn = useServerFn(myPosts);
   const engFn = useServerFn(myEngagement);
@@ -80,20 +78,14 @@ function AccountPage() {
   }
 
   const profile = prof?.profile;
-  const signOut = async () => {
-    await supabase.auth.signOut();
-    qc.clear();
-    navigate({ to: "/" });
-    toast("Signed out");
-  };
 
   return (
     <AppShell title="Profile">
       <div className="space-y-5 pt-1">
         <section className="relative overflow-hidden rounded-3xl bg-surface p-5">
           <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-gradient-primary opacity-25 blur-2xl" />
-          <div className="relative flex items-start gap-4">
-            <div className="relative">
+          <div className="relative flex items-center gap-4">
+            <div className="relative shrink-0">
               {profile?.avatar_url ? (
                 <img src={profile.avatar_url} alt={`${profile?.display_name ?? "Your"} avatar`} className="h-20 w-20 rounded-2xl object-cover" />
               ) : (
@@ -105,21 +97,9 @@ function AccountPage() {
                 <VerifiedBadge className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full ring-4 ring-surface" />
               )}
             </div>
-            <div className="flex-1">
-              <div className="flex items-start justify-between">
-                <div>
-                  <h1 className="font-display text-xl font-bold leading-tight">{profile?.display_name ?? "Creator"}</h1>
-                  <p className="text-sm text-muted-foreground">@{profile?.handle ?? "—"}</p>
-                </div>
-                <div className="flex items-center gap-1">
-                  <Link to="/settings" aria-label="Settings" className="flex items-center gap-1 rounded-full bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-foreground">
-                    <Settings className="h-4 w-4" /> Settings
-                  </Link>
-                  <button onClick={signOut} className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground" aria-label="Sign out">
-                    <LogOut className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate font-display text-xl font-bold leading-tight">{profile?.display_name ?? "Creator"}</h1>
+              <p className="truncate text-sm text-muted-foreground">@{profile?.handle ?? "—"}</p>
             </div>
           </div>
           {profile?.bio && <p className="mt-3 text-sm text-foreground/90">{profile.bio}</p>}
@@ -133,8 +113,22 @@ function AccountPage() {
             <Stat icon={Heart} label="Likes" value={formatCount(eng?.likes ?? 0)} />
             <Stat icon={TrendingUp} label="Posts" value={String(prof?.postCount ?? 0)} />
             <Stat icon={Eye} label="Views" value={formatCount(eng?.views ?? 0)} />
+
           </div>
         </section>
+
+        <Link
+          to="/settings"
+          className="flex items-center gap-3 rounded-2xl bg-surface p-4 text-sm font-semibold text-foreground active:scale-[0.99]"
+        >
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-surface-elevated">
+            <Settings className="h-5 w-5 text-primary" />
+          </span>
+          <span className="flex-1">Account settings</span>
+          <span className="text-muted-foreground">›</span>
+        </Link>
+
+
 
         <section>
           <div className="mb-2 flex items-end justify-between">
