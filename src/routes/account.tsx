@@ -203,29 +203,93 @@ function VerifyAndPremium({ profile }: { profile: any }) {
   const verified = !!profile?.verified;
   const premium = !!profile?.is_premium;
 
+  // Booking-link module: only for verified AND premium creators with a handle.
+  if (verified && premium) {
+    const rawHandle = String(profile?.handle ?? "").replace(/^@/, "").trim().toLowerCase();
+    if (!rawHandle) {
+      console.warn("[VerifyAndPremium] Missing handle — hiding booking link module");
+      return null;
+    }
+    const bookingUrl = `https://www.sokosauti.com/dashboard/digital-creators/@${rawHandle}`;
+
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(bookingUrl);
+        toast.success("Link copied");
+      } catch {
+        toast.error("Couldn't copy link");
+      }
+    };
+    const share = async () => {
+      if (typeof navigator !== "undefined" && (navigator as any).share) {
+        try {
+          await (navigator as any).share({ title: "Book me on SokoSauti", url: bookingUrl });
+          return;
+        } catch {
+          /* user cancelled or share failed — fall through to copy */
+        }
+      }
+      copy();
+    };
+
+    return (
+      <section className="rounded-2xl border border-primary/40 bg-primary/10 p-4">
+        <div className="flex items-center gap-2">
+          <VerifiedBadge className="h-5 w-5" />
+          <p className="text-sm font-semibold text-foreground">Share your booking link</p>
+          <span className="ml-auto rounded-full bg-primary/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+            Verified premium
+          </span>
+        </div>
+
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <input
+            readOnly
+            value={bookingUrl}
+            onFocus={(e) => e.currentTarget.select()}
+            className="w-full flex-1 truncate rounded-full bg-surface-elevated px-4 py-2 text-xs text-foreground/90 outline-none"
+            aria-label="Your booking link"
+          />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={copy}
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground active:scale-95"
+            >
+              <Copy className="h-3.5 w-3.5" /> Copy link
+            </button>
+            <button
+              type="button"
+              onClick={share}
+              className="inline-flex items-center gap-1.5 rounded-full bg-surface-elevated px-4 py-2 text-xs font-semibold text-foreground active:scale-95"
+            >
+              <Share2 className="h-3.5 w-3.5" /> Share
+            </button>
+          </div>
+        </div>
+
+        <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+          Send this link to brands. Anyone who opens it will sign in on SokoSauti and land directly on your profile with a Book button.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4">
       <span className="grid h-10 w-10 place-items-center rounded-xl bg-surface-elevated">
-        {verified && premium ? <VerifiedBadge className="h-7 w-7" /> : <Sparkles className="h-5 w-5 text-primary" />}
+        <Sparkles className="h-5 w-5 text-primary" />
       </span>
       <div className="flex-1">
-        <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-          {premium ? "Premium" : "Free"}
-        </p>
-        <p className="text-sm text-foreground">
-          {premium
-            ? "Verified · listed on SokoSauti Marketplace"
-            : "Go Premium to get verified and listed for brand collabs"}
-        </p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-primary">Free</p>
+        <p className="text-sm text-foreground">Go Premium to get verified and listed for brand collabs</p>
       </div>
-      {!premium && (
-        <Link
-          to="/settings"
-          className="rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
-        >
-          Upgrade
-        </Link>
-      )}
+      <Link
+        to="/settings"
+        className="rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+      >
+        Upgrade
+      </Link>
     </section>
   );
 }
