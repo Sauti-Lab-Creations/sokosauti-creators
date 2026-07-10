@@ -44,7 +44,7 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
   const [mode, setMode] = useState<"own" | "community">("own");
   const attempts = useRef<Map<string, number>>(new Map());
   const communityDoneRef = useRef(0);
-  const COMMUNITY_MAX_PER_SESSION = 2;
+  const COMMUNITY_MAX_PER_SESSION = 6;
   const runningRef = useRef(false);
   const cancelledRef = useRef(false);
 
