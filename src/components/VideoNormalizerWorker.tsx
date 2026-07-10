@@ -26,7 +26,7 @@ import { useSession } from "@/hooks/use-session";
  */
 
 const MAX_ATTEMPTS = 3;
-const IDLE_POLL_MS = 60_000;
+const IDLE_POLL_MS = 25_000;
 const BUCKET = "creator-media";
 
 export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }) {
@@ -44,7 +44,7 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
   const [mode, setMode] = useState<"own" | "community">("own");
   const attempts = useRef<Map<string, number>>(new Map());
   const communityDoneRef = useRef(0);
-  const COMMUNITY_MAX_PER_SESSION = 2;
+  const COMMUNITY_MAX_PER_SESSION = 6;
   const runningRef = useRef(false);
   const cancelledRef = useRef(false);
 
