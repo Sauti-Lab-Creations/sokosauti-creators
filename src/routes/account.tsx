@@ -119,6 +119,19 @@ function AccountPage() {
           </div>
         </section>
 
+        <Link
+          to="/settings"
+          className="flex items-center gap-3 rounded-2xl bg-surface p-4 text-sm font-semibold text-foreground active:scale-[0.99]"
+        >
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-surface-elevated">
+            <Settings className="h-5 w-5 text-primary" />
+          </span>
+          <span className="flex-1">Account settings</span>
+          <span className="text-muted-foreground">›</span>
+        </Link>
+
+
+
         <section>
           <div className="mb-2 flex items-end justify-between">
             <h2 className="font-display text-lg font-bold">Your portfolio</h2>
