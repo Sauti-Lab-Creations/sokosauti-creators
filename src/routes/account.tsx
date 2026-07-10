@@ -6,7 +6,7 @@ import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
-import { supabase } from "@/integrations/supabase/client";
+
 import { myProfile, myPosts, deletePost } from "@/lib/posts.functions";
 import { myEngagement } from "@/lib/account.functions";
 import { formatCount } from "@/lib/creator-data";
