@@ -26,7 +26,7 @@ import { useSession } from "@/hooks/use-session";
  */
 
 const MAX_ATTEMPTS = 3;
-const IDLE_POLL_MS = 60_000;
+const IDLE_POLL_MS = 25_000;
 const BUCKET = "creator-media";
 
 export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }) {
