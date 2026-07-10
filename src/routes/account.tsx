@@ -80,20 +80,14 @@ function AccountPage() {
   }
 
   const profile = prof?.profile;
-  const signOut = async () => {
-    await supabase.auth.signOut();
-    qc.clear();
-    navigate({ to: "/" });
-    toast("Signed out");
-  };
 
   return (
     <AppShell title="Profile">
       <div className="space-y-5 pt-1">
         <section className="relative overflow-hidden rounded-3xl bg-surface p-5">
           <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-gradient-primary opacity-25 blur-2xl" />
-          <div className="relative flex items-start gap-4">
-            <div className="relative">
+          <div className="relative flex items-center gap-4">
+            <div className="relative shrink-0">
               {profile?.avatar_url ? (
                 <img src={profile.avatar_url} alt={`${profile?.display_name ?? "Your"} avatar`} className="h-20 w-20 rounded-2xl object-cover" />
               ) : (
@@ -105,21 +99,9 @@ function AccountPage() {
                 <VerifiedBadge className="absolute -bottom-1 -right-1 h-7 w-7 rounded-full ring-4 ring-surface" />
               )}
             </div>
-            <div className="flex-1">
-              <div className="flex items-start justify-between">
-                <div>
-                  <h1 className="font-display text-xl font-bold leading-tight">{profile?.display_name ?? "Creator"}</h1>
-                  <p className="text-sm text-muted-foreground">@{profile?.handle ?? "—"}</p>
-                </div>
-                <div className="flex items-center gap-1">
-                  <Link to="/settings" aria-label="Settings" className="flex items-center gap-1 rounded-full bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-foreground">
-                    <Settings className="h-4 w-4" /> Settings
-                  </Link>
-                  <button onClick={signOut} className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-muted-foreground" aria-label="Sign out">
-                    <LogOut className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate font-display text-xl font-bold leading-tight">{profile?.display_name ?? "Creator"}</h1>
+              <p className="truncate text-sm text-muted-foreground">@{profile?.handle ?? "—"}</p>
             </div>
           </div>
           {profile?.bio && <p className="mt-3 text-sm text-foreground/90">{profile.bio}</p>}
@@ -133,6 +115,7 @@ function AccountPage() {
             <Stat icon={Heart} label="Likes" value={formatCount(eng?.likes ?? 0)} />
             <Stat icon={TrendingUp} label="Posts" value={String(prof?.postCount ?? 0)} />
             <Stat icon={Eye} label="Views" value={formatCount(eng?.views ?? 0)} />
+
           </div>
         </section>
 
