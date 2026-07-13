@@ -13,7 +13,6 @@ import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { usePostMetrics } from "@/hooks/use-notifications";
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
-import { VideoNormalizerWorker } from "@/components/VideoNormalizerWorker";
 
 const watchQuery = queryOptions({ queryKey: ["posts", "watch"], queryFn: () => listPosts({ data: { scope: "watch" } }) });
 
@@ -58,7 +57,6 @@ function VideosPage() {
   return (
     <div className="fixed inset-0 z-40 bg-black text-white">
       <h1 className="sr-only">Creator Videos and Reels</h1>
-      <VideoNormalizerWorker compact />
       {/* Top overlay: back + tabs */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent px-4 pt-6 pb-10">
         <button
@@ -135,7 +133,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   const src = post.trailer_url ?? undefined;
   const poster = post.cover_url || undefined;
   const posterIsVideo = !!poster && /\.(mp4|m4v|mov|webm)(\?|$)/i.test(poster);
-  const shouldMountVideo = !!src && (active || priority);
+  const shouldMountVideo = !!src && active;
 
   useEffect(() => {
     const el = ref.current;
@@ -198,11 +196,11 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
           src={src}
           poster={!posterIsVideo ? poster : undefined}
           data-feed="1"
-          autoPlay={priority}
+          autoPlay={active}
           loop
           playsInline
           muted={muted}
-          preload={active || priority ? "auto" : "metadata"}
+          preload={active ? "auto" : "metadata"}
           disablePictureInPicture
           disableRemotePlayback
           controlsList="nodownload noremoteplayback noplaybackrate"
