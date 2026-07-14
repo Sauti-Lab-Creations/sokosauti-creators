@@ -252,6 +252,7 @@ function SlideRail({ post }: { post: FeedPost }) {
   const invalidate = useInvalidateMyInteractions();
   const qc = useQueryClient();
   const metrics = usePostMetrics(post.id, { likes: post.likes, comments: post.comments, views: post.views });
+  const [commentsOpen, setCommentsOpen] = useState(false);
 
   const likeFn = useServerFn(toggleLike);
   const followFn = useServerFn(toggleFollow);
