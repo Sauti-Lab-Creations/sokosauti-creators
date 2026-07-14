@@ -362,3 +362,102 @@ function RailButton({ icon, label, onClick }: { icon: React.ReactNode; label: st
     </button>
   );
 }
+
+function CommentsSheet({ postId, onClose, requireAuth }: { postId: string; onClose: () => void; requireAuth: (cb: () => void) => void }) {
+  const { user } = useSession();
+  const qc = useQueryClient();
+  const listFn = useServerFn(listComments);
+  const addFn = useServerFn(addComment);
+  const [text, setText] = useState("");
+
+  const q = useQuery({
+    queryKey: ["comments", postId],
+    queryFn: () => listFn({ data: { post_id: postId } }),
+  });
+
+  const mut = useMutation({
+    mutationFn: (body: string) => addFn({ data: { post_id: postId, body } }),
+    onMutate: async (body: string) => {
+      await qc.cancelQueries({ queryKey: ["comments", postId] });
+      const prev = qc.getQueryData<any[]>(["comments", postId]);
+      const optimistic = {
+        id: `temp-${Date.now()}`,
+        body,
+        created_at: new Date().toISOString(),
+        user: {
+          handle: user?.user_metadata?.handle ?? "you",
+          display_name: user?.user_metadata?.display_name ?? "You",
+          avatar_url: user?.user_metadata?.avatar_url ?? null,
+        },
+      };
+      qc.setQueryData(["comments", postId], [optimistic, ...(prev ?? [])]);
+      setText("");
+      return { prev };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["comments", postId], ctx.prev);
+      toast.error(e?.message ?? "Could not post comment");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["comments", postId] }),
+  });
+
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col justify-end" role="dialog" aria-modal="true">
+      <button aria-label="Close" className="absolute inset-0 bg-black/60" onClick={onClose} />
+      <div className="relative max-h-[75dvh] rounded-t-3xl bg-background text-foreground shadow-2xl">
+        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+          <p className="font-display text-sm font-bold">Comments</p>
+          <button onClick={onClose} aria-label="Close comments" className="grid h-8 w-8 place-items-center rounded-full bg-surface">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="max-h-[50dvh] overflow-y-auto px-4">
+          {q.isLoading && <p className="py-6 text-center text-xs text-muted-foreground">Loading…</p>}
+          <ul className="divide-y divide-border">
+            {(q.data ?? []).map((c: any) => (
+              <li key={c.id} className="flex gap-3 py-3">
+                {c.user.avatar_url ? (
+                  <img src={c.user.avatar_url} alt="" className="h-8 w-8 rounded-full object-cover" />
+                ) : (
+                  <span className="grid h-8 w-8 place-items-center rounded-full bg-surface text-xs font-bold">{c.user.display_name.charAt(0)}</span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold">{c.user.display_name} <span className="font-normal text-muted-foreground">@{c.user.handle}</span></p>
+                  <p className="text-sm">{c.body}</p>
+                </div>
+              </li>
+            ))}
+            {q.data?.length === 0 && (
+              <li className="py-6 text-center text-xs text-muted-foreground">Be the first to comment.</li>
+            )}
+          </ul>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            requireAuth(() => {
+              if (!text.trim()) return;
+              mut.mutate(text.trim());
+            });
+          }}
+          className="flex items-center gap-2 border-t border-border px-3 py-3"
+        >
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Add a comment…"
+            className="flex-1 rounded-full bg-surface px-4 py-2.5 text-sm focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={mut.isPending || !text.trim()}
+            className="grid h-10 w-10 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
+            aria-label="Send"
+          >
+            <Send className="h-4 w-4" />
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
