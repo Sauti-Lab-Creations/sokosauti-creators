@@ -431,72 +431,130 @@ export const toggleSave = createServerFn({ method: "POST" })
 
 export const addComment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid(), body: z.string().min(1).max(1000) }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({
+      post_id: z.string().uuid(),
+      body: z.string().min(1).max(1000),
+      parent_id: z.string().uuid().nullable().optional(),
+    }).parse(d),
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const mod = moderateText(data.body);
     if (!mod.ok) throw new Error(mod.reason);
-    const { error } = await supabase.from("comments").insert({ post_id: data.post_id, user_id: userId, body: data.body });
+    const { error } = await supabase.from("comments").insert({
+      post_id: data.post_id,
+      user_id: userId,
+      body: data.body,
+      parent_id: data.parent_id ?? null,
+    } as any);
     if (error) throw error;
     return { ok: true };
+  });
+
+export const toggleCommentLike = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ comment_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: existing } = await supabaseAdmin
+      .from("comment_likes" as any)
+      .select("comment_id")
+      .eq("user_id", userId)
+      .eq("comment_id", data.comment_id)
+      .maybeSingle();
+    if (existing) {
+      await supabaseAdmin.from("comment_likes" as any).delete().eq("user_id", userId).eq("comment_id", data.comment_id);
+      return { liked: false };
+    }
+    await supabaseAdmin.from("comment_likes" as any).insert({ user_id: userId, comment_id: data.comment_id });
+    return { liked: true };
   });
 
 export type FeedComment = {
   id: string;
   body: string;
   created_at: string;
-  user: { handle: string; display_name: string; avatar_url: string | null };
+  parent_id: string | null;
+  like_count: number;
+  liked_by_me: boolean;
+  user: { id: string; handle: string; display_name: string; avatar_url: string | null; verified: boolean };
 };
 
 export const listComments = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ post_id: z.string().uuid(), viewer_id: z.string().uuid().nullable().optional() }).parse(d),
+  )
   .handler(async ({ data }): Promise<FeedComment[]> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: rows, error } = await supabaseAdmin
       .from("comments")
-      .select("id,body,created_at,user_id")
+      .select("id,body,created_at,user_id,parent_id" as any)
       .eq("post_id", data.post_id)
       .order("created_at", { ascending: false })
-      .limit(100);
+      .limit(200);
     if (error) {
       console.error("listComments failed", error);
       throw new Error("Failed to load comments");
     }
 
-    const comments = rows ?? [];
+    const comments = ((rows ?? []) as unknown) as Array<{ id: string; body: string; created_at: string; user_id: string; parent_id: string | null }>;
     const userIds = Array.from(new Set(comments.map((r) => r.user_id).filter((id): id is string => typeof id === "string")));
-    const profilesById = new Map<string, { handle: string | null; display_name: string | null; avatar_url: string | null }>();
+    const commentIds = comments.map((c) => c.id);
 
-    if (userIds.length > 0) {
-      const { data: profiles, error: profilesError } = await supabaseAdmin
-        .from("profiles")
-        .select("id,handle,display_name,avatar_url")
-        .in("id", userIds);
+    const profilesById = new Map<string, { handle: string | null; display_name: string | null; avatar_url: string | null; verified: boolean }>();
+    const likeCountByComment = new Map<string, number>();
+    const likedByMe = new Set<string>();
+    const viewerId = data.viewer_id ?? null;
 
-      if (profilesError) {
-        console.error("listComments profiles failed", profilesError);
-      }
-
-      (profiles ?? []).forEach((profile) => {
-        profilesById.set(profile.id, {
-          handle: profile.handle,
-          display_name: profile.display_name,
-          avatar_url: profile.avatar_url,
-        });
-      });
-    }
+    await Promise.all([
+      userIds.length > 0
+        ? supabaseAdmin
+            .from("profiles")
+            .select("id,handle,display_name,avatar_url,verified")
+            .in("id", userIds)
+            .then(({ data: profiles }) => {
+              (profiles ?? []).forEach((p: any) => {
+                profilesById.set(p.id, {
+                  handle: p.handle,
+                  display_name: p.display_name,
+                  avatar_url: p.avatar_url,
+                  verified: !!p.verified,
+                });
+              });
+            })
+        : Promise.resolve(),
+      commentIds.length > 0
+        ? supabaseAdmin
+            .from("comment_likes" as any)
+            .select("comment_id,user_id")
+            .in("comment_id", commentIds)
+            .then(({ data: likes }: any) => {
+              (likes ?? []).forEach((l: any) => {
+                likeCountByComment.set(l.comment_id, (likeCountByComment.get(l.comment_id) ?? 0) + 1);
+                if (viewerId && l.user_id === viewerId) likedByMe.add(l.comment_id);
+              });
+            })
+        : Promise.resolve(),
+    ]);
 
     return comments.map((r) => {
       const profile = profilesById.get(r.user_id);
       const displayName = profile?.display_name?.trim() || profile?.handle?.trim() || "User";
       return {
-      id: r.id,
-      body: r.body,
-      created_at: r.created_at,
+        id: r.id,
+        body: r.body,
+        created_at: r.created_at,
+        parent_id: r.parent_id ?? null,
+        like_count: likeCountByComment.get(r.id) ?? 0,
+        liked_by_me: likedByMe.has(r.id),
         user: {
+          id: r.user_id,
           handle: profile?.handle?.trim() || "user",
           display_name: displayName,
           avatar_url: profile?.avatar_url ?? null,
+          verified: profile?.verified ?? false,
         },
       };
     });

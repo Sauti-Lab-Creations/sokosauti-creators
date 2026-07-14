@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Heart, MessageCircle, Share2, Volume2, VolumeX, Sparkles, ChevronLeft, Eye, X, Send } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
-import { listPosts, toggleLike, toggleSubscribe, listComments, addComment, type FeedPost } from "@/lib/posts.functions";
+import { listPosts, toggleLike, toggleSubscribe, listComments, addComment, toggleCommentLike, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { formatCount } from "@/lib/creator-data";
@@ -383,43 +383,127 @@ function CommentsPanel({ postId, onClose }: { postId: string; onClose: () => voi
   const qc = useQueryClient();
   const listFn = useServerFn(listComments);
   const addFn = useServerFn(addComment);
+  const likeFn = useServerFn(toggleCommentLike);
   const [text, setText] = useState("");
+  const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const requireAuth = (cb: () => void) => {
     if (!user) { toast("Sign in to continue"); navigate({ to: "/auth" }); return; }
     cb();
   };
 
-  const q = useQuery({
-    queryKey: ["comments", postId],
-    queryFn: () => listFn({ data: { post_id: postId } }),
+  const q = useQuery<FeedComment[]>({
+    queryKey: ["comments", postId, user?.id ?? null],
+    queryFn: () => listFn({ data: { post_id: postId, viewer_id: user?.id ?? null } }),
   });
 
-  const mut = useMutation({
-    mutationFn: (body: string) => addFn({ data: { post_id: postId, body } }),
-    onMutate: async (body: string) => {
-      await qc.cancelQueries({ queryKey: ["comments", postId] });
-      const prev = qc.getQueryData<any[]>(["comments", postId]);
-      const optimistic = {
+  const addMut = useMutation({
+    mutationFn: (v: { body: string; parent_id: string | null }) =>
+      addFn({ data: { post_id: postId, body: v.body, parent_id: v.parent_id } }),
+    onMutate: async (v) => {
+      const key = ["comments", postId, user?.id ?? null];
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<FeedComment[]>(key);
+      const optimistic: FeedComment = {
         id: `temp-${Date.now()}`,
-        body,
+        body: v.body,
         created_at: new Date().toISOString(),
+        parent_id: v.parent_id,
+        like_count: 0,
+        liked_by_me: false,
         user: {
+          id: user?.id ?? "me",
           handle: user?.user_metadata?.handle ?? "you",
           display_name: user?.user_metadata?.display_name ?? "You",
           avatar_url: user?.user_metadata?.avatar_url ?? null,
+          verified: false,
         },
       };
-      qc.setQueryData(["comments", postId], [optimistic, ...(prev ?? [])]);
+      qc.setQueryData(key, [optimistic, ...(prev ?? [])]);
       setText("");
-      return { prev };
+      setReplyTo(null);
+      return { prev, key };
     },
     onError: (e: any, _v, ctx) => {
-      if (ctx?.prev) qc.setQueryData(["comments", postId], ctx.prev);
+      if (ctx?.prev && ctx.key) qc.setQueryData(ctx.key, ctx.prev);
       toast.error(e?.message ?? "Could not post comment");
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["comments", postId] }),
   });
+
+  const likeMut = useMutation({
+    mutationFn: (commentId: string) => likeFn({ data: { comment_id: commentId } }),
+    onMutate: async (commentId: string) => {
+      const key = ["comments", postId, user?.id ?? null];
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<FeedComment[]>(key);
+      qc.setQueryData<FeedComment[]>(key, (old) =>
+        (old ?? []).map((c) =>
+          c.id === commentId
+            ? { ...c, liked_by_me: !c.liked_by_me, like_count: c.like_count + (c.liked_by_me ? -1 : 1) }
+            : c,
+        ),
+      );
+      return { prev, key };
+    },
+    onError: (_e, _v, ctx) => { if (ctx?.prev && ctx.key) qc.setQueryData(ctx.key, ctx.prev); },
+  });
+
+  const all = q.data ?? [];
+  const topLevel = all.filter((c) => !c.parent_id);
+  const repliesByParent = new Map<string, FeedComment[]>();
+  all.filter((c) => c.parent_id).forEach((c) => {
+    const arr = repliesByParent.get(c.parent_id!) ?? [];
+    arr.push(c);
+    repliesByParent.set(c.parent_id!, arr);
+  });
+  // reply threads oldest → newest for readability
+  repliesByParent.forEach((arr) => arr.sort((a, b) => a.created_at.localeCompare(b.created_at)));
+
+  const onReply = (c: FeedComment) => {
+    requireAuth(() => {
+      setReplyTo({ id: c.id, name: c.user.display_name });
+      setTimeout(() => inputRef.current?.focus(), 0);
+    });
+  };
+
+  const renderComment = (c: FeedComment, isReply: boolean) => (
+    <li key={c.id} className={`flex gap-3 py-3 ${isReply ? "pl-8" : ""}`}>
+      {c.user.avatar_url ? (
+        <img src={c.user.avatar_url} alt="" className={`${isReply ? "h-7 w-7" : "h-8 w-8"} rounded-full object-cover`} />
+      ) : (
+        <span className={`grid ${isReply ? "h-7 w-7" : "h-8 w-8"} place-items-center rounded-full bg-surface text-xs font-bold`}>
+          {c.user.display_name.charAt(0)}
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1 text-xs font-semibold">
+          <span className="truncate">{c.user.display_name}</span>
+          {c.user.verified && <VerifiedBadge className="h-3.5 w-3.5" />}
+        </p>
+        <p className="text-sm">{c.body}</p>
+        <button
+          type="button"
+          onClick={() => onReply(c)}
+          className="mt-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
+        >
+          Reply
+        </button>
+      </div>
+      <button
+        type="button"
+        onClick={() => requireAuth(() => likeMut.mutate(c.id))}
+        className="flex flex-col items-center gap-0.5 pl-2 pt-1"
+        aria-label={c.liked_by_me ? "Unlike comment" : "Like comment"}
+      >
+        <Heart className={`h-4 w-4 ${c.liked_by_me ? "fill-primary text-primary" : "text-muted-foreground"}`} />
+        {c.like_count > 0 && (
+          <span className="text-[10px] tabular-nums text-muted-foreground">{formatCount(c.like_count)}</span>
+        )}
+      </button>
+    </li>
+  );
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col rounded-t-3xl bg-background text-foreground shadow-2xl">
@@ -432,43 +516,44 @@ function CommentsPanel({ postId, onClose }: { postId: string; onClose: () => voi
       <div className="min-h-0 flex-1 overflow-y-auto px-4">
         {q.isLoading && <p className="py-6 text-center text-xs text-muted-foreground">Loading…</p>}
         <ul className="divide-y divide-border">
-          {(q.data ?? []).map((c: any) => (
-            <li key={c.id} className="flex gap-3 py-3">
-              {c.user.avatar_url ? (
-                <img src={c.user.avatar_url} alt="" className="h-8 w-8 rounded-full object-cover" />
-              ) : (
-                <span className="grid h-8 w-8 place-items-center rounded-full bg-surface text-xs font-bold">{c.user.display_name.charAt(0)}</span>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold">{c.user.display_name} <span className="font-normal text-muted-foreground">@{c.user.handle}</span></p>
-                <p className="text-sm">{c.body}</p>
-              </div>
-            </li>
+          {topLevel.map((c) => (
+            <div key={c.id}>
+              {renderComment(c, false)}
+              {(repliesByParent.get(c.id) ?? []).map((r) => renderComment(r, true))}
+            </div>
           ))}
-          {q.data?.length === 0 && (
+          {!q.isLoading && all.length === 0 && (
             <li className="py-6 text-center text-xs text-muted-foreground">Be the first to comment.</li>
           )}
         </ul>
       </div>
+      {replyTo && (
+        <div className="flex items-center justify-between border-t border-border bg-surface px-4 py-1.5 text-xs">
+          <span className="text-muted-foreground">Replying to <span className="font-semibold text-foreground">{replyTo.name}</span></span>
+          <button type="button" onClick={() => setReplyTo(null)} className="font-semibold text-muted-foreground">Cancel</button>
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           requireAuth(() => {
-            if (!text.trim()) return;
-            mut.mutate(text.trim());
+            const body = text.trim();
+            if (!body) return;
+            addMut.mutate({ body, parent_id: replyTo?.id ?? null });
           });
         }}
         className="flex items-center gap-2 border-t border-border px-3 py-3"
       >
         <input
+          ref={inputRef}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Add a comment…"
+          placeholder={replyTo ? `Reply to ${replyTo.name}…` : "Add a comment…"}
           className="flex-1 rounded-full bg-surface px-4 py-2.5 text-sm focus:outline-none"
         />
         <button
           type="submit"
-          disabled={mut.isPending || !text.trim()}
+          disabled={addMut.isPending || !text.trim()}
           className="grid h-10 w-10 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
           aria-label="Send"
         >
@@ -478,4 +563,5 @@ function CommentsPanel({ postId, onClose }: { postId: string; onClose: () => voi
     </div>
   );
 }
+
 
