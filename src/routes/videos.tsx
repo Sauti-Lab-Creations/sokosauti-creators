@@ -450,7 +450,9 @@ function CommentsPanel({ postId, onClose }: { postId: string; onClose: () => voi
   const likeFn = useServerFn(toggleCommentLike);
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
+  const [expandedThreads, setExpandedThreads] = useState<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement>(null);
+
 
   const requireAuth = (cb: () => void) => {
     if (!user) { toast("Sign in to continue"); navigate({ to: "/auth" }); return; }
