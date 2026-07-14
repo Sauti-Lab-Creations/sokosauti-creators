@@ -15,6 +15,16 @@ import { shouldTranscode, transcodeToMp4 } from "@/lib/transcode-video";
 import { captureVideoPoster } from "@/lib/capture-video-poster";
 import { moderateText } from "@/lib/moderation";
 import { publishDeliverable } from "@/lib/collab.functions";
+import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
+
+const MEDIA_EXT_ALLOW = new Set([
+  "jpg", "jpeg", "png", "gif", "webp", "heic", "heif",
+  "mp4", "m4v", "mov", "webm",
+]);
+const MEDIA_MIME_ALLOW = new Set([
+  "image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif",
+  "video/mp4", "video/quicktime", "video/webm",
+]);
 
 export type CollabContext = {
   bookingId: string;
@@ -148,10 +158,15 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
       if (!mod.ok) throw new Error(mod.reason);
 
       const uploadOne = async (f: File, kind: "cover" | "media" | "slide") => {
-        const ext = f.name.split(".").pop() ?? "bin";
+        const rawExt = (f.name.split(".").pop() || "").toLowerCase();
+        if (!MEDIA_EXT_ALLOW.has(rawExt) || (f.type && !MEDIA_MIME_ALLOW.has(f.type))) {
+          throw new Error("Only JPEG, PNG, GIF, WebP, HEIC images or MP4/MOV/WebM videos are allowed.");
+        }
+        const ext = rawExt === "jpeg" ? "jpg" : rawExt;
         const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${kind}.${ext}`;
         const { error } = await supabase.storage.from("creator-media").upload(path, f, { upsert: false, contentType: f.type });
         if (error) throw error;
+        await validateUploadedMedia({ data: { path } });
         return path;
       };
 

@@ -9,7 +9,11 @@ import { useSession } from "@/hooks/use-session";
 import { myProfile } from "@/lib/posts.functions";
 import { updateProfile, disableAccount, deleteAccount } from "@/lib/account.functions";
 import { updateNotifPrefs } from "@/lib/notifications.functions";
+import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
 import { PaystackUpgradeCard } from "@/components/PaystackUpgradeCard";
+
+const IMAGE_EXT_ALLOW = new Set(["jpg", "jpeg", "png", "gif", "webp", "heic", "heif"]);
+const IMAGE_MIME_ALLOW = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif"]);
 
 
 export const Route = createFileRoute("/settings")({
@@ -138,12 +142,18 @@ function SettingsPage() {
     const setter = kind === "avatar" ? setUploading : setCoverUploading;
     setter(true);
     try {
-      const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+      const ext = (file.name.split(".").pop() || "").toLowerCase();
+      if (!IMAGE_EXT_ALLOW.has(ext) || (file.type && !IMAGE_MIME_ALLOW.has(file.type))) {
+        throw new Error("Only JPEG, PNG, GIF, WebP, or HEIC images are allowed.");
+      }
+      if (file.size > 15 * 1024 * 1024) throw new Error("Image must be under 15 MB.");
+      const safeExt = ext === "jpeg" ? "jpg" : ext;
       const path = kind === "avatar"
-        ? `avatars/${user.id}/${Date.now()}.${ext}`
-        : `${user.id}/covers/${Date.now()}.${ext}`;
+        ? `${user.id}/avatars/${Date.now()}.${safeExt}`
+        : `${user.id}/covers/${Date.now()}.${safeExt}`;
       const { error: upErr } = await supabase.storage.from("creator-media").upload(path, file, { upsert: true, contentType: file.type });
       if (upErr) throw upErr;
+      await validateUploadedMedia({ data: { path } });
       const { data: pub } = supabase.storage.from("creator-media").getPublicUrl(path);
       await updFn({ data: kind === "avatar" ? { avatar_url: pub.publicUrl } : { cover_url: pub.publicUrl } });
       toast.success(kind === "avatar" ? "Profile picture updated" : "Cover image updated");
