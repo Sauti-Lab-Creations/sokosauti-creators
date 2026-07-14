@@ -158,10 +158,15 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
       if (!mod.ok) throw new Error(mod.reason);
 
       const uploadOne = async (f: File, kind: "cover" | "media" | "slide") => {
-        const ext = f.name.split(".").pop() ?? "bin";
+        const rawExt = (f.name.split(".").pop() || "").toLowerCase();
+        if (!MEDIA_EXT_ALLOW.has(rawExt) || (f.type && !MEDIA_MIME_ALLOW.has(f.type))) {
+          throw new Error("Only JPEG, PNG, GIF, WebP, HEIC images or MP4/MOV/WebM videos are allowed.");
+        }
+        const ext = rawExt === "jpeg" ? "jpg" : rawExt;
         const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${kind}.${ext}`;
         const { error } = await supabase.storage.from("creator-media").upload(path, f, { upsert: false, contentType: f.type });
         if (error) throw error;
+        await validateUploadedMedia({ data: { path } });
         return path;
       };
 
