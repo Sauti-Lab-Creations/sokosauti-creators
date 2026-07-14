@@ -15,6 +15,16 @@ import { shouldTranscode, transcodeToMp4 } from "@/lib/transcode-video";
 import { captureVideoPoster } from "@/lib/capture-video-poster";
 import { moderateText } from "@/lib/moderation";
 import { publishDeliverable } from "@/lib/collab.functions";
+import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
+
+const MEDIA_EXT_ALLOW = new Set([
+  "jpg", "jpeg", "png", "gif", "webp", "heic", "heif",
+  "mp4", "m4v", "mov", "webm",
+]);
+const MEDIA_MIME_ALLOW = new Set([
+  "image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif",
+  "video/mp4", "video/quicktime", "video/webm",
+]);
 
 export type CollabContext = {
   bookingId: string;
