@@ -1,11 +1,11 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useSuspenseQuery, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSuspenseQuery, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, Volume2, VolumeX, Sparkles, ChevronLeft, Eye } from "lucide-react";
+import { Heart, MessageCircle, Share2, Volume2, VolumeX, Sparkles, ChevronLeft, Eye, X, Send } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
-import { listPosts, toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
+import { listPosts, toggleLike, toggleSubscribe, listComments, addComment, type FeedPost } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { formatCount } from "@/lib/creator-data";
