@@ -58,6 +58,10 @@ export function usePostMetrics(postId: string, initial: { likes: number; comment
   }, [postId]);
 
   useEffect(() => {
+    // Hydrate from DB on mount so counts reflect any activity since the feed
+    // was fetched (e.g. comments added while the panel was open and the rail
+    // was unmounted).
+    refresh();
     const ch = supabase
       .channel(`post-metrics:${postId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "likes", filter: `post_id=eq.${postId}` }, refresh)
