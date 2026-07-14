@@ -216,7 +216,7 @@ function AuthPage() {
                   ? `@${normalizeHandle(handle)} is available!`
                   : handleStatus === "invalid"
                     ? "Username must be at least 3 characters."
-                    : "Your unique creator handle across SokoSauti — used in the marketplace too."}
+                    : "Pick a unique username — this is how other creators will find you."}
             </p>
 
           </>
