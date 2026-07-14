@@ -322,7 +322,7 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
   };
 
   return (
-    <div className={`absolute left-1 z-20 flex flex-col items-start gap-3 pl-1 transition-[bottom] duration-200 ${captionExpanded ? "bottom-60" : "bottom-24"}`}>
+    <div className={`absolute left-1 z-20 flex flex-col items-start gap-3 pl-1 transition-[bottom] duration-200 ${captionExpanded ? "bottom-60" : "bottom-36"}`}>
       {/* Avatar + follow */}
       <div className="relative">
         <button
