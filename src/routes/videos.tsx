@@ -249,25 +249,24 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
           <>
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black via-black/70 to-transparent" />
             <SlideRail post={post} metrics={metrics} onOpenComments={() => setCommentsOpen(true)} captionExpanded={captionExpanded} />
-            <div
-              className={`absolute inset-x-0 z-20 px-3 pt-2 pr-16 text-white transition-[bottom] duration-200 ${
-                captionExpanded ? "bottom-28" : "bottom-3"
-              }`}
-            >
-              <p className="text-sm font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
-                {post.creator.handle}
-                {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />}
-              </p>
-              <CaptionBlock
-                body={(post.caption && post.caption.trim()) || post.title || ""}
-                expanded={captionExpanded}
-                onToggle={() => setCaptionExpanded((v) => !v)}
-              />
-              {post.collab_brand && (
-                <span className="mt-1 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
-                  Paid · {post.collab_brand}
-                </span>
-              )}
+            <div className="absolute inset-x-0 bottom-3 z-20 px-3 pr-16 text-white">
+              <SubscribeButton post={post} />
+              <div className="mt-2">
+                <p className="text-sm font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
+                  {post.creator.handle}
+                  {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />}
+                </p>
+                <CaptionBlock
+                  body={(post.caption && post.caption.trim()) || post.title || ""}
+                  expanded={captionExpanded}
+                  onToggle={() => setCaptionExpanded((v) => !v)}
+                />
+                {post.collab_brand && (
+                  <span className="mt-1 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
+                    Paid · {post.collab_brand}
+                  </span>
+                )}
+              </div>
             </div>
           </>
         )}
@@ -285,17 +284,15 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
 function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: FeedPost; metrics: { likes: number; comments: number; views: number }; onOpenComments: () => void; captionExpanded: boolean }) {
   const { user } = useSession();
   const navigate = useNavigate();
-  const { likedPostIds, followingIds, subscribedCreatorIds } = useMyInteractions();
+  const { likedPostIds, followingIds } = useMyInteractions();
   const invalidate = useInvalidateMyInteractions();
   const qc = useQueryClient();
 
   const likeFn = useServerFn(toggleLike);
   const followFn = useServerFn(toggleFollow);
-  const subFn = useServerFn(toggleSubscribe);
 
   const liked = likedPostIds.has(post.id);
   const following = followingIds.has(post.creator.id);
-  const subscribed = subscribedCreatorIds.has(post.creator.id);
 
   const requireAuth = (cb: () => void) => {
     if (!user) { toast("Sign in to continue"); navigate({ to: "/auth" }); return; }
@@ -315,10 +312,6 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
     mutationFn: () => followFn({ data: { creator_id: post.creator.id } }),
     onSettled: () => invalidate(),
   });
-  const subMut = useMutation({
-    mutationFn: () => subFn({ data: { creator_id: post.creator.id } }),
-    onSettled: () => invalidate(),
-  });
 
   const onShare = async () => {
     const url = window.location.origin + "/?p=" + post.id;
@@ -329,7 +322,7 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
   };
 
   return (
-    <div className={`absolute left-1 z-20 flex flex-col items-start gap-3 pl-1 transition-[bottom] duration-200 ${captionExpanded ? "bottom-52" : "bottom-16"}`}>
+    <div className={`absolute left-1 z-20 flex flex-col items-start gap-3 pl-1 transition-[bottom] duration-200 ${captionExpanded ? "bottom-60" : "bottom-24"}`}>
       {/* Avatar + follow */}
       <div className="relative">
         <button
@@ -371,18 +364,36 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
         onClick={() => {}}
       />
       <RailButton icon={<Share2 className="h-6 w-6" />} label="Share" onClick={onShare} />
-
-      {post.type === "Video" && (
-        <button
-          onClick={() => requireAuth(() => subMut.mutate())}
-          className={`mt-0.5 rounded-full px-2.5 py-1 text-[10px] font-bold ${
-            subscribed ? "bg-white/20 text-white" : "bg-primary text-primary-foreground"
-          }`}
-        >
-          <span className="flex items-center gap-1"><Sparkles className="h-3 w-3" />{subscribed ? "Subscribed" : "Subscribe"}</span>
-        </button>
-      )}
     </div>
+  );
+}
+
+function SubscribeButton({ post }: { post: FeedPost }) {
+  const { user } = useSession();
+  const navigate = useNavigate();
+  const { subscribedCreatorIds } = useMyInteractions();
+  const invalidate = useInvalidateMyInteractions();
+  const qc = useQueryClient();
+  const subFn = useServerFn(toggleSubscribe);
+  const subscribed = subscribedCreatorIds.has(post.creator.id);
+  const requireAuth = (fn: () => void) => {
+    if (!user) { navigate({ to: "/auth" }); return; }
+    fn();
+  };
+  const subMut = useMutation({
+    mutationFn: () => subFn({ data: { creator_id: post.creator.id } }),
+    onSuccess: () => { invalidate(); qc.invalidateQueries({ queryKey: ["videos-feed"] }); },
+  });
+  if (post.type !== "Video") return null;
+  return (
+    <button
+      onClick={() => requireAuth(() => subMut.mutate())}
+      className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+        subscribed ? "bg-white/20 text-white" : "bg-primary text-primary-foreground"
+      }`}
+    >
+      <span className="flex items-center gap-1"><Sparkles className="h-3 w-3" />{subscribed ? "Subscribed" : "Subscribe"}</span>
+    </button>
   );
 }
 
