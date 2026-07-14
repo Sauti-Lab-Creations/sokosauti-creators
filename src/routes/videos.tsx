@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Heart, MessageCircle, Share2, Volume2, VolumeX, Sparkles, ChevronLeft, Eye, X, Send } from "lucide-react";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
+import { incrementAnonPostView } from "@/lib/postViews.functions";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
 import { listPosts, toggleLike, toggleSubscribe, listComments, addComment, toggleCommentLike, type FeedPost, type FeedComment } from "@/lib/posts.functions";
@@ -154,7 +155,14 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
         if (isActive) {
           if (!viewed.current) {
             viewed.current = true;
-            supabase.rpc("increment_post_views", { _post_id: post.id, _anon_key: getAnonViewerKey() }).then(() => {});
+            (async () => {
+              const { data: { session } } = await supabase.auth.getSession();
+              if (session) {
+                await supabase.rpc("increment_post_views", { _post_id: post.id });
+              } else {
+                await incrementAnonPostView({ data: { postId: post.id, anonKey: getAnonViewerKey() } }).catch(() => {});
+              }
+            })();
           }
         } else if (v) {
           v.pause();
