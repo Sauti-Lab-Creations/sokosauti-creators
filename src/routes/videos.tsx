@@ -363,12 +363,14 @@ function RailButton({ icon, label, onClick }: { icon: React.ReactNode; label: st
   );
 }
 
-function CommentsSheet({ postId, onClose, requireAuth }: { postId: string; onClose: () => void; requireAuth: (cb: () => void) => void }) {
+function CommentsSheet({ post, onClose, requireAuth }: { post: FeedPost; onClose: () => void; requireAuth: (cb: () => void) => void }) {
+  const postId = post.id;
   const { user } = useSession();
   const qc = useQueryClient();
   const listFn = useServerFn(listComments);
   const addFn = useServerFn(addComment);
   const [text, setText] = useState("");
+  const [showFullCaption, setShowFullCaption] = useState(false);
 
   const q = useQuery({
     queryKey: ["comments", postId],
@@ -410,6 +412,36 @@ function CommentsSheet({ postId, onClose, requireAuth }: { postId: string; onClo
           <button onClick={onClose} aria-label="Close comments" className="grid h-8 w-8 place-items-center rounded-full bg-surface">
             <X className="h-4 w-4" />
           </button>
+        </div>
+        {/* Post context — so users keep seeing what they're commenting on */}
+        <div className="flex gap-3 border-b border-border bg-surface/40 px-4 py-3">
+          {post.creator.avatar_url ? (
+            <img src={post.creator.avatar_url} alt="" className="h-9 w-9 flex-shrink-0 rounded-full object-cover" />
+          ) : (
+            <span className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-full bg-surface text-xs font-bold">
+              {post.creator.display_name.charAt(0)}
+            </span>
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold">
+              @{post.creator.handle}
+              {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3 w-3 align-[-2px]" />}
+            </p>
+            <p className="mt-0.5 font-display text-sm font-bold leading-tight">{post.title}</p>
+            {post.caption && (
+              <>
+                <p className={`mt-0.5 text-xs text-muted-foreground ${showFullCaption ? "" : "line-clamp-2"}`}>{post.caption}</p>
+                {post.caption.length > 90 && (
+                  <button
+                    onClick={() => setShowFullCaption((v) => !v)}
+                    className="mt-0.5 text-[11px] font-semibold text-primary"
+                  >
+                    {showFullCaption ? "Show less" : "Show more"}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </div>
         <div className="max-h-[50dvh] overflow-y-auto px-4">
           {q.isLoading && <p className="py-6 text-center text-xs text-muted-foreground">Loading…</p>}
