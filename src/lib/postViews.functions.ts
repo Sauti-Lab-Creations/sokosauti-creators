@@ -13,26 +13,12 @@ export const incrementAnonPostView = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error: insertErr } = await supabaseAdmin
-      .from("post_anon_views")
-      .insert({ post_id: data.postId, anon_key: data.anonKey });
-    if (insertErr) {
-      // Unique violation → already counted this anon viewer; treat as success.
-      if ((insertErr as { code?: string }).code === "23505") return { ok: true, counted: false };
-      throw insertErr;
-    }
-    const { error: updErr } = await supabaseAdmin.rpc("increment_post_views_admin_bump" as never, {
+    // RPC runs SECURITY DEFINER; called with no auth.uid() it takes the anon path
+    // and dedupes via post_anon_views(anon_key).
+    const { error } = await supabaseAdmin.rpc("increment_post_views", {
       _post_id: data.postId,
-    } as never);
-    // Fallback: direct increment if the helper RPC doesn't exist.
-    if (updErr) {
-      const { data: row } = await supabaseAdmin
-        .from("posts")
-        .select("views")
-        .eq("id", data.postId)
-        .maybeSingle();
-      const next = (row?.views ?? 0) + 1;
-      await supabaseAdmin.from("posts").update({ views: next }).eq("id", data.postId);
-    }
-    return { ok: true, counted: true };
+      _anon_key: data.anonKey,
+    });
+    if (error) throw error;
+    return { ok: true };
   });
