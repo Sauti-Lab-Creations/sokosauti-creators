@@ -657,6 +657,41 @@ export type Database = {
         }
         Relationships: []
       }
+      video_normalization_claims: {
+        Row: {
+          claim_token: string
+          claimed_at: string
+          claimed_by: string
+          expires_at: string
+          post_id: string
+          source_size: number | null
+        }
+        Insert: {
+          claim_token?: string
+          claimed_at?: string
+          claimed_by: string
+          expires_at: string
+          post_id: string
+          source_size?: number | null
+        }
+        Update: {
+          claim_token?: string
+          claimed_at?: string
+          claimed_by?: string
+          expires_at?: string
+          post_id?: string
+          source_size?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_normalization_claims_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: true
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never

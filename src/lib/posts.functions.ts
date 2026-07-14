@@ -311,28 +311,91 @@ export const markMyPostNormalized = createServerFn({ method: "POST" })
 // the `trailer_url` pointer server-side. `media_url` is left intact so the
 // original file is preserved for rollback and ownership stays with the
 // original creator.
+const COMMUNITY_CLAIM_TTL_SEC = 10 * 60; // 10 minutes to re-encode and submit
+
 export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { supabase, userId } = context;
-    const { data, error } = await supabase
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // Purge expired claims so their posts become claimable again.
+    await supabaseAdmin
+      .from("video_normalization_claims")
+      .delete()
+      .lt("expires_at", new Date().toISOString());
+
+    // Only offer un-normalized Video/Reel posts that no one is currently
+    // holding a claim on.
+    const { data: activeClaims } = await supabaseAdmin
+      .from("video_normalization_claims")
+      .select("post_id");
+    const excluded = (activeClaims ?? []).map((c: any) => c.post_id as string);
+
+    let q = supabaseAdmin
       .from("posts")
-      .select("id,media_url,trailer_url,cover_url,creator_id")
+      .select("id,media_url,cover_url,creator_id")
       .neq("creator_id", userId)
       .in("type", ["Video", "Reel"])
       .eq("video_normalized", false)
       .not("media_url", "is", null)
       .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
+      .limit(1);
+    if (excluded.length > 0) q = q.not("id", "in", `(${excluded.join(",")})`);
+    const { data: post, error } = await q.maybeSingle();
     if (error) throw error;
-    if (!data) return { post: null as null };
+    if (!post) return { post: null as null };
+
+    // Look up source file size from storage metadata; used later to reject
+    // submissions that couldn't possibly be a re-encode of this source.
+    let sourceSize: number | null = null;
+    try {
+      const path = post.media_url as string;
+      const slash = path.lastIndexOf("/");
+      const dir = slash >= 0 ? path.slice(0, slash) : "";
+      const name = slash >= 0 ? path.slice(slash + 1) : path;
+      const { data: listed } = await supabaseAdmin.storage
+        .from("creator-media")
+        .list(dir, { search: name, limit: 1 });
+      const meta = (listed ?? []).find((f: any) => f.name === name);
+      sourceSize = (meta?.metadata as any)?.size ?? null;
+    } catch { /* size lookup is best-effort */ }
+
+    // Insert claim atomically. If a concurrent helper grabbed the same post
+    // between the select and insert, the primary-key conflict aborts us and
+    // the next poll will pick a different post.
+    const { data: claim, error: cErr } = await supabaseAdmin
+      .from("video_normalization_claims")
+      .insert({
+        post_id: post.id,
+        claimed_by: userId,
+        source_size: sourceSize,
+        expires_at: new Date(Date.now() + COMMUNITY_CLAIM_TTL_SEC * 1000).toISOString(),
+      })
+      .select("claim_token")
+      .single();
+    if (cErr || !claim) return { post: null as null };
+
+    // Return a short-lived signed download URL scoped to this normalization
+    // job — never the raw storage path. This prevents non-subscribers from
+    // using the normalization endpoint to bypass the subscription paywall
+    // for the creator's un-normalized master file.
+    const { data: signed } = await supabaseAdmin.storage
+      .from("creator-media")
+      .createSignedUrl(post.media_url as string, COMMUNITY_CLAIM_TTL_SEC);
+    if (!signed?.signedUrl) {
+      await supabaseAdmin
+        .from("video_normalization_claims")
+        .delete()
+        .eq("post_id", post.id);
+      return { post: null as null };
+    }
+
     return {
       post: {
-        id: data.id as string,
-        media_url: data.media_url as string,
-        trailer_url: (data.trailer_url as string | null) ?? null,
-        cover_url: (data.cover_url as string) ?? "",
+        id: post.id as string,
+        source_url: signed.signedUrl,
+        claim_token: claim.claim_token as string,
       },
     };
   });
@@ -343,21 +406,59 @@ export const submitCommunityNormalizedMedia = createServerFn({ method: "POST" })
     z
       .object({
         post_id: z.string().uuid(),
+        claim_token: z.string().uuid(),
         trailer_url: mediaPath, // must live under the helper's own user folder
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
-    // Enforce that the uploaded normalized file is under the caller's
-    // storage folder — matches the bucket's per-user write RLS and prevents
-    // pointing trailer_url at arbitrary paths.
     if (!data.trailer_url.startsWith(`${userId}/`)) {
       throw new Error("Normalized media must be uploaded to your own folder");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // Only swap if still un-normalized — avoids racing multiple helpers and
-    // avoids overwriting a fresh creator-side re-upload.
+
+    // Verify the caller actually holds an active claim on this exact post.
+    const { data: claim } = await supabaseAdmin
+      .from("video_normalization_claims")
+      .select("post_id, claimed_by, claim_token, expires_at, source_size")
+      .eq("post_id", data.post_id)
+      .maybeSingle();
+    if (!claim || claim.claimed_by !== userId || claim.claim_token !== data.claim_token) {
+      throw new Error("No active claim for this post");
+    }
+    if (new Date(claim.expires_at as string).getTime() < Date.now()) {
+      await supabaseAdmin.from("video_normalization_claims").delete().eq("post_id", data.post_id);
+      throw new Error("Claim expired");
+    }
+
+    // Sanity-check the submitted file: it must exist under the caller's
+    // folder and its byte size must be within a plausible re-encode range
+    // of the source (0.1x–2x). This makes it much harder to use a claim to
+    // point trailer_url at unrelated content.
+    try {
+      const path = data.trailer_url;
+      const slash = path.lastIndexOf("/");
+      const dir = slash >= 0 ? path.slice(0, slash) : "";
+      const name = slash >= 0 ? path.slice(slash + 1) : path;
+      const { data: listed } = await supabaseAdmin.storage
+        .from("creator-media")
+        .list(dir, { search: name, limit: 1 });
+      const meta = (listed ?? []).find((f: any) => f.name === name);
+      const outSize = (meta?.metadata as any)?.size ?? null;
+      if (outSize == null) throw new Error("Submitted file not found");
+      const src = (claim.source_size as number | null) ?? null;
+      if (src != null && src > 0) {
+        if (outSize < Math.max(4096, Math.floor(src * 0.1)) || outSize > src * 2) {
+          throw new Error("Submitted file size is outside the plausible re-encode range");
+        }
+      }
+    } catch (e) {
+      // Release the claim so the post can be retried by another helper.
+      await supabaseAdmin.from("video_normalization_claims").delete().eq("post_id", data.post_id);
+      throw e;
+    }
+
     const { data: post, error: gErr } = await supabaseAdmin
       .from("posts")
       .select("id,video_normalized,type")
@@ -365,28 +466,48 @@ export const submitCommunityNormalizedMedia = createServerFn({ method: "POST" })
       .maybeSingle();
     if (gErr) throw gErr;
     if (!post) throw new Error("Post not found");
-    if (post.video_normalized) return { ok: true, skipped: true };
-    if (post.type !== "Video" && post.type !== "Reel") return { ok: true, skipped: true };
+    if (post.video_normalized) {
+      await supabaseAdmin.from("video_normalization_claims").delete().eq("post_id", data.post_id);
+      return { ok: true, skipped: true };
+    }
+    if (post.type !== "Video" && post.type !== "Reel") {
+      await supabaseAdmin.from("video_normalization_claims").delete().eq("post_id", data.post_id);
+      return { ok: true, skipped: true };
+    }
     const { error } = await supabaseAdmin
       .from("posts")
       .update({ trailer_url: data.trailer_url, video_normalized: true } as any)
       .eq("id", data.post_id);
     if (error) throw error;
+    await supabaseAdmin.from("video_normalization_claims").delete().eq("post_id", data.post_id);
     return { ok: true };
   });
 
 export const markCommunityVideoUnprocessable = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
-  .handler(async ({ data }) => {
-    // Helper couldn't process (too big, decode failure). Mark normalized so
-    // the community queue moves on; original file keeps playing as-is.
+  .inputValidator((d: unknown) =>
+    z.object({ post_id: z.string().uuid(), claim_token: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: claim } = await supabaseAdmin
+      .from("video_normalization_claims")
+      .select("claimed_by, claim_token")
+      .eq("post_id", data.post_id)
+      .maybeSingle();
+    if (!claim || claim.claimed_by !== userId || claim.claim_token !== data.claim_token) {
+      throw new Error("No active claim for this post");
+    }
     await supabaseAdmin
       .from("posts")
       .update({ video_normalized: true } as any)
       .eq("id", data.post_id)
       .eq("video_normalized", false);
+    await supabaseAdmin
+      .from("video_normalization_claims")
+      .delete()
+      .eq("post_id", data.post_id);
     return { ok: true };
   });
 
