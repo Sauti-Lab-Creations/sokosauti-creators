@@ -9,7 +9,11 @@ import { useSession } from "@/hooks/use-session";
 import { myProfile } from "@/lib/posts.functions";
 import { updateProfile, disableAccount, deleteAccount } from "@/lib/account.functions";
 import { updateNotifPrefs } from "@/lib/notifications.functions";
+import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
 import { PaystackUpgradeCard } from "@/components/PaystackUpgradeCard";
+
+const IMAGE_EXT_ALLOW = new Set(["jpg", "jpeg", "png", "gif", "webp", "heic", "heif"]);
+const IMAGE_MIME_ALLOW = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif"]);
 
 
 export const Route = createFileRoute("/settings")({
