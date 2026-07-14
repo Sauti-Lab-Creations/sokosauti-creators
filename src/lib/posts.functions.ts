@@ -208,7 +208,8 @@ export const createPost = createServerFn({ method: "POST" })
         const targets = (mentioned ?? []).filter((p: any) => p.id !== userId);
         if (targets.length > 0) {
           const preview = (data.caption || data.title || "").slice(0, 140);
-          await supabase.from("notifications").insert(
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          await supabaseAdmin.from("notifications").insert(
             targets.map((p: any) => ({
               user_id: p.id,
               actor_id: userId,
@@ -222,6 +223,7 @@ export const createPost = createServerFn({ method: "POST" })
     } catch (e) {
       console.error("mention notify failed", e);
     }
+
 
     return { id: row.id };
   });
