@@ -393,23 +393,78 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 <button onClick={() => setCommentsOpen(false)} className="text-xs text-muted-foreground">Close</button>
               </div>
               {commentsQ.isLoading && <p className="py-6 text-center text-xs text-muted-foreground">Loading…</p>}
-              <ul className="space-y-3">
-                {(commentsQ.data ?? []).map((c) => (
-                  <li key={c.id} className="flex items-start gap-2">
-                    {c.user.avatar_url ? (
-                      <img src={c.user.avatar_url} alt="" className="h-8 w-8 rounded-full object-cover" />
-                    ) : (
-                      <span className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-xs font-bold">
-                        {c.user.display_name.charAt(0)}
-                      </span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold">{c.user.display_name} <span className="font-normal text-muted-foreground">@{c.user.handle}</span></p>
-                      <p className="whitespace-pre-wrap break-words text-sm">{c.body}</p>
-                    </div>
-                  </li>
-                ))}
-                {commentsQ.data?.length === 0 && (
+              <ul className="space-y-4">
+                {topLevel.map((c) => {
+                  const replies = repliesByParent.get(c.id) ?? [];
+                  const isExpanded = expandedReplies[c.id];
+                  const firstReply = replies[0];
+                  const extraReplies = replies.length > 1 ? replies.length - 1 : 0;
+                  return (
+                    <li key={c.id} className="space-y-2">
+                      <CommentRow
+                        c={c}
+                        onLike={() => {
+                          if (!user) { toast("Sign in to like"); navigate({ to: "/auth" }); return; }
+                          commentLikeMut.mutate(c.id);
+                        }}
+                        onReply={() => {
+                          if (!user) { toast("Sign in to reply"); navigate({ to: "/auth" }); return; }
+                          setReplyTo({ id: c.id, name: c.user.display_name });
+                        }}
+                      />
+                      {replies.length > 0 && (
+                        <div className="ml-10 space-y-2 border-l border-border pl-3">
+                          {firstReply && (
+                            <CommentRow
+                              c={firstReply}
+                              compact
+                              onLike={() => {
+                                if (!user) { toast("Sign in to like"); navigate({ to: "/auth" }); return; }
+                                commentLikeMut.mutate(firstReply.id);
+                              }}
+                              onReply={() => {
+                                if (!user) { toast("Sign in to reply"); navigate({ to: "/auth" }); return; }
+                                setReplyTo({ id: c.id, name: firstReply.user.display_name });
+                              }}
+                            />
+                          )}
+                          {extraReplies > 0 && !isExpanded && (
+                            <button
+                              onClick={() => setExpandedReplies((s) => ({ ...s, [c.id]: true }))}
+                              className="text-[11px] font-semibold text-muted-foreground"
+                            >
+                              View {extraReplies} more {extraReplies === 1 ? "reply" : "replies"}
+                            </button>
+                          )}
+                          {isExpanded && replies.slice(1).map((r) => (
+                            <CommentRow
+                              key={r.id}
+                              c={r}
+                              compact
+                              onLike={() => {
+                                if (!user) { toast("Sign in to like"); navigate({ to: "/auth" }); return; }
+                                commentLikeMut.mutate(r.id);
+                              }}
+                              onReply={() => {
+                                if (!user) { toast("Sign in to reply"); navigate({ to: "/auth" }); return; }
+                                setReplyTo({ id: c.id, name: r.user.display_name });
+                              }}
+                            />
+                          ))}
+                          {isExpanded && extraReplies > 0 && (
+                            <button
+                              onClick={() => setExpandedReplies((s) => ({ ...s, [c.id]: false }))}
+                              className="text-[11px] font-semibold text-muted-foreground"
+                            >
+                              Hide replies
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+                {topLevel.length === 0 && !commentsQ.isLoading && (
                   <li className="py-6 text-center text-xs text-muted-foreground">Be the first to comment.</li>
                 )}
               </ul>
@@ -419,16 +474,22 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                   e.preventDefault();
                   if (!user) { toast("Sign in to comment"); navigate({ to: "/auth" }); return; }
                   if (!commentText.trim()) return;
-                  commentMut.mutate(commentText.trim());
+                  commentMut.mutate({ body: commentText.trim(), parent_id: replyTo?.id ?? null });
                 }}
                 className="fixed inset-x-0 bottom-0 mx-auto max-w-[480px] border-t border-border bg-popover p-3"
               >
+                {replyTo && (
+                  <div className="mb-2 flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>Replying to <span className="font-semibold text-foreground">{replyTo.name}</span></span>
+                    <button type="button" onClick={() => setReplyTo(null)} className="font-semibold">Cancel</button>
+                  </div>
+                )}
                 <div className="flex items-center gap-2">
                   <input
                     value={commentText}
                     onChange={(e) => setCommentText(e.target.value)}
                     maxLength={1000}
-                    placeholder="Add a comment…"
+                    placeholder={replyTo ? `Reply to ${replyTo.name}…` : "Add a comment…"}
                     className="flex-1 rounded-full bg-surface-elevated px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
                   />
                   <button
