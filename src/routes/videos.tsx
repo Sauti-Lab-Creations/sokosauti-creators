@@ -284,17 +284,15 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
 function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: FeedPost; metrics: { likes: number; comments: number; views: number }; onOpenComments: () => void; captionExpanded: boolean }) {
   const { user } = useSession();
   const navigate = useNavigate();
-  const { likedPostIds, followingIds, subscribedCreatorIds } = useMyInteractions();
+  const { likedPostIds, followingIds } = useMyInteractions();
   const invalidate = useInvalidateMyInteractions();
   const qc = useQueryClient();
 
   const likeFn = useServerFn(toggleLike);
   const followFn = useServerFn(toggleFollow);
-  const subFn = useServerFn(toggleSubscribe);
 
   const liked = likedPostIds.has(post.id);
   const following = followingIds.has(post.creator.id);
-  const subscribed = subscribedCreatorIds.has(post.creator.id);
 
   const requireAuth = (cb: () => void) => {
     if (!user) { toast("Sign in to continue"); navigate({ to: "/auth" }); return; }
@@ -312,10 +310,6 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
 
   const followMut = useMutation({
     mutationFn: () => followFn({ data: { creator_id: post.creator.id } }),
-    onSettled: () => invalidate(),
-  });
-  const subMut = useMutation({
-    mutationFn: () => subFn({ data: { creator_id: post.creator.id } }),
     onSettled: () => invalidate(),
   });
 
