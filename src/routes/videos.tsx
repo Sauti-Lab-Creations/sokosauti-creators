@@ -328,8 +328,11 @@ function SlideRail({ post }: { post: FeedPost }) {
       <RailButton
         icon={<MessageCircle className="h-6 w-6" />}
         label={formatCount(metrics.comments)}
-        onClick={() => navigate({ to: "/" })}
+        onClick={() => setCommentsOpen(true)}
       />
+      {commentsOpen && (
+        <CommentsSheet postId={post.id} onClose={() => setCommentsOpen(false)} requireAuth={requireAuth} />
+      )}
       <RailButton
         icon={<Eye className="h-6 w-6" />}
         label={formatCount(metrics.views)}
