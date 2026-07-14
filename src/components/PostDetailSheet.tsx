@@ -48,6 +48,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const mediaFn = useServerFn(getPostMedia);
   const listCommentsFn = useServerFn(listComments);
   const addCommentFn = useServerFn(addComment);
+  const commentLikeFn = useServerFn(toggleCommentLike);
 
   const likeMut = useMutation({
     mutationFn: () => likeFn({ data: { post_id: post.id } }),
