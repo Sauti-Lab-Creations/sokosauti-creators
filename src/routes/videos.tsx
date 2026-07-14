@@ -123,6 +123,10 @@ function pauseAllExcept(active: HTMLVideoElement) {
 }
 
 function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted: boolean; priority: boolean; nextSrc?: string }) {
+  // Lift metrics to the slide level so the realtime channel stays alive even
+  // when the comments panel is open (which unmounts SlideRail). This way any
+  // comment insert — from this user or anyone else — updates the tally live.
+  const metrics = usePostMetrics(post.id, { likes: post.likes, comments: post.comments, views: post.views });
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
   const viewed = useRef(false);
