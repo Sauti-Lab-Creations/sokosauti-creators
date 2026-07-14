@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { type FeedPost } from "@/lib/posts.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { useInView } from "@/hooks/use-in-view";
+import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
