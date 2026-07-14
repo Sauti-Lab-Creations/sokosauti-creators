@@ -580,17 +580,41 @@ function CommentsPanel({ postId, onClose }: { postId: string; onClose: () => voi
       <div className="min-h-0 flex-1 overflow-y-auto px-4">
         {q.isLoading && <p className="py-6 text-center text-xs text-muted-foreground">Loading…</p>}
         <ul className="divide-y divide-border">
-          {topLevel.map((c) => (
-            <div key={c.id}>
-              {renderComment(c, false)}
-              {(repliesByParent.get(c.id) ?? []).map((r) => renderComment(r, true))}
-            </div>
-          ))}
+          {topLevel.map((c) => {
+            const replies = repliesByParent.get(c.id) ?? [];
+            const expanded = expandedThreads.has(c.id);
+            const shown = replies.length <= 1 || expanded ? replies : replies.slice(0, 1);
+            const hiddenCount = replies.length - shown.length;
+            return (
+              <div key={c.id}>
+                {renderComment(c, false)}
+                {shown.map((r) => renderComment(r, true))}
+                {replies.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedThreads((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(c.id)) next.delete(c.id);
+                        else next.add(c.id);
+                        return next;
+                      })
+                    }
+                    className="ml-8 mb-3 flex items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                  >
+                    <span className="h-px w-6 bg-border" />
+                    {expanded ? "Hide replies" : `View ${hiddenCount} ${hiddenCount === 1 ? "reply" : "replies"}`}
+                  </button>
+                )}
+              </div>
+            );
+          })}
           {!q.isLoading && all.length === 0 && (
             <li className="py-6 text-center text-xs text-muted-foreground">Be the first to comment.</li>
           )}
         </ul>
       </div>
+
       {replyTo && (
         <div className="flex items-center justify-between border-t border-border bg-surface px-4 py-1.5 text-xs">
           <span className="text-muted-foreground">Replying to <span className="font-semibold text-foreground">{replyTo.name}</span></span>
