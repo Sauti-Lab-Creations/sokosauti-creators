@@ -19,22 +19,42 @@ export const listNotifications = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const { data, error } = await supabase
       .from("notifications")
-      .select(
-        "id,type,post_id,body,read,created_at,actor:profiles!notifications_actor_id_fkey(id,handle,display_name,avatar_url),post:posts!notifications_post_id_fkey(cover_url)",
-      )
+      .select("id,type,post_id,body,read,created_at,actor_id")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
       .limit(80);
     if (error) throw error;
-    return (data ?? []).map((r: any) => ({
+    const rows = (data ?? []) as Array<{
+      id: string; type: any; post_id: string | null; body: string | null;
+      read: boolean; created_at: string; actor_id: string | null;
+    }>;
+
+    const actorIds = Array.from(new Set(rows.map((r) => r.actor_id).filter((v): v is string => !!v)));
+    const postIds = Array.from(new Set(rows.map((r) => r.post_id).filter((v): v is string => !!v)));
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const [actorsRes, postsRes] = await Promise.all([
+      actorIds.length
+        ? supabaseAdmin.from("profiles").select("id,handle,display_name,avatar_url").in("id", actorIds)
+        : Promise.resolve({ data: [] as any[] }),
+      postIds.length
+        ? supabaseAdmin.from("posts").select("id,cover_url").in("id", postIds)
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+    const actorMap = new Map<string, any>();
+    (actorsRes.data ?? []).forEach((a: any) => actorMap.set(a.id, a));
+    const postMap = new Map<string, string | null>();
+    (postsRes.data ?? []).forEach((p: any) => postMap.set(p.id, p.cover_url ?? null));
+
+    return rows.map((r) => ({
       id: r.id,
       type: r.type,
       post_id: r.post_id,
       body: r.body,
       read: r.read,
       created_at: r.created_at,
-      actor: r.actor,
-      post_cover: r.post?.cover_url ?? null,
+      actor: r.actor_id ? actorMap.get(r.actor_id) ?? null : null,
+      post_cover: r.post_id ? postMap.get(r.post_id) ?? null : null,
     }));
   });
 
