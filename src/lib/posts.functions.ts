@@ -499,7 +499,7 @@ export const listComments = createServerFn({ method: "POST" })
       throw new Error("Failed to load comments");
     }
 
-    const comments = (rows ?? []) as Array<{ id: string; body: string; created_at: string; user_id: string; parent_id: string | null }>;
+    const comments = ((rows ?? []) as unknown) as Array<{ id: string; body: string; created_at: string; user_id: string; parent_id: string | null }>;
     const userIds = Array.from(new Set(comments.map((r) => r.user_id).filter((id): id is string => typeof id === "string")));
     const commentIds = comments.map((c) => c.id);
 
