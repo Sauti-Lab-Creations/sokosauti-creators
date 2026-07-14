@@ -123,6 +123,10 @@ function pauseAllExcept(active: HTMLVideoElement) {
 }
 
 function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted: boolean; priority: boolean; nextSrc?: string }) {
+  // Lift metrics to the slide level so the realtime channel stays alive even
+  // when the comments panel is open (which unmounts SlideRail). This way any
+  // comment insert — from this user or anyone else — updates the tally live.
+  const metrics = usePostMetrics(post.id, { likes: post.likes, comments: post.comments, views: post.views });
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
   const viewed = useRef(false);
@@ -234,7 +238,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
         {!commentsOpen && (
           <>
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black via-black/70 to-transparent" />
-            <SlideRail post={post} onOpenComments={() => setCommentsOpen(true)} />
+            <SlideRail post={post} metrics={metrics} onOpenComments={() => setCommentsOpen(true)} />
             <div className="absolute inset-x-0 bottom-2 z-20 pl-2 pr-16 text-white">
               <p className="text-sm font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
                 @{post.creator.handle}
@@ -262,13 +266,12 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
 }
 
 
-function SlideRail({ post, onOpenComments }: { post: FeedPost; onOpenComments: () => void }) {
+function SlideRail({ post, metrics, onOpenComments }: { post: FeedPost; metrics: { likes: number; comments: number; views: number }; onOpenComments: () => void }) {
   const { user } = useSession();
   const navigate = useNavigate();
   const { likedPostIds, followingIds, subscribedCreatorIds } = useMyInteractions();
   const invalidate = useInvalidateMyInteractions();
   const qc = useQueryClient();
-  const metrics = usePostMetrics(post.id, { likes: post.likes, comments: post.comments, views: post.views });
 
   const likeFn = useServerFn(toggleLike);
   const followFn = useServerFn(toggleFollow);
