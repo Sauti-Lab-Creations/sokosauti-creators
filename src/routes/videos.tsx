@@ -331,7 +331,7 @@ function SlideRail({ post }: { post: FeedPost }) {
         onClick={() => setCommentsOpen(true)}
       />
       {commentsOpen && (
-        <CommentsSheet postId={post.id} onClose={() => setCommentsOpen(false)} requireAuth={requireAuth} />
+        <CommentsSheet post={post} onClose={() => setCommentsOpen(false)} requireAuth={requireAuth} />
       )}
       <RailButton
         icon={<Eye className="h-6 w-6" />}
