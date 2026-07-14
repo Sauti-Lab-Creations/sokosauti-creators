@@ -174,8 +174,10 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
     }
   }, [active, src]);
 
-  // Close comments when slide scrolls away
-  useEffect(() => { if (!active) setCommentsOpen(false); }, [active]);
+  // Note: don't auto-close comments when `active` flips — the mobile keyboard
+  // shrinks dvh on input focus, which briefly drops the section's intersection
+  // ratio and would close the panel right as the user hits send.
+
 
   // Gate next-slide warming on the current player actually being ahead of
   // playback. readyState >= 3 means we have enough for at least one frame
