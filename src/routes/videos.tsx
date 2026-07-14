@@ -328,7 +328,7 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
   };
 
   return (
-    <div className={`absolute left-1 z-20 flex flex-col items-start gap-3 pl-1 transition-[bottom] duration-200 ${captionExpanded ? "bottom-52" : "bottom-16"}`}>
+    <div className={`absolute left-1 z-20 flex flex-col items-start gap-3 pl-1 transition-[bottom] duration-200 ${captionExpanded ? "bottom-60" : "bottom-24"}`}>
       {/* Avatar + follow */}
       <div className="relative">
         <button
@@ -370,18 +370,36 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
         onClick={() => {}}
       />
       <RailButton icon={<Share2 className="h-6 w-6" />} label="Share" onClick={onShare} />
-
-      {post.type === "Video" && (
-        <button
-          onClick={() => requireAuth(() => subMut.mutate())}
-          className={`mt-0.5 rounded-full px-2.5 py-1 text-[10px] font-bold ${
-            subscribed ? "bg-white/20 text-white" : "bg-primary text-primary-foreground"
-          }`}
-        >
-          <span className="flex items-center gap-1"><Sparkles className="h-3 w-3" />{subscribed ? "Subscribed" : "Subscribe"}</span>
-        </button>
-      )}
     </div>
+  );
+}
+
+function SubscribeButton({ post }: { post: FeedPost }) {
+  const { user } = useSession();
+  const navigate = useNavigate();
+  const { subscribedCreatorIds } = useMyInteractions();
+  const invalidate = useInvalidateMyInteractions();
+  const qc = useQueryClient();
+  const subFn = useServerFn(toggleSubscribe);
+  const subscribed = subscribedCreatorIds.has(post.creator.id);
+  const requireAuth = (fn: () => void) => {
+    if (!user) { navigate({ to: "/auth" }); return; }
+    fn();
+  };
+  const subMut = useMutation({
+    mutationFn: () => subFn({ data: { creatorId: post.creator.id } }),
+    onSuccess: () => { invalidate(); qc.invalidateQueries({ queryKey: ["videos-feed"] }); },
+  });
+  if (post.type !== "Video") return null;
+  return (
+    <button
+      onClick={() => requireAuth(() => subMut.mutate())}
+      className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+        subscribed ? "bg-white/20 text-white" : "bg-primary text-primary-foreground"
+      }`}
+    >
+      <span className="flex items-center gap-1"><Sparkles className="h-3 w-3" />{subscribed ? "Subscribed" : "Subscribe"}</span>
+    </button>
   );
 }
 
