@@ -63,7 +63,7 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
         if (own.post) {
           setMode("own");
           setRemaining((r) => (r === 0 || r === null ? 1 : r));
-          await processOne(own.post, "own");
+          await processOwn(own.post);
           return;
         }
         if (communityDoneRef.current >= COMMUNITY_MAX_PER_SESSION) {
@@ -77,7 +77,7 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
         }
         setMode("community");
         setRemaining(1);
-        await processOne(comm.post, "community");
+        await processCommunity(comm.post);
       } catch {
         /* transient; try again next tick */
       } finally {
@@ -85,63 +85,97 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
       }
     };
 
-    const processOne = async (
-      post: { id: string; media_url: string; trailer_url: string | null; cover_url: string },
-      kind: "own" | "community",
-    ) => {
+    const runTranscode = async (
+      fetchUrl: string,
+      filename: string,
+    ): Promise<{ path: string } | null> => {
+      const resp = await fetch(fetchUrl);
+      if (!resp.ok) throw new Error(`fetch ${resp.status}`);
+      const blob = await resp.blob();
+      if (blob.size > 500 * 1024 * 1024) return null; // too big to process
+      const inputFile = new File([blob], filename, {
+        type: blob.type || "video/mp4",
+      });
+      const out = await transcodeToMp4(inputFile, (p) => setProgress(Math.round(p * 100)));
+      const newPath = `${user!.id}/${Date.now()}-norm.mp4`;
+      const up = await supabase.storage.from(BUCKET).upload(newPath, out, {
+        contentType: "video/mp4",
+        upsert: false,
+      });
+      if (up.error) throw up.error;
+      return { path: newPath };
+    };
+
+    const processOwn = async (post: {
+      id: string;
+      media_url: string;
+      trailer_url: string | null;
+      cover_url: string;
+    }) => {
       const attempt = (attempts.current.get(post.id) ?? 0) + 1;
       attempts.current.set(post.id, attempt);
       setBusy(true);
       setProgress(0);
       try {
         const { data: pub } = supabase.storage.from(BUCKET).getPublicUrl(post.media_url);
-        const resp = await fetch(pub.publicUrl);
-        if (!resp.ok) throw new Error(`fetch ${resp.status}`);
-        const blob = await resp.blob();
-        if (blob.size > 500 * 1024 * 1024) {
-          if (kind === "own") await skipFn({ data: { post_id: post.id } });
-          else await skipCommunityFn({ data: { post_id: post.id } });
+        const result = await runTranscode(
+          pub.publicUrl,
+          post.media_url.split("/").pop() ?? "in.mp4",
+        );
+        if (!result) {
+          await skipFn({ data: { post_id: post.id } });
           return;
         }
-        const inputFile = new File([blob], post.media_url.split("/").pop() ?? "in.mp4", {
-          type: blob.type || "video/mp4",
+        await replaceFn({
+          data: { post_id: post.id, media_url: result.path, trailer_url: result.path },
         });
-        const out = await transcodeToMp4(inputFile, (p) => setProgress(Math.round(p * 100)));
-
-        // Always write under the CURRENT user's folder — matches storage RLS
-        // for both own posts and community helper uploads.
-        const newPath = `${user!.id}/${Date.now()}-norm.mp4`;
-        const up = await supabase.storage.from(BUCKET).upload(newPath, out, {
-          contentType: "video/mp4",
-          upsert: false,
-        });
-        if (up.error) throw up.error;
-
-        if (kind === "own") {
-          await replaceFn({
-            data: { post_id: post.id, media_url: newPath, trailer_url: newPath },
-          });
-        } else {
-          await submitCommunityFn({
-            data: { post_id: post.id, trailer_url: newPath },
-          });
-          communityDoneRef.current += 1;
-        }
         attempts.current.delete(post.id);
       } catch (err) {
-        console.error("normalize failed", err);
+        console.error("normalize (own) failed", err);
         if (attempt >= MAX_ATTEMPTS) {
-          try {
-            if (kind === "own") await skipFn({ data: { post_id: post.id } });
-            else await skipCommunityFn({ data: { post_id: post.id } });
-          } catch { /* noop */ }
-          if (kind === "community") communityDoneRef.current += 1;
+          try { await skipFn({ data: { post_id: post.id } }); } catch { /* noop */ }
         }
       } finally {
         setBusy(false);
         setProgress(null);
       }
     };
+
+    const processCommunity = async (post: {
+      id: string;
+      source_url: string;
+      claim_token: string;
+    }) => {
+      const attempt = (attempts.current.get(post.id) ?? 0) + 1;
+      attempts.current.set(post.id, attempt);
+      setBusy(true);
+      setProgress(0);
+      try {
+        const result = await runTranscode(post.source_url, "source.mp4");
+        if (!result) {
+          await skipCommunityFn({ data: { post_id: post.id, claim_token: post.claim_token } });
+          communityDoneRef.current += 1;
+          return;
+        }
+        await submitCommunityFn({
+          data: { post_id: post.id, claim_token: post.claim_token, trailer_url: result.path },
+        });
+        communityDoneRef.current += 1;
+        attempts.current.delete(post.id);
+      } catch (err) {
+        console.error("normalize (community) failed", err);
+        if (attempt >= MAX_ATTEMPTS) {
+          try {
+            await skipCommunityFn({ data: { post_id: post.id, claim_token: post.claim_token } });
+          } catch { /* noop */ }
+          communityDoneRef.current += 1;
+        }
+      } finally {
+        setBusy(false);
+        setProgress(null);
+      }
+    };
+
 
 
     // Kick off immediately, then poll while idle.
