@@ -260,14 +260,13 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
 }
 
 
-function SlideRail({ post }: { post: FeedPost }) {
+function SlideRail({ post, onOpenComments }: { post: FeedPost; onOpenComments: () => void }) {
   const { user } = useSession();
   const navigate = useNavigate();
   const { likedPostIds, followingIds, subscribedCreatorIds } = useMyInteractions();
   const invalidate = useInvalidateMyInteractions();
   const qc = useQueryClient();
   const metrics = usePostMetrics(post.id, { likes: post.likes, comments: post.comments, views: post.views });
-  const [commentsOpen, setCommentsOpen] = useState(false);
 
   const likeFn = useServerFn(toggleLike);
   const followFn = useServerFn(toggleFollow);
@@ -343,11 +342,8 @@ function SlideRail({ post }: { post: FeedPost }) {
       <RailButton
         icon={<MessageCircle className="h-6 w-6" />}
         label={formatCount(metrics.comments)}
-        onClick={() => setCommentsOpen(true)}
+        onClick={onOpenComments}
       />
-      {commentsOpen && (
-        <CommentsSheet post={post} onClose={() => setCommentsOpen(false)} requireAuth={requireAuth} />
-      )}
       <RailButton
         icon={<Eye className="h-6 w-6" />}
         label={formatCount(metrics.views)}
@@ -368,6 +364,7 @@ function SlideRail({ post }: { post: FeedPost }) {
     </div>
   );
 }
+
 
 function RailButton({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
   return (
