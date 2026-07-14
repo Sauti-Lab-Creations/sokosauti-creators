@@ -452,18 +452,54 @@ export const listComments = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
   .handler(async ({ data }): Promise<FeedComment[]> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: rows } = await supabaseAdmin
+    const { data: rows, error } = await supabaseAdmin
       .from("comments")
-      .select("id,body,created_at,user:profiles!comments_user_id_fkey(handle,display_name,avatar_url)")
+      .select("id,body,created_at,user_id")
       .eq("post_id", data.post_id)
       .order("created_at", { ascending: false })
       .limit(100);
-    return (rows ?? []).map((r: any) => ({
+    if (error) {
+      console.error("listComments failed", error);
+      throw new Error("Failed to load comments");
+    }
+
+    const comments = rows ?? [];
+    const userIds = Array.from(new Set(comments.map((r) => r.user_id).filter((id): id is string => typeof id === "string")));
+    const profilesById = new Map<string, { handle: string | null; display_name: string | null; avatar_url: string | null }>();
+
+    if (userIds.length > 0) {
+      const { data: profiles, error: profilesError } = await supabaseAdmin
+        .from("profiles")
+        .select("id,handle,display_name,avatar_url")
+        .in("id", userIds);
+
+      if (profilesError) {
+        console.error("listComments profiles failed", profilesError);
+      }
+
+      (profiles ?? []).forEach((profile) => {
+        profilesById.set(profile.id, {
+          handle: profile.handle,
+          display_name: profile.display_name,
+          avatar_url: profile.avatar_url,
+        });
+      });
+    }
+
+    return comments.map((r) => {
+      const profile = profilesById.get(r.user_id);
+      const displayName = profile?.display_name?.trim() || profile?.handle?.trim() || "User";
+      return {
       id: r.id,
       body: r.body,
       created_at: r.created_at,
-      user: r.user ?? { handle: "user", display_name: "User", avatar_url: null },
-    }));
+        user: {
+          handle: profile?.handle?.trim() || "user",
+          display_name: displayName,
+          avatar_url: profile?.avatar_url ?? null,
+        },
+      };
+    });
   });
 
 export const myProfile = createServerFn({ method: "GET" })
