@@ -240,14 +240,31 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
           <>
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black via-black/70 to-transparent" />
             <SlideRail post={post} metrics={metrics} onOpenComments={() => setCommentsOpen(true)} />
-            <div className="absolute inset-x-0 bottom-2 z-20 pl-2 pr-16 text-white">
+            <div className="absolute inset-x-0 bottom-2 z-20 pl-16 pr-3 text-white">
               <p className="text-sm font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
-                @{post.creator.handle}
+                {post.creator.handle}
                 {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />}
               </p>
-              <h2 className="mt-0.5 font-display text-base font-bold leading-tight [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">{post.title}</h2>
+              <h2 className="mt-0.5 line-clamp-2 font-display text-base font-bold leading-tight [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">{post.title}</h2>
               {post.caption && (
-                <p className="mt-0.5 line-clamp-2 text-xs text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">{post.caption}</p>
+                <div className="mt-0.5">
+                  <p
+                    className={`text-xs text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] ${
+                      captionExpanded ? "" : "line-clamp-2"
+                    }`}
+                  >
+                    {post.caption}
+                  </p>
+                  {post.caption.length > 80 && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setCaptionExpanded((v) => !v); }}
+                      className="mt-0.5 text-xs font-semibold text-white/80 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]"
+                    >
+                      {captionExpanded ? "less" : "… more"}
+                    </button>
+                  )}
+                </div>
               )}
               {post.collab_brand && (
                 <span className="mt-1 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
