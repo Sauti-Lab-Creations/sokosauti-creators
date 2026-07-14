@@ -266,13 +266,12 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
 }
 
 
-function SlideRail({ post, onOpenComments }: { post: FeedPost; onOpenComments: () => void }) {
+function SlideRail({ post, metrics, onOpenComments }: { post: FeedPost; metrics: { likes: number; comments: number; views: number }; onOpenComments: () => void }) {
   const { user } = useSession();
   const navigate = useNavigate();
   const { likedPostIds, followingIds, subscribedCreatorIds } = useMyInteractions();
   const invalidate = useInvalidateMyInteractions();
   const qc = useQueryClient();
-  const metrics = usePostMetrics(post.id, { likes: post.likes, comments: post.comments, views: post.views });
 
   const likeFn = useServerFn(toggleLike);
   const followFn = useServerFn(toggleFollow);
