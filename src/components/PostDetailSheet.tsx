@@ -522,3 +522,49 @@ function ExploreMore({ currentId }: { currentId: string; onOpenAnother: () => vo
     </div>
   );
 }
+
+function CommentRow({
+  c,
+  onLike,
+  onReply,
+  compact,
+}: {
+  c: FeedComment;
+  onLike: () => void;
+  onReply: () => void;
+  compact?: boolean;
+}) {
+  const avatarSize = compact ? "h-7 w-7" : "h-8 w-8";
+  return (
+    <div className="flex items-start gap-2">
+      {c.user.avatar_url ? (
+        <img src={c.user.avatar_url} alt="" className={`${avatarSize} rounded-full object-cover`} />
+      ) : (
+        <span className={`grid ${avatarSize} place-items-center rounded-full bg-surface-elevated text-[11px] font-bold`}>
+          {c.user.display_name.charAt(0)}
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1 text-xs font-semibold">
+          <span className="truncate">{c.user.display_name}</span>
+          {c.user.verified && <VerifiedBadge className="h-3 w-3" />}
+        </p>
+        <p className="whitespace-pre-wrap break-words text-sm">{c.body}</p>
+        <button
+          onClick={onReply}
+          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground"
+        >
+          <Reply className="h-3 w-3" /> Reply
+        </button>
+      </div>
+      <button
+        onClick={onLike}
+        aria-label={c.liked_by_me ? "Unlike" : "Like"}
+        className="ml-auto flex flex-col items-center gap-0.5 pt-0.5 text-[10px] text-muted-foreground"
+      >
+        <Heart className={`h-4 w-4 ${c.liked_by_me ? "fill-primary text-primary" : ""}`} />
+        {c.like_count > 0 && <span>{c.like_count}</span>}
+      </button>
+    </div>
+  );
+}
