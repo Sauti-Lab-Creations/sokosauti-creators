@@ -32,6 +32,8 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const [slideIdx, setSlideIdx] = useState(0);
   const [commentText, setCommentText] = useState("");
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
+  const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => { setLiked(likedPostIds.has(post.id)); }, [likedPostIds, post.id]);
