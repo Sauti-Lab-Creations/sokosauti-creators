@@ -387,7 +387,7 @@ function SubscribeButton({ post }: { post: FeedPost }) {
     fn();
   };
   const subMut = useMutation({
-    mutationFn: () => subFn({ data: { creatorId: post.creator.id } }),
+    mutationFn: () => subFn({ data: { creator_id: post.creator.id } }),
     onSuccess: () => { invalidate(); qc.invalidateQueries({ queryKey: ["videos-feed"] }); },
   });
   if (post.type !== "Video") return null;
