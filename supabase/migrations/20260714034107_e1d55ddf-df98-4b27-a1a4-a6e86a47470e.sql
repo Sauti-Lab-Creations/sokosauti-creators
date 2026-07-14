@@ -1,0 +1,1 @@
+UPDATE public.profiles SET avatar_url = 'https://lanfsjmctawijrumhjyo.supabase.co/storage/v1/object/public/creator-media/avatars/5df588d8-323a-4c37-8b7a-fbeef8592c11/1782555893200.jpg' WHERE id = '5df588d8-323a-4c37-8b7a-fbeef8592c11';
