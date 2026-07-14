@@ -191,8 +191,41 @@ export const createPost = createServerFn({ method: "POST" })
       .select("id")
       .single();
     if (error) throw error;
+
+    // Notify tagged creators (@handle mentions) in the caption or title.
+    try {
+      const text = `${data.caption ?? ""}\n${data.title ?? ""}`;
+      const handles = Array.from(
+        new Set(
+          Array.from(text.matchAll(/@([A-Za-z0-9_.]{2,32})/g)).map((m) => m[1].toLowerCase()),
+        ),
+      );
+      if (handles.length > 0) {
+        const { data: mentioned } = await supabase
+          .from("profiles")
+          .select("id,handle")
+          .in("handle", handles);
+        const targets = (mentioned ?? []).filter((p: any) => p.id !== userId);
+        if (targets.length > 0) {
+          const preview = (data.caption || data.title || "").slice(0, 140);
+          await supabase.from("notifications").insert(
+            targets.map((p: any) => ({
+              user_id: p.id,
+              actor_id: userId,
+              type: "mention",
+              post_id: row.id,
+              body: preview,
+            })),
+          );
+        }
+      }
+    } catch (e) {
+      console.error("mention notify failed", e);
+    }
+
     return { id: row.id };
   });
+
 
 // Background worker support: the creator's own client-side normalizer walks
 // through un-normalized older video uploads, re-encodes them to constant

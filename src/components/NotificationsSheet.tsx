@@ -1,4 +1,4 @@
-import { Heart, MessageCircle, UserPlus, Sparkles, X } from "lucide-react";
+import { Heart, MessageCircle, UserPlus, Sparkles, AtSign, X } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { formatDistanceToNow } from "date-fns";
@@ -11,12 +11,14 @@ const ICON: Record<string, typeof Heart> = {
   comment: MessageCircle,
   follow: UserPlus,
   subscribe: Sparkles,
+  mention: AtSign,
 };
 const VERB: Record<string, string> = {
   like: "liked this",
   comment: "commented on your post:",
   follow: "followed you",
   subscribe: "subscribed to your channel",
+  mention: "mentioned you in a post:",
 };
 
 export function NotificationsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
