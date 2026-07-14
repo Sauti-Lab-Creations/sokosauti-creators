@@ -282,7 +282,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
 }
 
 
-function SlideRail({ post, metrics, onOpenComments }: { post: FeedPost; metrics: { likes: number; comments: number; views: number }; onOpenComments: () => void }) {
+function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: FeedPost; metrics: { likes: number; comments: number; views: number }; onOpenComments: () => void; captionExpanded: boolean }) {
   const { user } = useSession();
   const navigate = useNavigate();
   const { likedPostIds, followingIds, subscribedCreatorIds } = useMyInteractions();
