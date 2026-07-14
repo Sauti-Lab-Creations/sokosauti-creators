@@ -220,20 +220,20 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
         <link rel="prefetch" as="fetch" href={nextSrc} crossOrigin="anonymous" />
       )}
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black via-black/70 to-transparent" />
 
       {/* Left-side rail */}
       <SlideRail post={post} />
 
-      {/* Bottom caption — flush-left edge */}
-      <div className="absolute inset-x-0 bottom-2 z-20 pl-2 pr-3 text-white">
-        <p className="text-sm font-semibold">
+      {/* Bottom caption — solid scrim for legibility over busy video frames */}
+      <div className="absolute inset-x-0 bottom-2 z-20 pl-2 pr-16 text-white">
+        <p className="text-sm font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
           @{post.creator.handle}
           {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />}
         </p>
-        <h2 className="mt-0.5 font-display text-base font-bold leading-tight">{post.title}</h2>
+        <h2 className="mt-0.5 font-display text-base font-bold leading-tight [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">{post.title}</h2>
         {post.caption && (
-          <p className="mt-0.5 line-clamp-2 text-xs text-white/85">{post.caption}</p>
+          <p className="mt-0.5 line-clamp-2 text-xs text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">{post.caption}</p>
         )}
         {post.collab_brand && (
           <span className="mt-1 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
