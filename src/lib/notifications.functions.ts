@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 export type NotificationItem = {
   id: string;
-  type: "like" | "comment" | "follow" | "subscribe";
+  type: "like" | "comment" | "follow" | "subscribe" | "mention";
   post_id: string | null;
   body: string | null;
   read: boolean;
