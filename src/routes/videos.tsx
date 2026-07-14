@@ -136,6 +136,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   // through — otherwise the next-slide preload steals bandwidth mid-playback
   // and the current video stalls on weak connections.
   const [canWarmNext, setCanWarmNext] = useState(false);
+  const [captionExpanded, setCaptionExpanded] = useState(false);
   const src = post.trailer_url ?? undefined;
   const poster = post.cover_url || undefined;
   const posterIsVideo = !!poster && /\.(mp4|m4v|mov|webm)(\?|$)/i.test(poster);
