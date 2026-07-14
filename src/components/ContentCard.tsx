@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { type FeedPost } from "@/lib/posts.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { useInView } from "@/hooks/use-in-view";
+import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
@@ -121,7 +122,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
       setRemaining(left);
       if (!viewedRef.current && v.currentTime > 1.5) {
         viewedRef.current = true;
-        supabase.rpc("increment_post_views", { _post_id: post.id }).then(() => {});
+        supabase.rpc("increment_post_views", { _post_id: post.id, _anon_key: getAnonViewerKey() }).then(() => {});
       }
     };
     const onReady = () => setVideoReady(true);

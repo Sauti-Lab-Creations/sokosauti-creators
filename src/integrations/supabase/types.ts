@@ -287,6 +287,32 @@ export type Database = {
           },
         ]
       }
+      post_anon_views: {
+        Row: {
+          anon_key: string
+          created_at: string
+          post_id: string
+        }
+        Insert: {
+          anon_key: string
+          created_at?: string
+          post_id: string
+        }
+        Update: {
+          anon_key?: string
+          created_at?: string
+          post_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_anon_views_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       post_views: {
         Row: {
           created_at: string
@@ -658,7 +684,9 @@ export type Database = {
         Args: { payload: Json; queue_name: string }
         Returns: number
       }
-      increment_post_views: { Args: { _post_id: string }; Returns: undefined }
+      increment_post_views:
+        | { Args: { _post_id: string }; Returns: undefined }
+        | { Args: { _anon_key?: string; _post_id: string }; Returns: undefined }
       is_handle_available: { Args: { _handle: string }; Returns: boolean }
       move_to_dlq: {
         Args: {
