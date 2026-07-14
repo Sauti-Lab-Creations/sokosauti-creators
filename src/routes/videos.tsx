@@ -127,6 +127,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   const vref = useRef<HTMLVideoElement>(null);
   const viewed = useRef(false);
   const [active, setActive] = useState(priority);
+  const [commentsOpen, setCommentsOpen] = useState(false);
   // Only warm the next slide once THIS slide has enough buffered to play
   // through — otherwise the next-slide preload steals bandwidth mid-playback
   // and the current video stalls on weak connections.
@@ -173,6 +174,9 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
     }
   }, [active, src]);
 
+  // Close comments when slide scrolls away
+  useEffect(() => { if (!active) setCommentsOpen(false); }, [active]);
+
   // Gate next-slide warming on the current player actually being ahead of
   // playback. readyState >= 3 means we have enough for at least one frame
   // beyond the current position, so prefetching next won't cause stalls.
@@ -190,61 +194,71 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   }, [active, post.id]);
 
   return (
-    <section ref={ref} className="relative h-[100dvh] w-full snap-start snap-always overflow-hidden bg-black">
-      {shouldMountVideo ? (
-        <AdaptiveVideo
-          ref={vref}
-          src={src}
-          poster={!posterIsVideo ? poster : undefined}
-          data-feed="1"
-          autoPlay={active}
-          loop
-          playsInline
-          muted={muted}
-          preload={active ? "auto" : "metadata"}
-          disablePictureInPicture
-          disableRemotePlayback
-          controlsList="nodownload noremoteplayback noplaybackrate"
-          className="absolute inset-0 h-full w-full bg-black object-contain"
-          onPlay={(e) => pauseAllExcept(e.currentTarget)}
-          onContextMenu={(e) => e.preventDefault()}
-        />
-      ) : poster && !posterIsVideo ? (
-        <img src={poster} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full bg-black object-contain" />
-      ) : (
-        <div className="absolute inset-0 grid place-items-center text-xs text-white/60">Loading video…</div>
-      )}
-
-      {/* Only prefetch lightweight HLS manifests. MP4 preloading steals mobile
-          bandwidth from the currently playing clip and causes pauses. */}
-      {active && canWarmNext && nextSrc && /\.m3u8(\?|$)/i.test(nextSrc) && (
-        <link rel="prefetch" as="fetch" href={nextSrc} crossOrigin="anonymous" />
-      )}
-
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black via-black/70 to-transparent" />
-
-      {/* Left-side rail */}
-      <SlideRail post={post} />
-
-      {/* Bottom caption — solid scrim for legibility over busy video frames */}
-      <div className="absolute inset-x-0 bottom-2 z-20 pl-2 pr-16 text-white">
-        <p className="text-sm font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
-          @{post.creator.handle}
-          {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />}
-        </p>
-        <h2 className="mt-0.5 font-display text-base font-bold leading-tight [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">{post.title}</h2>
-        {post.caption && (
-          <p className="mt-0.5 line-clamp-2 text-xs text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">{post.caption}</p>
+    <section ref={ref} className="relative flex h-[100dvh] w-full snap-start snap-always flex-col overflow-hidden bg-black">
+      {/* Video stage — shrinks to top 45dvh when comments open (Instagram Reels style) */}
+      <div
+        className={`relative w-full overflow-hidden bg-black transition-[height] duration-300 ${
+          commentsOpen ? "h-[45dvh]" : "h-[100dvh]"
+        }`}
+      >
+        {shouldMountVideo ? (
+          <AdaptiveVideo
+            ref={vref}
+            src={src}
+            poster={!posterIsVideo ? poster : undefined}
+            data-feed="1"
+            autoPlay={active}
+            loop
+            playsInline
+            muted={muted}
+            preload={active ? "auto" : "metadata"}
+            disablePictureInPicture
+            disableRemotePlayback
+            controlsList="nodownload noremoteplayback noplaybackrate"
+            className="absolute inset-0 h-full w-full bg-black object-contain"
+            onPlay={(e) => pauseAllExcept(e.currentTarget)}
+            onContextMenu={(e) => e.preventDefault()}
+          />
+        ) : poster && !posterIsVideo ? (
+          <img src={poster} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full bg-black object-contain" />
+        ) : (
+          <div className="absolute inset-0 grid place-items-center text-xs text-white/60">Loading video…</div>
         )}
-        {post.collab_brand && (
-          <span className="mt-1 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
-            Paid · {post.collab_brand}
-          </span>
+
+        {active && canWarmNext && nextSrc && /\.m3u8(\?|$)/i.test(nextSrc) && (
+          <link rel="prefetch" as="fetch" href={nextSrc} crossOrigin="anonymous" />
+        )}
+
+        {!commentsOpen && (
+          <>
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black via-black/70 to-transparent" />
+            <SlideRail post={post} onOpenComments={() => setCommentsOpen(true)} />
+            <div className="absolute inset-x-0 bottom-2 z-20 pl-2 pr-16 text-white">
+              <p className="text-sm font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
+                @{post.creator.handle}
+                {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />}
+              </p>
+              <h2 className="mt-0.5 font-display text-base font-bold leading-tight [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">{post.title}</h2>
+              {post.caption && (
+                <p className="mt-0.5 line-clamp-2 text-xs text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">{post.caption}</p>
+              )}
+              {post.collab_brand && (
+                <span className="mt-1 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
+                  Paid · {post.collab_brand}
+                </span>
+              )}
+            </div>
+          </>
         )}
       </div>
+
+      {commentsOpen && (
+        <CommentsPanel postId={post.id} onClose={() => setCommentsOpen(false)} />
+      )}
     </section>
   );
 }
+
 
 function SlideRail({ post }: { post: FeedPost }) {
   const { user } = useSession();
