@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Heart, MessageCircle, Share2, Volume2, VolumeX, Sparkles, ChevronLeft, Eye, X, Send } from "lucide-react";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
+import { incrementAnonPostView } from "@/lib/postViews.functions";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
 import { listPosts, toggleLike, toggleSubscribe, listComments, addComment, toggleCommentLike, type FeedPost, type FeedComment } from "@/lib/posts.functions";
