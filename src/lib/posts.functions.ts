@@ -208,7 +208,8 @@ export const createPost = createServerFn({ method: "POST" })
         const targets = (mentioned ?? []).filter((p: any) => p.id !== userId);
         if (targets.length > 0) {
           const preview = (data.caption || data.title || "").slice(0, 140);
-          await supabase.from("notifications").insert(
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          await supabaseAdmin.from("notifications").insert(
             targets.map((p: any) => ({
               user_id: p.id,
               actor_id: userId,
@@ -222,6 +223,7 @@ export const createPost = createServerFn({ method: "POST" })
     } catch (e) {
       console.error("mention notify failed", e);
     }
+
 
     return { id: row.id };
   });
@@ -421,6 +423,16 @@ export const toggleLike = createServerFn({ method: "POST" })
       return { liked: false };
     }
     await supabase.from("likes").insert({ user_id: userId, post_id: data.post_id });
+    // Notify post owner
+    try {
+      const { data: post } = await supabase.from("posts").select("creator_id").eq("id", data.post_id).maybeSingle();
+      if (post?.creator_id && post.creator_id !== userId) {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        await supabaseAdmin.from("notifications").insert({
+          user_id: post.creator_id, actor_id: userId, type: "like", post_id: data.post_id,
+        });
+      }
+    } catch (e) { console.error("like notify failed", e); }
     return { liked: true };
   });
 
@@ -440,6 +452,14 @@ export const toggleSubscribe = createServerFn({ method: "POST" })
       return { subscribed: false };
     }
     await supabase.from("subscriptions").insert({ subscriber_id: userId, creator_id: data.creator_id });
+    if (data.creator_id !== userId) {
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        await supabaseAdmin.from("notifications").insert({
+          user_id: data.creator_id, actor_id: userId, type: "subscribe",
+        });
+      } catch (e) { console.error("subscribe notify failed", e); }
+    }
     return { subscribed: true };
   });
 
@@ -482,8 +502,28 @@ export const addComment = createServerFn({ method: "POST" })
       parent_id: data.parent_id ?? null,
     } as any);
     if (error) throw error;
+    // Notifications: post owner + parent comment author (if reply)
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const preview = data.body.slice(0, 140);
+      const recipients = new Set<string>();
+      const { data: post } = await supabase.from("posts").select("creator_id").eq("id", data.post_id).maybeSingle();
+      if (post?.creator_id && post.creator_id !== userId) recipients.add(post.creator_id);
+      if (data.parent_id) {
+        const { data: parent } = await supabase.from("comments").select("user_id").eq("id", data.parent_id).maybeSingle();
+        if (parent?.user_id && parent.user_id !== userId) recipients.add(parent.user_id);
+      }
+      if (recipients.size > 0) {
+        await supabaseAdmin.from("notifications").insert(
+          Array.from(recipients).map((uid) => ({
+            user_id: uid, actor_id: userId, type: "comment", post_id: data.post_id, body: preview,
+          })),
+        );
+      }
+    } catch (e) { console.error("comment notify failed", e); }
     return { ok: true };
   });
+
 
 export const toggleCommentLike = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

@@ -117,8 +117,15 @@ export const toggleFollow = createServerFn({ method: "POST" })
       return { following: false };
     }
     await supabase.from("follows").insert({ follower_id: userId, following_id: data.creator_id });
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      await supabaseAdmin.from("notifications").insert({
+        user_id: data.creator_id, actor_id: userId, type: "follow",
+      });
+    } catch (e) { console.error("follow notify failed", e); }
     return { following: true };
   });
+
 
 export const myFollowState = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
