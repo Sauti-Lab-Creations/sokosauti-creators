@@ -1,6 +1,6 @@
-import { Heart, MessageCircle, Share2, ArrowLeft, Bookmark, ChevronDown, Send, Volume2, VolumeX } from "lucide-react";
+import { Heart, MessageCircle, Share2, ArrowLeft, Bookmark, ChevronDown, Send, Volume2, VolumeX, Reply } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -9,7 +9,7 @@ import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { formatCount } from "@/lib/creator-data";
-import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, listPosts, type FeedPost } from "@/lib/posts.functions";
+import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, toggleCommentLike, listPosts, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
 
