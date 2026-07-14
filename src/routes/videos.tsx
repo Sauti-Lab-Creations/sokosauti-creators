@@ -375,14 +375,18 @@ function RailButton({ icon, label, onClick }: { icon: React.ReactNode; label: st
   );
 }
 
-function CommentsSheet({ post, onClose, requireAuth }: { post: FeedPost; onClose: () => void; requireAuth: (cb: () => void) => void }) {
-  const postId = post.id;
+function CommentsPanel({ postId, onClose }: { postId: string; onClose: () => void }) {
   const { user } = useSession();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const listFn = useServerFn(listComments);
   const addFn = useServerFn(addComment);
   const [text, setText] = useState("");
-  const [showFullCaption, setShowFullCaption] = useState(false);
+
+  const requireAuth = (cb: () => void) => {
+    if (!user) { toast("Sign in to continue"); navigate({ to: "/auth" }); return; }
+    cb();
+  };
 
   const q = useQuery({
     queryKey: ["comments", postId],
@@ -416,92 +420,60 @@ function CommentsSheet({ post, onClose, requireAuth }: { post: FeedPost; onClose
   });
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col justify-end" role="dialog" aria-modal="true">
-      <button aria-label="Close" className="absolute inset-0 bg-black/60" onClick={onClose} />
-      <div className="relative max-h-[75dvh] rounded-t-3xl bg-background text-foreground shadow-2xl">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <p className="font-display text-sm font-bold">Comments</p>
-          <button onClick={onClose} aria-label="Close comments" className="grid h-8 w-8 place-items-center rounded-full bg-surface">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        {/* Post context — so users keep seeing what they're commenting on */}
-        <div className="flex gap-3 border-b border-border bg-surface/40 px-4 py-3">
-          {post.creator.avatar_url ? (
-            <img src={post.creator.avatar_url} alt="" className="h-9 w-9 flex-shrink-0 rounded-full object-cover" />
-          ) : (
-            <span className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-full bg-surface text-xs font-bold">
-              {post.creator.display_name.charAt(0)}
-            </span>
-          )}
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold">
-              @{post.creator.handle}
-              {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3 w-3 align-[-2px]" />}
-            </p>
-            <p className="mt-0.5 font-display text-sm font-bold leading-tight">{post.title}</p>
-            {post.caption && (
-              <>
-                <p className={`mt-0.5 text-xs text-muted-foreground ${showFullCaption ? "" : "line-clamp-2"}`}>{post.caption}</p>
-                {post.caption.length > 90 && (
-                  <button
-                    onClick={() => setShowFullCaption((v) => !v)}
-                    className="mt-0.5 text-[11px] font-semibold text-primary"
-                  >
-                    {showFullCaption ? "Show less" : "Show more"}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-        <div className="max-h-[50dvh] overflow-y-auto px-4">
-          {q.isLoading && <p className="py-6 text-center text-xs text-muted-foreground">Loading…</p>}
-          <ul className="divide-y divide-border">
-            {(q.data ?? []).map((c: any) => (
-              <li key={c.id} className="flex gap-3 py-3">
-                {c.user.avatar_url ? (
-                  <img src={c.user.avatar_url} alt="" className="h-8 w-8 rounded-full object-cover" />
-                ) : (
-                  <span className="grid h-8 w-8 place-items-center rounded-full bg-surface text-xs font-bold">{c.user.display_name.charAt(0)}</span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold">{c.user.display_name} <span className="font-normal text-muted-foreground">@{c.user.handle}</span></p>
-                  <p className="text-sm">{c.body}</p>
-                </div>
-              </li>
-            ))}
-            {q.data?.length === 0 && (
-              <li className="py-6 text-center text-xs text-muted-foreground">Be the first to comment.</li>
-            )}
-          </ul>
-        </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            requireAuth(() => {
-              if (!text.trim()) return;
-              mut.mutate(text.trim());
-            });
-          }}
-          className="flex items-center gap-2 border-t border-border px-3 py-3"
-        >
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Add a comment…"
-            className="flex-1 rounded-full bg-surface px-4 py-2.5 text-sm focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={mut.isPending || !text.trim()}
-            className="grid h-10 w-10 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
-            aria-label="Send"
-          >
-            <Send className="h-4 w-4" />
-          </button>
-        </form>
+    <div className="relative flex min-h-0 flex-1 flex-col rounded-t-3xl bg-background text-foreground shadow-2xl">
+      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <p className="font-display text-sm font-bold">Comments</p>
+        <button onClick={onClose} aria-label="Close comments" className="grid h-8 w-8 place-items-center rounded-full bg-surface">
+          <X className="h-4 w-4" />
+        </button>
       </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-4">
+        {q.isLoading && <p className="py-6 text-center text-xs text-muted-foreground">Loading…</p>}
+        <ul className="divide-y divide-border">
+          {(q.data ?? []).map((c: any) => (
+            <li key={c.id} className="flex gap-3 py-3">
+              {c.user.avatar_url ? (
+                <img src={c.user.avatar_url} alt="" className="h-8 w-8 rounded-full object-cover" />
+              ) : (
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-surface text-xs font-bold">{c.user.display_name.charAt(0)}</span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold">{c.user.display_name} <span className="font-normal text-muted-foreground">@{c.user.handle}</span></p>
+                <p className="text-sm">{c.body}</p>
+              </div>
+            </li>
+          ))}
+          {q.data?.length === 0 && (
+            <li className="py-6 text-center text-xs text-muted-foreground">Be the first to comment.</li>
+          )}
+        </ul>
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          requireAuth(() => {
+            if (!text.trim()) return;
+            mut.mutate(text.trim());
+          });
+        }}
+        className="flex items-center gap-2 border-t border-border px-3 py-3"
+      >
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Add a comment…"
+          className="flex-1 rounded-full bg-surface px-4 py-2.5 text-sm focus:outline-none"
+        />
+        <button
+          type="submit"
+          disabled={mut.isPending || !text.trim()}
+          className="grid h-10 w-10 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
+          aria-label="Send"
+        >
+          <Send className="h-4 w-4" />
+        </button>
+      </form>
     </div>
   );
 }
+
