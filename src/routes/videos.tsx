@@ -382,6 +382,50 @@ function RailButton({ icon, label, onClick }: { icon: React.ReactNode; label: st
   );
 }
 
+function CaptionBlock({ body, expanded, onToggle }: { body: string; expanded: boolean; onToggle: () => void }) {
+  const navigate = useNavigate();
+  if (!body) return null;
+  const isLong = body.length > 80 || body.includes("\n");
+  // Split on @handle mentions (letters, numbers, underscore, dot)
+  const parts = body.split(/(@[A-Za-z0-9_.]+)/g);
+  return (
+    <div className="mt-0.5">
+      <p
+        className={`whitespace-pre-wrap text-xs text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] ${
+          expanded ? "" : "line-clamp-2"
+        }`}
+      >
+        {parts.map((part, i) => {
+          if (/^@[A-Za-z0-9_.]+$/.test(part)) {
+            const handle = part.slice(1);
+            return (
+              <button
+                key={i}
+                type="button"
+                onClick={(e) => { e.stopPropagation(); navigate({ to: "/c/$handle", params: { handle } }); }}
+                className="font-semibold text-primary hover:underline"
+              >
+                {part}
+              </button>
+            );
+          }
+          return <span key={i}>{part}</span>;
+        })}
+      </p>
+      {isLong && (
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onToggle(); }}
+          className="text-xs font-semibold text-white/80 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]"
+        >
+          {expanded ? "less" : "… more"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+
 function CommentsPanel({ postId, onClose }: { postId: string; onClose: () => void }) {
   const { user } = useSession();
   const navigate = useNavigate();
