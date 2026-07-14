@@ -399,14 +399,14 @@ function RailButton({ icon, label, onClick }: { icon: React.ReactNode; label: st
 function CaptionBlock({ body, expanded, onToggle }: { body: string; expanded: boolean; onToggle: () => void }) {
   const navigate = useNavigate();
   if (!body) return null;
-  const isLong = body.length > 80 || body.includes("\n");
+  const isLong = body.length > 60 || body.includes("\n");
   // Split on @handle mentions (letters, numbers, underscore, dot)
   const parts = body.split(/(@[A-Za-z0-9_.]+)/g);
   return (
     <div className="mt-0.5">
       <p
         className={`whitespace-pre-wrap text-xs text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] ${
-          expanded ? "" : "line-clamp-2"
+          expanded ? "max-h-32 overflow-y-auto pr-1" : "line-clamp-1"
         }`}
       >
         {parts.map((part, i) => {
@@ -438,6 +438,7 @@ function CaptionBlock({ body, expanded, onToggle }: { body: string; expanded: bo
     </div>
   );
 }
+
 
 
 function CommentsPanel({ postId, onClose }: { postId: string; onClose: () => void }) {
