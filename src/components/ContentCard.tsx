@@ -123,7 +123,14 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
       setRemaining(left);
       if (!viewedRef.current && v.currentTime > 1.5) {
         viewedRef.current = true;
-        supabase.rpc("increment_post_views", { _post_id: post.id, _anon_key: getAnonViewerKey() }).then(() => {});
+        (async () => {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (session) {
+            await supabase.rpc("increment_post_views", { _post_id: post.id });
+          } else {
+            await incrementAnonPostView({ data: { postId: post.id, anonKey: getAnonViewerKey() } }).catch(() => {});
+          }
+        })();
       }
     };
     const onReady = () => setVideoReady(true);
