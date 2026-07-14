@@ -105,31 +105,39 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const trailer = mediaData?.media_url ?? post.trailer_url ?? undefined;
 
   const commentsQ = useQuery({
-    queryKey: ["comments", post.id],
-    queryFn: () => listCommentsFn({ data: { post_id: post.id } }),
+    queryKey: ["comments", post.id, user?.id ?? "anon"],
+    queryFn: () => listCommentsFn({ data: { post_id: post.id, viewer_id: user?.id ?? null } }),
     enabled: commentsOpen,
   });
   const commentMut = useMutation({
-    mutationFn: (body: string) => addCommentFn({ data: { post_id: post.id, body } }),
-    onMutate: async (body: string) => {
-      await qc.cancelQueries({ queryKey: ["comments", post.id] });
-      const prev = qc.getQueryData<any[]>(["comments", post.id]);
-      const optimistic = {
+    mutationFn: (vars: { body: string; parent_id: string | null }) =>
+      addCommentFn({ data: { post_id: post.id, body: vars.body, parent_id: vars.parent_id ?? undefined } }),
+    onMutate: async (vars) => {
+      await qc.cancelQueries({ queryKey: ["comments", post.id, user?.id ?? "anon"] });
+      const key = ["comments", post.id, user?.id ?? "anon"];
+      const prev = qc.getQueryData<FeedComment[]>(key);
+      const optimistic: FeedComment = {
         id: `temp-${Date.now()}`,
-        body,
+        body: vars.body,
         created_at: new Date().toISOString(),
+        parent_id: vars.parent_id,
+        like_count: 0,
+        liked_by_me: false,
         user: {
+          id: user?.id ?? "me",
           handle: user?.user_metadata?.handle ?? "you",
           display_name: user?.user_metadata?.display_name ?? "You",
           avatar_url: user?.user_metadata?.avatar_url ?? null,
+          verified: false,
         },
       };
-      qc.setQueryData(["comments", post.id], [optimistic, ...(prev ?? [])]);
+      qc.setQueryData(key, [optimistic, ...(prev ?? [])]);
       setCommentText("");
+      setReplyTo(null);
       return { prev };
     },
     onError: (e: any, _v, ctx) => {
-      if (ctx?.prev) qc.setQueryData(["comments", post.id], ctx.prev);
+      if (ctx?.prev) qc.setQueryData(["comments", post.id, user?.id ?? "anon"], ctx.prev);
       toast.error(e?.message ?? "Could not post comment");
     },
     onSettled: () => {
@@ -138,6 +146,41 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
       qc.invalidateQueries({ queryKey: ["posts", "watch"] });
     },
   });
+  const commentLikeMut = useMutation({
+    mutationFn: (comment_id: string) => commentLikeFn({ data: { comment_id } }),
+    onMutate: async (comment_id) => {
+      const key = ["comments", post.id, user?.id ?? "anon"];
+      const prev = qc.getQueryData<FeedComment[]>(key);
+      qc.setQueryData<FeedComment[]>(key, (list) =>
+        (list ?? []).map((c) =>
+          c.id === comment_id
+            ? { ...c, liked_by_me: !c.liked_by_me, like_count: c.like_count + (c.liked_by_me ? -1 : 1) }
+            : c,
+        ),
+      );
+      return { prev };
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["comments", post.id, user?.id ?? "anon"], ctx.prev);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["comments", post.id] }),
+  });
+
+  const { topLevel, repliesByParent } = useMemo(() => {
+    const all = (commentsQ.data ?? []) as FeedComment[];
+    const topLevel = all.filter((c) => !c.parent_id).slice().reverse(); // oldest first
+    const repliesByParent = new Map<string, FeedComment[]>();
+    all.forEach((c) => {
+      if (c.parent_id) {
+        const arr = repliesByParent.get(c.parent_id) ?? [];
+        arr.push(c);
+        repliesByParent.set(c.parent_id, arr);
+      }
+    });
+    // replies oldest first
+    repliesByParent.forEach((arr) => arr.reverse());
+    return { topLevel, repliesByParent };
+  }, [commentsQ.data]);
 
 
   const captionShort = (post.caption || "").split("\n")[0];
