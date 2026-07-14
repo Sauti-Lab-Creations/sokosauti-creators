@@ -240,7 +240,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
           <>
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black via-black/70 to-transparent" />
             <SlideRail post={post} metrics={metrics} onOpenComments={() => setCommentsOpen(true)} />
-            <div className="absolute inset-x-0 bottom-3 z-20 pl-28 pr-3 text-white">
+            <div className="absolute inset-x-0 bottom-3 z-20 px-3 pt-2 text-white">
               <p className="text-sm font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
                 {post.creator.handle}
                 {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />}
