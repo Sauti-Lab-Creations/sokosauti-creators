@@ -1,6 +1,6 @@
-import { Heart, MessageCircle, Share2, ArrowLeft, Bookmark, ChevronDown, Send, Volume2, VolumeX } from "lucide-react";
+import { Heart, MessageCircle, Share2, ArrowLeft, Bookmark, ChevronDown, Send, Volume2, VolumeX, Reply } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -9,7 +9,7 @@ import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { formatCount } from "@/lib/creator-data";
-import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, listPosts, type FeedPost } from "@/lib/posts.functions";
+import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, toggleCommentLike, listPosts, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
 
@@ -32,6 +32,8 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const [slideIdx, setSlideIdx] = useState(0);
   const [commentText, setCommentText] = useState("");
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
+  const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => { setLiked(likedPostIds.has(post.id)); }, [likedPostIds, post.id]);
@@ -46,6 +48,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const mediaFn = useServerFn(getPostMedia);
   const listCommentsFn = useServerFn(listComments);
   const addCommentFn = useServerFn(addComment);
+  const commentLikeFn = useServerFn(toggleCommentLike);
 
   const likeMut = useMutation({
     mutationFn: () => likeFn({ data: { post_id: post.id } }),
@@ -102,31 +105,39 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const trailer = mediaData?.media_url ?? post.trailer_url ?? undefined;
 
   const commentsQ = useQuery({
-    queryKey: ["comments", post.id],
-    queryFn: () => listCommentsFn({ data: { post_id: post.id } }),
+    queryKey: ["comments", post.id, user?.id ?? "anon"],
+    queryFn: () => listCommentsFn({ data: { post_id: post.id, viewer_id: user?.id ?? null } }),
     enabled: commentsOpen,
   });
   const commentMut = useMutation({
-    mutationFn: (body: string) => addCommentFn({ data: { post_id: post.id, body } }),
-    onMutate: async (body: string) => {
-      await qc.cancelQueries({ queryKey: ["comments", post.id] });
-      const prev = qc.getQueryData<any[]>(["comments", post.id]);
-      const optimistic = {
+    mutationFn: (vars: { body: string; parent_id: string | null }) =>
+      addCommentFn({ data: { post_id: post.id, body: vars.body, parent_id: vars.parent_id ?? undefined } }),
+    onMutate: async (vars) => {
+      await qc.cancelQueries({ queryKey: ["comments", post.id, user?.id ?? "anon"] });
+      const key = ["comments", post.id, user?.id ?? "anon"];
+      const prev = qc.getQueryData<FeedComment[]>(key);
+      const optimistic: FeedComment = {
         id: `temp-${Date.now()}`,
-        body,
+        body: vars.body,
         created_at: new Date().toISOString(),
+        parent_id: vars.parent_id,
+        like_count: 0,
+        liked_by_me: false,
         user: {
+          id: user?.id ?? "me",
           handle: user?.user_metadata?.handle ?? "you",
           display_name: user?.user_metadata?.display_name ?? "You",
           avatar_url: user?.user_metadata?.avatar_url ?? null,
+          verified: false,
         },
       };
-      qc.setQueryData(["comments", post.id], [optimistic, ...(prev ?? [])]);
+      qc.setQueryData(key, [optimistic, ...(prev ?? [])]);
       setCommentText("");
+      setReplyTo(null);
       return { prev };
     },
     onError: (e: any, _v, ctx) => {
-      if (ctx?.prev) qc.setQueryData(["comments", post.id], ctx.prev);
+      if (ctx?.prev) qc.setQueryData(["comments", post.id, user?.id ?? "anon"], ctx.prev);
       toast.error(e?.message ?? "Could not post comment");
     },
     onSettled: () => {
@@ -135,6 +146,41 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
       qc.invalidateQueries({ queryKey: ["posts", "watch"] });
     },
   });
+  const commentLikeMut = useMutation({
+    mutationFn: (comment_id: string) => commentLikeFn({ data: { comment_id } }),
+    onMutate: async (comment_id) => {
+      const key = ["comments", post.id, user?.id ?? "anon"];
+      const prev = qc.getQueryData<FeedComment[]>(key);
+      qc.setQueryData<FeedComment[]>(key, (list) =>
+        (list ?? []).map((c) =>
+          c.id === comment_id
+            ? { ...c, liked_by_me: !c.liked_by_me, like_count: c.like_count + (c.liked_by_me ? -1 : 1) }
+            : c,
+        ),
+      );
+      return { prev };
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["comments", post.id, user?.id ?? "anon"], ctx.prev);
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["comments", post.id] }),
+  });
+
+  const { topLevel, repliesByParent } = useMemo(() => {
+    const all = (commentsQ.data ?? []) as FeedComment[];
+    const topLevel = all.filter((c) => !c.parent_id).slice().reverse(); // oldest first
+    const repliesByParent = new Map<string, FeedComment[]>();
+    all.forEach((c) => {
+      if (c.parent_id) {
+        const arr = repliesByParent.get(c.parent_id) ?? [];
+        arr.push(c);
+        repliesByParent.set(c.parent_id, arr);
+      }
+    });
+    // replies oldest first
+    repliesByParent.forEach((arr) => arr.reverse());
+    return { topLevel, repliesByParent };
+  }, [commentsQ.data]);
 
 
   const captionShort = (post.caption || "").split("\n")[0];
@@ -347,23 +393,78 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 <button onClick={() => setCommentsOpen(false)} className="text-xs text-muted-foreground">Close</button>
               </div>
               {commentsQ.isLoading && <p className="py-6 text-center text-xs text-muted-foreground">Loading…</p>}
-              <ul className="space-y-3">
-                {(commentsQ.data ?? []).map((c) => (
-                  <li key={c.id} className="flex items-start gap-2">
-                    {c.user.avatar_url ? (
-                      <img src={c.user.avatar_url} alt="" className="h-8 w-8 rounded-full object-cover" />
-                    ) : (
-                      <span className="grid h-8 w-8 place-items-center rounded-full bg-surface-elevated text-xs font-bold">
-                        {c.user.display_name.charAt(0)}
-                      </span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold">{c.user.display_name} <span className="font-normal text-muted-foreground">@{c.user.handle}</span></p>
-                      <p className="whitespace-pre-wrap break-words text-sm">{c.body}</p>
-                    </div>
-                  </li>
-                ))}
-                {commentsQ.data?.length === 0 && (
+              <ul className="space-y-4">
+                {topLevel.map((c) => {
+                  const replies = repliesByParent.get(c.id) ?? [];
+                  const isExpanded = expandedReplies[c.id];
+                  const firstReply = replies[0];
+                  const extraReplies = replies.length > 1 ? replies.length - 1 : 0;
+                  return (
+                    <li key={c.id} className="space-y-2">
+                      <CommentRow
+                        c={c}
+                        onLike={() => {
+                          if (!user) { toast("Sign in to like"); navigate({ to: "/auth" }); return; }
+                          commentLikeMut.mutate(c.id);
+                        }}
+                        onReply={() => {
+                          if (!user) { toast("Sign in to reply"); navigate({ to: "/auth" }); return; }
+                          setReplyTo({ id: c.id, name: c.user.display_name });
+                        }}
+                      />
+                      {replies.length > 0 && (
+                        <div className="ml-10 space-y-2 border-l border-border pl-3">
+                          {firstReply && (
+                            <CommentRow
+                              c={firstReply}
+                              compact
+                              onLike={() => {
+                                if (!user) { toast("Sign in to like"); navigate({ to: "/auth" }); return; }
+                                commentLikeMut.mutate(firstReply.id);
+                              }}
+                              onReply={() => {
+                                if (!user) { toast("Sign in to reply"); navigate({ to: "/auth" }); return; }
+                                setReplyTo({ id: c.id, name: firstReply.user.display_name });
+                              }}
+                            />
+                          )}
+                          {extraReplies > 0 && !isExpanded && (
+                            <button
+                              onClick={() => setExpandedReplies((s) => ({ ...s, [c.id]: true }))}
+                              className="text-[11px] font-semibold text-muted-foreground"
+                            >
+                              View {extraReplies} more {extraReplies === 1 ? "reply" : "replies"}
+                            </button>
+                          )}
+                          {isExpanded && replies.slice(1).map((r) => (
+                            <CommentRow
+                              key={r.id}
+                              c={r}
+                              compact
+                              onLike={() => {
+                                if (!user) { toast("Sign in to like"); navigate({ to: "/auth" }); return; }
+                                commentLikeMut.mutate(r.id);
+                              }}
+                              onReply={() => {
+                                if (!user) { toast("Sign in to reply"); navigate({ to: "/auth" }); return; }
+                                setReplyTo({ id: c.id, name: r.user.display_name });
+                              }}
+                            />
+                          ))}
+                          {isExpanded && extraReplies > 0 && (
+                            <button
+                              onClick={() => setExpandedReplies((s) => ({ ...s, [c.id]: false }))}
+                              className="text-[11px] font-semibold text-muted-foreground"
+                            >
+                              Hide replies
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+                {topLevel.length === 0 && !commentsQ.isLoading && (
                   <li className="py-6 text-center text-xs text-muted-foreground">Be the first to comment.</li>
                 )}
               </ul>
@@ -373,16 +474,22 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                   e.preventDefault();
                   if (!user) { toast("Sign in to comment"); navigate({ to: "/auth" }); return; }
                   if (!commentText.trim()) return;
-                  commentMut.mutate(commentText.trim());
+                  commentMut.mutate({ body: commentText.trim(), parent_id: replyTo?.id ?? null });
                 }}
                 className="fixed inset-x-0 bottom-0 mx-auto max-w-[480px] border-t border-border bg-popover p-3"
               >
+                {replyTo && (
+                  <div className="mb-2 flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>Replying to <span className="font-semibold text-foreground">{replyTo.name}</span></span>
+                    <button type="button" onClick={() => setReplyTo(null)} className="font-semibold">Cancel</button>
+                  </div>
+                )}
                 <div className="flex items-center gap-2">
                   <input
                     value={commentText}
                     onChange={(e) => setCommentText(e.target.value)}
                     maxLength={1000}
-                    placeholder="Add a comment…"
+                    placeholder={replyTo ? `Reply to ${replyTo.name}…` : "Add a comment…"}
                     className="flex-1 rounded-full bg-surface-elevated px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
                   />
                   <button
@@ -412,6 +519,52 @@ function ExploreMore({ currentId }: { currentId: string; onOpenAnother: () => vo
       <div className="grid grid-cols-2 gap-3">
         {more.map((p) => <ContentCard key={p.id} post={p} />)}
       </div>
+    </div>
+  );
+}
+
+function CommentRow({
+  c,
+  onLike,
+  onReply,
+  compact,
+}: {
+  c: FeedComment;
+  onLike: () => void;
+  onReply: () => void;
+  compact?: boolean;
+}) {
+  const avatarSize = compact ? "h-7 w-7" : "h-8 w-8";
+  return (
+    <div className="flex items-start gap-2">
+      {c.user.avatar_url ? (
+        <img src={c.user.avatar_url} alt="" className={`${avatarSize} rounded-full object-cover`} />
+      ) : (
+        <span className={`grid ${avatarSize} place-items-center rounded-full bg-surface-elevated text-[11px] font-bold`}>
+          {c.user.display_name.charAt(0)}
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1 text-xs font-semibold">
+          <span className="truncate">{c.user.display_name}</span>
+          {c.user.verified && <VerifiedBadge className="h-3 w-3" />}
+        </p>
+        <p className="whitespace-pre-wrap break-words text-sm">{c.body}</p>
+        <button
+          onClick={onReply}
+          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground"
+        >
+          <Reply className="h-3 w-3" /> Reply
+        </button>
+      </div>
+      <button
+        onClick={onLike}
+        aria-label={c.liked_by_me ? "Unlike" : "Like"}
+        className="ml-auto flex flex-col items-center gap-0.5 pt-0.5 text-[10px] text-muted-foreground"
+      >
+        <Heart className={`h-4 w-4 ${c.liked_by_me ? "fill-primary text-primary" : ""}`} />
+        {c.like_count > 0 && <span>{c.like_count}</span>}
+      </button>
     </div>
   );
 }
