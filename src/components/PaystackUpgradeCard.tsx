@@ -179,8 +179,9 @@ export function PaystackUpgradeCard() {
         <p className="rounded-xl bg-primary/10 px-3 py-2 text-xs font-semibold text-primary">
           <Sparkles className="mr-1 inline h-3 w-3" />
           {slotsRemaining} of 50 free Beta Creator slots left — use code{" "}
-          <code className="rounded bg-primary/20 px-1 font-mono">betacreator-50</code>
+          <code className="rounded bg-primary/20 px-1 font-mono">betacreator-50</code> for 1 free year
         </p>
+
       )}
       <div className="flex items-center gap-2 rounded-2xl bg-surface-elevated px-3">
         <Tag className="h-4 w-4 text-muted-foreground" />
