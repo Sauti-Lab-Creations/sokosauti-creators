@@ -21,6 +21,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CHandleRouteImport } from './routes/c.$handle'
+import { Route as AuthenticatedAdminBeta50AuditRouteImport } from './routes/_authenticated/admin.beta50-audit'
 import { Route as LovableEmailQueueProcessRouteImport } from './routes/lovable/email/queue/process'
 import { Route as LovableEmailAuthWebhookRouteImport } from './routes/lovable/email/auth/webhook'
 import { Route as LovableEmailAuthPreviewRouteImport } from './routes/lovable/email/auth/preview'
@@ -87,6 +88,12 @@ const CHandleRoute = CHandleRouteImport.update({
   path: '/c/$handle',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminBeta50AuditRoute =
+  AuthenticatedAdminBeta50AuditRouteImport.update({
+    id: '/_authenticated/admin/beta50-audit',
+    path: '/admin/beta50-audit',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const LovableEmailQueueProcessRoute =
   LovableEmailQueueProcessRouteImport.update({
     id: '/lovable/email/queue/process',
@@ -129,6 +136,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
+  '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
@@ -148,6 +156,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
+  '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
@@ -168,6 +177,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
+  '/_authenticated/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
@@ -189,6 +199,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/videos'
     | '/c/$handle'
+    | '/admin/beta50-audit'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
@@ -208,6 +219,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/videos'
     | '/c/$handle'
+    | '/admin/beta50-audit'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
@@ -227,6 +239,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/videos'
     | '/c/$handle'
+    | '/_authenticated/admin/beta50-audit'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
@@ -247,6 +260,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   VideosRoute: typeof VideosRoute
   CHandleRoute: typeof CHandleRoute
+  AuthenticatedAdminBeta50AuditRoute: typeof AuthenticatedAdminBeta50AuditRoute
   ApiPublicWebhooksPaystackRoute: typeof ApiPublicWebhooksPaystackRoute
   ApiPublicWebhooksPaystackRelayRoute: typeof ApiPublicWebhooksPaystackRelayRoute
   LovableEmailAuthPreviewRoute: typeof LovableEmailAuthPreviewRoute
@@ -340,6 +354,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CHandleRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/admin/beta50-audit': {
+      id: '/_authenticated/admin/beta50-audit'
+      path: '/admin/beta50-audit'
+      fullPath: '/admin/beta50-audit'
+      preLoaderRoute: typeof AuthenticatedAdminBeta50AuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lovable/email/queue/process': {
       id: '/lovable/email/queue/process'
       path: '/lovable/email/queue/process'
@@ -391,6 +412,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   VideosRoute: VideosRoute,
   CHandleRoute: CHandleRoute,
+  AuthenticatedAdminBeta50AuditRoute: AuthenticatedAdminBeta50AuditRoute,
   ApiPublicWebhooksPaystackRoute: ApiPublicWebhooksPaystackRoute,
   ApiPublicWebhooksPaystackRelayRoute: ApiPublicWebhooksPaystackRelayRoute,
   LovableEmailAuthPreviewRoute: LovableEmailAuthPreviewRoute,
