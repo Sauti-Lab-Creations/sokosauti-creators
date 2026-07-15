@@ -76,7 +76,7 @@ export function PaystackUpgradeCard() {
     try {
       const res = await createFn({ data: { promo_code: promo.trim() || null } });
       if (res.kind === "free") {
-        toast.success("🎉 Welcome to Beta Creator Premium — 1 month on the house.");
+        toast.success("🎉 Welcome to Beta Creator Premium — 1 year on the house.");
         qc.invalidateQueries({ queryKey: ["premium-status"] });
         qc.invalidateQueries({ queryKey: ["my-profile"] });
         qc.invalidateQueries({ queryKey: ["beta50-slots"] });
