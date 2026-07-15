@@ -657,6 +657,27 @@ export type Database = {
         }
         Relationships: []
       }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
       video_normalization_claims: {
         Row: {
           claim_token: string
@@ -694,7 +715,22 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      beta50_audit_log: {
+        Row: {
+          cancelled_at: string | null
+          display_name: string | null
+          email: string | null
+          expires_at: string | null
+          grant_id: string | null
+          granted_at: string | null
+          handle: string | null
+          is_active: boolean | null
+          redeemed_at: string | null
+          redemption_id: string | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       activate_paid_grant: {
@@ -718,6 +754,13 @@ export type Database = {
       enqueue_email: {
         Args: { payload: Json; queue_name: string }
         Returns: number
+      }
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
       }
       increment_post_views:
         | { Args: { _post_id: string }; Returns: undefined }
@@ -743,7 +786,7 @@ export type Database = {
       request_verification: { Args: { _user_id: string }; Returns: string }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin" | "moderator" | "user"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -870,6 +913,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin", "moderator", "user"],
+    },
   },
 } as const
