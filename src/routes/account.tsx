@@ -16,9 +16,9 @@ export const Route = createFileRoute("/account")({
   head: () => ({
     meta: [
       { title: "Profile · SokoSauti Creators Hub" },
-      { name: "description", content: "Your creator profile — metrics, portfolio and subscription." },
+      { name: "description", content: "Your creator profile — metrics, created work and subscription." },
       { property: "og:title", content: "Profile · SokoSauti Creators Hub" },
-      { property: "og:description", content: "Your creator profile — metrics, portfolio and subscription." },
+      { property: "og:description", content: "Your creator profile — metrics, created work and subscription." },
       { property: "og:url", content: "https://creators.sokosauti.com/account" },
       { name: "robots", content: "noindex, follow" },
     ],
@@ -132,7 +132,7 @@ function AccountPage() {
 
         <section>
           <div className="mb-2 flex items-end justify-between">
-            <h2 className="font-display text-lg font-bold">Your portfolio</h2>
+            <h2 className="font-display text-lg font-bold">Created by you</h2>
             <span className="text-xs text-muted-foreground">{pLoading ? "Loading…" : `${posts?.length ?? 0} items`}</span>
           </div>
           {posts && posts.length > 0 ? (

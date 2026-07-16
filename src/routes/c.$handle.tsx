@@ -222,7 +222,7 @@ function CreatorProfilePage() {
             <UserPlus className="mx-auto h-6 w-6 text-primary" />
             <p className="mt-2 text-sm font-semibold">Follow @{preview.handle} to see their profile</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Followers can view this creator&#39;s full profile, follower count and portfolio.
+              Followers can view this creator&#39;s full profile, follower count and posts.
             </p>
           </section>
         ) : (
@@ -246,7 +246,7 @@ function CreatorProfilePage() {
 
             <section>
               <div className="mb-2 flex items-end justify-between">
-                <h2 className="font-display text-lg font-bold">Portfolio</h2>
+                <h2 className="font-display text-lg font-bold">{isMe ? "Created by you" : `Created by @${preview.handle}`}</h2>
                 <span className="text-xs text-muted-foreground">{creator?.posts_list.length ?? 0} items</span>
               </div>
               {creator && creator.posts_list.length > 0 ? (

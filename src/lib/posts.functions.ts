@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { moderateText } from "@/lib/moderation";
+import { moderateText, sanitizeText, containsLink } from "@/lib/moderation";
 
 export type FeedPost = {
   id: string;
@@ -182,12 +182,19 @@ export const createPost = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => CreateSchema.parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const mod = moderateText(data.title, data.caption, data.collab_brand, data.category, data.industry);
-    if (!mod.ok) throw new Error(mod.reason);
+    // Spam gate: no links in captions/titles/brands. This IS surfaced.
+    if (containsLink(data.title) || containsLink(data.caption) || containsLink(data.collab_brand)) {
+      throw new Error("Links aren't allowed in captions. Please remove URLs and try again.");
+    }
+    // Silent sanitization for sexual/adult terms — runs in the background so
+    // the post still ships with the offending words scrubbed to ***.
+    const cleanTitle = sanitizeText(data.title);
+    const cleanCaption = sanitizeText(data.caption);
+    const cleanBrand = sanitizeText(data.collab_brand);
     const normalized = data.type !== "Video" && data.type !== "Reel" ? true : data.video_normalized;
     const { data: row, error } = await supabase
       .from("posts")
-      .insert({ ...data, video_normalized: normalized, creator_id: userId } as any)
+      .insert({ ...data, title: cleanTitle, caption: cleanCaption, collab_brand: cleanBrand, video_normalized: normalized, creator_id: userId } as any)
       .select("id")
       .single();
     if (error) throw error;
@@ -614,19 +621,23 @@ export const addComment = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const mod = moderateText(data.body);
-    if (!mod.ok) throw new Error(mod.reason);
+    // Comments can't contain links — hard spam gate.
+    if (containsLink(data.body)) {
+      throw new Error("Links aren't allowed in comments.");
+    }
+    // Silent scrub of sexual/adult terms; the comment still posts.
+    const cleanBody = sanitizeText(data.body);
     const { error } = await supabase.from("comments").insert({
       post_id: data.post_id,
       user_id: userId,
-      body: data.body,
+      body: cleanBody,
       parent_id: data.parent_id ?? null,
     } as any);
     if (error) throw error;
     // Notifications: post owner + parent comment author (if reply)
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const preview = data.body.slice(0, 140);
+      const preview = cleanBody.slice(0, 140);
       const recipients = new Set<string>();
       const { data: post } = await supabase.from("posts").select("creator_id").eq("id", data.post_id).maybeSingle();
       if (post?.creator_id && post.creator_id !== userId) recipients.add(post.creator_id);
