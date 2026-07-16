@@ -182,12 +182,19 @@ export const createPost = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => CreateSchema.parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const mod = moderateText(data.title, data.caption, data.collab_brand, data.category, data.industry);
-    if (!mod.ok) throw new Error(mod.reason);
+    // Spam gate: no links in captions/titles/brands. This IS surfaced.
+    if (containsLink(data.title) || containsLink(data.caption) || containsLink(data.collab_brand)) {
+      throw new Error("Links aren't allowed in captions. Please remove URLs and try again.");
+    }
+    // Silent sanitization for sexual/adult terms — runs in the background so
+    // the post still ships with the offending words scrubbed to ***.
+    const cleanTitle = sanitizeText(data.title);
+    const cleanCaption = sanitizeText(data.caption);
+    const cleanBrand = sanitizeText(data.collab_brand);
     const normalized = data.type !== "Video" && data.type !== "Reel" ? true : data.video_normalized;
     const { data: row, error } = await supabase
       .from("posts")
-      .insert({ ...data, video_normalized: normalized, creator_id: userId } as any)
+      .insert({ ...data, title: cleanTitle, caption: cleanCaption, collab_brand: cleanBrand, video_normalized: normalized, creator_id: userId } as any)
       .select("id")
       .single();
     if (error) throw error;
