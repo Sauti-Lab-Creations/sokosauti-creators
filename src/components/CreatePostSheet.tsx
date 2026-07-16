@@ -154,7 +154,9 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
       if (requiresMedia && picked.length === 0) throw new Error("Pick a file");
       if (!caption.trim() && type === "Post" && picked.length === 0) throw new Error("Write something");
       const title = caption.trim().split("\n")[0]?.slice(0, 140) || (type + " by you");
-      const mod = moderateText(title, caption, paidBrand, category, industry, location);
+      // Sexual/adult words are scrubbed silently on the server — no user prompt.
+      // We still fail fast on links here so the user sees the reason instantly.
+      const mod = moderateText(title, caption, paidBrand);
       if (!mod.ok) throw new Error(mod.reason);
 
       const uploadOne = async (f: File, kind: "cover" | "media" | "slide") => {
