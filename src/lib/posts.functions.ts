@@ -621,12 +621,16 @@ export const addComment = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    const mod = moderateText(data.body);
-    if (!mod.ok) throw new Error(mod.reason);
+    // Comments can't contain links — hard spam gate.
+    if (containsLink(data.body)) {
+      throw new Error("Links aren't allowed in comments.");
+    }
+    // Silent scrub of sexual/adult terms; the comment still posts.
+    const cleanBody = sanitizeText(data.body);
     const { error } = await supabase.from("comments").insert({
       post_id: data.post_id,
       user_id: userId,
-      body: data.body,
+      body: cleanBody,
       parent_id: data.parent_id ?? null,
     } as any);
     if (error) throw error;
