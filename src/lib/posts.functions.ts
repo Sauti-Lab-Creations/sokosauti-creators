@@ -637,7 +637,7 @@ export const addComment = createServerFn({ method: "POST" })
     // Notifications: post owner + parent comment author (if reply)
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const preview = data.body.slice(0, 140);
+      const preview = cleanBody.slice(0, 140);
       const recipients = new Set<string>();
       const { data: post } = await supabase.from("posts").select("creator_id").eq("id", data.post_id).maybeSingle();
       if (post?.creator_id && post.creator_id !== userId) recipients.add(post.creator_id);
