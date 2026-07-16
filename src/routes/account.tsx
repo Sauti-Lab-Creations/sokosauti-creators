@@ -16,9 +16,9 @@ export const Route = createFileRoute("/account")({
   head: () => ({
     meta: [
       { title: "Profile · SokoSauti Creators Hub" },
-      { name: "description", content: "Your creator profile — metrics, portfolio and subscription." },
+      { name: "description", content: "Your creator profile — metrics, created work and subscription." },
       { property: "og:title", content: "Profile · SokoSauti Creators Hub" },
-      { property: "og:description", content: "Your creator profile — metrics, portfolio and subscription." },
+      { property: "og:description", content: "Your creator profile — metrics, created work and subscription." },
       { property: "og:url", content: "https://creators.sokosauti.com/account" },
       { name: "robots", content: "noindex, follow" },
     ],
