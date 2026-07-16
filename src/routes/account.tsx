@@ -132,7 +132,7 @@ function AccountPage() {
 
         <section>
           <div className="mb-2 flex items-end justify-between">
-            <h2 className="font-display text-lg font-bold">Your portfolio</h2>
+            <h2 className="font-display text-lg font-bold">Created by you</h2>
             <span className="text-xs text-muted-foreground">{pLoading ? "Loading…" : `${posts?.length ?? 0} items`}</span>
           </div>
           {posts && posts.length > 0 ? (
