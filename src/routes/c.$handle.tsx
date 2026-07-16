@@ -246,7 +246,7 @@ function CreatorProfilePage() {
 
             <section>
               <div className="mb-2 flex items-end justify-between">
-                <h2 className="font-display text-lg font-bold">Portfolio</h2>
+                <h2 className="font-display text-lg font-bold">{isMe ? "Created by you" : `Created by @${preview.handle}`}</h2>
                 <span className="text-xs text-muted-foreground">{creator?.posts_list.length ?? 0} items</span>
               </div>
               {creator && creator.posts_list.length > 0 ? (
