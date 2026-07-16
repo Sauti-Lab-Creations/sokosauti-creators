@@ -222,7 +222,7 @@ function CreatorProfilePage() {
             <UserPlus className="mx-auto h-6 w-6 text-primary" />
             <p className="mt-2 text-sm font-semibold">Follow @{preview.handle} to see their profile</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Followers can view this creator&#39;s full profile, follower count and portfolio.
+              Followers can view this creator&#39;s full profile, follower count and posts.
             </p>
           </section>
         ) : (
