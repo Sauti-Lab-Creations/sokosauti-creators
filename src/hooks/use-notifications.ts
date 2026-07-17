@@ -69,6 +69,7 @@ export function usePostMetrics(postId: string, initial: { likes: number; comment
       if (detail?.postId === postId) void refresh();
     };
     window.addEventListener("sokosauti:post-metrics-refresh", onLocalRefresh);
+    const poll = window.setInterval(() => void refresh(), 15_000);
     const ch = supabase
       .channel(`post-metrics:${postId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "likes", filter: `post_id=eq.${postId}` }, () => void refresh())
@@ -76,6 +77,7 @@ export function usePostMetrics(postId: string, initial: { likes: number; comment
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "posts", filter: `id=eq.${postId}` }, () => void refresh())
       .subscribe();
     return () => {
+      window.clearInterval(poll);
       window.removeEventListener("sokosauti:post-metrics-refresh", onLocalRefresh);
       supabase.removeChannel(ch);
     };
