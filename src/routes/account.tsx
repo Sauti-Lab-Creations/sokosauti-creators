@@ -1,8 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { TrendingUp, Users, Heart, Eye, Loader2, Sparkles, Settings, Trash2, Copy, Share2 } from "lucide-react";
+import { TrendingUp, Users, Heart, Eye, Loader2, Sparkles, Settings, Trash2, Copy } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
@@ -257,7 +258,7 @@ function VerifyAndPremium({ profile }: { profile: any }) {
               onClick={share}
               className="inline-flex items-center gap-1.5 rounded-full bg-surface-elevated px-4 py-2 text-xs font-semibold text-foreground active:scale-95"
             >
-              <Share2 className="h-3.5 w-3.5" /> Share
+              <KiteShareIcon className="h-3.5 w-3.5" /> Share
             </button>
           </div>
         </div>

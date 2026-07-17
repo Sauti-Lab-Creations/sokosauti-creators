@@ -783,6 +783,10 @@ export type Database = {
           read_ct: number
         }[]
       }
+      record_post_view: {
+        Args: { _anon_key?: string; _post_id: string; _viewer_id?: string }
+        Returns: number
+      }
       request_verification: { Args: { _user_id: string }; Returns: string }
     }
     Enums: {
