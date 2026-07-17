@@ -36,11 +36,13 @@ export const recordPostView = createServerFn({ method: "POST" })
     const anonBasis = ip ? `${ip}|${uaBucket}` : `${data.anonKey}|${uaBucket}`;
     const dedupeKey = createHash("sha256").update(anonBasis).digest("hex");
 
-    const { data: views, error } = await supabaseAdmin.rpc("record_post_view", {
+    const rpcArgs: { _post_id: string; _viewer_id?: string; _anon_key?: string } = {
       _post_id: data.postId,
-      _viewer_id: viewerId,
-      _anon_key: viewerId ? null : dedupeKey,
-    });
+    };
+    if (viewerId) rpcArgs._viewer_id = viewerId;
+    else rpcArgs._anon_key = dedupeKey;
+
+    const { data: views, error } = await supabaseAdmin.rpc("record_post_view", rpcArgs);
     if (error) throw error;
     return { ok: true, views: typeof views === "number" ? views : 0 };
   });
