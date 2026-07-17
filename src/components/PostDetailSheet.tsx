@@ -1,5 +1,6 @@
-import { Heart, MessageCircle, Share2, ArrowLeft, Bookmark, ChevronDown, Send, Volume2, VolumeX, Reply } from "lucide-react";
+import { Heart, MessageCircle, ArrowLeft, Bookmark, ChevronDown, Send, Volume2, VolumeX, Reply } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -83,9 +84,10 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   };
 
   const onShare = async () => {
-    const url = typeof window !== "undefined" ? window.location.origin + "/?p=" + post.id : "";
+    const path = post.type === "Video" ? "/videos?p=" : "/?p=";
+    const url = typeof window !== "undefined" ? window.location.origin + path + post.id : "";
     try {
-      if (typeof navigator !== "undefined" && navigator.share) await navigator.share({ title: post.title, url });
+      if (typeof navigator !== "undefined" && navigator.share) await navigator.share({ title: post.title, text: `View ${post.title} on SokoSauti`, url });
       else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
     } catch {}
   };
@@ -286,7 +288,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
               <span className="text-xs">{formatCount(post.comments)}</span>
             </button>
             <button onClick={onShare} aria-label="Share" className="grid h-10 w-10 place-items-center rounded-full">
-              <Share2 className="h-6 w-6" />
+              <KiteShareIcon className="h-6 w-6" />
             </button>
           </div>
           <button

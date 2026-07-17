@@ -1,10 +1,10 @@
 import { Volume2, VolumeX, Layers } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { type FeedPost } from "@/lib/posts.functions";
-import { supabase } from "@/integrations/supabase/client";
 import { useInView } from "@/hooks/use-in-view";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
-import { incrementAnonPostView } from "@/lib/postViews.functions";
+import { recordPostView } from "@/lib/postViews.functions";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
@@ -39,6 +39,7 @@ function fmtTime(s: number) {
 }
 
 export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (postId: string, ratio: number) => void }) {
+  const recordView = useServerFn(recordPostView);
   const [open, setOpen] = useState(false);
   const [muted, setMuted] = useState(true);
   const [remaining, setRemaining] = useState<number | null>(null);
@@ -123,14 +124,9 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
       setRemaining(left);
       if (!viewedRef.current && v.currentTime > 1.5) {
         viewedRef.current = true;
-        (async () => {
-          const { data: { session } } = await supabase.auth.getSession();
-          if (session) {
-            await supabase.rpc("increment_post_views", { _post_id: post.id });
-          } else {
-            await incrementAnonPostView({ data: { postId: post.id, anonKey: getAnonViewerKey() } }).catch(() => {});
-          }
-        })();
+          recordView({ data: { postId: post.id, anonKey: getAnonViewerKey() } })
+            .then(() => window.dispatchEvent(new CustomEvent("sokosauti:post-metrics-refresh", { detail: { postId: post.id } })))
+            .catch(() => {});
       }
     };
     const onReady = () => setVideoReady(true);
@@ -140,7 +136,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
       v.removeEventListener("timeupdate", onTime);
       v.removeEventListener("loadeddata", onReady);
     };
-  }, [isReel, inView, post.id]);
+  }, [isReel, inView, post.id, recordView]);
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.muted = muted;

@@ -3,7 +3,8 @@ import { useState, useRef, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowLeft, Camera, Loader2, Bell, Lock, Trash2, PauseCircle, LogOut, Share2 } from "lucide-react";
+import { ArrowLeft, Camera, Loader2, Bell, Lock, Trash2, PauseCircle, LogOut } from "lucide-react";
+import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { myProfile } from "@/lib/posts.functions";
@@ -312,7 +313,7 @@ function SettingsPage() {
         {/* Social handles */}
         <section className="space-y-3 rounded-2xl bg-surface p-5">
           <div className="flex items-center gap-2">
-            <Share2 className="h-4 w-4 text-primary" />
+            <KiteShareIcon className="h-4 w-4 text-primary" />
             <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               Social handles (for marketplace listing)
             </h2>

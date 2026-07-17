@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Users, Sparkles, TrendingUp, UserPlus, UserMinus, ArrowLeft, Loader2, Crown, X, Share2 } from "lucide-react";
+import { Users, Sparkles, TrendingUp, UserPlus, UserMinus, ArrowLeft, Loader2, Crown, X } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
@@ -180,7 +181,7 @@ function CreatorProfilePage() {
                   aria-label="Share profile"
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-elevated text-foreground"
                 >
-                  <Share2 className="h-4 w-4" />
+                  <KiteShareIcon className="h-4 w-4" />
                 </button>
                 {!isMe && user && (
                   <button
@@ -246,7 +247,7 @@ function CreatorProfilePage() {
 
             <section>
               <div className="mb-2 flex items-end justify-between">
-                <h2 className="font-display text-lg font-bold">{isMe ? "Created by you" : `Created by @${preview.handle}`}</h2>
+                <h2 className="font-display text-lg font-bold">{isMe ? "Created by you" : `Created by ${preview.handle}`}</h2>
                 <span className="text-xs text-muted-foreground">{creator?.posts_list.length ?? 0} items</span>
               </div>
               {creator && creator.posts_list.length > 0 ? (

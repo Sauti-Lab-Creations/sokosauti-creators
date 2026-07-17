@@ -2,10 +2,12 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useSuspenseQuery, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Heart, MessageCircle, Share2, Volume2, VolumeX, Sparkles, ChevronLeft, Eye, X, Send } from "lucide-react";
+import { Heart, MessageCircle, Volume2, VolumeX, Sparkles, ChevronLeft, Eye, X, Send } from "lucide-react";
+import { z } from "zod";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
-import { incrementAnonPostView } from "@/lib/postViews.functions";
+import { recordPostView } from "@/lib/postViews.functions";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { toast } from "sonner";
 import { listPosts, toggleLike, toggleSubscribe, listComments, addComment, toggleCommentLike, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
@@ -17,6 +19,7 @@ import { usePostMetrics } from "@/hooks/use-notifications";
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 
 const watchQuery = queryOptions({ queryKey: ["posts", "watch"], queryFn: () => listPosts({ data: { scope: "watch" } }) });
+const VideoSearchSchema = z.object({ p: z.string().uuid().optional() });
 
 export const Route = createFileRoute("/videos")({
   head: () => ({
@@ -30,6 +33,7 @@ export const Route = createFileRoute("/videos")({
     ],
     links: [{ rel: "canonical", href: "https://creators.sokosauti.com/videos" }],
   }),
+  validateSearch: (s) => VideoSearchSchema.parse(s),
   loader: ({ context }) => context.queryClient.ensureQueryData(watchQuery),
   component: VideosPage,
   errorComponent: () => <div className="p-6 text-sm text-muted-foreground">Couldn&#39;t load. Please try again.</div>,
@@ -44,6 +48,7 @@ function isPlayableVideoUrl(value: string | null | undefined) {
 
 function VideosPage() {
   const { data: posts } = useSuspenseQuery(watchQuery);
+  const { p: sharedPostId } = Route.useSearch();
   const [tab, setTab] = useState<Tab>("foryou");
   const { followingIds, subscribedCreatorIds } = useMyInteractions();
   const navigate = useNavigate();
@@ -51,10 +56,15 @@ function VideosPage() {
 
   const list = useMemo(() => {
     const playable = posts.filter((p) => isPlayableVideoUrl(p.trailer_url));
-    if (tab === "following") return playable.filter((p) => followingIds.has(p.creator.id) || subscribedCreatorIds.has(p.creator.id));
-    if (tab === "explore") return [...playable].reverse();
-    return playable;
-  }, [posts, tab, followingIds, subscribedCreatorIds]);
+    const scoped = tab === "following"
+      ? playable.filter((p) => followingIds.has(p.creator.id) || subscribedCreatorIds.has(p.creator.id))
+      : tab === "explore"
+        ? [...playable].reverse()
+        : playable;
+    if (!sharedPostId) return scoped;
+    const selected = playable.find((p) => p.id === sharedPostId);
+    return selected ? [selected, ...scoped.filter((p) => p.id !== selected.id)] : scoped;
+  }, [posts, tab, followingIds, subscribedCreatorIds, sharedPostId]);
 
   return (
     <div className="fixed inset-0 z-40 bg-black text-white">
@@ -129,6 +139,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   // when the comments panel is open (which unmounts SlideRail). This way any
   // comment insert — from this user or anyone else — updates the tally live.
   const metrics = usePostMetrics(post.id, { likes: post.likes, comments: post.comments, views: post.views });
+  const recordView = useServerFn(recordPostView);
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
   const viewed = useRef(false);
@@ -155,14 +166,9 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
         if (isActive) {
           if (!viewed.current) {
             viewed.current = true;
-            (async () => {
-              const { data: { session } } = await supabase.auth.getSession();
-              if (session) {
-                await supabase.rpc("increment_post_views", { _post_id: post.id });
-              } else {
-                await incrementAnonPostView({ data: { postId: post.id, anonKey: getAnonViewerKey() } }).catch(() => {});
-              }
-            })();
+            recordView({ data: { postId: post.id, anonKey: getAnonViewerKey() } })
+              .then(() => window.dispatchEvent(new CustomEvent("sokosauti:post-metrics-refresh", { detail: { postId: post.id } })))
+              .catch(() => {});
           }
         } else if (v) {
           v.pause();
@@ -173,7 +179,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [post.id]);
+  }, [post.id, recordView]);
 
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
 
@@ -314,9 +320,9 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
   });
 
   const onShare = async () => {
-    const url = window.location.origin + "/?p=" + post.id;
+    const url = window.location.origin + "/videos?p=" + post.id;
     try {
-      if (navigator.share) await navigator.share({ title: post.title, url });
+      if (navigator.share) await navigator.share({ title: post.title, text: `Watch ${post.title} on SokoSauti`, url });
       else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
     } catch {}
   };
@@ -363,7 +369,7 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
         label={formatCount(metrics.views)}
         onClick={() => {}}
       />
-      <RailButton icon={<Share2 className="h-6 w-6" />} label="Share" onClick={onShare} />
+      <RailButton icon={<KiteShareIcon className="h-6 w-6" />} label="Share" onClick={onShare} />
     </div>
   );
 }
