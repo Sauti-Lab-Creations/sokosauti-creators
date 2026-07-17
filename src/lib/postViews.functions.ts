@@ -4,54 +4,63 @@ import { createHash } from "crypto";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/**
- * Derive a stable, privacy-preserving fingerprint of the calling network.
- * We combine the client-provided browser key with the request IP + a coarse
- * user-agent bucket, so that:
- *   - the same browser on the same network counts once (dedupe),
- *   - the same browser roaming to a new network counts as a fresh view,
- *   - private / cleared browsers still dedupe by network + UA.
- */
-function networkScopedAnonKey(clientKey: string): string {
-  let ip = "";
-  let ua = "";
-  try {
-    const req = getRequest();
-    const h = req?.headers;
-    if (h) {
-      ip =
-        h.get("cf-connecting-ip") ||
-        h.get("x-real-ip") ||
-        (h.get("x-forwarded-for") || "").split(",")[0].trim() ||
-        "";
-      ua = h.get("user-agent") || "";
-    }
-  } catch {
-    /* getRequest is only available inside a server-fn handler; ignore */
-  }
-  const uaBucket = ua.slice(0, 64); // coarse — same browser family = same bucket
-  return createHash("sha256").update(`${clientKey}|${ip}|${uaBucket}`).digest("hex");
-}
-
-export const incrementAnonPostView = createServerFn({ method: "POST" })
-  .inputValidator((input: { postId: string; anonKey: string }) => {
+export const recordPostView = createServerFn({ method: "POST" })
+  .inputValidator((input: { postId: string; anonKey?: string }) => {
     if (!input || typeof input.postId !== "string" || !UUID_RE.test(input.postId)) {
       throw new Error("Invalid postId");
     }
     const key = typeof input.anonKey === "string" ? input.anonKey.trim() : "";
-    // Empty client keys still get counted — the server-derived IP+UA hash
-    // gives us a stable dedupe identifier even when localStorage is blocked.
     return { postId: input.postId, anonKey: key || "anon" };
   })
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const dedupeKey = networkScopedAnonKey(data.anonKey);
-    // RPC runs SECURITY DEFINER; called with no auth.uid() it takes the anon
-    // path and dedupes via post_anon_views(anon_key).
-    const { error } = await supabaseAdmin.rpc("increment_post_views", {
+    const req = getRequest();
+    const headers = req?.headers;
+    const authHeader = headers?.get("authorization") ?? "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    let viewerId: string | null = null;
+
+    if (token) {
+      const { data: userData } = await supabaseAdmin.auth.getUser(token);
+      if (userData.user?.id && UUID_RE.test(userData.user.id)) viewerId = userData.user.id;
+    }
+
+    const ip =
+      headers?.get("cf-connecting-ip") ||
+      headers?.get("x-real-ip") ||
+      (headers?.get("x-forwarded-for") || "").split(",")[0].trim() ||
+      "";
+    const uaBucket = (headers?.get("user-agent") || "").slice(0, 64);
+    // Prefer network + browser-family dedupe. The browser key is only a
+    // fallback when no network address is available in local development.
+    const anonBasis = ip ? `${ip}|${uaBucket}` : `${data.anonKey}|${uaBucket}`;
+    const dedupeKey = createHash("sha256").update(anonBasis).digest("hex");
+
+    const { data: views, error } = await supabaseAdmin.rpc("record_post_view", {
       _post_id: data.postId,
-      _anon_key: dedupeKey,
+      _viewer_id: viewerId,
+      _anon_key: viewerId ? null : dedupeKey,
     });
     if (error) throw error;
-    return { ok: true };
+    return { ok: true, views: typeof views === "number" ? views : 0 };
+  });
+
+export const incrementAnonPostView = recordPostView;
+
+export const getPostMetrics = createServerFn({ method: "GET" })
+  .inputValidator((input: { postId: string }) => {
+    if (!input || typeof input.postId !== "string" || !UUID_RE.test(input.postId)) {
+      throw new Error("Invalid postId");
+    }
+    return { postId: input.postId };
+  })
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const [{ count: likes, error: likesError }, { count: comments, error: commentsError }, { data: post, error: postError }] = await Promise.all([
+      supabaseAdmin.from("likes").select("post_id", { count: "exact", head: true }).eq("post_id", data.postId),
+      supabaseAdmin.from("comments").select("id", { count: "exact", head: true }).eq("post_id", data.postId),
+      supabaseAdmin.from("posts").select("views").eq("id", data.postId).maybeSingle(),
+    ]);
+    if (likesError || commentsError || postError) throw likesError ?? commentsError ?? postError;
+    return { likes: likes ?? 0, comments: comments ?? 0, views: post?.views ?? 0 };
   });
