@@ -11,7 +11,6 @@ import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { toast } from "sonner";
 import { listPosts, toggleLike, toggleSubscribe, listComments, addComment, toggleCommentLike, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
-import { supabase } from "@/integrations/supabase/client";
 import { formatCount } from "@/lib/creator-data";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
