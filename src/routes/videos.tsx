@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useSuspenseQuery, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Heart, MessageCircle, Volume2, VolumeX, Sparkles, ChevronLeft, Eye, X, Send } from "lucide-react";
 import { z } from "zod";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
@@ -14,7 +14,7 @@ import { toggleFollow } from "@/lib/creator-profile.functions";
 import { formatCount } from "@/lib/creator-data";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
-import { usePostMetrics } from "@/hooks/use-notifications";
+import { publishPostMetricsRefresh, usePostMetrics } from "@/hooks/use-notifications";
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 
 const watchQuery = queryOptions({ queryKey: ["posts", "watch"], queryFn: () => listPosts({ data: { scope: "watch" } }) });
@@ -154,6 +154,15 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   const posterIsVideo = !!poster && /\.(mp4|m4v|mov|webm)(\?|$)/i.test(poster);
   const shouldMountVideo = !!src && active;
 
+  const recordVisibleView = useCallback(async () => {
+    try {
+      const result = await recordView({ data: { postId: post.id, anonKey: getAnonViewerKey() } });
+      await publishPostMetricsRefresh({ postId: post.id, views: result.views });
+    } catch {
+      // Keep playback smooth; the next poll/realtime event will refresh metrics.
+    }
+  }, [post.id, recordView]);
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -165,9 +174,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
         if (isActive) {
           if (!viewed.current) {
             viewed.current = true;
-            recordView({ data: { postId: post.id, anonKey: getAnonViewerKey() } })
-              .then(() => window.dispatchEvent(new CustomEvent("sokosauti:post-metrics-refresh", { detail: { postId: post.id } })))
-              .catch(() => {});
+            void recordVisibleView();
           }
         } else if (v) {
           v.pause();
@@ -178,7 +185,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [post.id, recordView]);
+  }, [recordVisibleView]);
 
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
 
