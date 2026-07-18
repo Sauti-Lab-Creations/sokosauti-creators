@@ -6,6 +6,8 @@ import { useSession } from "@/hooks/use-session";
 import { listNotifications, unreadCount } from "@/lib/notifications.functions";
 import { getPostMetrics } from "@/lib/postViews.functions";
 
+type MetricsUpdateDetail = { postId?: string; views?: number; likes?: number; comments?: number };
+
 export function useUnreadNotifications() {
   const { user } = useSession();
   const fn = useServerFn(unreadCount);
@@ -50,6 +52,22 @@ export function useNotifications() {
 export function usePostMetrics(postId: string, initial: { likes: number; comments: number; views: number }) {
   const [m, setM] = useState(initial);
   const metricsFn = useServerFn(getPostMetrics);
+
+  const applyRealtimeUpdate = useCallback((detail?: MetricsUpdateDetail) => {
+    if (detail?.postId !== postId) return false;
+    let applied = false;
+    setM((current) => {
+      const next = {
+        likes: typeof detail.likes === "number" ? detail.likes : current.likes,
+        comments: typeof detail.comments === "number" ? detail.comments : current.comments,
+        views: typeof detail.views === "number" ? Math.max(current.views, detail.views) : current.views,
+      };
+      applied = next.likes !== current.likes || next.comments !== current.comments || next.views !== current.views;
+      return applied ? next : current;
+    });
+    return applied;
+  }, [postId]);
+
   const refresh = useCallback(async () => {
     try {
       const next = await metricsFn({ data: { postId } });
@@ -65,13 +83,17 @@ export function usePostMetrics(postId: string, initial: { likes: number; comment
     // was unmounted).
     void refresh();
     const onLocalRefresh = (event: Event) => {
-      const detail = (event as CustomEvent<{ postId?: string }>).detail;
-      if (detail?.postId === postId) void refresh();
+      const detail = (event as CustomEvent<MetricsUpdateDetail>).detail;
+      if (detail?.postId === postId && !applyRealtimeUpdate(detail)) void refresh();
     };
     window.addEventListener("sokosauti:post-metrics-refresh", onLocalRefresh);
-    const poll = window.setInterval(() => void refresh(), 15_000);
+    const poll = window.setInterval(() => void refresh(), 5_000);
     const ch = supabase
       .channel(`post-metrics:${postId}`)
+      .on("broadcast", { event: "post-metrics-refresh" }, ({ payload }) => {
+        const detail = payload as MetricsUpdateDetail | undefined;
+        if (detail?.postId === postId && !applyRealtimeUpdate(detail)) void refresh();
+      })
       .on("postgres_changes", { event: "*", schema: "public", table: "likes", filter: `post_id=eq.${postId}` }, () => void refresh())
       .on("postgres_changes", { event: "*", schema: "public", table: "comments", filter: `post_id=eq.${postId}` }, () => void refresh())
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "posts", filter: `id=eq.${postId}` }, () => void refresh())
@@ -81,7 +103,7 @@ export function usePostMetrics(postId: string, initial: { likes: number; comment
       window.removeEventListener("sokosauti:post-metrics-refresh", onLocalRefresh);
       supabase.removeChannel(ch);
     };
-  }, [postId, refresh]);
+  }, [applyRealtimeUpdate, postId, refresh]);
 
   return m;
 }
