@@ -8,6 +8,48 @@ import { getPostMetrics } from "@/lib/postViews.functions";
 
 type MetricsUpdateDetail = { postId?: string; views?: number; likes?: number; comments?: number };
 
+let metricsBroadcastChannel: ReturnType<typeof supabase.channel> | null = null;
+let metricsBroadcastReady: Promise<void> | null = null;
+
+function emitLocalMetricsRefresh(detail: MetricsUpdateDetail) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("sokosauti:post-metrics-refresh", { detail }));
+}
+
+function ensurePostMetricsBroadcastChannel() {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (metricsBroadcastReady) return metricsBroadcastReady;
+
+  const channel = supabase
+    .channel("sokosauti-post-metrics")
+    .on("broadcast", { event: "post-metrics-refresh" }, ({ payload }) => {
+      emitLocalMetricsRefresh(payload as MetricsUpdateDetail);
+    });
+
+  metricsBroadcastChannel = channel;
+  metricsBroadcastReady = new Promise((resolve) => {
+    const timeout = window.setTimeout(resolve, 1_500);
+    channel.subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        window.clearTimeout(timeout);
+        resolve();
+      }
+    });
+  });
+
+  return metricsBroadcastReady;
+}
+
+export async function publishPostMetricsRefresh(detail: MetricsUpdateDetail) {
+  emitLocalMetricsRefresh(detail);
+  try {
+    await ensurePostMetricsBroadcastChannel();
+    await metricsBroadcastChannel?.send({ type: "broadcast", event: "post-metrics-refresh", payload: detail });
+  } catch {
+    // Local UI was already updated; database polling/realtime is the fallback.
+  }
+}
+
 export function useUnreadNotifications() {
   const { user } = useSession();
   const fn = useServerFn(unreadCount);
@@ -82,6 +124,7 @@ export function usePostMetrics(postId: string, initial: { likes: number; comment
     // was fetched (e.g. comments added while the panel was open and the rail
     // was unmounted).
     void refresh();
+    void ensurePostMetricsBroadcastChannel();
     const onLocalRefresh = (event: Event) => {
       const detail = (event as CustomEvent<MetricsUpdateDetail>).detail;
       if (detail?.postId === postId && !applyRealtimeUpdate(detail)) void refresh();
@@ -90,10 +133,6 @@ export function usePostMetrics(postId: string, initial: { likes: number; comment
     const poll = window.setInterval(() => void refresh(), 5_000);
     const ch = supabase
       .channel(`post-metrics:${postId}`)
-      .on("broadcast", { event: "post-metrics-refresh" }, ({ payload }) => {
-        const detail = payload as MetricsUpdateDetail | undefined;
-        if (detail?.postId === postId && !applyRealtimeUpdate(detail)) void refresh();
-      })
       .on("postgres_changes", { event: "*", schema: "public", table: "likes", filter: `post_id=eq.${postId}` }, () => void refresh())
       .on("postgres_changes", { event: "*", schema: "public", table: "comments", filter: `post_id=eq.${postId}` }, () => void refresh())
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "posts", filter: `id=eq.${postId}` }, () => void refresh())
