@@ -5,6 +5,7 @@ import { type FeedPost } from "@/lib/posts.functions";
 import { useInView } from "@/hooks/use-in-view";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { recordPostView } from "@/lib/postViews.functions";
+import { publishPostMetricsRefresh } from "@/hooks/use-notifications";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
