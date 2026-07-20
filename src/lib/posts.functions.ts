@@ -845,7 +845,14 @@ export const searchAll = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
     const q = data.q.trim();
-    const like = `%${q.replace(/[%_]/g, "")}%`;
+    // Strip PostgREST filter special chars so a crafted `q` can't inject
+    // extra `.or()` clauses (comma = OR separator; `.`, `(`, `)` structure
+    // column.op.value / and(...) groups). Also strip ilike wildcards.
+    const safe = q.replace(/[%_,.()"*\\]/g, "").slice(0, 80);
+    if (!safe) {
+      return { creators: [], posts: [] };
+    }
+    const like = `%${safe}%`;
 
     const [{ data: creators }, { data: postRows }] = await Promise.all([
       supabaseAdmin
