@@ -31,9 +31,10 @@ export const recordPostView = createServerFn({ method: "POST" })
       (headers?.get("x-forwarded-for") || "").split(",")[0].trim() ||
       "";
     const uaBucket = (headers?.get("user-agent") || "").slice(0, 64);
-    // Prefer network + browser-family dedupe. The browser key is only a
-    // fallback when no network address is available in local development.
-    const anonBasis = ip ? `${ip}|${uaBucket}` : `${data.anonKey}|${uaBucket}`;
+    // Combine the persistent browser key with the network fingerprint so:
+    //  - the same browser cannot inflate views by refreshing or switching networks
+    //  - different real browsers on the same network still count as separate viewers
+    const anonBasis = `${data.anonKey}|${ip}|${uaBucket}`;
     const dedupeKey = createHash("sha256").update(anonBasis).digest("hex");
 
     const rpcArgs: { _post_id: string; _viewer_id?: string; _anon_key?: string } = {
