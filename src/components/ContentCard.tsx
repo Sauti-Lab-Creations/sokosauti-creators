@@ -126,7 +126,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
       if (!viewedRef.current && v.currentTime > 1.5) {
         viewedRef.current = true;
           recordView({ data: { postId: post.id, anonKey: getAnonViewerKey() } })
-            .then(() => window.dispatchEvent(new CustomEvent("sokosauti:post-metrics-refresh", { detail: { postId: post.id } })))
+            .then((result) => publishPostMetricsRefresh({ postId: post.id, views: result?.views }))
             .catch(() => {});
       }
     };
