@@ -16,6 +16,8 @@ import {
   myFollowState,
   listFollowers,
 } from "@/lib/creator-profile.functions";
+import { getPostById, type FeedPost } from "@/lib/posts.functions";
+import { PostDetailSheet } from "@/components/PostDetailSheet";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/c/$handle")({
