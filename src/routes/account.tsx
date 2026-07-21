@@ -8,7 +8,9 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 
-import { myProfile, myPosts, deletePost } from "@/lib/posts.functions";
+import { myProfile, myPosts, deletePost, getPostById, type FeedPost } from "@/lib/posts.functions";
+import { PostDetailSheet } from "@/components/PostDetailSheet";
+
 import { myEngagement } from "@/lib/account.functions";
 import { formatCount } from "@/lib/creator-data";
 
