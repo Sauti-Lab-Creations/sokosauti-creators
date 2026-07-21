@@ -255,16 +255,10 @@ function CreatorProfilePage() {
               {creator && creator.posts_list.length > 0 ? (
                 <div className="grid grid-cols-3 gap-2">
                   {creator.posts_list.map((p) => (
-                    <div key={p.id} className="group relative aspect-square overflow-hidden rounded-xl bg-surface">
-                      <img src={p.cover_url} alt={p.title} className="h-full w-full object-cover" onContextMenu={(e) => e.preventDefault()} draggable={false} />
-                      {p.collab_brand && (
-                        <span className="absolute left-1 top-1 rounded-full bg-[oklch(0.55_0.22_295)] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
-                          Collab
-                        </span>
-                      )}
-                    </div>
+                    <CreatorPostTile key={p.id} post={p} />
                   ))}
                 </div>
+
               ) : (
                 <div className="rounded-2xl bg-surface p-8 text-center">
                   <p className="text-sm font-semibold">No posts yet</p>
