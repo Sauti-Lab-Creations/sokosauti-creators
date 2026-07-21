@@ -16,6 +16,8 @@ import {
   myFollowState,
   listFollowers,
 } from "@/lib/creator-profile.functions";
+import { getPostById, type FeedPost } from "@/lib/posts.functions";
+import { PostDetailSheet } from "@/components/PostDetailSheet";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/c/$handle")({
@@ -45,6 +47,49 @@ function Stat({ icon: Icon, label, value }: { icon: typeof Users; label: string;
     </div>
   );
 }
+
+function CreatorPostTile({ post }: { post: { id: string; cover_url: string; title: string; collab_brand: string | null } }) {
+  const getFn = useServerFn(getPostById);
+  const [openPost, setOpenPost] = useState<FeedPost | null>(null);
+  const [opening, setOpening] = useState(false);
+  const open = async () => {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const p = await getFn({ data: { id: post.id } });
+      if (p) setOpenPost(p);
+      else toast.error("Post not found");
+    } catch (e: any) {
+      toast.error(e?.message ?? "Couldn't open post");
+    } finally {
+      setOpening(false);
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        onClick={open}
+        className="group relative aspect-square w-full overflow-hidden rounded-xl bg-surface active:scale-[0.98]"
+      >
+        <img src={post.cover_url} alt={post.title} className="h-full w-full object-cover" onContextMenu={(e) => e.preventDefault()} draggable={false} />
+        {post.collab_brand && (
+          <span className="absolute left-1 top-1 rounded-full bg-[oklch(0.55_0.22_295)] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
+            Collab
+          </span>
+        )}
+        {opening && (
+          <span className="absolute inset-0 grid place-items-center bg-black/40">
+            <Loader2 className="h-4 w-4 animate-spin text-white" />
+          </span>
+        )}
+      </button>
+      {openPost && <PostDetailSheet post={openPost} onClose={() => setOpenPost(null)} />}
+    </>
+  );
+}
+
+
 
 function CreatorProfilePage() {
   const { handle } = Route.useParams();
@@ -253,16 +298,10 @@ function CreatorProfilePage() {
               {creator && creator.posts_list.length > 0 ? (
                 <div className="grid grid-cols-3 gap-2">
                   {creator.posts_list.map((p) => (
-                    <div key={p.id} className="group relative aspect-square overflow-hidden rounded-xl bg-surface">
-                      <img src={p.cover_url} alt={p.title} className="h-full w-full object-cover" onContextMenu={(e) => e.preventDefault()} draggable={false} />
-                      {p.collab_brand && (
-                        <span className="absolute left-1 top-1 rounded-full bg-[oklch(0.55_0.22_295)] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
-                          Collab
-                        </span>
-                      )}
-                    </div>
+                    <CreatorPostTile key={p.id} post={p} />
                   ))}
                 </div>
+
               ) : (
                 <div className="rounded-2xl bg-surface p-8 text-center">
                   <p className="text-sm font-semibold">No posts yet</p>

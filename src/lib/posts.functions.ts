@@ -119,6 +119,55 @@ export const listPosts = createServerFn({ method: "GET" })
 });
 
 
+export const getPostById = createServerFn({ method: "GET" })
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }): Promise<FeedPost | null> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
+    const { data: p, error } = await supabaseAdmin
+      .from("posts")
+      .select(
+        "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
+      )
+      .eq("id", data.id)
+      .maybeSingle();
+    if (error) {
+      console.error("getPostById failed", error);
+      throw new Error("Failed to load post");
+    }
+    if (!p) return null;
+    const [{ count: likes }, { count: comments }, { count: subs }, signed] = await Promise.all([
+      supabaseAdmin.from("likes").select("post_id", { count: "exact", head: true }).eq("post_id", p.id),
+      supabaseAdmin.from("comments").select("post_id", { count: "exact", head: true }).eq("post_id", p.id),
+      supabaseAdmin.from("subscriptions").select("creator_id", { count: "exact", head: true }).eq("creator_id", (p as any).creator?.id ?? "00000000-0000-0000-0000-000000000000"),
+      signMany([p.cover_url, p.trailer_url, ...(((p as any).slides as string[]) ?? [])]),
+    ]);
+    return {
+      id: p.id,
+      type: (p as any).type,
+      title: (p as any).title,
+      caption: (p as any).caption ?? "",
+      category: (p as any).category,
+      industry: (p as any).industry,
+      is_hd: !!(p as any).is_hd,
+      views: (p as any).views ?? 0,
+      cover_url: resolveMedia((p as any).cover_url, signed) ?? "",
+      media_url: null,
+      trailer_url: resolveMedia((p as any).trailer_url, signed),
+      slides: (((p as any).slides as string[]) ?? []).map((s) => resolveMedia(s, signed)).filter((u): u is string => !!u),
+      collab_brand: (p as any).collab_brand,
+      video_normalized: !!(p as any).video_normalized,
+      created_at: (p as any).created_at,
+      creator: (p as any).creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
+      likes: likes ?? 0,
+      comments: comments ?? 0,
+      subscribers: subs ?? 0,
+    };
+  });
+
+
+
+
 export const getPostMedia = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
