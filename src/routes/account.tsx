@@ -106,8 +106,6 @@ function AccountPage() {
           {profile?.bio && <p className="mt-3 text-sm text-foreground/90">{profile.bio}</p>}
         </section>
 
-        <VerifyAndPremium profile={profile} />
-
         <section>
           <div className="grid grid-cols-4 gap-2.5">
             <Stat icon={Users} label="Followers" value={formatCount((prof as any)?.followerCount ?? prof?.subscriberCount ?? 0)} />
@@ -128,6 +126,9 @@ function AccountPage() {
           <span className="flex-1">Account settings</span>
           <span className="text-muted-foreground">›</span>
         </Link>
+
+        <VerifyAndPremium profile={profile} />
+
 
 
 
@@ -231,7 +232,7 @@ function VerifyAndPremium({ profile }: { profile: any }) {
       <section className="rounded-2xl border border-primary/40 bg-primary/10 p-4">
         <div className="flex items-center gap-2">
           <VerifiedBadge className="h-5 w-5" />
-          <p className="text-sm font-semibold text-foreground">Share your booking link</p>
+          <p className="text-sm font-semibold text-foreground">Share your booking profile</p>
           <span className="ml-auto rounded-full bg-primary/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
             Verified premium
           </span>
