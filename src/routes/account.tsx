@@ -164,6 +164,9 @@ function AccountPage() {
 function PortfolioTile({ post }: { post: { id: string; cover_url: string; title: string; collab_brand: string | null } }) {
   const qc = useQueryClient();
   const delFn = useServerFn(deletePost);
+  const getFn = useServerFn(getPostById);
+  const [openPost, setOpenPost] = useState<FeedPost | null>(null);
+  const [opening, setOpening] = useState(false);
   const delMut = useMutation({
     mutationFn: () => delFn({ data: { post_id: post.id } }),
     onSuccess: () => {
@@ -173,29 +176,63 @@ function PortfolioTile({ post }: { post: { id: string; cover_url: string; title:
     },
     onError: (e: any) => toast.error(e?.message ?? "Couldn't delete"),
   });
+  const open = async () => {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const p = await getFn({ data: { id: post.id } });
+      if (p) setOpenPost(p);
+      else toast.error("Post not found");
+    } catch (e: any) {
+      toast.error(e?.message ?? "Couldn't open post");
+    } finally {
+      setOpening(false);
+    }
+  };
   return (
-    <div className="group relative aspect-square overflow-hidden rounded-xl bg-surface">
-      <img src={post.cover_url} alt={post.title} className="h-full w-full object-cover"
-        onContextMenu={(e) => e.preventDefault()} draggable={false} />
-      {post.collab_brand && (
-        <span className="absolute left-1 top-1 rounded-full bg-[oklch(0.55_0.22_295)] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
-          Collab
-        </span>
-      )}
+    <>
       <button
         type="button"
-        aria-label="Delete post"
-        onClick={() => {
-          if (confirm("Delete this post? This cannot be undone.")) delMut.mutate();
-        }}
-        disabled={delMut.isPending}
-        className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white backdrop-blur-md transition active:scale-95 disabled:opacity-50"
+        onClick={open}
+        className="group relative aspect-square w-full overflow-hidden rounded-xl bg-surface active:scale-[0.98]"
       >
-        {delMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+        <img src={post.cover_url} alt={post.title} className="h-full w-full object-cover"
+          onContextMenu={(e) => e.preventDefault()} draggable={false} />
+        {post.collab_brand && (
+          <span className="absolute left-1 top-1 rounded-full bg-[oklch(0.55_0.22_295)] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
+            Collab
+          </span>
+        )}
+        {opening && (
+          <span className="absolute inset-0 grid place-items-center bg-black/40">
+            <Loader2 className="h-4 w-4 animate-spin text-white" />
+          </span>
+        )}
+        <span
+          role="button"
+          tabIndex={0}
+          aria-label="Delete post"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (confirm("Delete this post? This cannot be undone.")) delMut.mutate();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              if (confirm("Delete this post? This cannot be undone.")) delMut.mutate();
+            }
+          }}
+          className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white backdrop-blur-md transition active:scale-95"
+        >
+          {delMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+        </span>
       </button>
-    </div>
+      {openPost && <PostDetailSheet post={openPost} onClose={() => setOpenPost(null)} />}
+    </>
   );
 }
+
 
 function VerifyAndPremium({ profile }: { profile: any }) {
   const verified = !!profile?.verified;
