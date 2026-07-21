@@ -106,8 +106,6 @@ function AccountPage() {
           {profile?.bio && <p className="mt-3 text-sm text-foreground/90">{profile.bio}</p>}
         </section>
 
-        <VerifyAndPremium profile={profile} />
-
         <section>
           <div className="grid grid-cols-4 gap-2.5">
             <Stat icon={Users} label="Followers" value={formatCount((prof as any)?.followerCount ?? prof?.subscriberCount ?? 0)} />
@@ -128,6 +126,9 @@ function AccountPage() {
           <span className="flex-1">Account settings</span>
           <span className="text-muted-foreground">›</span>
         </Link>
+
+        <VerifyAndPremium profile={profile} />
+
 
 
 
