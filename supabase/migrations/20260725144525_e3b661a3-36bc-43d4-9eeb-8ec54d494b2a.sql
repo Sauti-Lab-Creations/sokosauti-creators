@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.activate_pi_grant(uuid, text, numeric, text) FROM PUBLIC, anon;
