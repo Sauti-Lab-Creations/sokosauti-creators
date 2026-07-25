@@ -390,20 +390,20 @@ function SettingsPage() {
 
 function Field({ label, value, onChange, prefix }: { label: string; value: string; onChange: (v: string) => void; prefix?: string }) {
   return (
-    <div>
-      <label className="mb-1 block text-xs font-semibold text-muted-foreground">{label}</label>
-      <div className="flex items-center rounded-2xl bg-surface-elevated px-4">
+    <label className="block">
+      <span className="mb-1 block text-xs font-semibold text-muted-foreground">{label}</span>
+      <div className="flex items-center rounded-2xl bg-surface-elevated px-4 focus-within:ring-2 focus-within:ring-primary">
         {prefix && <span className="text-sm text-muted-foreground">{prefix}</span>}
         <input
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="flex-1 bg-transparent py-3 text-sm outline-none"
+          className="flex-1 bg-transparent py-3 text-sm caret-primary outline-none"
         />
       </div>
-
-    </div>
+    </label>
   );
 }
+
 
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
