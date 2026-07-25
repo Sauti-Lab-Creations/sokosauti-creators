@@ -1,5 +1,19 @@
 // Pi Network browser SDK helpers.
 // Docs: https://pi-apps.github.io/pi-sdk-docs/quick-start/genai/Authentication
+//       https://pi-apps.github.io/pi-sdk-docs/quick-start/genai/Payments
+
+type PiPaymentData = {
+  amount: number;
+  memo: string;
+  metadata: Record<string, unknown>;
+};
+
+type PiPaymentCallbacks = {
+  onReadyForServerApproval: (paymentId: string) => void;
+  onReadyForServerCompletion: (paymentId: string, txid: string) => void;
+  onCancel: (paymentId: string) => void;
+  onError: (error: Error, payment?: unknown) => void;
+};
 
 declare global {
   interface Window {
@@ -7,11 +21,15 @@ declare global {
       init: (opts: { version: string; sandbox?: boolean }) => unknown;
       authenticate: (
         scopes: string[],
-        onIncompletePaymentFound: (payment: unknown) => void,
+        onIncompletePaymentFound: (payment: { identifier: string; transaction?: { txid: string | null } | null }) => void,
       ) => Promise<{
         accessToken: string;
         user: { uid: string; username: string };
       }>;
+      createPayment: (
+        payment: PiPaymentData,
+        callbacks: PiPaymentCallbacks,
+      ) => Promise<unknown>;
     };
   }
 }
@@ -19,7 +37,6 @@ declare global {
 export function isPiBrowser(): boolean {
   if (typeof navigator === "undefined") return false;
   const ua = navigator.userAgent || "";
-  // Pi Browser identifies itself in the UA string.
   return /PiBrowser/i.test(ua);
 }
 
@@ -37,12 +54,24 @@ function waitForPi(timeoutMs = 8000): Promise<NonNullable<Window["Pi"]>> {
   });
 }
 
+// Handler used when Pi surfaces an incomplete payment (both during auth and
+// during createPayment). It hands the txid back to our backend to finish the
+// payment so we never silently drop one.
+type IncompleteHandler = (payment: {
+  identifier: string;
+  transaction?: { txid: string | null } | null;
+}) => void;
+
+let incompleteHandler: IncompleteHandler = () => {};
+export function setIncompletePaymentHandler(fn: IncompleteHandler) {
+  incompleteHandler = fn;
+}
+
 export function initPi(): Promise<void> {
   if (initPromise) return initPromise;
   initPromise = (async () => {
     const Pi = await waitForPi();
-    // Pi.init returns a Promise-like; await it fully before authenticate().
-    await Promise.resolve(Pi.init({ version: "2.0" }));
+    await Promise.resolve(Pi.init({ version: "2.0", sandbox: true }));
   })();
   return initPromise;
 }
@@ -53,7 +82,21 @@ export async function authenticateWithPi(): Promise<{
 }> {
   await initPi();
   const Pi = await waitForPi();
-  return Pi.authenticate(["username"], () => {
-    // No-op: this app doesn't process Pi payments.
+  // Extend scopes with `payments` so createPayment works after auth.
+  return Pi.authenticate(["username", "payments"], (payment) => {
+    try {
+      incompleteHandler(payment);
+    } catch (e) {
+      console.error("[pi] incomplete-payment handler failed", e);
+    }
   });
+}
+
+export async function createPiPayment(
+  data: PiPaymentData,
+  callbacks: PiPaymentCallbacks,
+): Promise<void> {
+  await initPi();
+  const Pi = await waitForPi();
+  await Pi.createPayment(data, callbacks);
 }

@@ -3,8 +3,9 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { authenticateWithPi } from "@/lib/pi-client";
+import { authenticateWithPi, setIncompletePaymentHandler } from "@/lib/pi-client";
 import { piSignIn } from "@/lib/pi-auth.functions";
+import { completePiPremium } from "@/lib/pi-payments.functions";
 
 /**
  * Auto-triggers Pi.authenticate() whenever the Pi SDK is available on the page
@@ -17,8 +18,22 @@ export function PiAutoAuth() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const piSignInFn = useServerFn(piSignIn);
+  const completePiFn = useServerFn(completePiPremium);
 
   useEffect(() => {
+    // Any incomplete Pi payment surfaced by the SDK — finish it server-side
+    // instead of silently dropping it.
+    setIncompletePaymentHandler(async (payment) => {
+      try {
+        const txid = payment?.transaction?.txid;
+        if (!payment?.identifier || !txid) return;
+        await completePiFn({ data: { paymentId: payment.identifier, txid } });
+        toast.success("Premium activated (recovered a pending Pi payment).");
+      } catch (e) {
+        console.error("[pi] failed to complete incomplete payment", e);
+      }
+    });
+
     if (tried.current) return;
     if (typeof window === "undefined") return;
 

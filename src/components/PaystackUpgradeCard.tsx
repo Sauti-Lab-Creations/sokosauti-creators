@@ -12,6 +12,11 @@ import {
   myPremiumStatus,
   verifyPaystackUpgrade,
 } from "@/lib/paystack.functions";
+import {
+  approvePiPremium,
+  completePiPremium,
+} from "@/lib/pi-payments.functions";
+import { createPiPayment, initPi, isPiBrowser } from "@/lib/pi-client";
 
 declare global {
   interface Window {
@@ -51,6 +56,8 @@ export function PaystackUpgradeCard() {
   const verifyFn = useServerFn(verifyPaystackUpgrade);
   const cancelFn = useServerFn(cancelPremium);
   const listingFn = useServerFn(myMarketplaceListingStatus);
+  const approvePiFn = useServerFn(approvePiPremium);
+  const completePiFn = useServerFn(completePiPremium);
 
   const { data: status } = useQuery({ queryKey: ["premium-status"], queryFn: () => statusFn() });
   const { data: slots } = useQuery({ queryKey: ["beta50-slots"], queryFn: () => slotsFn() });
@@ -63,6 +70,8 @@ export function PaystackUpgradeCard() {
 
   const [promo, setPromo] = useState("");
   const [busy, setBusy] = useState(false);
+  const [piBusy, setPiBusy] = useState(false);
+  const inPi = typeof window !== "undefined" && isPiBrowser();
 
   const expiresAt = status?.grant?.expires_at ? new Date(status.grant.expires_at) : null;
   const cancelled = !!status?.grant?.cancelled_at;
@@ -112,6 +121,64 @@ export function PaystackUpgradeCard() {
       toast.error(msg);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const upgradeWithPi = async () => {
+    setPiBusy(true);
+    try {
+      // Read the current Supabase user id for payment metadata binding.
+      const { supabase } = await import("@/integrations/supabase/client");
+      const { data: sess } = await supabase.auth.getUser();
+      const userId = sess.user?.id;
+      if (!userId) throw new Error("Please sign in first.");
+
+      await initPi();
+
+      await new Promise<void>((resolve, reject) => {
+        void createPiPayment(
+          {
+            amount: 240,
+            memo: "SokoSauti Creators Premium — 1 month",
+            metadata: { user_id: userId, purpose: "premium_subscription_1mo" },
+          },
+          {
+            onReadyForServerApproval: (paymentId) => {
+              void approvePiFn({ data: { paymentId } }).catch((e) => {
+                console.error("[pi] approve failed", e);
+                reject(e instanceof Error ? e : new Error("Approval failed"));
+              });
+            },
+            onReadyForServerCompletion: (paymentId, txid) => {
+              void completePiFn({ data: { paymentId, txid } })
+                .then(() => {
+                  toast.success("Premium activated with Pi.");
+                  qc.invalidateQueries({ queryKey: ["premium-status"] });
+                  qc.invalidateQueries({ queryKey: ["my-profile"] });
+                  qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
+                  resolve();
+                })
+                .catch((e) => {
+                  console.error("[pi] complete failed", e);
+                  reject(e instanceof Error ? e : new Error("Completion failed"));
+                });
+            },
+            onCancel: () => {
+              toast.message("Pi payment cancelled.");
+              resolve();
+            },
+            onError: (err) => {
+              console.error("[pi] payment error", err);
+              reject(err);
+            },
+          },
+        ).catch(reject);
+      });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Pi payment failed";
+      toast.error(msg);
+    } finally {
+      setPiBusy(false);
     }
   };
 
@@ -206,8 +273,34 @@ export function PaystackUpgradeCard() {
         )}
       </button>
       <p className="text-[10px] text-muted-foreground">
-        Secure payment by Paystack. Card details never touch our servers.
+        Secure card & M-Pesa payment by Paystack. Card details never touch our servers.
       </p>
+
+      {inPi && (
+        <div className="mt-2 space-y-2 border-t border-border/50 pt-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-foreground">Or pay with Pi</p>
+            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-500">
+              Testnet
+            </span>
+          </div>
+          <button
+            onClick={upgradeWithPi}
+            disabled={piBusy}
+            className="w-full rounded-full bg-[#8a2be2] py-3 text-sm font-bold text-white disabled:opacity-60"
+          >
+            {piBusy ? (
+              <Loader2 className="mx-auto h-4 w-4 animate-spin" />
+            ) : (
+              "Pay 240 π / month"
+            )}
+          </button>
+          <p className="text-[10px] text-muted-foreground">
+            Pi Network is on testnet — this is a test transaction between Pi wallets.
+            Once Pi mainnet is live, the same flow unlocks Premium for real π.
+          </p>
+        </div>
+      )}
     </section>
   );
 }
