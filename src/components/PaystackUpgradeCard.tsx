@@ -56,6 +56,8 @@ export function PaystackUpgradeCard() {
   const verifyFn = useServerFn(verifyPaystackUpgrade);
   const cancelFn = useServerFn(cancelPremium);
   const listingFn = useServerFn(myMarketplaceListingStatus);
+  const approvePiFn = useServerFn(approvePiPremium);
+  const completePiFn = useServerFn(completePiPremium);
 
   const { data: status } = useQuery({ queryKey: ["premium-status"], queryFn: () => statusFn() });
   const { data: slots } = useQuery({ queryKey: ["beta50-slots"], queryFn: () => slotsFn() });
@@ -68,6 +70,8 @@ export function PaystackUpgradeCard() {
 
   const [promo, setPromo] = useState("");
   const [busy, setBusy] = useState(false);
+  const [piBusy, setPiBusy] = useState(false);
+  const inPi = typeof window !== "undefined" && isPiBrowser();
 
   const expiresAt = status?.grant?.expires_at ? new Date(status.grant.expires_at) : null;
   const cancelled = !!status?.grant?.cancelled_at;
