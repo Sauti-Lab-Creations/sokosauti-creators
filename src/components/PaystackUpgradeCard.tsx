@@ -124,6 +124,64 @@ export function PaystackUpgradeCard() {
     }
   };
 
+  const upgradeWithPi = async () => {
+    setPiBusy(true);
+    try {
+      // Read the current Supabase user id for payment metadata binding.
+      const { supabase } = await import("@/integrations/supabase/client");
+      const { data: sess } = await supabase.auth.getUser();
+      const userId = sess.user?.id;
+      if (!userId) throw new Error("Please sign in first.");
+
+      await initPi();
+
+      await new Promise<void>((resolve, reject) => {
+        void createPiPayment(
+          {
+            amount: 240,
+            memo: "SokoSauti Creators Premium — 1 month",
+            metadata: { user_id: userId, purpose: "premium_subscription_1mo" },
+          },
+          {
+            onReadyForServerApproval: (paymentId) => {
+              void approvePiFn({ data: { paymentId } }).catch((e) => {
+                console.error("[pi] approve failed", e);
+                reject(e instanceof Error ? e : new Error("Approval failed"));
+              });
+            },
+            onReadyForServerCompletion: (paymentId, txid) => {
+              void completePiFn({ data: { paymentId, txid } })
+                .then(() => {
+                  toast.success("Premium activated with Pi.");
+                  qc.invalidateQueries({ queryKey: ["premium-status"] });
+                  qc.invalidateQueries({ queryKey: ["my-profile"] });
+                  qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
+                  resolve();
+                })
+                .catch((e) => {
+                  console.error("[pi] complete failed", e);
+                  reject(e instanceof Error ? e : new Error("Completion failed"));
+                });
+            },
+            onCancel: () => {
+              toast.message("Pi payment cancelled.");
+              resolve();
+            },
+            onError: (err) => {
+              console.error("[pi] payment error", err);
+              reject(err);
+            },
+          },
+        ).catch(reject);
+      });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Pi payment failed";
+      toast.error(msg);
+    } finally {
+      setPiBusy(false);
+    }
+  };
+
   const cancelMut = useMutation({
     mutationFn: () => cancelFn(),
     onSuccess: () => {
