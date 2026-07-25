@@ -1,0 +1,67 @@
+import { useEffect, useRef } from "react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { authenticateWithPi } from "@/lib/pi-client";
+import { piSignIn } from "@/lib/pi-auth.functions";
+
+/**
+ * Auto-triggers Pi.authenticate() whenever the Pi SDK is available on the page
+ * (Pi Browser or Pi App Studio preview) and the visitor has no active session.
+ * This satisfies Pi App Studio's "Verifying Your App" check, which listens for
+ * a Pi.authenticate call on app load — not just on the /auth route.
+ */
+export function PiAutoAuth() {
+  const tried = useRef(false);
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const piSignInFn = useServerFn(piSignIn);
+
+  useEffect(() => {
+    if (tried.current) return;
+    if (typeof window === "undefined") return;
+
+    let cancelled = false;
+    const start = Date.now();
+
+    const attempt = async () => {
+      // Wait up to 8s for the Pi SDK script to load.
+      while (!cancelled && !window.Pi && Date.now() - start < 8000) {
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      if (cancelled || !window.Pi) return;
+
+      // Skip if the user already has a Supabase session.
+      const { data: sess } = await supabase.auth.getSession();
+      if (cancelled || sess.session) return;
+
+      tried.current = true;
+      try {
+        const auth = await authenticateWithPi();
+        const { email, token_hash } = await piSignInFn({
+          data: { accessToken: auth.accessToken },
+        });
+        const { error } = await supabase.auth.verifyOtp({
+          type: "magiclink",
+          email,
+          token_hash,
+        });
+        if (error) throw error;
+        toast.success(`Welcome, @${auth.user.username}!`);
+        if (pathname === "/auth") navigate({ to: "/account" });
+      } catch (e) {
+        // Silent: /auth page surfaces its own error UI if the user retries.
+        console.error("Pi auto-auth failed:", e);
+      }
+    };
+
+    void attempt();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return null;
+}
