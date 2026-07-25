@@ -300,9 +300,10 @@ function SettingsPage() {
             }
             return <Field label="Username" value={handle} onChange={setHandle} prefix="@" disabled={locked} hint={hint} />;
           })()}
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-muted-foreground">Bio</span>
+          <div className="block">
+            <label htmlFor="settings-bio" className="mb-1 block text-xs font-semibold text-muted-foreground">Bio</label>
             <textarea
+              id="settings-bio"
               ref={bioRef}
               value={bio}
               onChange={(e) => setBio(e.target.value)}
@@ -310,7 +311,7 @@ function SettingsPage() {
               maxLength={500}
               className="block min-h-24 w-full resize-y rounded-2xl bg-surface-elevated px-4 py-3 text-base text-foreground caret-primary outline-none transition focus:ring-2 focus:ring-primary placeholder:text-muted-foreground sm:text-sm"
             />
-          </label>
+          </div>
           <Field label="Niche (e.g. Fashion, Tech, Food, Beauty)" value={niche} onChange={setNiche} />
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-muted-foreground">Location</span>
