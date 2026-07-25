@@ -276,7 +276,29 @@ function SettingsPage() {
             marketplace. Changes sync automatically once you’re premium.
           </p>
           <Field label="Display name" value={displayName} onChange={setDisplayName} />
-          <Field label="Username" value={handle} onChange={setHandle} prefix="@" />
+          {(() => {
+            const isPiUser = !!user?.email && user.email.endsWith("@pi.sokosauti.local");
+            const last = (profile as any)?.handle_updated_at as string | null | undefined;
+            let hint: string | undefined;
+            let locked = false;
+            if (isPiUser) {
+              hint = "Linked to your Pi Network username — can't be changed here.";
+              locked = true;
+            } else if (last) {
+              const diffMs = Date.now() - new Date(last).getTime();
+              const THIRTY = 30 * 24 * 60 * 60 * 1000;
+              if (diffMs < THIRTY) {
+                const days = Math.ceil((THIRTY - diffMs) / (24 * 60 * 60 * 1000));
+                hint = `Username can be changed once a month. Next change in ${days} day${days === 1 ? "" : "s"}.`;
+                locked = true;
+              } else {
+                hint = "You can change your username once a month.";
+              }
+            } else {
+              hint = "You can change your username once a month.";
+            }
+            return <Field label="Username" value={handle} onChange={setHandle} prefix="@" disabled={locked} hint={hint} />;
+          })()}
           <div>
             <label className="mb-1 block text-xs font-semibold text-muted-foreground">Bio</label>
             <textarea
