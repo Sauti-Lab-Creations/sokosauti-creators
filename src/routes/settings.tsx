@@ -300,22 +300,17 @@ function SettingsPage() {
             }
             return <Field label="Username" value={handle} onChange={setHandle} prefix="@" disabled={locked} hint={hint} />;
           })()}
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground">Bio</label>
-            <div
-              onClick={() => bioRef.current?.focus()}
-              className="cursor-text rounded-2xl bg-surface-elevated focus-within:ring-2 focus-within:ring-primary"
-            >
-              <textarea
-                ref={bioRef}
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                rows={3}
-                maxLength={500}
-                className="block w-full resize-none bg-transparent px-4 py-3 text-sm text-foreground caret-primary outline-none placeholder:text-muted-foreground"
-              />
-            </div>
-          </div>
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-muted-foreground">Bio</span>
+            <textarea
+              ref={bioRef}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              rows={3}
+              maxLength={500}
+              className="block min-h-24 w-full resize-y rounded-2xl bg-surface-elevated px-4 py-3 text-base text-foreground caret-primary outline-none transition focus:ring-2 focus:ring-primary placeholder:text-muted-foreground sm:text-sm"
+            />
+          </label>
           <Field label="Niche (e.g. Fashion, Tech, Food, Beauty)" value={niche} onChange={setNiche} />
           <Field label="Region / Country (e.g. Kenya, Tanzania)" value={region} onChange={setRegion} />
           <Field label="City (e.g. Nairobi)" value={city} onChange={setCity} />
@@ -391,9 +386,9 @@ function SettingsPage() {
             <Lock className="h-3.5 w-3.5" /> Password
           </h2>
           <input type="password" placeholder="New password" value={pw} onChange={(e) => setPw(e.target.value)}
-            className="w-full rounded-2xl bg-surface px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+            className="w-full rounded-2xl bg-surface px-4 py-3 text-base text-foreground caret-primary outline-none transition focus:ring-2 focus:ring-primary placeholder:text-muted-foreground sm:text-sm" />
           <input type="password" placeholder="Confirm new password" value={pw2} onChange={(e) => setPw2(e.target.value)}
-            className="w-full rounded-2xl bg-surface px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
+            className="w-full rounded-2xl bg-surface px-4 py-3 text-base text-foreground caret-primary outline-none transition focus:ring-2 focus:ring-primary placeholder:text-muted-foreground sm:text-sm" />
           <button onClick={changePassword} className="w-full rounded-full bg-surface-elevated py-3 text-sm font-semibold">
             Update password
           </button>
@@ -433,35 +428,31 @@ function Field({
   hint?: string;
 }) {
   const reactId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
   const id = `settings-field-${reactId.replace(/:/g, "")}`;
   return (
-    <div className="block">
-      <label htmlFor={id} className="mb-1 block text-xs font-semibold text-muted-foreground">
+    <label htmlFor={id} className="block">
+      <span className="mb-1 block text-xs font-semibold text-muted-foreground">
         {label}
-      </label>
-      <div
-        onClick={() => {
-          if (!disabled) inputRef.current?.focus();
-        }}
-        className={`flex items-center rounded-2xl px-4 focus-within:ring-2 focus-within:ring-primary ${
-          disabled ? "bg-surface-elevated/60 opacity-70" : "cursor-text bg-surface-elevated"
+      </span>
+      <span
+        className={`flex min-h-12 items-center rounded-2xl px-4 transition focus-within:ring-2 focus-within:ring-primary ${
+          disabled ? "bg-surface-elevated/60 opacity-70" : "bg-surface-elevated"
         }`}
       >
         {prefix && <span className="text-sm text-muted-foreground">{prefix}</span>}
         <input
-          ref={inputRef}
           id={id}
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           disabled={disabled}
           readOnly={disabled}
-          className="block min-w-0 flex-1 bg-transparent py-3 text-sm text-foreground caret-primary outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:pointer-events-none"
+          autoComplete="off"
+          className="block min-h-12 min-w-0 flex-1 cursor-text bg-transparent py-2 text-base text-foreground caret-primary outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:text-muted-foreground sm:text-sm"
         />
-      </div>
+      </span>
       {hint && <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p>}
-    </div>
+    </label>
   );
 }
 
@@ -494,40 +485,34 @@ function SocialRow({
   followers: string;
   setFollowers: (v: string) => void;
 }) {
-  const handleRef = useRef<HTMLInputElement>(null);
-  const followersRef = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-1">
-      <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{platform}</label>
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{platform}</p>
       <div className="flex gap-2">
-        <div
-          onClick={() => handleRef.current?.focus()}
-          className="flex flex-1 cursor-text items-center rounded-2xl bg-surface-elevated px-3 focus-within:ring-2 focus-within:ring-primary"
-        >
+        <label className="flex min-h-11 flex-1 items-center rounded-2xl bg-surface-elevated px-3 transition focus-within:ring-2 focus-within:ring-primary">
+          <span className="sr-only">{platform} handle</span>
           <span className="text-sm text-muted-foreground">@</span>
           <input
-            ref={handleRef}
             type="text"
             value={handle.replace(/^@/, "")}
             onChange={(e) => setHandle(e.target.value.replace(/^@/, ""))}
             placeholder="handle"
-            className="block min-w-0 flex-1 bg-transparent py-2.5 text-sm text-foreground caret-primary outline-none placeholder:text-muted-foreground"
+            autoComplete="off"
+            className="block min-h-11 min-w-0 flex-1 cursor-text bg-transparent py-2 text-base text-foreground caret-primary outline-none placeholder:text-muted-foreground sm:text-sm"
           />
-        </div>
-        <div
-          onClick={() => followersRef.current?.focus()}
-          className="w-28 cursor-text rounded-2xl bg-surface-elevated focus-within:ring-2 focus-within:ring-primary"
-        >
+        </label>
+        <label className="min-h-11 w-28 rounded-2xl bg-surface-elevated transition focus-within:ring-2 focus-within:ring-primary">
+          <span className="sr-only">{platform} followers</span>
           <input
-            ref={followersRef}
             type="text"
             value={followers}
             onChange={(e) => setFollowers(e.target.value.replace(/\D/g, ""))}
             placeholder="followers"
             inputMode="numeric"
-            className="block w-full bg-transparent px-3 py-2.5 text-sm text-foreground caret-primary outline-none placeholder:text-muted-foreground"
+            autoComplete="off"
+            className="block min-h-11 w-full cursor-text bg-transparent px-3 py-2 text-base text-foreground caret-primary outline-none placeholder:text-muted-foreground sm:text-sm"
           />
-        </div>
+        </label>
       </div>
     </div>
   );
