@@ -12,6 +12,11 @@ import {
   myPremiumStatus,
   verifyPaystackUpgrade,
 } from "@/lib/paystack.functions";
+import {
+  approvePiPremium,
+  completePiPremium,
+} from "@/lib/pi-payments.functions";
+import { createPiPayment, initPi, isPiBrowser } from "@/lib/pi-client";
 
 declare global {
   interface Window {
