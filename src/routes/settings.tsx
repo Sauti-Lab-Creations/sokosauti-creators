@@ -312,6 +312,48 @@ function SettingsPage() {
             />
           </label>
           <Field label="Niche (e.g. Fashion, Tech, Food, Beauty)" value={niche} onChange={setNiche} />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-muted-foreground">Location</span>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!navigator.geolocation) {
+                  toast.error("Location not supported on this device");
+                  return;
+                }
+                const t = toast.loading("Detecting your location…");
+                try {
+                  const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+                    navigator.geolocation.getCurrentPosition(resolve, reject, {
+                      enableHighAccuracy: true,
+                      timeout: 10000,
+                      maximumAge: 60000,
+                    })
+                  );
+                  const { latitude, longitude } = pos.coords;
+                  const res = await fetch(
+                    `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`
+                  );
+                  const j = await res.json();
+                  const detectedCity = j.city || j.locality || j.principalSubdivision || "";
+                  const detectedRegion = j.countryName || j.principalSubdivision || "";
+                  if (detectedCity) setCity(detectedCity);
+                  if (detectedRegion) setRegion(detectedRegion);
+                  toast.success("Location detected", { id: t });
+                } catch (err: any) {
+                  const msg =
+                    err?.code === 1
+                      ? "Permission denied — allow location access to auto-detect"
+                      : "Couldn't detect location. Enter manually.";
+                  toast.error(msg, { id: t });
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-primary hover:bg-surface-elevated/80"
+            >
+              <MapPin className="h-3.5 w-3.5" />
+              Detect automatically
+            </button>
+          </div>
           <Field label="Region / Country (e.g. Kenya, Tanzania)" value={region} onChange={setRegion} />
           <Field label="City (e.g. Nairobi)" value={city} onChange={setCity} />
           <Field
