@@ -53,30 +53,54 @@ export const piSignIn = createServerFn({ method: "POST" })
     }
     if (!userId) throw new Error("Could not resolve Pi user");
 
-    // 3. Ensure a profile row with a unique handle derived from the Pi username.
+    // 3. Store the Pi username as the SokoSauti handle (Pi usernames are
+    //    globally unique on Pi Network — reuse them verbatim). Only fall back
+    //    to a suffixed variant if a different SokoSauti account already owns
+    //    that exact handle from an earlier email/Google signup.
+    const desired =
+      piUsername.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 30) ||
+      `pi_${piUid.slice(0, 8)}`;
+
     const { data: existingProfile } = await supabaseAdmin
       .from("profiles")
       .select("id, handle")
       .eq("id", userId)
       .maybeSingle();
 
-    if (!existingProfile) {
-      const base = piUsername.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20) || "pi_user";
-      let handle = base;
+    const { data: handleOwner } = await supabaseAdmin
+      .from("profiles")
+      .select("id")
+      .eq("handle", desired)
+      .maybeSingle();
+
+    let finalHandle = desired;
+    if (handleOwner && handleOwner.id !== userId) {
       for (let i = 0; i < 10; i++) {
+        const candidate = `${desired}${Math.floor(Math.random() * 10000)}`;
         const { data: taken } = await supabaseAdmin
           .from("profiles")
           .select("id")
-          .eq("handle", handle)
+          .eq("handle", candidate)
           .maybeSingle();
-        if (!taken) break;
-        handle = `${base}${Math.floor(Math.random() * 10000)}`;
+        if (!taken) {
+          finalHandle = candidate;
+          break;
+        }
       }
+    }
+
+    if (!existingProfile) {
       await supabaseAdmin.from("profiles").insert({
         id: userId,
-        handle,
+        handle: finalHandle,
         display_name: piUsername,
       } as any);
+    } else if (existingProfile.handle !== finalHandle) {
+      // Keep the SokoSauti handle in sync with the Pi username when it's free.
+      await supabaseAdmin
+        .from("profiles")
+        .update({ handle: finalHandle } as any)
+        .eq("id", userId);
     }
 
     // 4. Mint a magic-link token_hash the client will verify to get a session.
