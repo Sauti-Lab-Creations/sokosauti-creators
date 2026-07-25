@@ -388,19 +388,44 @@ function SettingsPage() {
   );
 }
 
-function Field({ label, value, onChange, prefix }: { label: string; value: string; onChange: (v: string) => void; prefix?: string }) {
+function Field({
+  label,
+  value,
+  onChange,
+  prefix,
+  disabled,
+  hint,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  prefix?: string;
+  disabled?: boolean;
+  hint?: string;
+}) {
+  const id = `f-${label.replace(/\s+/g, "-").toLowerCase()}`;
   return (
-    <label className="block">
-      <span className="mb-1 block text-xs font-semibold text-muted-foreground">{label}</span>
-      <div className="flex items-center rounded-2xl bg-surface-elevated px-4 focus-within:ring-2 focus-within:ring-primary">
+    <div className="block">
+      <label htmlFor={id} className="mb-1 block text-xs font-semibold text-muted-foreground">
+        {label}
+      </label>
+      <div
+        className={`flex items-center rounded-2xl px-4 focus-within:ring-2 focus-within:ring-primary ${
+          disabled ? "bg-surface-elevated/60 opacity-70" : "bg-surface-elevated"
+        }`}
+      >
         {prefix && <span className="text-sm text-muted-foreground">{prefix}</span>}
         <input
+          id={id}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="flex-1 bg-transparent py-3 text-sm caret-primary outline-none"
+          disabled={disabled}
+          readOnly={disabled}
+          className="flex-1 bg-transparent py-3 text-sm caret-primary outline-none disabled:cursor-not-allowed"
         />
       </div>
-    </label>
+      {hint && <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p>}
+    </div>
   );
 }
 
