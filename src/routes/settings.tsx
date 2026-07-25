@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useId } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -42,6 +42,7 @@ function SettingsPage() {
   const profile = data?.profile;
   const fileRef = useRef<HTMLInputElement>(null);
   const coverRef = useRef<HTMLInputElement>(null);
+  const bioRef = useRef<HTMLTextAreaElement>(null);
 
   const [displayName, setDisplayName] = useState("");
   const [handle, setHandle] = useState("");
@@ -301,13 +302,19 @@ function SettingsPage() {
           })()}
           <div>
             <label className="mb-1 block text-xs font-semibold text-muted-foreground">Bio</label>
-            <textarea
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              rows={3}
-              maxLength={500}
-              className="w-full resize-none rounded-2xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary"
-            />
+            <div
+              onClick={() => bioRef.current?.focus()}
+              className="cursor-text rounded-2xl bg-surface-elevated focus-within:ring-2 focus-within:ring-primary"
+            >
+              <textarea
+                ref={bioRef}
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                rows={3}
+                maxLength={500}
+                className="block w-full resize-none bg-transparent px-4 py-3 text-sm text-foreground caret-primary outline-none placeholder:text-muted-foreground"
+              />
+            </div>
           </div>
           <Field label="Niche (e.g. Fashion, Tech, Food, Beauty)" value={niche} onChange={setNiche} />
           <Field label="Region / Country (e.g. Kenya, Tanzania)" value={region} onChange={setRegion} />
@@ -425,25 +432,32 @@ function Field({
   disabled?: boolean;
   hint?: string;
 }) {
-  const id = `f-${label.replace(/\s+/g, "-").toLowerCase()}`;
+  const reactId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const id = `settings-field-${reactId.replace(/:/g, "")}`;
   return (
     <div className="block">
       <label htmlFor={id} className="mb-1 block text-xs font-semibold text-muted-foreground">
         {label}
       </label>
       <div
+        onClick={() => {
+          if (!disabled) inputRef.current?.focus();
+        }}
         className={`flex items-center rounded-2xl px-4 focus-within:ring-2 focus-within:ring-primary ${
-          disabled ? "bg-surface-elevated/60 opacity-70" : "bg-surface-elevated"
+          disabled ? "bg-surface-elevated/60 opacity-70" : "cursor-text bg-surface-elevated"
         }`}
       >
         {prefix && <span className="text-sm text-muted-foreground">{prefix}</span>}
         <input
+          ref={inputRef}
           id={id}
+          type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           disabled={disabled}
           readOnly={disabled}
-          className="flex-1 bg-transparent py-3 text-sm caret-primary outline-none disabled:cursor-not-allowed"
+          className="block min-w-0 flex-1 bg-transparent py-3 text-sm text-foreground caret-primary outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:pointer-events-none"
         />
       </div>
       {hint && <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p>}
@@ -480,26 +494,40 @@ function SocialRow({
   followers: string;
   setFollowers: (v: string) => void;
 }) {
+  const handleRef = useRef<HTMLInputElement>(null);
+  const followersRef = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-1">
       <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{platform}</label>
       <div className="flex gap-2">
-        <div className="flex flex-1 items-center rounded-2xl bg-surface-elevated px-3">
+        <div
+          onClick={() => handleRef.current?.focus()}
+          className="flex flex-1 cursor-text items-center rounded-2xl bg-surface-elevated px-3 focus-within:ring-2 focus-within:ring-primary"
+        >
           <span className="text-sm text-muted-foreground">@</span>
           <input
+            ref={handleRef}
+            type="text"
             value={handle.replace(/^@/, "")}
             onChange={(e) => setHandle(e.target.value.replace(/^@/, ""))}
             placeholder="handle"
-            className="flex-1 bg-transparent py-2.5 text-sm outline-none"
+            className="block min-w-0 flex-1 bg-transparent py-2.5 text-sm text-foreground caret-primary outline-none placeholder:text-muted-foreground"
           />
         </div>
-        <input
-          value={followers}
-          onChange={(e) => setFollowers(e.target.value.replace(/\D/g, ""))}
-          placeholder="followers"
-          inputMode="numeric"
-          className="w-28 rounded-2xl bg-surface-elevated px-3 py-2.5 text-sm outline-none"
-        />
+        <div
+          onClick={() => followersRef.current?.focus()}
+          className="w-28 cursor-text rounded-2xl bg-surface-elevated focus-within:ring-2 focus-within:ring-primary"
+        >
+          <input
+            ref={followersRef}
+            type="text"
+            value={followers}
+            onChange={(e) => setFollowers(e.target.value.replace(/\D/g, ""))}
+            placeholder="followers"
+            inputMode="numeric"
+            className="block w-full bg-transparent px-3 py-2.5 text-sm text-foreground caret-primary outline-none placeholder:text-muted-foreground"
+          />
+        </div>
       </div>
     </div>
   );
