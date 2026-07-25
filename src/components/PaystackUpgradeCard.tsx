@@ -151,11 +151,17 @@ export function PaystackUpgradeCard() {
             },
             onReadyForServerCompletion: (paymentId, txid) => {
               void completePiFn({ data: { paymentId, txid } })
-                .then(() => {
-                  toast.success("Premium activated with Pi.");
-                  qc.invalidateQueries({ queryKey: ["premium-status"] });
-                  qc.invalidateQueries({ queryKey: ["my-profile"] });
-                  qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
+                .then((res) => {
+                  if (res?.testnet) {
+                    toast.success(
+                      "Test payment received on Pi testnet. Premium unlocks automatically once Pi mainnet is live.",
+                    );
+                  } else {
+                    toast.success("Premium activated with Pi.");
+                    qc.invalidateQueries({ queryKey: ["premium-status"] });
+                    qc.invalidateQueries({ queryKey: ["my-profile"] });
+                    qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
+                  }
                   resolve();
                 })
                 .catch((e) => {
@@ -292,12 +298,14 @@ export function PaystackUpgradeCard() {
             {piBusy ? (
               <Loader2 className="mx-auto h-4 w-4 animate-spin" />
             ) : (
-              "Pay 240 π / month"
+              "Test 240 π payment (testnet)"
             )}
           </button>
           <p className="text-[10px] text-muted-foreground">
-            Pi Network is on testnet — this is a test transaction between Pi wallets.
-            Once Pi mainnet is live, the same flow unlocks Premium for real π.
+            Pi is on testnet — this only tests the wallet flow and does <strong>not</strong> unlock
+            Premium yet. When Pi mainnet goes live, the same 240 π payment will activate Premium
+            automatically. To get Premium today, use Paystack above (promo code still works while
+            free Beta Creator slots last).
           </p>
         </div>
       )}

@@ -85,6 +85,23 @@ export const completePiPremium = createServerFn({ method: "POST" })
     await completePiPayment(data.paymentId, data.txid);
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // Testnet payments confirm the wallet flow works but MUST NOT grant
+    // Premium — mainnet is not live yet. Record the completion and stop.
+    const network = (remote.network ?? "testnet").toLowerCase();
+    if (network !== "mainnet") {
+      await supabaseAdmin
+        .from("pi_payments")
+        .update({
+          status: "completed",
+          txid: data.txid,
+          completed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        } as never)
+        .eq("pi_payment_id", remote.identifier);
+      return { ok: true as const, testnet: true as const };
+    }
+
     const { error } = await supabaseAdmin.rpc("activate_pi_grant", {
       _user_id: context.userId,
       _pi_payment_id: remote.identifier,
@@ -100,5 +117,5 @@ export const completePiPremium = createServerFn({ method: "POST" })
       console.error("[marketplace push failed]", e);
     }
 
-    return { ok: true as const };
+    return { ok: true as const, testnet: false as const };
   });
