@@ -287,6 +287,57 @@ export type Database = {
           },
         ]
       }
+      pi_payments: {
+        Row: {
+          amount: number
+          approved_at: string | null
+          cancelled_at: string | null
+          completed_at: string | null
+          created_at: string
+          id: string
+          memo: string | null
+          metadata: Json
+          network: string
+          pi_payment_id: string
+          status: string
+          txid: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          amount: number
+          approved_at?: string | null
+          cancelled_at?: string | null
+          completed_at?: string | null
+          created_at?: string
+          id?: string
+          memo?: string | null
+          metadata?: Json
+          network?: string
+          pi_payment_id: string
+          status?: string
+          txid?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          approved_at?: string | null
+          cancelled_at?: string | null
+          completed_at?: string | null
+          created_at?: string
+          id?: string
+          memo?: string | null
+          metadata?: Json
+          network?: string
+          pi_payment_id?: string
+          status?: string
+          txid?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       post_anon_views: {
         Row: {
           anon_key: string
@@ -417,6 +468,7 @@ export type Database = {
           id: string
           is_active: boolean
           paystack_reference: string | null
+          pi_payment_id: string | null
         }
         Insert: {
           amount_cents?: number | null
@@ -430,6 +482,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           paystack_reference?: string | null
+          pi_payment_id?: string | null
         }
         Update: {
           amount_cents?: number | null
@@ -443,6 +496,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           paystack_reference?: string | null
+          pi_payment_id?: string | null
         }
         Relationships: []
       }
@@ -738,6 +792,15 @@ export type Database = {
           _cents: number
           _currency: string
           _ref: string
+          _user_id: string
+        }
+        Returns: string
+      }
+      activate_pi_grant: {
+        Args: {
+          _amount: number
+          _pi_payment_id: string
+          _txid: string
           _user_id: string
         }
         Returns: string
