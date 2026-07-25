@@ -273,8 +273,34 @@ export function PaystackUpgradeCard() {
         )}
       </button>
       <p className="text-[10px] text-muted-foreground">
-        Secure payment by Paystack. Card details never touch our servers.
+        Secure card & M-Pesa payment by Paystack. Card details never touch our servers.
       </p>
+
+      {inPi && (
+        <div className="mt-2 space-y-2 border-t border-border/50 pt-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold text-foreground">Or pay with Pi</p>
+            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-500">
+              Testnet
+            </span>
+          </div>
+          <button
+            onClick={upgradeWithPi}
+            disabled={piBusy}
+            className="w-full rounded-full bg-[#8a2be2] py-3 text-sm font-bold text-white disabled:opacity-60"
+          >
+            {piBusy ? (
+              <Loader2 className="mx-auto h-4 w-4 animate-spin" />
+            ) : (
+              "Pay 240 π / month"
+            )}
+          </button>
+          <p className="text-[10px] text-muted-foreground">
+            Pi Network is on testnet — this is a test transaction between Pi wallets.
+            Once Pi mainnet is live, the same flow unlocks Premium for real π.
+          </p>
+        </div>
+      )}
     </section>
   );
 }
