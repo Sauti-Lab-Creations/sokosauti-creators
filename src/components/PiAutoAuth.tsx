@@ -21,6 +21,19 @@ export function PiAutoAuth() {
   const completePiFn = useServerFn(completePiPremium);
 
   useEffect(() => {
+    // Any incomplete Pi payment surfaced by the SDK — finish it server-side
+    // instead of silently dropping it.
+    setIncompletePaymentHandler(async (payment) => {
+      try {
+        const txid = payment?.transaction?.txid;
+        if (!payment?.identifier || !txid) return;
+        await completePiFn({ data: { paymentId: payment.identifier, txid } });
+        toast.success("Premium activated (recovered a pending Pi payment).");
+      } catch (e) {
+        console.error("[pi] failed to complete incomplete payment", e);
+      }
+    });
+
     if (tried.current) return;
     if (typeof window === "undefined") return;
 
