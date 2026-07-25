@@ -78,12 +78,11 @@ function AuthPage() {
     setPiBusy(true);
     try {
       const auth = await authenticateWithPi();
-      const { email: piEmail, token_hash } = await piSignInFn({
+      const { email: _piEmail, token_hash } = await piSignInFn({
         data: { accessToken: auth.accessToken },
       });
       const { error } = await supabase.auth.verifyOtp({
         type: "magiclink",
-        email: piEmail,
         token_hash,
       });
       if (error) throw error;
