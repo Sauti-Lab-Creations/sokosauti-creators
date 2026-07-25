@@ -134,6 +134,13 @@ export function PaystackUpgradeCard() {
       if (!userId) throw new Error("Please sign in first.");
 
       await initPi();
+      // Ensure the `payments` scope is granted for this session before
+      // createPayment — otherwise Pi throws "Cannot create a payment without
+      // 'payments' scope" for users who signed in without the Pi flow.
+      const { authenticateWithPi } = await import("@/lib/pi-client");
+      await authenticateWithPi();
+
+
 
       await new Promise<void>((resolve, reject) => {
         void createPiPayment(
