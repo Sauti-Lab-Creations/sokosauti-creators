@@ -151,11 +151,17 @@ export function PaystackUpgradeCard() {
             },
             onReadyForServerCompletion: (paymentId, txid) => {
               void completePiFn({ data: { paymentId, txid } })
-                .then(() => {
-                  toast.success("Premium activated with Pi.");
-                  qc.invalidateQueries({ queryKey: ["premium-status"] });
-                  qc.invalidateQueries({ queryKey: ["my-profile"] });
-                  qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
+                .then((res) => {
+                  if (res?.testnet) {
+                    toast.success(
+                      "Test payment received on Pi testnet. Premium unlocks automatically once Pi mainnet is live.",
+                    );
+                  } else {
+                    toast.success("Premium activated with Pi.");
+                    qc.invalidateQueries({ queryKey: ["premium-status"] });
+                    qc.invalidateQueries({ queryKey: ["my-profile"] });
+                    qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
+                  }
                   resolve();
                 })
                 .catch((e) => {
