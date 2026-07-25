@@ -3,7 +3,7 @@ import { useState, useRef, useEffect, useId } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowLeft, Camera, Loader2, Bell, Lock, Trash2, PauseCircle, LogOut } from "lucide-react";
+import { ArrowLeft, Camera, Loader2, Bell, Lock, Trash2, PauseCircle, LogOut, MapPin } from "lucide-react";
 import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
