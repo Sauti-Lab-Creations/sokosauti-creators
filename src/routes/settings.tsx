@@ -300,9 +300,10 @@ function SettingsPage() {
             }
             return <Field label="Username" value={handle} onChange={setHandle} prefix="@" disabled={locked} hint={hint} />;
           })()}
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-muted-foreground">Bio</span>
+          <div className="block">
+            <label htmlFor="settings-bio" className="mb-1 block text-xs font-semibold text-muted-foreground">Bio</label>
             <textarea
+              id="settings-bio"
               ref={bioRef}
               value={bio}
               onChange={(e) => setBio(e.target.value)}
@@ -310,7 +311,7 @@ function SettingsPage() {
               maxLength={500}
               className="block min-h-24 w-full resize-y rounded-2xl bg-surface-elevated px-4 py-3 text-base text-foreground caret-primary outline-none transition focus:ring-2 focus:ring-primary placeholder:text-muted-foreground sm:text-sm"
             />
-          </label>
+          </div>
           <Field label="Niche (e.g. Fashion, Tech, Food, Beauty)" value={niche} onChange={setNiche} />
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-muted-foreground">Location</span>
@@ -471,30 +472,41 @@ function Field({
 }) {
   const reactId = useId();
   const id = `settings-field-${reactId.replace(/:/g, "")}`;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const isLocked = !!disabled;
+
   return (
-    <label htmlFor={id} className="block">
-      <span className="mb-1 block text-xs font-semibold text-muted-foreground">
+    <div className="block">
+      <label htmlFor={id} className="mb-1 block text-xs font-semibold text-muted-foreground">
         {label}
-      </span>
-      <span
+      </label>
+      <div
+        role="presentation"
+        onPointerDown={(event) => {
+          if (event.target === inputRef.current || isLocked) return;
+          inputRef.current?.focus();
+        }}
         className={`flex min-h-12 items-center rounded-2xl px-4 transition focus-within:ring-2 focus-within:ring-primary ${
-          disabled ? "bg-surface-elevated/60 opacity-70" : "bg-surface-elevated"
+          isLocked ? "bg-surface-elevated/60 opacity-70" : "bg-surface-elevated"
         }`}
       >
         {prefix && <span className="text-sm text-muted-foreground">{prefix}</span>}
         <input
+          ref={inputRef}
           id={id}
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          disabled={disabled}
-          readOnly={disabled}
+          readOnly={isLocked}
           autoComplete="off"
-          className="block min-h-12 min-w-0 flex-1 cursor-text bg-transparent py-2 text-base text-foreground caret-primary outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:text-muted-foreground sm:text-sm"
+          autoCapitalize="words"
+          className={`block min-h-12 min-w-0 flex-1 bg-transparent py-2 text-base text-foreground outline-none placeholder:text-muted-foreground sm:text-sm ${
+            isLocked ? "cursor-not-allowed text-muted-foreground" : "cursor-text"
+          }`}
         />
-      </span>
+      </div>
       {hint && <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p>}
-    </label>
+    </div>
   );
 }
 
@@ -527,34 +539,58 @@ function SocialRow({
   followers: string;
   setFollowers: (v: string) => void;
 }) {
+  const handleId = useId().replace(/:/g, "");
+  const followersId = useId().replace(/:/g, "");
+  const handleRef = useRef<HTMLInputElement>(null);
+  const followersRef = useRef<HTMLInputElement>(null);
+
   return (
     <div className="space-y-1">
       <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{platform}</p>
       <div className="flex gap-2">
-        <label className="flex min-h-11 flex-1 items-center rounded-2xl bg-surface-elevated px-3 transition focus-within:ring-2 focus-within:ring-primary">
-          <span className="sr-only">{platform} handle</span>
+        <div
+          role="presentation"
+          onPointerDown={(event) => {
+            if (event.target === handleRef.current) return;
+            handleRef.current?.focus();
+          }}
+          className="flex min-h-11 flex-1 items-center rounded-2xl bg-surface-elevated px-3 transition focus-within:ring-2 focus-within:ring-primary"
+        >
+          <label htmlFor={`social-handle-${handleId}`} className="sr-only">{platform} handle</label>
           <span className="text-sm text-muted-foreground">@</span>
           <input
+            ref={handleRef}
+            id={`social-handle-${handleId}`}
             type="text"
             value={handle.replace(/^@/, "")}
             onChange={(e) => setHandle(e.target.value.replace(/^@/, ""))}
             placeholder="handle"
             autoComplete="off"
-            className="block min-h-11 min-w-0 flex-1 cursor-text bg-transparent py-2 text-base text-foreground caret-primary outline-none placeholder:text-muted-foreground sm:text-sm"
+            autoCapitalize="none"
+            className="block min-h-11 min-w-0 flex-1 cursor-text bg-transparent py-2 text-base text-foreground outline-none placeholder:text-muted-foreground sm:text-sm"
           />
-        </label>
-        <label className="min-h-11 w-28 rounded-2xl bg-surface-elevated transition focus-within:ring-2 focus-within:ring-primary">
-          <span className="sr-only">{platform} followers</span>
+        </div>
+        <div
+          role="presentation"
+          onPointerDown={(event) => {
+            if (event.target === followersRef.current) return;
+            followersRef.current?.focus();
+          }}
+          className="min-h-11 w-28 rounded-2xl bg-surface-elevated transition focus-within:ring-2 focus-within:ring-primary"
+        >
+          <label htmlFor={`social-followers-${followersId}`} className="sr-only">{platform} followers</label>
           <input
+            ref={followersRef}
+            id={`social-followers-${followersId}`}
             type="text"
             value={followers}
             onChange={(e) => setFollowers(e.target.value.replace(/\D/g, ""))}
             placeholder="followers"
             inputMode="numeric"
             autoComplete="off"
-            className="block min-h-11 w-full cursor-text bg-transparent px-3 py-2 text-base text-foreground caret-primary outline-none placeholder:text-muted-foreground sm:text-sm"
+            className="block min-h-11 w-full cursor-text bg-transparent px-3 py-2 text-base text-foreground outline-none placeholder:text-muted-foreground sm:text-sm"
           />
-        </label>
+        </div>
       </div>
     </div>
   );

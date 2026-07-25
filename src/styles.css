@@ -95,7 +95,15 @@
   * { border-color: var(--color-border); }
   html, body { background-color: var(--color-background); color: var(--color-foreground); }
   body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-  input, textarea { -webkit-user-select: text; user-select: text; }
+  input, textarea {
+    -webkit-appearance: none;
+    appearance: none;
+    -webkit-user-select: text;
+    user-select: text;
+    pointer-events: auto;
+    touch-action: manipulation;
+    caret-color: var(--primary);
+  }
   h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -0.02em; }
 }
 
