@@ -27,8 +27,12 @@ export function PiAutoAuth() {
       try {
         const txid = payment?.transaction?.txid;
         if (!payment?.identifier || !txid) return;
-        await completePiFn({ data: { paymentId: payment.identifier, txid } });
-        toast.success("Premium activated (recovered a pending Pi payment).");
+        const res = await completePiFn({ data: { paymentId: payment.identifier, txid } });
+        if (res?.testnet) {
+          toast.message("Recovered a pending Pi testnet payment. Premium unlocks when Pi mainnet is live.");
+        } else {
+          toast.success("Premium activated (recovered a pending Pi payment).");
+        }
       } catch (e) {
         console.error("[pi] failed to complete incomplete payment", e);
       }
