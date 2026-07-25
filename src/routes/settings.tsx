@@ -392,7 +392,7 @@ function Field({ label, value, onChange, prefix }: { label: string; value: strin
   return (
     <div>
       <label className="mb-1 block text-xs font-semibold text-muted-foreground">{label}</label>
-      <div className="flex items-center rounded-2xl bg-surface px-4">
+      <div className="flex items-center rounded-2xl bg-surface-elevated px-4">
         {prefix && <span className="text-sm text-muted-foreground">{prefix}</span>}
         <input
           value={value}
@@ -400,6 +400,7 @@ function Field({ label, value, onChange, prefix }: { label: string; value: strin
           className="flex-1 bg-transparent py-3 text-sm outline-none"
         />
       </div>
+
     </div>
   );
 }
