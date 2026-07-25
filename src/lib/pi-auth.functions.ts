@@ -63,7 +63,7 @@ export const piSignIn = createServerFn({ method: "POST" })
 
     const { data: existingProfile } = await supabaseAdmin
       .from("profiles")
-      .select("id, handle")
+      .select("id, handle, display_name")
       .eq("id", userId)
       .maybeSingle();
 
