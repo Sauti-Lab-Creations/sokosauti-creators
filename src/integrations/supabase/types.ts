@@ -513,6 +513,7 @@ export type Database = {
           disabled: boolean
           display_name: string
           handle: string
+          handle_updated_at: string | null
           id: string
           instagram_followers: number | null
           instagram_handle: string | null
@@ -550,6 +551,7 @@ export type Database = {
           disabled?: boolean
           display_name: string
           handle: string
+          handle_updated_at?: string | null
           id: string
           instagram_followers?: number | null
           instagram_handle?: string | null
@@ -587,6 +589,7 @@ export type Database = {
           disabled?: boolean
           display_name?: string
           handle?: string
+          handle_updated_at?: string | null
           id?: string
           instagram_followers?: number | null
           instagram_handle?: string | null

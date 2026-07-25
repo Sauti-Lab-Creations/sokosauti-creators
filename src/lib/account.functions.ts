@@ -56,21 +56,55 @@ export const updateProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => UpdateSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
+    const { supabase, userId, claims } = context as any;
     const patch: Record<string, unknown> = { ...data };
     if (typeof patch.handle === "string") patch.handle = (patch.handle as string).toLowerCase();
+
     if (patch.handle) {
-      const { data: clash } = await supabase
+      const { data: current } = await supabase
         .from("profiles")
-        .select("id")
-        .eq("handle", patch.handle as string)
-        .neq("id", userId)
+        .select("handle, handle_updated_at")
+        .eq("id", userId)
         .maybeSingle();
-      if (clash) throw new Error("That username is taken");
+
+      const currentHandle = ((current as any)?.handle ?? "").toLowerCase();
+      const nextHandle = (patch.handle as string).toLowerCase();
+
+      if (nextHandle === currentHandle) {
+        delete patch.handle;
+      } else {
+        const email = (claims as any)?.email as string | undefined;
+        const isPiUser = !!email && email.endsWith("@pi.sokosauti.local");
+        if (isPiUser) {
+          throw new Error("Your username is linked to your Pi Network username and can't be changed here.");
+        }
+
+        const last = (current as any)?.handle_updated_at as string | null | undefined;
+        if (last) {
+          const diffMs = Date.now() - new Date(last).getTime();
+          const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
+          if (diffMs < THIRTY_DAYS) {
+            const daysLeft = Math.ceil((THIRTY_DAYS - diffMs) / (24 * 60 * 60 * 1000));
+            throw new Error(`You can change your username once a month. Try again in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`);
+          }
+        }
+
+        const { data: clash } = await supabase
+          .from("profiles")
+          .select("id")
+          .eq("handle", nextHandle)
+          .neq("id", userId)
+          .maybeSingle();
+        if (clash) throw new Error("That username is taken");
+
+        patch.handle_updated_at = new Date().toISOString();
+      }
     }
+
+    if (Object.keys(patch).length === 0) return { ok: true };
+
     const { error } = await supabase.from("profiles").update(patch as any).eq("id", userId);
     if (error) throw error;
-    // Re-push to marketplace if the profile is premium (handle/bio/socials may have changed)
     try {
       const { data: prof } = await supabase
         .from("profiles")
