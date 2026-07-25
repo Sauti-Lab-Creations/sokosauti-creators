@@ -63,7 +63,7 @@ export const piSignIn = createServerFn({ method: "POST" })
 
     const { data: existingProfile } = await supabaseAdmin
       .from("profiles")
-      .select("id, handle")
+      .select("id, handle, display_name")
       .eq("id", userId)
       .maybeSingle();
 
@@ -95,12 +95,19 @@ export const piSignIn = createServerFn({ method: "POST" })
         handle: finalHandle,
         display_name: piUsername,
       } as any);
-    } else if (existingProfile.handle !== finalHandle) {
-      // Keep the SokoSauti handle in sync with the Pi username when it's free.
-      await supabaseAdmin
-        .from("profiles")
-        .update({ handle: finalHandle } as any)
-        .eq("id", userId);
+    } else {
+      // Keep handle in sync when free, and replace any auto-generated
+      // pi_<uid> display_name with the human Pi username. Never overwrite a
+      // display name the user has customised themselves.
+      const patch: Record<string, unknown> = {};
+      if (existingProfile.handle !== finalHandle) patch.handle = finalHandle;
+      const currentName = (existingProfile as any).display_name as string | null | undefined;
+      if (!currentName || /^pi_[a-f0-9]{6,}/i.test(currentName)) {
+        patch.display_name = piUsername;
+      }
+      if (Object.keys(patch).length > 0) {
+        await supabaseAdmin.from("profiles").update(patch as any).eq("id", userId);
+      }
     }
 
     // 4. Mint a magic-link token_hash the client will verify to get a session.
