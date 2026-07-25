@@ -372,8 +372,23 @@ const COMMUNITY_CLAIM_TTL_SEC = 10 * 60; // 10 minutes to re-encode and submit
 export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { userId } = context;
+    const { userId, supabase } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // Access gate: only active premium members may participate in community
+    // normalization. This prevents non-subscribers from using the claim flow
+    // to download full-resolution originals of paywalled content, since
+    // premium members already have unrestricted access.
+    const { data: me } = await supabase
+      .from("profiles")
+      .select("is_premium, premium_expires_at")
+      .eq("id", userId)
+      .maybeSingle();
+    const premiumActive =
+      !!me?.is_premium &&
+      (!me?.premium_expires_at ||
+        new Date((me as any).premium_expires_at as string).getTime() > Date.now());
+    if (!premiumActive) return { post: null as null };
 
     // Purge expired claims so their posts become claimable again.
     await supabaseAdmin
@@ -433,9 +448,9 @@ export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
     if (cErr || !claim) return { post: null as null };
 
     // Return a short-lived signed download URL scoped to this normalization
-    // job — never the raw storage path. This prevents non-subscribers from
-    // using the normalization endpoint to bypass the subscription paywall
-    // for the creator's un-normalized master file.
+    // job — never the raw storage path. Only active premium members reach
+    // this branch (gate above), so this cannot be used to bypass the
+    // subscription paywall on the creator's un-normalized master file.
     const { data: signed } = await supabaseAdmin.storage
       .from("creator-media")
       .createSignedUrl(post.media_url as string, COMMUNITY_CLAIM_TTL_SEC);
