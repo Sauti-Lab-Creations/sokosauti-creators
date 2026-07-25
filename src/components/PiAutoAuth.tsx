@@ -3,8 +3,9 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { authenticateWithPi } from "@/lib/pi-client";
+import { authenticateWithPi, setIncompletePaymentHandler } from "@/lib/pi-client";
 import { piSignIn } from "@/lib/pi-auth.functions";
+import { completePiPremium } from "@/lib/pi-payments.functions";
 
 /**
  * Auto-triggers Pi.authenticate() whenever the Pi SDK is available on the page
