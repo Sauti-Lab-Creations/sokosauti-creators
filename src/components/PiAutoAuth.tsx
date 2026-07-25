@@ -18,6 +18,7 @@ export function PiAutoAuth() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const piSignInFn = useServerFn(piSignIn);
+  const completePiFn = useServerFn(completePiPremium);
 
   useEffect(() => {
     if (tried.current) return;
