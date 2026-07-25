@@ -487,7 +487,7 @@ function SocialRow({
 }) {
   return (
     <div className="space-y-1">
-      <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{platform}</label>
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{platform}</p>
       <div className="flex gap-2">
         <label className="flex min-h-11 flex-1 items-center rounded-2xl bg-surface-elevated px-3 transition focus-within:ring-2 focus-within:ring-primary">
           <span className="sr-only">{platform} handle</span>
