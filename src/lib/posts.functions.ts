@@ -372,8 +372,23 @@ const COMMUNITY_CLAIM_TTL_SEC = 10 * 60; // 10 minutes to re-encode and submit
 export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { userId } = context;
+    const { userId, supabase } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // Access gate: only active premium members may participate in community
+    // normalization. This prevents non-subscribers from using the claim flow
+    // to download full-resolution originals of paywalled content, since
+    // premium members already have unrestricted access.
+    const { data: me } = await supabase
+      .from("profiles")
+      .select("is_premium, premium_expires_at")
+      .eq("id", userId)
+      .maybeSingle();
+    const premiumActive =
+      !!me?.is_premium &&
+      (!me?.premium_expires_at ||
+        new Date((me as any).premium_expires_at as string).getTime() > Date.now());
+    if (!premiumActive) return { post: null as null };
 
     // Purge expired claims so their posts become claimable again.
     await supabaseAdmin
@@ -433,9 +448,9 @@ export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
     if (cErr || !claim) return { post: null as null };
 
     // Return a short-lived signed download URL scoped to this normalization
-    // job — never the raw storage path. This prevents non-subscribers from
-    // using the normalization endpoint to bypass the subscription paywall
-    // for the creator's un-normalized master file.
+    // job — never the raw storage path. Only active premium members reach
+    // this branch (gate above), so this cannot be used to bypass the
+    // subscription paywall on the creator's un-normalized master file.
     const { data: signed } = await supabaseAdmin.storage
       .from("creator-media")
       .createSignedUrl(post.media_url as string, COMMUNITY_CLAIM_TTL_SEC);
@@ -489,9 +504,11 @@ export const submitCommunityNormalizedMedia = createServerFn({ method: "POST" })
     }
 
     // Sanity-check the submitted file: it must exist under the caller's
-    // folder and its byte size must be within a plausible re-encode range
-    // of the source (0.1x–2x). This makes it much harder to use a claim to
-    // point trailer_url at unrelated content.
+    // folder, its byte size must be within a plausible re-encode range
+    // (0.1x–2x of the source), and the first bytes must be a recognized
+    // video container. Together these bind the trailer_url update to a
+    // real re-encode of a real video and stop a claim holder from pointing
+    // the field at unrelated content (defacement).
     try {
       const path = data.trailer_url;
       const slash = path.lastIndexOf("/");
@@ -502,12 +519,33 @@ export const submitCommunityNormalizedMedia = createServerFn({ method: "POST" })
         .list(dir, { search: name, limit: 1 });
       const meta = (listed ?? []).find((f: any) => f.name === name);
       const outSize = (meta?.metadata as any)?.size ?? null;
+      const outMime = String((meta?.metadata as any)?.mimetype ?? "").toLowerCase();
       if (outSize == null) throw new Error("Submitted file not found");
+      if (!outMime.startsWith("video/")) {
+        throw new Error("Submitted file is not a video");
+      }
       const src = (claim.source_size as number | null) ?? null;
       if (src != null && src > 0) {
         if (outSize < Math.max(4096, Math.floor(src * 0.1)) || outSize > src * 2) {
           throw new Error("Submitted file size is outside the plausible re-encode range");
         }
+      }
+      // Verify container magic bytes by downloading the first 32 bytes.
+      const { data: head } = await supabaseAdmin.storage
+        .from("creator-media")
+        .createSignedUrl(path, 60);
+      if (!head?.signedUrl) throw new Error("Could not verify submitted file");
+      const resp = await fetch(head.signedUrl, { headers: { Range: "bytes=0-31" } });
+      if (!resp.ok && resp.status !== 206) throw new Error("Could not fetch submitted file header");
+      const buf = new Uint8Array(await resp.arrayBuffer());
+      const isMp4 =
+        buf.length >= 12 &&
+        buf[4] === 0x66 && buf[5] === 0x74 && buf[6] === 0x79 && buf[7] === 0x70; // 'ftyp'
+      const isWebm =
+        buf.length >= 4 &&
+        buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3; // EBML
+      if (!isMp4 && !isWebm) {
+        throw new Error("Submitted file is not a recognized video container");
       }
     } catch (e) {
       // Release the claim so the post can be retried by another helper.
