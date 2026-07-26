@@ -130,19 +130,17 @@ function NavItem({
   return (
     <Link
       to={item.to}
-      className={`relative flex min-w-[52px] flex-col items-center gap-0.5 rounded-full px-2 py-1.5 ${
+      aria-label={item.label}
+      className={`relative grid h-10 w-10 place-items-center rounded-full ${
         active ? "text-primary" : "text-muted-foreground"
       }`}
     >
-      <span className="relative">
-        <Icon className={`h-6 w-6 ${active ? "fill-primary/20" : ""}`} strokeWidth={active ? 2.4 : 1.8} />
-        {item.badge ? (
-          <span className="absolute -right-2 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
-            {item.badge}
-          </span>
-        ) : null}
-      </span>
-      <span className="text-[11px] font-medium">{item.label}</span>
+      <Icon className={`h-7 w-7 ${active ? "fill-primary/20" : ""}`} strokeWidth={active ? 2.4 : 1.8} />
+      {item.badge ? (
+        <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+          {item.badge}
+        </span>
+      ) : null}
     </Link>
   );
 }
