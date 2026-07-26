@@ -50,6 +50,16 @@ function toPeer(p: Record<string, unknown>): ChatPeer {
   };
 }
 
+async function fetchPeers(
+  supabase: { from: (t: string) => any },
+  ids: string[],
+): Promise<Map<string, ChatPeer>> {
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  if (!unique.length) return new Map();
+  const { data } = await supabase.from("profiles").select(PROFILE_COLS).in("id", unique);
+  return new Map(((data ?? []) as Record<string, unknown>[]).map((p) => [String(p.id), toPeer(p)]));
+}
+
 export const listConversations = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -81,7 +91,7 @@ export const listConversations = createServerFn({ method: "POST" })
     const [{ data: parts }, { data: msgs }] = await Promise.all([
       supabase
         .from("conversation_participants")
-        .select(`conversation_id,user_id,profile:profiles!inner(${PROFILE_COLS})`)
+        .select("conversation_id,user_id")
         .in("conversation_id", convIds),
       supabase
         .from("messages")
@@ -91,11 +101,13 @@ export const listConversations = createServerFn({ method: "POST" })
         .limit(600),
     ]);
 
+    const profileMap = await fetchPeers(supabase, ((parts ?? []) as Record<string, any>[]).map((r) => r.user_id));
     const peersBy = new Map<string, ChatPeer[]>();
     for (const row of (parts ?? []) as Record<string, any>[]) {
       if (row.user_id === userId) continue;
+      const peer = profileMap.get(row.user_id);
       const list = peersBy.get(row.conversation_id) ?? [];
-      if (row.profile) list.push(toPeer(row.profile));
+      if (peer) list.push(peer);
       peersBy.set(row.conversation_id, list);
     }
 
@@ -166,7 +178,7 @@ export const getConversation = createServerFn({ method: "POST" })
     const [{ data: parts }, { data: msgs }] = await Promise.all([
       supabase
         .from("conversation_participants")
-        .select(`user_id,profile:profiles!inner(${PROFILE_COLS})`)
+        .select("user_id")
         .eq("conversation_id", data.conversation_id),
       supabase
         .from("messages")
@@ -176,9 +188,11 @@ export const getConversation = createServerFn({ method: "POST" })
         .limit(500),
     ]);
 
+    const profileMap = await fetchPeers(supabase, ((parts ?? []) as Record<string, any>[]).map((p) => p.user_id));
     const peers = ((parts ?? []) as Record<string, any>[])
-      .filter((p) => p.user_id !== userId && p.profile)
-      .map((p) => toPeer(p.profile));
+      .filter((p) => p.user_id !== userId)
+      .map((p) => profileMap.get(p.user_id))
+      .filter((p): p is ChatPeer => !!p);
 
     return {
       id: conv.id,
@@ -283,7 +297,7 @@ export const listStories = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const { data: rows } = await supabase
       .from("stories")
-      .select(`id,user_id,media_url,media_type,caption,created_at,profile:profiles!inner(${PROFILE_COLS})`)
+      .select("id,user_id,media_url,media_type,caption,created_at")
       .gt("expires_at", new Date().toISOString())
       .order("created_at", { ascending: false })
       .limit(200);
@@ -294,10 +308,13 @@ export const listStories = createServerFn({ method: "POST" })
       : { data: [] as { story_id: string }[] };
     const seenSet = new Set((views ?? []).map((v) => v.story_id));
 
+    const storyProfiles = await fetchPeers(supabase, ((rows ?? []) as Record<string, any>[]).map((r) => r.user_id));
     const groups = new Map<string, StoryGroup>();
     for (const r of (rows ?? []) as Record<string, any>[]) {
       const key = r.user_id as string;
-      const g = groups.get(key) ?? { user: toPeer(r.profile), stories: [], seen: true };
+      const profile = storyProfiles.get(key);
+      if (!profile) continue;
+      const g = groups.get(key) ?? { user: profile, stories: [], seen: true };
       g.stories.push({
         id: r.id,
         media_url: r.media_url,
