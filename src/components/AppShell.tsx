@@ -99,7 +99,7 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
           type="button"
           onClick={() => setCreateOpen((o) => !o)}
           aria-label="Create"
-          className="absolute -top-18 right-4 z-10 grid h-14 w-14 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
+          className="absolute -top-[4.5rem] right-4 z-10 grid h-14 w-14 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
         >
           {createOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
         </button>
