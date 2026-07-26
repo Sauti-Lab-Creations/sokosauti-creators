@@ -69,6 +69,8 @@ export function PaystackUpgradeCard() {
   });
 
   const [promo, setPromo] = useState("");
+  const [billingEmail, setBillingEmail] = useState("");
+  const [needsEmail, setNeedsEmail] = useState(false);
   const [busy, setBusy] = useState(false);
   const [piBusy, setPiBusy] = useState(false);
   const inPi = typeof window !== "undefined" && isPiBrowser();
@@ -83,7 +85,12 @@ export function PaystackUpgradeCard() {
   const upgrade = async () => {
     setBusy(true);
     try {
-      const res = await createFn({ data: { promo_code: promo.trim() || null } });
+      const res = await createFn({
+        data: {
+          promo_code: promo.trim() || null,
+          billing_email: billingEmail.trim() || null,
+        },
+      });
       if (res.kind === "free") {
         toast.success("🎉 Welcome to Beta Creator Premium — 1 year on the house.");
         qc.invalidateQueries({ queryKey: ["premium-status"] });
@@ -93,6 +100,12 @@ export function PaystackUpgradeCard() {
         setPromo("");
         return;
       }
+      if (res.kind === "need_email") {
+        setNeedsEmail(true);
+        toast.message("Add an email address for your receipt to continue to checkout.");
+        return;
+      }
+      setNeedsEmail(false);
       await loadPaystackInline();
       if (!window.PaystackPop) throw new Error("Paystack failed to load");
       const popup = new window.PaystackPop();
