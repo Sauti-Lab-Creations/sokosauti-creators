@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isPiEmail } from "@/lib/pi-identity";
+
 
 const handleRe = /^@?[a-zA-Z0-9_.]{1,40}$/;
 

@@ -278,7 +278,7 @@ function SettingsPage() {
           </p>
           <Field label="Display name" value={displayName} onChange={setDisplayName} />
           {(() => {
-            const isPiUser = !!user?.email && user.email.endsWith("@pi.sokosauti.local");
+            const isPiUser = isPiEmail(user?.email);
             const last = (profile as any)?.handle_updated_at as string | null | undefined;
             let hint: string | undefined;
             let locked = false;
