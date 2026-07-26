@@ -86,8 +86,27 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
       throw new Error("Invalid promo code.");
     }
 
-    // Paid branch — initialize Paystack transaction
-    if (!email) throw new Error("Your account has no email on file. Add one in Settings.");
+    // Paid branch — resolve a Paystack-usable email.
+    const authEmail = (claims?.email as string | undefined) ?? null;
+    const supplied = data.billing_email?.trim() || null;
+    const stored = (prof as { billing_email?: string | null } | null)?.billing_email ?? null;
+
+    let email: string | null = null;
+    if (isRealEmail(authEmail)) email = authEmail;
+    else if (supplied) {
+      if (!isRealEmail(supplied)) throw new Error("Enter a valid email address to continue.");
+      email = supplied;
+    } else if (isRealEmail(stored)) email = stored;
+
+    if (!email) {
+      return { kind: "need_email" as const };
+    }
+
+    // Persist a supplied billing email on the account for next time.
+    if (supplied && supplied !== stored) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      await supabaseAdmin.from("profiles").update({ billing_email: email } as never).eq("id", userId);
+    }
 
     const reference = `ss_premium_${userId.replace(/-/g, "")}_${Date.now()}`;
     const { initializeTransaction } = await import("@/lib/paystack.server");
