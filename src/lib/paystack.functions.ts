@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isPiEmail } from "@/lib/pi-identity";
+
 
 // Kenyan Paystack accounts charge in KES. Smallest unit = kobo-equivalent (cents).
 // KES 2,600 ≈ USD 20 at writing.
