@@ -90,9 +90,11 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
 
       {/* Bottom dock — flat icon row with a floating compose button */}
       <nav
-        className={`fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)] transition-transform duration-300 ${
-          dockVisible ? "translate-y-0" : "translate-y-[130%]"
-        }`}
+        style={{
+          transform: `translateX(-50%) translateY(${dockVisible ? "0px" : "calc(100% + 7rem)"})`,
+          paddingBottom: "env(safe-area-inset-bottom)",
+        }}
+        className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] transition-transform duration-300"
       >
         {/* Compose FAB — floats above the dock on the right, like the reference */}
         <button
@@ -104,7 +106,7 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
           {createOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
         </button>
 
-        <div className="flex items-center justify-between border-t border-border/40 bg-popover/95 px-6 py-3 backdrop-blur-xl">
+        <div className="flex items-stretch border-t border-border/40 bg-popover/95 px-3 py-2 backdrop-blur-xl">
           {navItems.map((item) => (
             <NavItem
               key={item.to}
@@ -131,16 +133,18 @@ function NavItem({
     <Link
       to={item.to}
       aria-label={item.label}
-      className={`relative grid h-10 w-10 place-items-center rounded-full ${
+      style={{ touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}
+      className={`relative flex min-h-12 flex-1 items-center justify-center rounded-xl active:bg-surface ${
         active ? "text-primary" : "text-muted-foreground"
       }`}
     >
       <Icon className={`h-7 w-7 ${active ? "fill-primary/20" : ""}`} strokeWidth={active ? 2.4 : 1.8} />
       {item.badge ? (
-        <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+        <span className="absolute right-2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
           {item.badge}
         </span>
       ) : null}
     </Link>
   );
 }
+
