@@ -25,7 +25,7 @@ export const beta50SlotsRemaining = createServerFn({ method: "GET" })
 // Pi Network sign-ins get a synthetic address that Paystack rejects.
 function isRealEmail(email: string | null | undefined): boolean {
   if (!email) return false;
-  if (email.endsWith("@pi.sokosauti.local")) return false;
+  if (isPiEmail(email)) return false;
   return z.string().email().safeParse(email).success;
 }
 
