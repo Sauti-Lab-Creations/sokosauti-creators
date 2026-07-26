@@ -111,7 +111,6 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
 
     // Persist a supplied billing email on the account for next time.
     if (supplied && supplied !== stored) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       await supabaseAdmin.from("profiles").update({ billing_email: email } as never).eq("id", userId);
     }
 
