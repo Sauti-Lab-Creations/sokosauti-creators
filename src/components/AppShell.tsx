@@ -1,6 +1,6 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { Home, PlaySquare, Briefcase, User, Plus, X, Bell, MessageCircle } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import logo from "@/assets/sokosauti-wordmark.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
 import { NotificationsSheet } from "./NotificationsSheet";
@@ -22,8 +22,37 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
   const { pathname } = useLocation();
   const unread = useUnreadNotifications();
   const chatUnread = useChatUnread();
-  const leftNav = [HOME_NAV, VIDEOS_NAV];
-  const rightNav = [COLLABS_NAV, { ...CHAT_NAV, badge: chatUnread || undefined }, ACCOUNT_NAV];
+  const navItems: NavItemDef[] = [
+    HOME_NAV,
+    VIDEOS_NAV,
+    COLLABS_NAV,
+    { ...CHAT_NAV, badge: chatUnread || undefined },
+    ACCOUNT_NAV,
+  ];
+
+  // On the home feed the dock hides while scrolling down and returns on scroll up.
+  const hideOnScroll = pathname === "/";
+  const [dockVisible, setDockVisible] = useState(true);
+  const lastY = useRef(0);
+
+  useEffect(() => {
+    if (!hideOnScroll) {
+      setDockVisible(true);
+      return;
+    }
+    lastY.current = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      const delta = y - lastY.current;
+      if (Math.abs(delta) < 8) return;
+      setDockVisible(delta < 0 || y < 80);
+      lastY.current = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [hideOnScroll]);
+
+
 
 
   return (
