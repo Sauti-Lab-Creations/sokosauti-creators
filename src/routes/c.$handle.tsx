@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Users, Sparkles, TrendingUp, UserPlus, UserMinus, ArrowLeft, Loader2, Crown, X } from "lucide-react";
+import { Users, Sparkles, TrendingUp, UserPlus, UserMinus, ArrowLeft, Loader2, Crown, X, MessageCircle } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import {
   myFollowState,
   listFollowers,
 } from "@/lib/creator-profile.functions";
+import { startDirectConversation } from "@/lib/chat.functions";
 import { getPostById, type FeedPost } from "@/lib/posts.functions";
 import { PostDetailSheet } from "@/components/PostDetailSheet";
 import { supabase } from "@/integrations/supabase/client";
@@ -101,6 +102,7 @@ function CreatorProfilePage() {
   const followStateFn = useServerFn(myFollowState);
   const followFn = useServerFn(toggleFollow);
   const followersFn = useServerFn(listFollowers);
+  const startChatFn = useServerFn(startDirectConversation);
   const [followersOpen, setFollowersOpen] = useState(false);
 
   // Preview gives us identity (always allowed) so we can resolve the
@@ -135,6 +137,13 @@ function CreatorProfilePage() {
       qc.invalidateQueries({ queryKey: ["creator", handle] });
     },
     onError: (e: any) => toast.error(e?.message ?? "Couldn't follow"),
+  });
+
+  const chatMut = useMutation({
+    mutationFn: () => startChatFn({ data: { peer_id: preview!.id } }),
+    onSuccess: ({ conversation_id }) =>
+      navigate({ to: "/chat/$conversationId", params: { conversationId: conversation_id } }),
+    onError: (e: any) => toast.error(e?.message ?? "Couldn't open chat"),
   });
 
   // Realtime: when follower/subscriber counts change for this creator, refresh.
@@ -228,6 +237,17 @@ function CreatorProfilePage() {
                 >
                   <KiteShareIcon className="h-4 w-4" />
                 </button>
+                {!isMe && user && following && (
+                  <button
+                    type="button"
+                    onClick={() => chatMut.mutate()}
+                    disabled={chatMut.isPending}
+                    aria-label={`Message @${preview.handle}`}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-elevated text-foreground"
+                  >
+                    {chatMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />}
+                  </button>
+                )}
                 {!isMe && user && (
                   <button
                     onClick={() => followMut.mutate()}

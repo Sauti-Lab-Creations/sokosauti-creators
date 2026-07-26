@@ -1,0 +1,358 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { moderateText, sanitizeText } from "@/lib/moderation";
+
+export type ChatPeer = {
+  id: string;
+  handle: string;
+  display_name: string;
+  avatar_url: string | null;
+  verified: boolean;
+  is_premium: boolean;
+};
+
+export type ConversationSummary = {
+  id: string;
+  is_group: boolean;
+  title: string | null;
+  avatar_url: string | null;
+  last_message_at: string;
+  last_message: string | null;
+  last_sender_id: string | null;
+  unread: number;
+  peers: ChatPeer[];
+};
+
+export type ChatMessage = {
+  id: string;
+  sender_id: string;
+  body: string;
+  created_at: string;
+};
+
+export type StoryGroup = {
+  user: ChatPeer;
+  stories: { id: string; media_url: string; media_type: string; caption: string | null; created_at: string }[];
+  seen: boolean;
+};
+
+const PROFILE_COLS = "id,handle,display_name,avatar_url,verified,is_premium";
+
+function toPeer(p: Record<string, unknown>): ChatPeer {
+  return {
+    id: String(p.id),
+    handle: String(p.handle ?? ""),
+    display_name: String(p.display_name ?? ""),
+    avatar_url: (p.avatar_url as string | null) ?? null,
+    verified: !!p.verified,
+    is_premium: !!p.is_premium,
+  };
+}
+
+export const listConversations = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ filter: z.enum(["all", "unread", "direct", "community"]).default("all") }).parse(d ?? {}),
+  )
+  .handler(async ({ data, context }): Promise<ConversationSummary[]> => {
+    const { supabase, userId } = context;
+
+    const { data: mine, error } = await supabase
+      .from("conversation_participants")
+      .select("conversation_id,last_read_at")
+      .eq("user_id", userId);
+    if (error) throw new Error("Couldn't load conversations");
+    const ids = (mine ?? []).map((m) => m.conversation_id);
+    if (!ids.length) return [];
+    const readMap = new Map((mine ?? []).map((m) => [m.conversation_id, m.last_read_at]));
+
+    let convQ = supabase
+      .from("conversations")
+      .select("id,is_group,title,avatar_url,last_message_at")
+      .in("id", ids)
+      .order("last_message_at", { ascending: false });
+    if (data.filter === "direct") convQ = convQ.eq("is_group", false);
+    if (data.filter === "community") convQ = convQ.eq("is_group", true);
+    const { data: convs } = await convQ;
+    const convIds = (convs ?? []).map((c) => c.id);
+    if (!convIds.length) return [];
+
+    const [{ data: parts }, { data: msgs }] = await Promise.all([
+      supabase
+        .from("conversation_participants")
+        .select(`conversation_id,user_id,profile:profiles!inner(${PROFILE_COLS})`)
+        .in("conversation_id", convIds),
+      supabase
+        .from("messages")
+        .select("id,conversation_id,sender_id,body,created_at")
+        .in("conversation_id", convIds)
+        .order("created_at", { ascending: false })
+        .limit(600),
+    ]);
+
+    const peersBy = new Map<string, ChatPeer[]>();
+    for (const row of (parts ?? []) as Record<string, any>[]) {
+      if (row.user_id === userId) continue;
+      const list = peersBy.get(row.conversation_id) ?? [];
+      if (row.profile) list.push(toPeer(row.profile));
+      peersBy.set(row.conversation_id, list);
+    }
+
+    const lastBy = new Map<string, { body: string; sender_id: string }>();
+    const unreadBy = new Map<string, number>();
+    for (const m of (msgs ?? []) as Record<string, any>[]) {
+      if (!lastBy.has(m.conversation_id)) lastBy.set(m.conversation_id, { body: m.body, sender_id: m.sender_id });
+      const readAt = readMap.get(m.conversation_id);
+      if (m.sender_id !== userId && readAt && new Date(m.created_at) > new Date(readAt)) {
+        unreadBy.set(m.conversation_id, (unreadBy.get(m.conversation_id) ?? 0) + 1);
+      }
+    }
+
+    const out: ConversationSummary[] = (convs ?? []).map((c) => ({
+      id: c.id,
+      is_group: !!c.is_group,
+      title: c.title,
+      avatar_url: c.avatar_url,
+      last_message_at: c.last_message_at,
+      last_message: lastBy.get(c.id)?.body ?? null,
+      last_sender_id: lastBy.get(c.id)?.sender_id ?? null,
+      unread: unreadBy.get(c.id) ?? 0,
+      peers: peersBy.get(c.id) ?? [],
+    }));
+
+    return data.filter === "unread" ? out.filter((c) => c.unread > 0) : out;
+  });
+
+export const chatUnreadTotal = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<{ count: number }> => {
+    const { supabase, userId } = context;
+    const { data: mine } = await supabase
+      .from("conversation_participants")
+      .select("conversation_id,last_read_at")
+      .eq("user_id", userId);
+    if (!mine?.length) return { count: 0 };
+    const { data: msgs } = await supabase
+      .from("messages")
+      .select("conversation_id,sender_id,created_at")
+      .in(
+        "conversation_id",
+        mine.map((m) => m.conversation_id),
+      )
+      .neq("sender_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(600);
+    const readMap = new Map(mine.map((m) => [m.conversation_id, m.last_read_at]));
+    const count = (msgs ?? []).filter((m) => {
+      const readAt = readMap.get(m.conversation_id);
+      return readAt ? new Date(m.created_at) > new Date(readAt) : true;
+    }).length;
+    return { count };
+  });
+
+export const getConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ conversation_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: conv } = await supabase
+      .from("conversations")
+      .select("id,is_group,title,avatar_url,last_message_at")
+      .eq("id", data.conversation_id)
+      .maybeSingle();
+    if (!conv) throw new Error("Conversation not found");
+
+    const [{ data: parts }, { data: msgs }] = await Promise.all([
+      supabase
+        .from("conversation_participants")
+        .select(`user_id,profile:profiles!inner(${PROFILE_COLS})`)
+        .eq("conversation_id", data.conversation_id),
+      supabase
+        .from("messages")
+        .select("id,sender_id,body,created_at")
+        .eq("conversation_id", data.conversation_id)
+        .order("created_at", { ascending: true })
+        .limit(500),
+    ]);
+
+    const peers = ((parts ?? []) as Record<string, any>[])
+      .filter((p) => p.user_id !== userId && p.profile)
+      .map((p) => toPeer(p.profile));
+
+    return {
+      id: conv.id,
+      is_group: !!conv.is_group,
+      title: conv.title as string | null,
+      avatar_url: conv.avatar_url as string | null,
+      peers,
+      messages: (msgs ?? []) as ChatMessage[],
+    };
+  });
+
+export const sendMessage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ conversation_id: z.string().uuid(), body: z.string().trim().min(1).max(2000) }).parse(d),
+  )
+  .handler(async ({ data, context }): Promise<ChatMessage> => {
+    const { supabase, userId } = context;
+    const body = sanitizeText(data.body);
+    const verdict = moderateText(body);
+    if (!verdict.ok) throw new Error(verdict.reason ?? "Message blocked");
+
+    const { data: row, error } = await supabase
+      .from("messages")
+      .insert({ conversation_id: data.conversation_id, sender_id: userId, body })
+      .select("id,sender_id,body,created_at")
+      .single();
+    if (error) throw new Error("Couldn't send message");
+
+    await supabase
+      .from("conversations")
+      .update({ last_message_at: row.created_at })
+      .eq("id", data.conversation_id);
+
+    return row as ChatMessage;
+  });
+
+export const markConversationRead = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ conversation_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await supabase
+      .from("conversation_participants")
+      .update({ last_read_at: new Date().toISOString() })
+      .eq("conversation_id", data.conversation_id)
+      .eq("user_id", userId);
+    return { ok: true };
+  });
+
+// Opens (or creates) a direct conversation with another creator. The viewer
+// must already follow that creator — mirrors the profile-gating rule.
+export const startDirectConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ peer_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<{ conversation_id: string }> => {
+    const { supabase, userId } = context;
+    if (data.peer_id === userId) throw new Error("You can't message yourself");
+
+    const { data: follow } = await supabase
+      .from("follows")
+      .select("follower_id")
+      .eq("follower_id", userId)
+      .eq("following_id", data.peer_id)
+      .maybeSingle();
+    if (!follow) throw new Error("Follow this creator to start a chat");
+
+    const { data: mine } = await supabase
+      .from("conversation_participants")
+      .select("conversation_id")
+      .eq("user_id", userId);
+    const myIds = (mine ?? []).map((m) => m.conversation_id);
+    if (myIds.length) {
+      const { data: shared } = await supabase
+        .from("conversation_participants")
+        .select("conversation_id,conversation:conversations!inner(id,is_group)")
+        .eq("user_id", data.peer_id)
+        .in("conversation_id", myIds);
+      const existing = ((shared ?? []) as Record<string, any>[]).find((r) => r.conversation?.is_group === false);
+      if (existing) return { conversation_id: existing.conversation_id };
+    }
+
+    const { data: conv, error } = await supabase
+      .from("conversations")
+      .insert({ is_group: false, created_by: userId })
+      .select("id")
+      .single();
+    if (error || !conv) throw new Error("Couldn't start conversation");
+
+    const { error: pErr } = await supabase.from("conversation_participants").insert([
+      { conversation_id: conv.id, user_id: userId },
+      { conversation_id: conv.id, user_id: data.peer_id },
+    ]);
+    if (pErr) throw new Error("Couldn't start conversation");
+
+    return { conversation_id: conv.id };
+  });
+
+export const listStories = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<StoryGroup[]> => {
+    const { supabase, userId } = context;
+    const { data: rows } = await supabase
+      .from("stories")
+      .select(`id,user_id,media_url,media_type,caption,created_at,profile:profiles!inner(${PROFILE_COLS})`)
+      .gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false })
+      .limit(200);
+
+    const storyIds = (rows ?? []).map((r) => r.id);
+    const { data: views } = storyIds.length
+      ? await supabase.from("story_views").select("story_id").eq("viewer_id", userId).in("story_id", storyIds)
+      : { data: [] as { story_id: string }[] };
+    const seenSet = new Set((views ?? []).map((v) => v.story_id));
+
+    const groups = new Map<string, StoryGroup>();
+    for (const r of (rows ?? []) as Record<string, any>[]) {
+      const key = r.user_id as string;
+      const g = groups.get(key) ?? { user: toPeer(r.profile), stories: [], seen: true };
+      g.stories.push({
+        id: r.id,
+        media_url: r.media_url,
+        media_type: r.media_type,
+        caption: r.caption,
+        created_at: r.created_at,
+      });
+      if (!seenSet.has(r.id) && key !== userId) g.seen = false;
+      groups.set(key, g);
+    }
+
+    const list = Array.from(groups.values());
+    // Own story first, then unseen, then seen.
+    list.sort((a, b) => {
+      const rank = (g: StoryGroup) => (g.user.id === userId ? 0 : g.seen ? 2 : 1);
+      return rank(a) - rank(b);
+    });
+    return list;
+  });
+
+export const createStory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        media_url: z.string().min(1).max(2000),
+        media_type: z.enum(["image", "video"]).default("image"),
+        caption: z.string().max(300).optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const caption = data.caption ? sanitizeText(data.caption) : null;
+    if (caption) {
+      const verdict = moderateText(caption);
+      if (!verdict.ok) throw new Error(verdict.reason ?? "Caption blocked");
+    }
+    const { error } = await supabase.from("stories").insert({
+      user_id: userId,
+      media_url: data.media_url,
+      media_type: data.media_type,
+      caption,
+    });
+    if (error) throw new Error("Couldn't publish story");
+    return { ok: true };
+  });
+
+export const markStorySeen = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ story_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await supabase
+      .from("story_views")
+      .upsert({ story_id: data.story_id, viewer_id: userId }, { onConflict: "story_id,viewer_id" });
+    return { ok: true };
+  });
