@@ -45,7 +45,7 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
     // Gate: marketplace requires niche/region/city/languages + bio + display_name
     const { data: prof } = await supabase
       .from("profiles")
-      .select("display_name,bio,niche,region,city,languages,billing_email")
+      .select("display_name,bio,niche,region,city,languages")
       .eq("id", userId)
       .maybeSingle();
     const missing: string[] = [];
@@ -89,7 +89,14 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
     // Paid branch — resolve a Paystack-usable email.
     const authEmail = (claims?.email as string | undefined) ?? null;
     const supplied = data.billing_email?.trim() || null;
-    const stored = (prof as { billing_email?: string | null } | null)?.billing_email ?? null;
+    // billing_email is not readable by the authenticated role; read it server-side only.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: billingRow } = await supabaseAdmin
+      .from("profiles")
+      .select("billing_email")
+      .eq("id", userId)
+      .maybeSingle();
+    const stored = (billingRow as { billing_email?: string | null } | null)?.billing_email ?? null;
 
     let email: string | null = null;
     if (isRealEmail(authEmail)) email = authEmail;
@@ -104,7 +111,6 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
 
     // Persist a supplied billing email on the account for next time.
     if (supplied && supplied !== stored) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       await supabaseAdmin.from("profiles").update({ billing_email: email } as never).eq("id", userId);
     }
 
