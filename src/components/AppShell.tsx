@@ -96,15 +96,17 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
         }}
         className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] transition-transform duration-300"
       >
-        {/* Compose FAB — floats above the dock on the right, like the reference */}
-        <button
-          type="button"
-          onClick={() => setCreateOpen((o) => !o)}
-          aria-label="Create"
-          className="absolute -top-[4.5rem] right-4 z-10 grid h-14 w-14 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
-        >
-          {createOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
-        </button>
+        {/* Compose FAB — home dock only */}
+        {pathname === "/" && (
+          <button
+            type="button"
+            onClick={() => setCreateOpen((o) => !o)}
+            aria-label="Create"
+            className="absolute -top-[4.5rem] right-4 z-10 grid h-14 w-14 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
+          >
+            {createOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
+          </button>
+        )}
 
         <div className="flex items-stretch border-t border-border/40 bg-popover/95 px-3 py-2 backdrop-blur-xl">
           {navItems.map((item) => (
