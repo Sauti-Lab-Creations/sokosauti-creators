@@ -160,21 +160,29 @@ export function BottomNav({ dark = false }: { dark?: boolean }) {
 function NavItem({
   item,
   active,
+  dark = false,
 }: {
   item: { to: string; label: string; icon: typeof Home; badge?: number };
   active: boolean;
+  dark?: boolean;
 }) {
   const Icon = item.icon;
+  const tone = dark
+    ? active
+      ? "text-white"
+      : "text-white/60"
+    : active
+      ? "text-primary"
+      : "text-muted-foreground";
   return (
     <Link
       to={item.to}
       aria-label={item.label}
       style={{ touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}
-      className={`relative flex min-h-12 flex-1 items-center justify-center rounded-xl active:bg-surface ${
-        active ? "text-primary" : "text-muted-foreground"
-      }`}
+      className={`relative flex min-h-12 flex-1 items-center justify-center rounded-xl ${dark ? "active:bg-white/10" : "active:bg-surface"} ${tone}`}
     >
-      <Icon className={`h-7 w-7 ${active ? "fill-primary/20" : ""}`} strokeWidth={active ? 2.4 : 1.8} />
+      <Icon className={`h-7 w-7 ${active && !dark ? "fill-primary/20" : ""}`} strokeWidth={active ? 2.4 : 1.8} />
+
       {item.badge ? (
         <span className="absolute right-2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
           {item.badge}
