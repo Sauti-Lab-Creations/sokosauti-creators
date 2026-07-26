@@ -45,7 +45,7 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
     // Gate: marketplace requires niche/region/city/languages + bio + display_name
     const { data: prof } = await supabase
       .from("profiles")
-      .select("display_name,bio,niche,region,city,languages,billing_email")
+      .select("display_name,bio,niche,region,city,languages")
       .eq("id", userId)
       .maybeSingle();
     const missing: string[] = [];
