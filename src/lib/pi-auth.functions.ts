@@ -30,8 +30,12 @@ export const piSignIn = createServerFn({ method: "POST" })
 
     // Deterministic pseudo-email so the same Pi user always maps to the same
     // Supabase auth user without needing a real email.
-    const email = piEmailFor(piUid);
-    const legacyEmail = legacyPiEmailFor(piUid);
+    const email = piEmailFor(piUsername);
+    const legacyEmails = [
+      legacyRootEmailFor(piUsername),
+      legacyPiEmailFor(piUid),
+      legacyPiComEmailFor(piUid),
+    ];
 
     // 2. Ensure a Supabase auth user exists for this Pi identity.
     const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
@@ -47,21 +51,30 @@ export const piSignIn = createServerFn({ method: "POST" })
     let userId: string | undefined = created?.user?.id;
 
     if (createErr && !userId) {
-      // Already exists — look them up (including the legacy .local address).
+      // Already exists — look them up (including any legacy address).
       const { data: list } = await supabaseAdmin.auth.admin.listUsers({
         page: 1,
         perPage: 200,
       });
-      const match = list?.users?.find((u) => u.email === email || u.email === legacyEmail);
+      const match = list?.users?.find(
+        (u) => u.email === email || (u.email && legacyEmails.includes(u.email)),
+      );
       userId = match?.id;
-      // Migrate legacy addresses onto the sokosauti.com domain.
-      if (userId && match?.email === legacyEmail) {
+      // Migrate legacy addresses onto <pi_username>@pi.sokosauti.com.
+      if (userId && match?.email !== email) {
         await supabaseAdmin.auth.admin.updateUserById(userId, {
           email,
           email_confirm: true,
+          user_metadata: {
+            ...(match?.user_metadata ?? {}),
+            pi_uid: piUid,
+            pi_username: piUsername,
+            provider: "pi_network",
+          },
         });
       }
     }
+
     if (!userId) throw new Error("Could not resolve Pi user");
 
 
