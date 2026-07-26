@@ -120,7 +120,9 @@ function VideosPage() {
 
         )}
       </div>
+      <BottomNav dark />
     </div>
+
   );
 }
 
