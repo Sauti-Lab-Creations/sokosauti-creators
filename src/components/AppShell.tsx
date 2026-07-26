@@ -88,33 +88,33 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
       <VideoNormalizerWorker compact />
 
 
-      {/* Bottom dock — flush to bottom edge */}
-      <nav className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)]">
-        <div className="relative flex items-center border-t border-border/40 bg-popover/95 px-3 pt-2 pb-2 backdrop-blur-xl">
-          <div className="flex flex-1 items-center justify-around pr-8">
-            {leftNav.map((item) => (
-              <NavItem key={item.to} item={item} active={pathname === item.to} />
-            ))}
-          </div>
+      {/* Bottom dock — flat icon row with a floating compose button */}
+      <nav
+        className={`fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)] transition-transform duration-300 ${
+          dockVisible ? "translate-y-0" : "translate-y-[130%]"
+        }`}
+      >
+        {/* Compose FAB — floats above the dock on the right, like the reference */}
+        <button
+          type="button"
+          onClick={() => setCreateOpen((o) => !o)}
+          aria-label="Create"
+          className="absolute -top-18 right-4 z-10 grid h-14 w-14 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
+        >
+          {createOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
+        </button>
 
-          {/* FAB — absolutely centred so the dock stays symmetrical */}
-          <button
-            type="button"
-            onClick={() => setCreateOpen((o) => !o)}
-            aria-label="Create"
-            className="absolute left-1/2 top-0 z-10 grid h-14 w-14 -translate-x-1/2 -translate-y-7 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
-          >
-            {createOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
-          </button>
-
-          <div className="flex flex-1 items-center justify-around pl-8">
-            {rightNav.map((item) => (
-              <NavItem key={item.to} item={item} active={pathname.startsWith(item.to)} />
-            ))}
-          </div>
+        <div className="flex items-center justify-between border-t border-border/40 bg-popover/95 px-6 py-3 backdrop-blur-xl">
+          {navItems.map((item) => (
+            <NavItem
+              key={item.to}
+              item={item}
+              active={item.to === "/" ? pathname === "/" : pathname.startsWith(item.to)}
+            />
+          ))}
         </div>
-
       </nav>
+
     </div>
   );
 }
