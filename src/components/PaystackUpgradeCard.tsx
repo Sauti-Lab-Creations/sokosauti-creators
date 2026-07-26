@@ -285,6 +285,26 @@ export function PaystackUpgradeCard() {
           className="flex-1 bg-transparent py-3 text-sm outline-none"
         />
       </div>
+      {needsEmail && (
+        <div className="space-y-1">
+          <label className="flex items-center gap-2 rounded-2xl bg-surface-elevated px-3 focus-within:ring-2 focus-within:ring-primary">
+            <Mail className="h-4 w-4 text-muted-foreground" />
+            <input
+              value={billingEmail}
+              onChange={(e) => setBillingEmail(e.target.value)}
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              placeholder="Email address for your receipt"
+              className="flex-1 bg-transparent py-3 text-base outline-none"
+            />
+          </label>
+          <p className="text-[10px] text-muted-foreground">
+            Pi Network accounts have no email, so Paystack needs one for the receipt. We'll save it
+            to your account.
+          </p>
+        </div>
+      )}
       <button
         onClick={upgrade}
         disabled={busy}
