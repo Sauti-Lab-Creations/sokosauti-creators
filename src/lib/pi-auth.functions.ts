@@ -1,6 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { legacyPiEmailFor, piEmailFor } from "@/lib/pi-identity";
+import {
+  legacyPiComEmailFor,
+  legacyPiEmailFor,
+  legacyRootEmailFor,
+  piEmailFor,
+} from "@/lib/pi-identity";
+
 
 
 /**
