@@ -121,6 +121,42 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
   );
 }
 
+/** Standalone bottom nav for fullscreen pages (e.g. the video reel) that don't use AppShell. */
+export function BottomNav({ dark = false }: { dark?: boolean }) {
+  const { pathname } = useLocation();
+  const chatUnread = useChatUnread();
+  const items: NavItemDef[] = [
+    HOME_NAV,
+    VIDEOS_NAV,
+    COLLABS_NAV,
+    { ...CHAT_NAV, badge: chatUnread || undefined },
+    ACCOUNT_NAV,
+  ];
+  return (
+    <nav
+      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2"
+    >
+      <div
+        className={`flex items-stretch px-3 py-2 backdrop-blur-xl ${
+          dark ? "border-t border-white/10 bg-black/70" : "border-t border-border/40 bg-popover/95"
+        }`}
+      >
+        {items.map((item) => (
+          <NavItem
+            key={item.to}
+            item={item}
+            active={item.to === "/" ? pathname === "/" : pathname.startsWith(item.to)}
+            dark={dark}
+          />
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+
+
 function NavItem({
   item,
   active,
