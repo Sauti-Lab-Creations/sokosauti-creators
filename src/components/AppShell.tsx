@@ -90,9 +90,11 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
 
       {/* Bottom dock — flat icon row with a floating compose button */}
       <nav
-        className={`fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)] transition-transform duration-300 ${
-          dockVisible ? "translate-y-0" : "translate-y-[130%]"
-        }`}
+        style={{
+          transform: `translateX(-50%) translateY(${dockVisible ? "0px" : "calc(100% + 7rem)"})`,
+          paddingBottom: "env(safe-area-inset-bottom)",
+        }}
+        className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] transition-transform duration-300"
       >
         {/* Compose FAB — floats above the dock on the right, like the reference */}
         <button
@@ -104,7 +106,7 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
           {createOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
         </button>
 
-        <div className="flex items-center justify-between border-t border-border/40 bg-popover/95 px-6 py-3 backdrop-blur-xl">
+        <div className="flex items-stretch border-t border-border/40 bg-popover/95 px-3 py-2 backdrop-blur-xl">
           {navItems.map((item) => (
             <NavItem
               key={item.to}
@@ -119,28 +121,74 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
   );
 }
 
+/** Standalone bottom nav for fullscreen pages (e.g. the video reel) that don't use AppShell. */
+export function BottomNav({ dark = false }: { dark?: boolean }) {
+  const { pathname } = useLocation();
+  const chatUnread = useChatUnread();
+  const items: NavItemDef[] = [
+    HOME_NAV,
+    VIDEOS_NAV,
+    COLLABS_NAV,
+    { ...CHAT_NAV, badge: chatUnread || undefined },
+    ACCOUNT_NAV,
+  ];
+  return (
+    <nav
+      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2"
+    >
+      <div
+        className={`flex items-stretch px-3 py-2 backdrop-blur-xl ${
+          dark ? "border-t border-white/10 bg-black/70" : "border-t border-border/40 bg-popover/95"
+        }`}
+      >
+        {items.map((item) => (
+          <NavItem
+            key={item.to}
+            item={item}
+            active={item.to === "/" ? pathname === "/" : pathname.startsWith(item.to)}
+            dark={dark}
+          />
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+
+
 function NavItem({
   item,
   active,
+  dark = false,
 }: {
   item: { to: string; label: string; icon: typeof Home; badge?: number };
   active: boolean;
+  dark?: boolean;
 }) {
   const Icon = item.icon;
+  const tone = dark
+    ? active
+      ? "text-white"
+      : "text-white/60"
+    : active
+      ? "text-primary"
+      : "text-muted-foreground";
   return (
     <Link
       to={item.to}
       aria-label={item.label}
-      className={`relative grid h-10 w-10 place-items-center rounded-full ${
-        active ? "text-primary" : "text-muted-foreground"
-      }`}
+      style={{ touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}
+      className={`relative flex min-h-12 flex-1 items-center justify-center rounded-xl ${dark ? "active:bg-white/10" : "active:bg-surface"} ${tone}`}
     >
-      <Icon className={`h-7 w-7 ${active ? "fill-primary/20" : ""}`} strokeWidth={active ? 2.4 : 1.8} />
+      <Icon className={`h-7 w-7 ${active && !dark ? "fill-primary/20" : ""}`} strokeWidth={active ? 2.4 : 1.8} />
+
       {item.badge ? (
-        <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+        <span className="absolute right-2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
           {item.badge}
         </span>
       ) : null}
     </Link>
   );
 }
+

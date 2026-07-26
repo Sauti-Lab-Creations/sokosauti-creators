@@ -16,6 +16,8 @@ import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { publishPostMetricsRefresh, usePostMetrics } from "@/hooks/use-notifications";
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
+import { BottomNav } from "@/components/AppShell";
+
 
 const watchQuery = queryOptions({ queryKey: ["posts", "watch"], queryFn: () => listPosts({ data: { scope: "watch" } }) });
 const VideoSearchSchema = z.object({ p: z.string().uuid().optional() });
@@ -120,7 +122,9 @@ function VideosPage() {
 
         )}
       </div>
+      <BottomNav dark />
     </div>
+
   );
 }
 
@@ -261,7 +265,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
           <>
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black via-black/70 to-transparent" />
             <SlideRail post={post} metrics={metrics} onOpenComments={() => setCommentsOpen(true)} captionExpanded={captionExpanded} />
-            <div className="absolute inset-x-0 bottom-3 z-20 px-3 pr-16 text-white">
+            <div className="absolute inset-x-0 bottom-20 z-20 px-3 pr-16 text-white">
               <SubscribeButton post={post} />
               <div className="mt-2">
                 <p className="text-sm font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
@@ -334,7 +338,7 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
   };
 
   return (
-    <div className={`absolute left-1 z-20 flex flex-col items-start gap-3 pl-1 transition-[bottom] duration-200 ${captionExpanded ? "bottom-60" : "bottom-36"}`}>
+    <div className={`absolute left-1 z-20 flex flex-col items-start gap-3 pl-1 transition-[bottom] duration-200 ${captionExpanded ? "bottom-[19rem]" : "bottom-52"}`}>
       {/* Avatar + follow */}
       <div className="relative">
         <button
