@@ -23,6 +23,7 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VideosRouteImport } from './routes/videos'
 import { Route as CHandleRouteImport } from './routes/c.$handle'
 import { Route as ChatIndexRouteImport } from './routes/chat.index'
+import { Route as ChatConversationIdRouteImport } from './routes/chat.$conversationId'
 import { Route as AuthenticatedAdminBeta50AuditRouteImport } from './routes/_authenticated/admin.beta50-audit'
 import { Route as ApiPublicWebhooksPaystackRouteImport } from './routes/api/public/webhooks/paystack'
 import { Route as ApiPublicWebhooksPaystackRelayRouteImport } from './routes/api/public/webhooks/paystack-relay'
@@ -99,6 +100,11 @@ const ChatIndexRoute = ChatIndexRouteImport.update({
   path: '/chat/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ChatConversationIdRoute = ChatConversationIdRouteImport.update({
+  id: '/chat/$conversationId',
+  path: '/chat/$conversationId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedAdminBeta50AuditRoute =
   AuthenticatedAdminBeta50AuditRouteImport.update({
     id: '/admin/beta50-audit',
@@ -147,6 +153,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
+  '/chat/$conversationId': typeof ChatConversationIdRoute
   '/chat/': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
@@ -168,6 +175,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
+  '/chat/$conversationId': typeof ChatConversationIdRoute
   '/chat': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
@@ -191,6 +199,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
+  '/chat/$conversationId': typeof ChatConversationIdRoute
   '/chat/': typeof ChatIndexRoute
   '/_authenticated/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
@@ -214,6 +223,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/videos'
     | '/c/$handle'
+    | '/chat/$conversationId'
     | '/chat/'
     | '/admin/beta50-audit'
     | '/api/public/webhooks/paystack'
@@ -235,6 +245,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/videos'
     | '/c/$handle'
+    | '/chat/$conversationId'
     | '/chat'
     | '/admin/beta50-audit'
     | '/api/public/webhooks/paystack'
@@ -257,6 +268,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/videos'
     | '/c/$handle'
+    | '/chat/$conversationId'
     | '/chat/'
     | '/_authenticated/admin/beta50-audit'
     | '/api/public/webhooks/paystack'
@@ -280,6 +292,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   VideosRoute: typeof VideosRoute
   CHandleRoute: typeof CHandleRoute
+  ChatConversationIdRoute: typeof ChatConversationIdRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ApiPublicWebhooksPaystackRoute: typeof ApiPublicWebhooksPaystackRoute
   ApiPublicWebhooksPaystackRelayRoute: typeof ApiPublicWebhooksPaystackRelayRoute
@@ -388,6 +401,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/chat/$conversationId': {
+      id: '/chat/$conversationId'
+      path: '/chat/$conversationId'
+      fullPath: '/chat/$conversationId'
+      preLoaderRoute: typeof ChatConversationIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/admin/beta50-audit': {
       id: '/_authenticated/admin/beta50-audit'
       path: '/admin/beta50-audit'
@@ -458,6 +478,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   VideosRoute: VideosRoute,
   CHandleRoute: CHandleRoute,
+  ChatConversationIdRoute: ChatConversationIdRoute,
   ChatIndexRoute: ChatIndexRoute,
   ApiPublicWebhooksPaystackRoute: ApiPublicWebhooksPaystackRoute,
   ApiPublicWebhooksPaystackRelayRoute: ApiPublicWebhooksPaystackRelayRoute,
