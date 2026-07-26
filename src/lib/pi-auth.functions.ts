@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { legacyPiEmailFor, piEmailFor } from "@/lib/pi-identity";
+
 
 /**
  * Validates a Pi Network access token against api.minepi.com, then mints a
