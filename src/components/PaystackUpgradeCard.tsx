@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Crown, Loader2, Sparkles, Tag } from "lucide-react";
+import { Crown, Loader2, Mail, Sparkles, Tag } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import {
   beta50SlotsRemaining,
@@ -69,6 +69,8 @@ export function PaystackUpgradeCard() {
   });
 
   const [promo, setPromo] = useState("");
+  const [billingEmail, setBillingEmail] = useState("");
+  const [needsEmail, setNeedsEmail] = useState(false);
   const [busy, setBusy] = useState(false);
   const [piBusy, setPiBusy] = useState(false);
   const inPi = typeof window !== "undefined" && isPiBrowser();
@@ -83,7 +85,12 @@ export function PaystackUpgradeCard() {
   const upgrade = async () => {
     setBusy(true);
     try {
-      const res = await createFn({ data: { promo_code: promo.trim() || null } });
+      const res = await createFn({
+        data: {
+          promo_code: promo.trim() || null,
+          billing_email: billingEmail.trim() || null,
+        },
+      });
       if (res.kind === "free") {
         toast.success("🎉 Welcome to Beta Creator Premium — 1 year on the house.");
         qc.invalidateQueries({ queryKey: ["premium-status"] });
@@ -93,6 +100,12 @@ export function PaystackUpgradeCard() {
         setPromo("");
         return;
       }
+      if (res.kind === "need_email") {
+        setNeedsEmail(true);
+        toast.message("Add an email address for your receipt to continue to checkout.");
+        return;
+      }
+      setNeedsEmail(false);
       await loadPaystackInline();
       if (!window.PaystackPop) throw new Error("Paystack failed to load");
       const popup = new window.PaystackPop();
@@ -272,6 +285,26 @@ export function PaystackUpgradeCard() {
           className="flex-1 bg-transparent py-3 text-sm outline-none"
         />
       </div>
+      {needsEmail && (
+        <div className="space-y-1">
+          <label className="flex items-center gap-2 rounded-2xl bg-surface-elevated px-3 focus-within:ring-2 focus-within:ring-primary">
+            <Mail className="h-4 w-4 text-muted-foreground" />
+            <input
+              value={billingEmail}
+              onChange={(e) => setBillingEmail(e.target.value)}
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              placeholder="Email address for your receipt"
+              className="flex-1 bg-transparent py-3 text-base outline-none"
+            />
+          </label>
+          <p className="text-[10px] text-muted-foreground">
+            Pi Network accounts have no email, so Paystack needs one for the receipt. We'll save it
+            to your account.
+          </p>
+        </div>
+      )}
       <button
         onClick={upgrade}
         disabled={busy}

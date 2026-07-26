@@ -505,6 +505,7 @@ export type Database = {
           accepted_privacy_at: string | null
           accepted_terms_at: string | null
           avatar_url: string | null
+          billing_email: string | null
           bio: string | null
           categories: string[] | null
           city: string | null
@@ -543,6 +544,7 @@ export type Database = {
           accepted_privacy_at?: string | null
           accepted_terms_at?: string | null
           avatar_url?: string | null
+          billing_email?: string | null
           bio?: string | null
           categories?: string[] | null
           city?: string | null
@@ -581,6 +583,7 @@ export type Database = {
           accepted_privacy_at?: string | null
           accepted_terms_at?: string | null
           avatar_url?: string | null
+          billing_email?: string | null
           bio?: string | null
           categories?: string[] | null
           city?: string | null
