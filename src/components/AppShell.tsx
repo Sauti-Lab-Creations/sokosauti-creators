@@ -1,17 +1,19 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { Home, PlaySquare, Briefcase, User, Plus, X, Bell } from "lucide-react";
+import { Home, PlaySquare, Briefcase, User, Plus, X, Bell, MessageCircle } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import logo from "@/assets/sokosauti-wordmark.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
 import { NotificationsSheet } from "./NotificationsSheet";
 import { VideoNormalizerWorker } from "./VideoNormalizerWorker";
 import { useUnreadNotifications } from "@/hooks/use-notifications";
+import { useChatUnread } from "@/hooks/use-chat-unread";
 
 type NavItemDef = { to: string; label: string; icon: typeof Home; badge?: number };
 
 const HOME_NAV: NavItemDef = { to: "/", label: "Home", icon: Home };
 const VIDEOS_NAV: NavItemDef = { to: "/videos", label: "Videos", icon: PlaySquare };
 const COLLABS_NAV: NavItemDef = { to: "/collaborations", label: "Collabs", icon: Briefcase };
+const CHAT_NAV: NavItemDef = { to: "/chat", label: "Chat", icon: MessageCircle };
 const ACCOUNT_NAV: NavItemDef = { to: "/account", label: "Account", icon: User };
 
 export function AppShell({ children, title, showHeader = true }: { children: ReactNode; title?: string; showHeader?: boolean }) {
@@ -19,8 +21,10 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
   const [notifOpen, setNotifOpen] = useState(false);
   const { pathname } = useLocation();
   const unread = useUnreadNotifications();
+  const chatUnread = useChatUnread();
   const leftNav = [HOME_NAV, VIDEOS_NAV];
-  const rightNav = [COLLABS_NAV, ACCOUNT_NAV];
+  const rightNav = [COLLABS_NAV, { ...CHAT_NAV, badge: chatUnread || undefined }, ACCOUNT_NAV];
+
 
   return (
     <div className="relative mx-auto min-h-screen w-full max-w-[480px] bg-background pb-32">
