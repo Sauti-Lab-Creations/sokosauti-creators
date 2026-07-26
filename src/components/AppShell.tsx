@@ -96,7 +96,7 @@ function NavItem({
   return (
     <Link
       to={item.to}
-      className={`relative flex min-w-[64px] flex-col items-center gap-0.5 rounded-full px-2 py-1.5 ${
+      className={`relative flex min-w-[52px] flex-col items-center gap-0.5 rounded-full px-2 py-1.5 ${
         active ? "text-primary" : "text-muted-foreground"
       }`}
     >
