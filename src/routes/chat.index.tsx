@@ -92,11 +92,11 @@ function ChatInboxPage() {
     <AppShell showHeader={false}>
       <header className="sticky top-0 z-30 -mx-5 flex items-center justify-between gap-3 bg-background/90 px-5 pt-6 pb-3 backdrop-blur-lg">
         <Link to="/account" aria-label="Your profile" className="shrink-0">
-          {prof?.avatar_url ? (
-            <img src={prof.avatar_url} alt="Your profile" className="h-10 w-10 rounded-full object-cover" />
+          {prof?.profile.avatar_url ? (
+            <img src={prof.profile.avatar_url} alt="Your profile" className="h-10 w-10 rounded-full object-cover" />
           ) : (
             <span className="grid h-10 w-10 place-items-center rounded-full bg-gradient-primary text-sm font-bold text-primary-foreground">
-              {(prof?.display_name ?? "S").slice(0, 1).toUpperCase()}
+              {(prof?.profile.display_name ?? "S").slice(0, 1).toUpperCase()}
             </span>
           )}
         </Link>
