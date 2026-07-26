@@ -11,6 +11,8 @@ import { myProfile } from "@/lib/posts.functions";
 import { updateProfile, disableAccount, deleteAccount } from "@/lib/account.functions";
 import { updateNotifPrefs } from "@/lib/notifications.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
+import { isPiEmail } from "@/lib/pi-identity";
+
 import { PaystackUpgradeCard } from "@/components/PaystackUpgradeCard";
 
 const IMAGE_EXT_ALLOW = new Set(["jpg", "jpeg", "png", "gif", "webp", "heic", "heif"]);
