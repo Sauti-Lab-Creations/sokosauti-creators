@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isPiEmail } from "@/lib/pi-identity";
+
 
 const handleRe = /^@?[a-zA-Z0-9_.]{1,40}$/;
 
@@ -74,7 +76,8 @@ export const updateProfile = createServerFn({ method: "POST" })
         delete patch.handle;
       } else {
         const email = (claims as any)?.email as string | undefined;
-        const isPiUser = !!email && email.endsWith("@pi.sokosauti.local");
+        const isPiUser = isPiEmail(email);
+
         if (isPiUser) {
           throw new Error("Your username is linked to your Pi Network username and can't be changed here.");
         }

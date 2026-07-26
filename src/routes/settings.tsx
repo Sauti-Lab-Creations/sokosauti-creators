@@ -11,6 +11,8 @@ import { myProfile } from "@/lib/posts.functions";
 import { updateProfile, disableAccount, deleteAccount } from "@/lib/account.functions";
 import { updateNotifPrefs } from "@/lib/notifications.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
+import { isPiEmail } from "@/lib/pi-identity";
+
 import { PaystackUpgradeCard } from "@/components/PaystackUpgradeCard";
 
 const IMAGE_EXT_ALLOW = new Set(["jpg", "jpeg", "png", "gif", "webp", "heic", "heif"]);
@@ -278,7 +280,7 @@ function SettingsPage() {
           </p>
           <Field label="Display name" value={displayName} onChange={setDisplayName} />
           {(() => {
-            const isPiUser = !!user?.email && user.email.endsWith("@pi.sokosauti.local");
+            const isPiUser = isPiEmail(user?.email);
             const last = (profile as any)?.handle_updated_at as string | null | undefined;
             let hint: string | undefined;
             let locked = false;

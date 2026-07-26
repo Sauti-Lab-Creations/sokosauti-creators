@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { legacyPiEmailFor, piEmailFor } from "@/lib/pi-identity";
+
 
 /**
  * Validates a Pi Network access token against api.minepi.com, then mints a
@@ -28,7 +30,8 @@ export const piSignIn = createServerFn({ method: "POST" })
 
     // Deterministic pseudo-email so the same Pi user always maps to the same
     // Supabase auth user without needing a real email.
-    const email = `pi_${piUid}@pi.sokosauti.local`;
+    const email = piEmailFor(piUid);
+    const legacyEmail = legacyPiEmailFor(piUid);
 
     // 2. Ensure a Supabase auth user exists for this Pi identity.
     const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
@@ -44,14 +47,23 @@ export const piSignIn = createServerFn({ method: "POST" })
     let userId: string | undefined = created?.user?.id;
 
     if (createErr && !userId) {
-      // Already exists — look them up.
+      // Already exists — look them up (including the legacy .local address).
       const { data: list } = await supabaseAdmin.auth.admin.listUsers({
         page: 1,
         perPage: 200,
       });
-      userId = list?.users?.find((u) => u.email === email)?.id;
+      const match = list?.users?.find((u) => u.email === email || u.email === legacyEmail);
+      userId = match?.id;
+      // Migrate legacy addresses onto the sokosauti.com domain.
+      if (userId && match?.email === legacyEmail) {
+        await supabaseAdmin.auth.admin.updateUserById(userId, {
+          email,
+          email_confirm: true,
+        });
+      }
     }
     if (!userId) throw new Error("Could not resolve Pi user");
+
 
     // 3. Store the Pi username as the SokoSauti handle (Pi usernames are
     //    globally unique on Pi Network — reuse them verbatim). Only fall back
