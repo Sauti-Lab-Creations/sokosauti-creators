@@ -61,25 +61,30 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
 
       {/* Bottom dock — flush to bottom edge */}
       <nav className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2 pb-[env(safe-area-inset-bottom)]">
-        <div className="relative flex items-center justify-between border-t border-border/40 bg-popover/95 px-3 pt-2 pb-2 backdrop-blur-xl">
-          {leftNav.map((item) => (
-            <NavItem key={item.to} item={item} active={pathname === item.to} />
-          ))}
+        <div className="relative flex items-center border-t border-border/40 bg-popover/95 px-3 pt-2 pb-2 backdrop-blur-xl">
+          <div className="flex flex-1 items-center justify-around pr-8">
+            {leftNav.map((item) => (
+              <NavItem key={item.to} item={item} active={pathname === item.to} />
+            ))}
+          </div>
 
-          {/* FAB */}
+          {/* FAB — absolutely centred so the dock stays symmetrical */}
           <button
             type="button"
             onClick={() => setCreateOpen((o) => !o)}
             aria-label="Create"
-            className="relative -mt-7 grid h-14 w-14 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
+            className="absolute left-1/2 top-0 z-10 grid h-14 w-14 -translate-x-1/2 -translate-y-7 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
           >
             {createOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
           </button>
 
-          {rightNav.map((item) => (
-            <NavItem key={item.to} item={item} active={pathname.startsWith(item.to)} />
-          ))}
+          <div className="flex flex-1 items-center justify-around pl-8">
+            {rightNav.map((item) => (
+              <NavItem key={item.to} item={item} active={pathname.startsWith(item.to)} />
+            ))}
+          </div>
         </div>
+
       </nav>
     </div>
   );

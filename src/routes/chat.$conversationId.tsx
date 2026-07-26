@@ -127,32 +127,70 @@ function ConversationPage() {
 
       <main className="flex-1 space-y-2 px-4 py-4 pb-28">
         {isLoading && <Loader2 className="mx-auto mt-10 h-5 w-5 animate-spin text-primary" />}
+
+        {!isLoading && data && (
+          <div className="flex flex-col items-center gap-2 pb-6 pt-2">
+            {avatar ? (
+              <img src={avatar} alt="" className="h-20 w-20 rounded-full object-cover" />
+            ) : (
+              <span className="grid h-20 w-20 place-items-center rounded-full bg-gradient-primary text-2xl font-bold text-primary-foreground">
+                {name.slice(0, 1).toUpperCase()}
+              </span>
+            )}
+            <p className="flex items-center gap-1 text-lg font-bold">
+              {name}
+              {peer?.verified && peer?.is_premium && <VerifiedBadge className="h-4 w-4 shrink-0" />}
+            </p>
+            {peer && <p className="text-sm text-muted-foreground">@{peer.handle}</p>}
+            {peer && (
+              <Link
+                to="/c/$handle"
+                params={{ handle: peer.handle }}
+                className="mt-1 rounded-full bg-surface px-5 py-2 text-sm font-semibold text-foreground"
+              >
+                View profile
+              </Link>
+            )}
+          </div>
+        )}
+
         {!isLoading && data?.messages.length === 0 && (
-          <p className="mt-10 text-center text-xs text-muted-foreground">
+          <p className="text-center text-xs text-muted-foreground">
             This is the start of your conversation with {name}.
           </p>
         )}
-        {data?.messages.map((m) => {
+        {data?.messages.map((m, idx) => {
           const mine = m.sender_id === user?.id;
+          const prev = data.messages[idx - 1];
+          const day = new Date(m.created_at).toDateString();
+          const showDay = !prev || new Date(prev.created_at).toDateString() !== day;
           return (
-            <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-              <div
-                className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm ${
-                  mine
-                    ? "rounded-br-md bg-primary text-primary-foreground"
-                    : "rounded-bl-md bg-surface text-foreground"
-                }`}
-              >
-                <p className="whitespace-pre-wrap break-words">{m.body}</p>
-                <p className={`mt-1 text-right text-[10px] ${mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
-                  {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            <div key={m.id}>
+              {showDay && (
+                <p className="py-3 text-center text-xs text-muted-foreground">
+                  {new Date(m.created_at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
                 </p>
+              )}
+              <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <div
+                  className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm ${
+                    mine
+                      ? "rounded-br-md bg-primary text-primary-foreground"
+                      : "rounded-bl-md bg-surface text-foreground"
+                  }`}
+                >
+                  <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                  <p className={`mt-1 text-right text-[10px] ${mine ? "text-primary-foreground/70" : "text-muted-foreground"}`}>
+                    {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </p>
+                </div>
               </div>
             </div>
           );
         })}
         <div ref={endRef} />
       </main>
+
 
       <form
         onSubmit={submit}
