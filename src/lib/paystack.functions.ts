@@ -22,23 +22,30 @@ export const beta50SlotsRemaining = createServerFn({ method: "GET" })
     return { remaining: (data as number) ?? 0 };
   });
 
+// Pi Network sign-ins get a synthetic address that Paystack rejects.
+function isRealEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  if (email.endsWith("@pi.sokosauti.local")) return false;
+  return z.string().email().safeParse(email).success;
+}
+
 export const createPaystackUpgrade = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
     z
       .object({
         promo_code: z.string().trim().max(64).optional().nullable(),
+        billing_email: z.string().trim().max(255).optional().nullable(),
       })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId, claims } = context;
-    const email = (claims?.email as string | undefined) ?? "";
 
     // Gate: marketplace requires niche/region/city/languages + bio + display_name
     const { data: prof } = await supabase
       .from("profiles")
-      .select("display_name,bio,niche,region,city,languages")
+      .select("display_name,bio,niche,region,city,languages,billing_email")
       .eq("id", userId)
       .maybeSingle();
     const missing: string[] = [];
