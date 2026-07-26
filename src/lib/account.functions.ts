@@ -74,7 +74,8 @@ export const updateProfile = createServerFn({ method: "POST" })
         delete patch.handle;
       } else {
         const email = (claims as any)?.email as string | undefined;
-        const isPiUser = !!email && email.endsWith("@pi.sokosauti.local");
+        const isPiUser = isPiEmail(email);
+
         if (isPiUser) {
           throw new Error("Your username is linked to your Pi Network username and can't be changed here.");
         }
