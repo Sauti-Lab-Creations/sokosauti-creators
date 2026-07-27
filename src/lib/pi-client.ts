@@ -82,8 +82,9 @@ export async function authenticateWithPi(): Promise<{
 }> {
   await initPi();
   const Pi = await waitForPi();
-  // Extend scopes with `payments` so createPayment works after auth.
-  return Pi.authenticate(["username", "payments"], (payment) => {
+  // `payments` so createPayment works after auth, `roles` so we can read the
+  // user's Pi Community roles (e.g. Moderator).
+  return Pi.authenticate(["username", "payments", "roles"], (payment) => {
     try {
       incompleteHandler(payment);
     } catch (e) {
