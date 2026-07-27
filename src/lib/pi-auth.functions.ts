@@ -56,6 +56,7 @@ export const piSignIn = createServerFn({ method: "POST" })
       user_metadata: {
         pi_uid: piUid,
         pi_username: piUsername,
+        pi_roles: piRoles,
         provider: "pi_network",
       },
     });
