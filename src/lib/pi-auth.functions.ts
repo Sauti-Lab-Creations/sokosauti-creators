@@ -25,12 +25,18 @@ export const piSignIn = createServerFn({ method: "POST" })
     if (!meRes.ok) {
       throw new Error("Invalid Pi access token");
     }
-    const me = (await meRes.json()) as { uid?: string; username?: string };
+    const me = (await meRes.json()) as {
+      uid?: string;
+      username?: string;
+      roles?: string[];
+    };
     if (!me?.uid || !me?.username) {
       throw new Error("Pi profile response missing uid/username");
     }
     const piUid = me.uid;
     const piUsername = me.username;
+    const piRoles = Array.isArray(me.roles) ? me.roles : [];
+
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
