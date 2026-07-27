@@ -25,12 +25,18 @@ export const piSignIn = createServerFn({ method: "POST" })
     if (!meRes.ok) {
       throw new Error("Invalid Pi access token");
     }
-    const me = (await meRes.json()) as { uid?: string; username?: string };
+    const me = (await meRes.json()) as {
+      uid?: string;
+      username?: string;
+      roles?: string[];
+    };
     if (!me?.uid || !me?.username) {
       throw new Error("Pi profile response missing uid/username");
     }
     const piUid = me.uid;
     const piUsername = me.username;
+    const piRoles = Array.isArray(me.roles) ? me.roles : [];
+
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
@@ -50,6 +56,7 @@ export const piSignIn = createServerFn({ method: "POST" })
       user_metadata: {
         pi_uid: piUid,
         pi_username: piUsername,
+        pi_roles: piRoles,
         provider: "pi_network",
       },
     });
@@ -66,20 +73,22 @@ export const piSignIn = createServerFn({ method: "POST" })
         (u) => u.email === email || (u.email && legacyEmails.includes(u.email)),
       );
       userId = match?.id;
-      // Migrate legacy addresses onto <pi_username>@pi.sokosauti.com.
-      if (userId && match?.email !== email) {
+      // Migrate legacy addresses onto <pi_username>@pi.sokosauti.com and keep
+      // the Pi community roles in sync on every sign-in.
+      if (userId) {
         await supabaseAdmin.auth.admin.updateUserById(userId, {
-          email,
-          email_confirm: true,
+          ...(match?.email !== email ? { email, email_confirm: true } : {}),
           user_metadata: {
             ...(match?.user_metadata ?? {}),
             pi_uid: piUid,
             pi_username: piUsername,
+            pi_roles: piRoles,
             provider: "pi_network",
           },
         });
       }
     }
+
 
     if (!userId) throw new Error("Could not resolve Pi user");
 
