@@ -84,13 +84,27 @@ export const getRateCard = createServerFn({ method: "GET" })
     return await callRelay("rate_card.get", context.userId, {});
   });
 
+export const PI_WALLET_RE = /^G[A-Z2-7]{55}$/;
+
+const WalletSchema = z
+  .string()
+  .trim()
+  .refine((v) => !v.startsWith("S"), {
+    message: "That is a secret key — paste your public key (G...)",
+  })
+  .refine((v) => PI_WALLET_RE.test(v), {
+    message: "Enter a valid Pi/Stellar public key (G… 56 characters)",
+  });
+
 const RateCardSchema = z.object({
   photo_rate: z.number().nonnegative().nullable().optional(),
   reel_rate: z.number().nonnegative().nullable().optional(),
   video_rate: z.number().nonnegative().nullable().optional(),
   story_rate: z.number().nonnegative().nullable().optional(),
   post_rate: z.number().nonnegative().nullable().optional(),
-  currency: z.enum(["KES", "USD", "NGN", "ZAR", "GHS"]).optional(),
+  currency: z.literal("USD").optional(),
+  pi_wallet_address: WalletSchema.nullable().optional(),
+  pi_wallet_network: z.enum(["testnet", "mainnet"]).optional(),
 });
 
 export const upsertRateCard = createServerFn({ method: "POST" })
@@ -98,7 +112,11 @@ export const upsertRateCard = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => RateCardSchema.parse(d))
   .handler(async ({ data, context }) => {
     await ensurePremium(context.supabase, context.userId);
-    return await callRelay("rate_card.upsert", context.userId, data);
+    return await callRelay("rate_card.upsert", context.userId, {
+      ...data,
+      currency: "USD",
+      pi_wallet_network: data.pi_wallet_network ?? "testnet",
+    });
   });
 
 // ---------- Bookings ----------
@@ -120,6 +138,32 @@ export const updateBookingStatus = createServerFn({ method: "POST" })
     return await callRelay("booking.update_status", context.userId, data);
   });
 
+// ---------- Escrow guard ----------
+// Uploads are only allowed while the on-chain escrow for that booking is funded.
+async function assertFunded(userId: string, bookingId: string): Promise<void> {
+  const list = await callRelay("bookings.list", userId, {});
+  const bookings =
+    list && typeof list === "object" && !Array.isArray(list)
+      ? ((list as Record<string, Json>).bookings as Json)
+      : null;
+  if (!Array.isArray(bookings)) return; // relay shape unknown — let it decide
+  const row = bookings.find(
+    (b) =>
+      b && typeof b === "object" && !Array.isArray(b) &&
+      (b as Record<string, Json>).id === bookingId,
+  ) as Record<string, Json> | undefined;
+  if (!row) throw new Error("Booking not found");
+  const escrow = row.escrow as Record<string, Json> | null | undefined;
+  const status = escrow && typeof escrow === "object" ? escrow.status : undefined;
+  if (status && status !== "funded") {
+    throw new Error(
+      status === "awaiting_funding"
+        ? "Brands must fund this campaign on-chain before you can upload."
+        : `Uploads are closed for this campaign (${String(status)}).`,
+    );
+  }
+}
+
 // ---------- Deliverables ----------
 const PublishSchema = z.object({
   booking_id: z.string().uuid(),
@@ -136,5 +180,42 @@ export const publishDeliverable = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => PublishSchema.parse(d))
   .handler(async ({ data, context }) => {
+    await assertFunded(context.userId, data.booking_id);
     return await callRelay("deliverable.publish", context.userId, data);
+  });
+
+// ---------- Post links workspace ----------
+const LinksListSchema = z.object({ booking_id: z.string().uuid() });
+
+export const listLinks = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => LinksListSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    return await callRelay("links.list", context.userId, data);
+  });
+
+const LinkSubmitSchema = z
+  .object({
+    booking_id: z.string().uuid(),
+    platform: z.enum(["instagram", "tiktok", "story"]),
+    url: z.string().url(),
+  })
+  .refine((v) => v.url.startsWith("https://"), { message: "Only https links are accepted" })
+  .refine(
+    (v) => {
+      let host: string;
+      try { host = new URL(v.url).hostname.replace(/^www\./, ""); } catch { return false; }
+      return v.platform === "tiktok"
+        ? host === "tiktok.com" || host.endsWith(".tiktok.com")
+        : host === "instagram.com" || host.endsWith(".instagram.com");
+    },
+    { message: "Link host does not match the selected platform" },
+  );
+
+export const submitLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => LinkSubmitSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertFunded(context.userId, data.booking_id);
+    return await callRelay("link.submit", context.userId, data);
   });
