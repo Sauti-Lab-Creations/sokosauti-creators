@@ -3,7 +3,7 @@ import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles, X, Loader2, Pencil } from "lucide-react";
+import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles, X, Loader2, Pencil, Link2, Coins, Wallet } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 import { myProfile } from "@/lib/posts.functions";
@@ -12,9 +12,12 @@ import {
   upsertRateCard,
   listBookings,
   updateBookingStatus,
+  PI_WALLET_RE,
   type Json,
 } from "@/lib/collab.functions";
 import { CreatePostSheet, type CollabContext } from "@/components/CreatePostSheet";
+import { LinksWorkspace } from "@/components/collab/LinksWorkspace";
+import { EscrowBadge, PayoutPanel, WalletWarning, WalletPill, campaignCode, type Escrow } from "@/components/collab/escrow";
 
 export const Route = createFileRoute("/collaborations")({
   head: () => ({
@@ -30,7 +33,7 @@ export const Route = createFileRoute("/collaborations")({
   component: CollabsPage,
 });
 
-type Currency = "KES" | "USD" | "NGN" | "ZAR" | "GHS";
+type Currency = "USD";
 type RateRow = {
   photo_rate: number | null;
   reel_rate: number | null;
@@ -38,8 +41,10 @@ type RateRow = {
   story_rate: number | null;
   post_rate: number | null;
   currency: Currency;
+  pi_wallet_address: string | null;
+  pi_wallet_network: "testnet" | "mainnet";
 };
-type Breakdown = Partial<Record<"photo" | "reel" | "video" | "story" | "post", { count: number; unit_rate: number }>>;
+type Breakdown = Partial<Record<"photo" | "reel" | "video" | "story" | "post", { count: number; unit_rate: number; submitted?: number }>>;
 type Booking = {
   id: string;
   brand_user_id: string;
@@ -57,9 +62,11 @@ type Booking = {
   status: "pending" | "accepted" | "declined" | "in_progress" | "completed" | "cancelled";
   notes?: string | null;
   created_at: string;
+  escrow?: Escrow | null;
+  link_requirements?: Array<{ platform: string; required: number; submitted?: number }> | null;
 };
 
-const CURRENCY_SYMBOL: Record<Currency, string> = { KES: "KSh", USD: "$", NGN: "₦", ZAR: "R", GHS: "₵" };
+const CURRENCY_SYMBOL: Record<Currency, string> = { USD: "$" };
 const DELIVERABLE_TYPES = ["photo", "reel", "video", "story", "post"] as const;
 type DType = (typeof DELIVERABLE_TYPES)[number];
 
@@ -76,7 +83,9 @@ function asRateRow(j: Json): RateRow | null {
     video_rate: num(o.video_rate ?? null),
     story_rate: num(o.story_rate ?? null),
     post_rate: num(o.post_rate ?? null),
-    currency: (typeof o.currency === "string" ? (o.currency as Currency) : "KES"),
+    currency: "USD",
+    pi_wallet_address: typeof o.pi_wallet_address === "string" ? o.pi_wallet_address : null,
+    pi_wallet_network: o.pi_wallet_network === "mainnet" ? "mainnet" : "testnet",
   };
 }
 
@@ -125,6 +134,7 @@ function RateChip({ label, value, currency }: { label: string; value: number | n
 
 function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClose: () => void; onSaved: () => void }) {
   const [row, setRow] = useState<RateRow>(initial);
+  const [walletError, setWalletError] = useState<string | null>(null);
   const fn = useServerFn(upsertRateCard);
   const m = useMutation({
     mutationFn: async () => fn({ data: row }),
@@ -155,16 +165,44 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
           ))}
           <div className="flex items-center gap-3">
             <label className="w-20 text-sm font-medium">Currency</label>
+            <div className="flex-1 rounded-xl bg-surface px-3 py-2 text-sm text-muted-foreground">USD — all rates are quoted in USD</div>
+          </div>
+        </div>
+
+        <div className="mt-5 rounded-2xl bg-surface p-3">
+          <p className="flex items-center gap-1.5 text-sm font-semibold"><Wallet className="h-4 w-4 text-primary" />Pi wallet</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">Brands fund campaigns into a Pi escrow contract and payouts settle to this address. Paste your public key (G…), never your secret key.</p>
+          <input
+            value={row.pi_wallet_address ?? ""}
+            onChange={(e) => { setRow({ ...row, pi_wallet_address: e.target.value.trim() || null }); setWalletError(null); }}
+            placeholder="G…"
+            spellCheck={false}
+            autoCapitalize="characters"
+            className="mt-2 w-full rounded-xl bg-surface-elevated px-3 py-2 font-mono text-xs outline-none focus:ring-2 focus:ring-primary"
+          />
+          {walletError && <p className="mt-1 text-[11px] text-destructive">{walletError}</p>}
+          <div className="mt-2 flex items-center gap-3">
+            <label className="text-xs font-medium">Network</label>
             <select
-              value={row.currency}
-              onChange={(e) => setRow({ ...row, currency: e.target.value as Currency })}
-              className="flex-1 rounded-xl bg-surface px-3 py-2 text-sm"
+              value={row.pi_wallet_network}
+              onChange={(e) => setRow({ ...row, pi_wallet_network: e.target.value as "testnet" | "mainnet" })}
+              className="flex-1 rounded-xl bg-surface-elevated px-3 py-2 text-xs"
             >
-              {(Object.keys(CURRENCY_SYMBOL) as Currency[]).map((c) => <option key={c} value={c}>{c}</option>)}
+              <option value="testnet">Testnet</option>
+              <option value="mainnet">Mainnet</option>
             </select>
           </div>
         </div>
-        <button onClick={() => m.mutate()} disabled={m.isPending} className="mt-5 w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+        <button
+          onClick={() => {
+            const w = row.pi_wallet_address?.trim() ?? "";
+            if (w) {
+              if (w.startsWith("S")) { setWalletError("That is a secret key — paste your public key (G...)"); return; }
+              if (!PI_WALLET_RE.test(w)) { setWalletError("Enter a valid Pi/Stellar public key (G… 56 characters)"); return; }
+            }
+            m.mutate();
+          }}
+          disabled={m.isPending} className="mt-5 w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
           {m.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save rates"}
         </button>
       </div>
@@ -173,7 +211,17 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
 }
 
 
-function BookingCard({ b, onPublish }: { b: Booking; onPublish: (b: Booking) => void }) {
+function BookingCard({
+  b,
+  hasWallet,
+  onPublish,
+  onLinks,
+}: {
+  b: Booking;
+  hasWallet: boolean;
+  onPublish: (b: Booking) => void;
+  onLinks: (b: Booking) => void;
+}) {
   const qc = useQueryClient();
   const statusFn = useServerFn(updateBookingStatus);
   const m = useMutation({
@@ -182,6 +230,15 @@ function BookingCard({ b, onPublish }: { b: Booking; onPublish: (b: Booking) => 
     onError: (e: Error) => toast.error(e.message),
   });
   const amount = b.agreed_amount ?? b.budget;
+  const escrow = b.escrow ?? null;
+  const canUpload = escrow?.status === "funded";
+  const bd = b.deliverables_breakdown ?? {};
+  const itemsRequired = DELIVERABLE_TYPES.reduce((n, t) => n + (bd[t]?.count ?? 0), 0);
+  const linksRequired = (b.link_requirements ?? []).reduce((n, l) => n + (l.required ?? 0), 0);
+  const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
+  const submitted = escrow?.submitted_deliverables ?? 0;
+  const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
+
   return (
     <article className="rounded-2xl bg-surface p-4 shadow-card">
       <div className="flex items-start gap-3">
@@ -196,11 +253,35 @@ function BookingCard({ b, onPublish }: { b: Booking; onPublish: (b: Booking) => 
           <h3 className="mt-0.5 line-clamp-1 text-base font-semibold text-foreground">{b.brief.split("\n")[0] || "Brand brief"}</h3>
           {b.deliverables_description && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{b.deliverables_description}</p>}
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1"><DollarSign className="h-3.5 w-3.5 text-primary" />{CURRENCY_SYMBOL[b.currency]}{amount}</span>
+            <span className="flex items-center gap-1"><DollarSign className="h-3.5 w-3.5 text-primary" />{CURRENCY_SYMBOL[b.currency] ?? "$"}{amount}</span>
             {b.start_date && <span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5" />{new Date(b.start_date).toLocaleDateString()}</span>}
             <span className="flex items-center gap-1"><Tag className="h-3.5 w-3.5" />{summariseDeliverables(b.deliverables_breakdown)}</span>
           </div>
-          <p className="mt-2 font-mono text-[10px] text-muted-foreground">SS-{b.id.slice(0, 8).toUpperCase()}</p>
+          <p className="mt-2 font-mono text-[10px] text-muted-foreground">{campaignCode(b.id)}</p>
+
+          {escrow && <div className="mt-2"><EscrowBadge escrow={escrow} /></div>}
+          {!hasWallet && <WalletWarning />}
+
+          {itemsRequired > 0 && (
+            <div className="mt-2 space-y-0.5">
+              {DELIVERABLE_TYPES.filter((t) => (bd[t]?.count ?? 0) > 0).map((t) => (
+                <p key={t} className="text-[11px] text-muted-foreground">
+                  {Math.min(bd[t]?.submitted ?? 0, bd[t]?.count ?? 0)} of {bd[t]?.count ?? 0} {t}s submitted
+                </p>
+              ))}
+            </div>
+          )}
+
+          {escrow && (escrow.status === "funded" || escrow.status === "release_pending") && (
+            <PayoutPanel
+              escrow={escrow}
+              endDate={b.end_date}
+              itemsRemaining={itemsRemaining}
+              linksRequired={linksRequired}
+              itemsRequired={itemsRequired}
+            />
+          )}
+
           <div className="mt-3 flex gap-2">
             {b.status === "pending" && (
               <>
@@ -213,9 +294,25 @@ function BookingCard({ b, onPublish }: { b: Booking; onPublish: (b: Booking) => 
               </>
             )}
             {(b.status === "accepted" || b.status === "in_progress") && (
-              <button onClick={() => onPublish(b)} className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground">
-                <span className="inline-flex items-center justify-center gap-1"><Upload className="h-3.5 w-3.5" />Upload deliverable</span>
-              </button>
+              <>
+                <button
+                  onClick={() => onPublish(b)}
+                  disabled={!canUpload}
+                  title={canUpload ? undefined : "Uploads open once the brand funds the escrow"}
+                  className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+                >
+                  <span className="inline-flex items-center justify-center gap-1"><Upload className="h-3.5 w-3.5" />Upload deliverable</span>
+                </button>
+                {linksRequired > 0 && (
+                  <button
+                    onClick={() => onLinks(b)}
+                    disabled={!canUpload}
+                    className="flex-1 rounded-full bg-surface-elevated py-2 text-xs font-semibold text-foreground disabled:opacity-50"
+                  >
+                    <span className="inline-flex items-center justify-center gap-1"><Link2 className="h-3.5 w-3.5" />Post links</span>
+                  </button>
+                )}
+              </>
             )}
             {b.status === "completed" && (
               <span className="flex flex-1 items-center justify-center gap-1 rounded-full bg-surface-elevated py-2 text-xs font-medium text-muted-foreground">
@@ -241,6 +338,7 @@ function CollabsPage() {
   const bookingsFn = useServerFn(listBookings);
   const [editOpen, setEditOpen] = useState(false);
   const [publishFor, setPublishFor] = useState<Booking | null>(null);
+  const [linksFor, setLinksFor] = useState<Booking | null>(null);
 
   const { data: prof } = useQuery({ queryKey: ["my-profile", user?.id], queryFn: () => profileFn(), enabled: !!user });
   const isPremium = !!(prof?.profile as { is_premium?: boolean } | undefined)?.is_premium;
@@ -250,7 +348,7 @@ function CollabsPage() {
     queryFn: () => rateFn(),
     enabled: !!user && isPremium,
   });
-  const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "KES" };
+  const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "USD", pi_wallet_address: null, pi_wallet_network: "testnet" };
 
   const { data: bookingsJson } = useQuery({
     queryKey: ["collab", "bookings", user?.id],
@@ -324,7 +422,8 @@ function CollabsPage() {
               <p className="font-display text-xl font-bold">Bookable on SokoSauti</p>
             </div>
             <div className="flex items-center gap-2">
-              <span className="rounded-full bg-black/25 px-2 py-1 text-[10px] font-bold">{rate.currency}</span>
+              <span className="rounded-full bg-black/25 px-2 py-1 text-[10px] font-bold">USD</span>
+              <WalletPill address={rate.pi_wallet_address} />
               <Briefcase className="h-7 w-7 opacity-90" />
             </div>
           </div>
@@ -352,14 +451,18 @@ function CollabsPage() {
         ) : (
           <div className="space-y-3">
             {orderedKeys.flatMap((k) => grouped[k].map((b) => (
-              <BookingCard key={b.id} b={b} onPublish={setPublishFor} />
+              <BookingCard key={b.id} b={b} hasWallet={!!rate.pi_wallet_address} onPublish={setPublishFor} onLinks={setLinksFor} />
             )))}
           </div>
         )}
 
+        <Link to="/earnings" className="flex items-center justify-center gap-1.5 rounded-2xl bg-surface py-3 text-sm font-semibold text-foreground">
+          <Coins className="h-4 w-4 text-primary" />View earnings & on-chain settlement
+        </Link>
         <p className="pt-2 text-center text-xs text-muted-foreground">Approved deliverables flow back to the brand on SokoSauti — payouts auto-release on completion.</p>
       </div>
 
+      {linksFor && <LinksWorkspace bookingId={linksFor.id} onClose={() => setLinksFor(null)} />}
       {editOpen && <RateCardEditor initial={rate} onClose={() => setEditOpen(false)} onSaved={() => refetchRate()} />}
       {publishFor && (() => {
         const remaining = (Object.keys(publishFor.deliverables_breakdown ?? {}) as DType[])
