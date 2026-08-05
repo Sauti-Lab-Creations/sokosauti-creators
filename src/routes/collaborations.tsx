@@ -211,7 +211,17 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
 }
 
 
-function BookingCard({ b, onPublish }: { b: Booking; onPublish: (b: Booking) => void }) {
+function BookingCard({
+  b,
+  hasWallet,
+  onPublish,
+  onLinks,
+}: {
+  b: Booking;
+  hasWallet: boolean;
+  onPublish: (b: Booking) => void;
+  onLinks: (b: Booking) => void;
+}) {
   const qc = useQueryClient();
   const statusFn = useServerFn(updateBookingStatus);
   const m = useMutation({
@@ -220,6 +230,15 @@ function BookingCard({ b, onPublish }: { b: Booking; onPublish: (b: Booking) => 
     onError: (e: Error) => toast.error(e.message),
   });
   const amount = b.agreed_amount ?? b.budget;
+  const escrow = b.escrow ?? null;
+  const canUpload = escrow?.status === "funded";
+  const bd = b.deliverables_breakdown ?? {};
+  const itemsRequired = DELIVERABLE_TYPES.reduce((n, t) => n + (bd[t]?.count ?? 0), 0);
+  const linksRequired = (b.link_requirements ?? []).reduce((n, l) => n + (l.required ?? 0), 0);
+  const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
+  const submitted = escrow?.submitted_deliverables ?? 0;
+  const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
+
   return (
     <article className="rounded-2xl bg-surface p-4 shadow-card">
       <div className="flex items-start gap-3">
@@ -234,11 +253,35 @@ function BookingCard({ b, onPublish }: { b: Booking; onPublish: (b: Booking) => 
           <h3 className="mt-0.5 line-clamp-1 text-base font-semibold text-foreground">{b.brief.split("\n")[0] || "Brand brief"}</h3>
           {b.deliverables_description && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{b.deliverables_description}</p>}
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1"><DollarSign className="h-3.5 w-3.5 text-primary" />{CURRENCY_SYMBOL[b.currency]}{amount}</span>
+            <span className="flex items-center gap-1"><DollarSign className="h-3.5 w-3.5 text-primary" />{CURRENCY_SYMBOL[b.currency] ?? "$"}{amount}</span>
             {b.start_date && <span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5" />{new Date(b.start_date).toLocaleDateString()}</span>}
             <span className="flex items-center gap-1"><Tag className="h-3.5 w-3.5" />{summariseDeliverables(b.deliverables_breakdown)}</span>
           </div>
-          <p className="mt-2 font-mono text-[10px] text-muted-foreground">SS-{b.id.slice(0, 8).toUpperCase()}</p>
+          <p className="mt-2 font-mono text-[10px] text-muted-foreground">{campaignCode(b.id)}</p>
+
+          {escrow && <div className="mt-2"><EscrowBadge escrow={escrow} /></div>}
+          {!hasWallet && <WalletWarning />}
+
+          {itemsRequired > 0 && (
+            <div className="mt-2 space-y-0.5">
+              {DELIVERABLE_TYPES.filter((t) => (bd[t]?.count ?? 0) > 0).map((t) => (
+                <p key={t} className="text-[11px] text-muted-foreground">
+                  {Math.min(bd[t]?.submitted ?? 0, bd[t]?.count ?? 0)} of {bd[t]?.count ?? 0} {t}s submitted
+                </p>
+              ))}
+            </div>
+          )}
+
+          {escrow && (escrow.status === "funded" || escrow.status === "release_pending") && (
+            <PayoutPanel
+              escrow={escrow}
+              endDate={b.end_date}
+              itemsRemaining={itemsRemaining}
+              linksRequired={linksRequired}
+              itemsRequired={itemsRequired}
+            />
+          )}
+
           <div className="mt-3 flex gap-2">
             {b.status === "pending" && (
               <>
@@ -251,9 +294,25 @@ function BookingCard({ b, onPublish }: { b: Booking; onPublish: (b: Booking) => 
               </>
             )}
             {(b.status === "accepted" || b.status === "in_progress") && (
-              <button onClick={() => onPublish(b)} className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground">
-                <span className="inline-flex items-center justify-center gap-1"><Upload className="h-3.5 w-3.5" />Upload deliverable</span>
-              </button>
+              <>
+                <button
+                  onClick={() => onPublish(b)}
+                  disabled={!canUpload}
+                  title={canUpload ? undefined : "Uploads open once the brand funds the escrow"}
+                  className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+                >
+                  <span className="inline-flex items-center justify-center gap-1"><Upload className="h-3.5 w-3.5" />Upload deliverable</span>
+                </button>
+                {linksRequired > 0 && (
+                  <button
+                    onClick={() => onLinks(b)}
+                    disabled={!canUpload}
+                    className="flex-1 rounded-full bg-surface-elevated py-2 text-xs font-semibold text-foreground disabled:opacity-50"
+                  >
+                    <span className="inline-flex items-center justify-center gap-1"><Link2 className="h-3.5 w-3.5" />Post links</span>
+                  </button>
+                )}
+              </>
             )}
             {b.status === "completed" && (
               <span className="flex flex-1 items-center justify-center gap-1 rounded-full bg-surface-elevated py-2 text-xs font-medium text-muted-foreground">
