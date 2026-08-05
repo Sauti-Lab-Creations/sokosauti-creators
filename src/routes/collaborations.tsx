@@ -3,7 +3,7 @@ import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles, X, Loader2, Pencil } from "lucide-react";
+import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles, X, Loader2, Pencil, Link2, Coins, Wallet } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 import { myProfile } from "@/lib/posts.functions";
@@ -12,9 +12,12 @@ import {
   upsertRateCard,
   listBookings,
   updateBookingStatus,
+  PI_WALLET_RE,
   type Json,
 } from "@/lib/collab.functions";
 import { CreatePostSheet, type CollabContext } from "@/components/CreatePostSheet";
+import { LinksWorkspace } from "@/components/collab/LinksWorkspace";
+import { EscrowBadge, PayoutPanel, WalletWarning, WalletPill, campaignCode, type Escrow } from "@/components/collab/escrow";
 
 export const Route = createFileRoute("/collaborations")({
   head: () => ({
@@ -30,7 +33,7 @@ export const Route = createFileRoute("/collaborations")({
   component: CollabsPage,
 });
 
-type Currency = "KES" | "USD" | "NGN" | "ZAR" | "GHS";
+type Currency = "USD";
 type RateRow = {
   photo_rate: number | null;
   reel_rate: number | null;
@@ -38,6 +41,8 @@ type RateRow = {
   story_rate: number | null;
   post_rate: number | null;
   currency: Currency;
+  pi_wallet_address: string | null;
+  pi_wallet_network: "testnet" | "mainnet";
 };
 type Breakdown = Partial<Record<"photo" | "reel" | "video" | "story" | "post", { count: number; unit_rate: number }>>;
 type Booking = {
@@ -57,9 +62,11 @@ type Booking = {
   status: "pending" | "accepted" | "declined" | "in_progress" | "completed" | "cancelled";
   notes?: string | null;
   created_at: string;
+  escrow?: Escrow | null;
+  link_requirements?: Array<{ platform: string; required: number; submitted?: number }> | null;
 };
 
-const CURRENCY_SYMBOL: Record<Currency, string> = { KES: "KSh", USD: "$", NGN: "₦", ZAR: "R", GHS: "₵" };
+const CURRENCY_SYMBOL: Record<Currency, string> = { USD: "$" };
 const DELIVERABLE_TYPES = ["photo", "reel", "video", "story", "post"] as const;
 type DType = (typeof DELIVERABLE_TYPES)[number];
 
@@ -76,7 +83,9 @@ function asRateRow(j: Json): RateRow | null {
     video_rate: num(o.video_rate ?? null),
     story_rate: num(o.story_rate ?? null),
     post_rate: num(o.post_rate ?? null),
-    currency: (typeof o.currency === "string" ? (o.currency as Currency) : "KES"),
+    currency: "USD",
+    pi_wallet_address: typeof o.pi_wallet_address === "string" ? o.pi_wallet_address : null,
+    pi_wallet_network: o.pi_wallet_network === "mainnet" ? "mainnet" : "testnet",
   };
 }
 
