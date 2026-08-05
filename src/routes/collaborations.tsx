@@ -134,6 +134,7 @@ function RateChip({ label, value, currency }: { label: string; value: number | n
 
 function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClose: () => void; onSaved: () => void }) {
   const [row, setRow] = useState<RateRow>(initial);
+  const [walletError, setWalletError] = useState<string | null>(null);
   const fn = useServerFn(upsertRateCard);
   const m = useMutation({
     mutationFn: async () => fn({ data: row }),
@@ -164,16 +165,44 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
           ))}
           <div className="flex items-center gap-3">
             <label className="w-20 text-sm font-medium">Currency</label>
+            <div className="flex-1 rounded-xl bg-surface px-3 py-2 text-sm text-muted-foreground">USD — all rates are quoted in USD</div>
+          </div>
+        </div>
+
+        <div className="mt-5 rounded-2xl bg-surface p-3">
+          <p className="flex items-center gap-1.5 text-sm font-semibold"><Wallet className="h-4 w-4 text-primary" />Pi wallet</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">Brands fund campaigns into a Pi escrow contract and payouts settle to this address. Paste your public key (G…), never your secret key.</p>
+          <input
+            value={row.pi_wallet_address ?? ""}
+            onChange={(e) => { setRow({ ...row, pi_wallet_address: e.target.value.trim() || null }); setWalletError(null); }}
+            placeholder="G…"
+            spellCheck={false}
+            autoCapitalize="characters"
+            className="mt-2 w-full rounded-xl bg-surface-elevated px-3 py-2 font-mono text-xs outline-none focus:ring-2 focus:ring-primary"
+          />
+          {walletError && <p className="mt-1 text-[11px] text-destructive">{walletError}</p>}
+          <div className="mt-2 flex items-center gap-3">
+            <label className="text-xs font-medium">Network</label>
             <select
-              value={row.currency}
-              onChange={(e) => setRow({ ...row, currency: e.target.value as Currency })}
-              className="flex-1 rounded-xl bg-surface px-3 py-2 text-sm"
+              value={row.pi_wallet_network}
+              onChange={(e) => setRow({ ...row, pi_wallet_network: e.target.value as "testnet" | "mainnet" })}
+              className="flex-1 rounded-xl bg-surface-elevated px-3 py-2 text-xs"
             >
-              {(Object.keys(CURRENCY_SYMBOL) as Currency[]).map((c) => <option key={c} value={c}>{c}</option>)}
+              <option value="testnet">Testnet</option>
+              <option value="mainnet">Mainnet</option>
             </select>
           </div>
         </div>
-        <button onClick={() => m.mutate()} disabled={m.isPending} className="mt-5 w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+        <button
+          onClick={() => {
+            const w = row.pi_wallet_address?.trim() ?? "";
+            if (w) {
+              if (w.startsWith("S")) { setWalletError("That is a secret key — paste your public key (G...)"); return; }
+              if (!PI_WALLET_RE.test(w)) { setWalletError("Enter a valid Pi/Stellar public key (G… 56 characters)"); return; }
+            }
+            m.mutate();
+          }}
+          disabled={m.isPending} className="mt-5 w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
           {m.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save rates"}
         </button>
       </div>
@@ -259,7 +288,7 @@ function CollabsPage() {
     queryFn: () => rateFn(),
     enabled: !!user && isPremium,
   });
-  const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "KES" };
+  const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "USD", pi_wallet_address: null, pi_wallet_network: "testnet" };
 
   const { data: bookingsJson } = useQuery({
     queryKey: ["collab", "bookings", user?.id],
