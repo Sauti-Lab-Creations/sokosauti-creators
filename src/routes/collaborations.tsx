@@ -44,7 +44,7 @@ type RateRow = {
   pi_wallet_address: string | null;
   pi_wallet_network: "testnet" | "mainnet";
 };
-type Breakdown = Partial<Record<"photo" | "reel" | "video" | "story" | "post", { count: number; unit_rate: number }>>;
+type Breakdown = Partial<Record<"photo" | "reel" | "video" | "story" | "post", { count: number; unit_rate: number; submitted?: number }>>;
 type Booking = {
   id: string;
   brand_user_id: string;
@@ -338,6 +338,7 @@ function CollabsPage() {
   const bookingsFn = useServerFn(listBookings);
   const [editOpen, setEditOpen] = useState(false);
   const [publishFor, setPublishFor] = useState<Booking | null>(null);
+  const [linksFor, setLinksFor] = useState<Booking | null>(null);
 
   const { data: prof } = useQuery({ queryKey: ["my-profile", user?.id], queryFn: () => profileFn(), enabled: !!user });
   const isPremium = !!(prof?.profile as { is_premium?: boolean } | undefined)?.is_premium;
@@ -421,7 +422,8 @@ function CollabsPage() {
               <p className="font-display text-xl font-bold">Bookable on SokoSauti</p>
             </div>
             <div className="flex items-center gap-2">
-              <span className="rounded-full bg-black/25 px-2 py-1 text-[10px] font-bold">{rate.currency}</span>
+              <span className="rounded-full bg-black/25 px-2 py-1 text-[10px] font-bold">USD</span>
+              <WalletPill address={rate.pi_wallet_address} />
               <Briefcase className="h-7 w-7 opacity-90" />
             </div>
           </div>
@@ -449,14 +451,18 @@ function CollabsPage() {
         ) : (
           <div className="space-y-3">
             {orderedKeys.flatMap((k) => grouped[k].map((b) => (
-              <BookingCard key={b.id} b={b} onPublish={setPublishFor} />
+              <BookingCard key={b.id} b={b} hasWallet={!!rate.pi_wallet_address} onPublish={setPublishFor} onLinks={setLinksFor} />
             )))}
           </div>
         )}
 
+        <Link to="/earnings" className="flex items-center justify-center gap-1.5 rounded-2xl bg-surface py-3 text-sm font-semibold text-foreground">
+          <Coins className="h-4 w-4 text-primary" />View earnings & on-chain settlement
+        </Link>
         <p className="pt-2 text-center text-xs text-muted-foreground">Approved deliverables flow back to the brand on SokoSauti — payouts auto-release on completion.</p>
       </div>
 
+      {linksFor && <LinksWorkspace bookingId={linksFor.id} onClose={() => setLinksFor(null)} />}
       {editOpen && <RateCardEditor initial={rate} onClose={() => setEditOpen(false)} onSaved={() => refetchRate()} />}
       {publishFor && (() => {
         const remaining = (Object.keys(publishFor.deliverables_breakdown ?? {}) as DType[])
