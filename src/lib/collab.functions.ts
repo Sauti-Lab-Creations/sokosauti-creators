@@ -12,7 +12,9 @@ type RelayAction =
   | "rate_card.upsert"
   | "bookings.list"
   | "booking.update_status"
-  | "deliverable.publish";
+  | "deliverable.publish"
+  | "links.list"
+  | "link.submit";
 
 async function hmacHex(secret: string, body: string): Promise<string> {
   const enc = new TextEncoder();
