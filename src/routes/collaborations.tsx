@@ -360,13 +360,15 @@ function CollabsPage() {
   });
   const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "USD", pi_wallet_address: null, pi_wallet_network: "testnet" };
 
-  const { data: bookingsJson } = useQuery({
+  const { data: bookingsJson, error: bookingsError } = useQuery({
     queryKey: ["collab", "bookings", user?.id],
     queryFn: () => bookingsFn(),
     enabled: !!user && isPremium,
+    retry: 1,
     refetchInterval: 30_000,
   });
   const bookings = asBookings(bookingsJson as Json);
+
 
   if (loading) return <AppShell title="Collaborations"><div className="pt-10 text-center text-sm text-muted-foreground">Loading…</div></AppShell>;
 
