@@ -1,0 +1,152 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { Json } from "@/lib/collab.shared";
+
+const RELAY_URL =
+  "https://pezdneoqfuszivmyyewb.supabase.co/functions/v1/marketplace-collab-relay";
+
+type RelayAction =
+  | "rate_card.get"
+  | "rate_card.upsert"
+  | "bookings.list"
+  | "booking.update_status"
+  | "deliverable.publish"
+  | "links.list"
+  | "link.submit";
+
+async function hmacHex(secret: string, body: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(body));
+  return Array.from(new Uint8Array(signature))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function callRelay(
+  action: RelayAction,
+  externalId: string,
+  payload: Record<string, unknown>,
+): Promise<Json> {
+  const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
+  if (!secret) throw new Error("Marketplace relay secret not configured");
+
+  const body = JSON.stringify({ action, external_id: externalId, ...payload });
+  const signature = await hmacHex(secret, body);
+  const response = await fetch(RELAY_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-SokoSauti-Signature": `sha256=${signature}`,
+      "X-SokoSauti-Timestamp": String(Date.now()),
+    },
+    body,
+  });
+  const text = await response.text();
+  let json: Json = null;
+  try {
+    json = text ? (JSON.parse(text) as Json) : null;
+  } catch {
+    json = null;
+  }
+  if (!response.ok) {
+    const message = json && typeof json === "object" && !Array.isArray(json) && "error" in json
+      ? String(json.error)
+      : text || `HTTP ${response.status}`;
+    throw new Error(`Relay ${action} failed: ${message}`);
+  }
+  return json;
+}
+
+async function ensurePremium(supabase: SupabaseClient, userId: string): Promise<void> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("is_premium")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data?.is_premium) throw new Error("Premium required");
+}
+
+async function assertFunded(userId: string, bookingId: string): Promise<void> {
+  const result = await callRelay("bookings.list", userId, {});
+  const bookings = result && typeof result === "object" && !Array.isArray(result)
+    ? result.bookings
+    : null;
+  if (!Array.isArray(bookings)) return;
+
+  const row = bookings.find(
+    (booking) => booking && typeof booking === "object" && !Array.isArray(booking) && booking.id === bookingId,
+  );
+  if (!row || typeof row !== "object" || Array.isArray(row)) {
+    throw new Error("Booking not found");
+  }
+  const escrow = row.escrow;
+  const status = escrow && typeof escrow === "object" && !Array.isArray(escrow)
+    ? escrow.status
+    : undefined;
+  if (status && status !== "funded") {
+    throw new Error(
+      status === "awaiting_funding"
+        ? "Brands must fund this campaign on-chain before you can upload."
+        : `Uploads are closed for this campaign (${String(status)}).`,
+    );
+  }
+}
+
+export async function getRateCardForUser(userId: string): Promise<Json> {
+  return await callRelay("rate_card.get", userId, {});
+}
+
+export async function saveRateCardForUser(
+  supabase: SupabaseClient,
+  userId: string,
+  data: Record<string, unknown>,
+): Promise<Json> {
+  await ensurePremium(supabase, userId);
+  return await callRelay("rate_card.upsert", userId, {
+    ...data,
+    currency: "USD",
+    pi_wallet_network: data.pi_wallet_network ?? "testnet",
+  });
+}
+
+export async function listBookingsForUser(userId: string): Promise<Json> {
+  return await callRelay("bookings.list", userId, {});
+}
+
+export async function updateBookingForUser(
+  userId: string,
+  data: Record<string, unknown>,
+): Promise<Json> {
+  return await callRelay("booking.update_status", userId, data);
+}
+
+export async function publishDeliverableForUser(
+  userId: string,
+  data: Record<string, unknown> & { booking_id: string },
+): Promise<Json> {
+  await assertFunded(userId, data.booking_id);
+  return await callRelay("deliverable.publish", userId, data);
+}
+
+export async function listLinksForUser(
+  userId: string,
+  data: Record<string, unknown>,
+): Promise<Json> {
+  return await callRelay("links.list", userId, data);
+}
+
+export async function submitLinkForUser(
+  userId: string,
+  data: Record<string, unknown> & { booking_id: string },
+): Promise<Json> {
+  await assertFunded(userId, data.booking_id);
+  return await callRelay("link.submit", userId, data);
+}
