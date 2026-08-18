@@ -456,10 +456,15 @@ function CollabsPage() {
           })()}
         </section>
 
-        {bookings.length === 0 ? (
+        {bookingsError ? (
+          <div className="rounded-2xl bg-surface p-6 text-center text-sm text-muted-foreground">
+            We couldn't load your bookings right now. Pull down to refresh or try again shortly.
+          </div>
+        ) : bookings.length === 0 ? (
           <div className="rounded-2xl bg-surface p-6 text-center text-sm text-muted-foreground">
             No bookings yet. Brands will reach you once your rates are live.
           </div>
+
         ) : (
           <div className="space-y-3">
             {orderedKeys.flatMap((k) => grouped[k].map((b) => (
