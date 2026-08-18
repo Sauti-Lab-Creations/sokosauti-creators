@@ -93,17 +93,52 @@ function asBookings(j: Json): Booking[] {
   if (!j || typeof j !== "object" || Array.isArray(j)) return [];
   const list = (j as Record<string, Json>).bookings;
   if (!Array.isArray(list)) return [];
-  // Relay rows are defensive-normalised: any missing/oddly-typed field would
-  // otherwise crash the whole page inside the root error boundary.
   return list
     .filter((b): b is Record<string, Json> => !!b && typeof b === "object" && !Array.isArray(b))
     .filter((b) => typeof b.id === "string")
-    .map((b) => ({
-      ...(b as unknown as Booking),
-      brief: typeof b.brief === "string" ? b.brief : "",
-      currency: "USD" as Currency,
-      status: (STATUS_LABEL as Record<string, string>)[String(b.status)] ? (b.status as Booking["status"]) : "pending",
-    }));
+    .map((b) => {
+      const breakdownSource = b.deliverables_breakdown;
+      const breakdown: Breakdown = {};
+      if (breakdownSource && typeof breakdownSource === "object" && !Array.isArray(breakdownSource)) {
+        for (const type of DELIVERABLE_TYPES) {
+          const item = breakdownSource[type];
+          if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+          breakdown[type] = {
+            count: typeof item.count === "number" ? item.count : 0,
+            unit_rate: typeof item.unit_rate === "number" ? item.unit_rate : 0,
+            submitted: typeof item.submitted === "number" ? item.submitted : 0,
+          };
+        }
+      }
+
+      const linkRequirements = Array.isArray(b.link_requirements)
+        ? b.link_requirements.flatMap((item) => {
+            if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+            return [{
+              platform: typeof item.platform === "string" ? item.platform : "social",
+              required: typeof item.required === "number" ? item.required : 0,
+              submitted: typeof item.submitted === "number" ? item.submitted : 0,
+            }];
+          })
+        : [];
+
+      const escrowSource = b.escrow;
+      const escrow = escrowSource && typeof escrowSource === "object" && !Array.isArray(escrowSource)
+        ? (escrowSource as unknown as Escrow)
+        : null;
+
+      return {
+        ...(b as unknown as Booking),
+        brief: typeof b.brief === "string" ? b.brief : "",
+        budget: typeof b.budget === "number" ? b.budget : 0,
+        agreed_amount: typeof b.agreed_amount === "number" ? b.agreed_amount : null,
+        currency: "USD" as Currency,
+        deliverables_breakdown: breakdown,
+        escrow,
+        link_requirements: linkRequirements,
+        status: (STATUS_LABEL as Record<string, string>)[String(b.status)] ? (b.status as Booking["status"]) : "pending",
+      };
+    });
 }
 
 function summariseDeliverables(b: Breakdown | null): string {
