@@ -27,8 +27,8 @@ export type Escrow = {
 
 export const PI_EXPLORER = "https://blockexplorer.minepi.com/testnet/transactions";
 
-export function campaignCode(bookingId: string): string {
-  return `SS-${bookingId.slice(0, 8).toUpperCase()}`;
+export function campaignCode(bookingId: string | null | undefined): string {
+  return `SS-${String(bookingId ?? "").slice(0, 8).toUpperCase() || "UNKNOWN"}`;
 }
 
 export function EscrowBadge({ escrow }: { escrow: Escrow | null | undefined }) {

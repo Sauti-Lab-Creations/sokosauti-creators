@@ -93,7 +93,17 @@ function asBookings(j: Json): Booking[] {
   if (!j || typeof j !== "object" || Array.isArray(j)) return [];
   const list = (j as Record<string, Json>).bookings;
   if (!Array.isArray(list)) return [];
-  return list as unknown as Booking[];
+  // Relay rows are defensive-normalised: any missing/oddly-typed field would
+  // otherwise crash the whole page inside the root error boundary.
+  return list
+    .filter((b): b is Record<string, Json> => !!b && typeof b === "object" && !Array.isArray(b))
+    .filter((b) => typeof b.id === "string")
+    .map((b) => ({
+      ...(b as unknown as Booking),
+      brief: typeof b.brief === "string" ? b.brief : "",
+      currency: "USD" as Currency,
+      status: (STATUS_LABEL as Record<string, string>)[String(b.status)] ? (b.status as Booking["status"]) : "pending",
+    }));
 }
 
 function summariseDeliverables(b: Breakdown | null): string {
@@ -250,7 +260,7 @@ function BookingCard({
             <p className="truncate text-sm font-semibold text-foreground">{b.brand_name ?? "Brand"}</p>
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${STATUS_PILL[b.status]}`}>{STATUS_LABEL[b.status]}</span>
           </div>
-          <h3 className="mt-0.5 line-clamp-1 text-base font-semibold text-foreground">{b.brief.split("\n")[0] || "Brand brief"}</h3>
+          <h3 className="mt-0.5 line-clamp-1 text-base font-semibold text-foreground">{(b.brief ?? "").split("\n")[0] || "Brand brief"}</h3>
           {b.deliverables_description && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{b.deliverables_description}</p>}
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
             <span className="flex items-center gap-1"><DollarSign className="h-3.5 w-3.5 text-primary" />{CURRENCY_SYMBOL[b.currency] ?? "$"}{amount}</span>
