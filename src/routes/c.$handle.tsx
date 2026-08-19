@@ -27,10 +27,27 @@ export const Route = createFileRoute("/c/$handle")({
       { title: `@${params.handle} · SokoSauti Creators` },
       { name: "description", content: `Discover @${params.handle}'s work on SokoSauti Creators Hub.` },
       { property: "og:title", content: `@${params.handle} · SokoSauti Creators` },
+      { property: "og:description", content: `Discover @${params.handle}'s work on SokoSauti Creators Hub.` },
       { property: "og:url", content: `https://creators.sokosauti.com/c/${params.handle}` },
       { property: "og:type", content: "profile" },
     ],
     links: [{ rel: "canonical", href: `https://creators.sokosauti.com/c/${params.handle}` }],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "ProfilePage",
+          url: `https://creators.sokosauti.com/c/${params.handle}`,
+          mainEntity: {
+            "@type": "Person",
+            alternateName: `@${params.handle}`,
+            identifier: params.handle,
+            url: `https://creators.sokosauti.com/c/${params.handle}`,
+          },
+        }),
+      },
+    ],
   }),
   component: CreatorProfilePage,
   errorComponent: () => (

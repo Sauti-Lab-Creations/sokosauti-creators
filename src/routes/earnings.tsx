@@ -14,6 +14,7 @@ export const Route = createFileRoute("/earnings")({
       { name: "description", content: "Track your Pi escrow balances, released payouts and on-chain settlement hashes." },
       { property: "og:title", content: "Earnings · SokoSauti Creators Hub" },
       { property: "og:description", content: "Pi escrow balances, payouts and on-chain settlement for creators." },
+      { property: "og:url", content: "https://creators.sokosauti.com/earnings" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
