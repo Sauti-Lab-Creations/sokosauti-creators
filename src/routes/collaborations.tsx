@@ -89,7 +89,57 @@ function asRateRow(j: Json): RateRow | null {
   };
 }
 
+// The marketplace relay may return escrow data either as a nested `escrow`
+// object or as flat `escrow_*` columns on the booking. Accept both, and infer
+// "funded" from on-chain evidence when a status string is missing.
+function normaliseEscrow(b: Record<string, Json>): Escrow | null {
+  const nested = b.escrow;
+  const src: Record<string, Json> =
+    nested && typeof nested === "object" && !Array.isArray(nested) ? (nested as Record<string, Json>) : b;
+
+  const str = (v: Json): string | null => (typeof v === "string" && v ? v : null);
+  const num = (v: Json): number | null => (typeof v === "number" ? v : null);
+
+  const rawStatus = str(src.status) ?? str(src.escrow_status) ?? str(b.escrow_status);
+  const fundedAt = str(src.funded_at) ?? str(b.escrow_funded_at) ?? str(b.funded_at);
+  const fundTx = str(src.chain_fund_tx) ?? str(b.chain_fund_tx) ?? str(b.escrow_fund_tx);
+  const settleTx = str(src.chain_settle_tx) ?? str(b.chain_settle_tx);
+  const releasedAt = str(src.released_at) ?? str(b.released_at);
+  const amount = num(src.amount_pi) ?? num(b.escrow_amount_pi);
+
+  const hasAny = rawStatus || fundedAt || fundTx || amount != null;
+  if (!hasAny) return null;
+
+  const known = [
+    "awaiting_funding",
+    "awaiting_contract",
+    "funded",
+    "release_pending",
+    "released",
+    "refunded",
+  ];
+  let status = rawStatus && known.includes(rawStatus) ? (rawStatus as Escrow["status"]) : null;
+  if (!status) status = releasedAt || settleTx ? "released" : fundedAt || fundTx ? "funded" : "awaiting_funding";
+  // On-chain funding evidence wins over a stale "awaiting" status from the relay.
+  if ((fundedAt || fundTx) && (status === "awaiting_funding" || status === "awaiting_contract")) status = "funded";
+
+  return {
+    status,
+    amount_pi: amount,
+    creator_payout_pi: num(src.creator_payout_pi),
+    total_deliverables: num(src.total_deliverables),
+    submitted_deliverables: num(src.submitted_deliverables),
+    approved_deliverables: num(src.approved_deliverables),
+    network: src.network === "mainnet" ? "mainnet" : src.network === "testnet" ? "testnet" : null,
+    funded_at: fundedAt,
+    released_at: releasedAt,
+    chain_fund_tx: fundTx,
+    chain_settle_tx: settleTx,
+  };
+}
+
 function asBookings(j: Json): Booking[] {
+
   if (!j || typeof j !== "object" || Array.isArray(j)) return [];
   const list = (j as Record<string, Json>).bookings;
   if (!Array.isArray(list)) return [];
