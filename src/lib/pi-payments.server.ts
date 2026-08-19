@@ -27,7 +27,26 @@ export type PiPaymentDTO = {
     user_cancelled: boolean;
   };
   network?: string;
+  to_address?: string;
+  from_address?: string;
 };
+
+/**
+ * The app wallet that must receive premium subscription payments.
+ * Configured as a secret so it can be rotated without a code change.
+ */
+export function premiumPayeeWallet(): string | null {
+  return process.env.PI_WALLET_ADDRESS?.trim() || null;
+}
+
+export function assertPaidToAppWallet(payment: PiPaymentDTO): void {
+  const expected = premiumPayeeWallet();
+  if (!expected) return;
+  const actual = payment.to_address?.trim();
+  if (actual && actual !== expected) {
+    throw new Error("Payment was not sent to the SokoSauti Pi wallet.");
+  }
+}
 
 export async function getPiPayment(paymentId: string): Promise<PiPaymentDTO> {
   const res = await fetch(`${PI_API_BASE}/v2/payments/${encodeURIComponent(paymentId)}`, {

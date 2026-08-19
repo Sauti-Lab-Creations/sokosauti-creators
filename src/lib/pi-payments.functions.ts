@@ -19,8 +19,9 @@ export const approvePiPremium = createServerFn({ method: "POST" })
     z.object({ paymentId: z.string().min(6).max(120) }).parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { getPiPayment, approvePiPayment } = await import("@/lib/pi-payments.server");
+    const { getPiPayment, approvePiPayment, assertPaidToAppWallet } = await import("@/lib/pi-payments.server");
     const remote = await getPiPayment(data.paymentId);
+    assertPaidToAppWallet(remote);
 
     // Bind to caller: metadata.user_id must match the authenticated user.
     const metaUserId = (remote.metadata as Record<string, unknown> | null)?.user_id;
@@ -72,8 +73,9 @@ export const completePiPremium = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { getPiPayment, completePiPayment } = await import("@/lib/pi-payments.server");
+    const { getPiPayment, completePiPayment, assertPaidToAppWallet } = await import("@/lib/pi-payments.server");
     const remote = await getPiPayment(data.paymentId);
+    assertPaidToAppWallet(remote);
     const metaUserId = (remote.metadata as Record<string, unknown> | null)?.user_id;
     if (metaUserId !== context.userId) {
       throw new Error("Payment does not belong to the current user.");
