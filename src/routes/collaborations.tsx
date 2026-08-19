@@ -386,16 +386,21 @@ function BookingCard({
                 </button>
               </>
             )}
-            {(b.status === "accepted" || b.status === "in_progress") && (
+            {(b.status === "accepted" || b.status === "in_progress") && !canUpload && (
+              <span className="flex flex-1 items-center justify-center gap-1 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                Waiting for the campaign budget to be funded
+              </span>
+            )}
+            {(b.status === "accepted" || b.status === "in_progress") && canUpload && (
               <>
                 <button
                   onClick={() => onPublish(b)}
-                  disabled={!canUpload}
-                  title={canUpload ? undefined : "Uploads open once the brand funds the escrow"}
-                  className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+                  className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground"
                 >
                   <span className="inline-flex items-center justify-center gap-1"><Upload className="h-3.5 w-3.5" />Upload deliverable</span>
                 </button>
+
                 {linksRequired > 0 && (
                   <button
                     onClick={() => onLinks(b)}
