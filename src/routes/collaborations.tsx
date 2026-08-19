@@ -453,9 +453,43 @@ function CollabsPage() {
     queryFn: () => bookingsFn(),
     enabled: !!user && isPremium,
     retry: 1,
-    refetchInterval: 30_000,
+    // Escrow funding happens on-chain in the brand workspace, so there is no
+    // postgres channel to subscribe to — poll fast while any live campaign is
+    // still waiting for its budget, and slow down once everything is funded.
+    refetchInterval: (query) => {
+      const rows = asBookings(query.state.data as Json);
+      const waiting = rows.some(
+        (b) =>
+          (b.status === "accepted" || b.status === "in_progress") &&
+          (b.escrow?.status ?? "awaiting_funding") !== "funded" &&
+          b.escrow?.status !== "release_pending",
+      );
+      return waiting ? 8_000 : 45_000;
+    },
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    staleTime: 0,
   });
   const bookings = asBookings(bookingsJson as Json);
+
+  // Announce the moment a campaign becomes funded so the creator knows uploads opened.
+  const fundedSeen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const funded = new Set(bookings.filter((b) => b.escrow?.status === "funded").map((b) => b.id));
+    if (fundedSeen.current === null) {
+      fundedSeen.current = funded;
+      return;
+    }
+    for (const id of funded) {
+      if (!fundedSeen.current.has(id)) {
+        toast.success("Campaign budget funded — you can upload deliverables now.");
+        break;
+      }
+    }
+    fundedSeen.current = funded;
+  }, [bookings]);
+
 
 
   if (loading) return <AppShell title="Collaborations"><div className="pt-10 text-center text-sm text-muted-foreground">Loading…</div></AppShell>;
