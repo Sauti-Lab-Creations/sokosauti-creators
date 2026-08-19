@@ -146,6 +146,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
   const viewed = useRef(false);
+  const { flush: flushWatch } = useWatchTracker(post.id, vref);
   const [active, setActive] = useState(priority);
   const [commentsOpen, setCommentsOpen] = useState(false);
   // Only warm the next slide once THIS slide has enough buffered to play
