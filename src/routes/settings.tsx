@@ -25,7 +25,12 @@ export const Route = createFileRoute("/settings")({
       { title: "Account settings · SokoSauti Creators Hub" },
       { name: "description", content: "Manage your profile, password and notification preferences." },
       { name: "robots", content: "noindex, nofollow" },
+      { property: "og:title", content: "Account settings · SokoSauti Creators Hub" },
+      { property: "og:description", content: "Manage your profile, password and notification preferences." },
+      { property: "og:url", content: "https://creators.sokosauti.com/settings" },
+      { property: "og:type", content: "website" },
     ],
+    links: [{ rel: "canonical", href: "https://creators.sokosauti.com/settings" }],
   }),
   component: SettingsPage,
 });

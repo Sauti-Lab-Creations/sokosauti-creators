@@ -17,7 +17,12 @@ export const Route = createFileRoute("/search")({
       { title: "Search · SokoSauti Creators Hub" },
       { name: "description", content: "Search creators and content on SokoSauti." },
       { name: "robots", content: "noindex, follow" },
+      { property: "og:title", content: "Search · SokoSauti Creators Hub" },
+      { property: "og:description", content: "Search creators and content on SokoSauti." },
+      { property: "og:url", content: "https://creators.sokosauti.com/search" },
+      { property: "og:type", content: "website" },
     ],
+    links: [{ rel: "canonical", href: "https://creators.sokosauti.com/search" }],
   }),
   validateSearch: (s) => SearchParamsSchema.parse(s),
   component: SearchPage,
@@ -51,6 +56,7 @@ function SearchPage() {
   return (
     <AppShell>
       <div className="space-y-4 pt-1">
+        <h1 className="sr-only">Search SokoSauti creators and content</h1>
         <div className="flex items-center gap-2">
           <button onClick={() => navigate({ to: "/" })} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full bg-surface-elevated">
             <ArrowLeft className="h-4 w-4" />
