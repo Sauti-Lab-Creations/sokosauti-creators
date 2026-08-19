@@ -56,6 +56,7 @@ function SearchPage() {
   return (
     <AppShell>
       <div className="space-y-4 pt-1">
+        <h1 className="sr-only">Search SokoSauti creators and content</h1>
         <div className="flex items-center gap-2">
           <button onClick={() => navigate({ to: "/" })} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full bg-surface-elevated">
             <ArrowLeft className="h-4 w-4" />

@@ -72,10 +72,11 @@ function HomePage() {
   return (
     <AppShell>
       <div className="space-y-4 pt-1">
+        <h1 className="sr-only">SokoSauti Creators Hub — discover Africa&#39;s most creative voices</h1>
         <SearchBar />
         <CategoryChips active={category} onChange={setCategory} />
 
-
+        <h2 className="sr-only">Featured creator feed</h2>
         <div className="columns-2 gap-3 pt-1 [column-fill:_balance]">
           {feed.map((post) => (
             <div key={post.id} className="mb-3 break-inside-avoid">
