@@ -122,10 +122,8 @@ function asBookings(j: Json): Booking[] {
           })
         : [];
 
-      const escrowSource = b.escrow;
-      const escrow = escrowSource && typeof escrowSource === "object" && !Array.isArray(escrowSource)
-        ? (escrowSource as unknown as Escrow)
-        : null;
+      const escrow = normaliseEscrow(b);
+
 
       return {
         ...(b as unknown as Booking),
