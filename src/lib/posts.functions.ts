@@ -369,6 +369,30 @@ export const markMyPostNormalized = createServerFn({ method: "POST" })
 // original creator.
 const COMMUNITY_CLAIM_TTL_SEC = 10 * 60; // 10 minutes to re-encode and submit
 
+// Only active premium members may take part in community normalization. They
+// already have unrestricted access to creator media, so the claim flow cannot
+// be used to pull paywalled originals, and it keeps the write path (which
+// touches another creator's post) limited to accountable accounts.
+async function assertCommunityHelper(
+  supabase: SupabaseClientLike,
+  userId: string,
+): Promise<void> {
+  const { data: me } = await supabase
+    .from("profiles")
+    .select("is_premium, premium_expires_at")
+    .eq("id", userId)
+    .maybeSingle();
+  const expires = (me as { premium_expires_at?: string | null } | null)?.premium_expires_at;
+  const active =
+    !!(me as { is_premium?: boolean } | null)?.is_premium &&
+    (!expires || new Date(expires).getTime() > Date.now());
+  if (!active) throw new Error("Community normalization is limited to premium members");
+}
+
+type SupabaseClientLike = {
+  from: (table: string) => any;
+};
+
 export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -484,6 +508,7 @@ export const submitCommunityNormalizedMedia = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
+    await assertCommunityHelper(context.supabase as unknown as SupabaseClientLike, userId);
     if (!data.trailer_url.startsWith(`${userId}/`)) {
       throw new Error("Normalized media must be uploaded to your own folder");
     }
@@ -584,14 +609,19 @@ export const markCommunityVideoUnprocessable = createServerFn({ method: "POST" }
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
+    await assertCommunityHelper(context.supabase as unknown as SupabaseClientLike, userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: claim } = await supabaseAdmin
       .from("video_normalization_claims")
-      .select("claimed_by, claim_token")
+      .select("claimed_by, claim_token, expires_at")
       .eq("post_id", data.post_id)
       .maybeSingle();
     if (!claim || claim.claimed_by !== userId || claim.claim_token !== data.claim_token) {
       throw new Error("No active claim for this post");
+    }
+    if (new Date(claim.expires_at as string).getTime() < Date.now()) {
+      await supabaseAdmin.from("video_normalization_claims").delete().eq("post_id", data.post_id);
+      throw new Error("Claim expired");
     }
     await supabaseAdmin
       .from("posts")
