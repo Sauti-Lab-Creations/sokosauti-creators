@@ -387,10 +387,12 @@ function BookingCard({
               </>
             )}
             {(b.status === "accepted" || b.status === "in_progress") && !canUpload && (
-              <span className="flex flex-1 items-center justify-center gap-1 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+              <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[oklch(0.82_0.17_95)]" />
                 <Clock className="h-3.5 w-3.5 shrink-0" />
                 Waiting for the campaign budget to be funded
               </span>
+
             )}
             {(b.status === "accepted" || b.status === "in_progress") && canUpload && (
               <>
