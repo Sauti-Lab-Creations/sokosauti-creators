@@ -7,7 +7,7 @@ import { CategoryChips } from "@/components/CategoryChips";
 import { SearchBar } from "@/components/SearchBar";
 import { listPosts } from "@/lib/posts.functions";
 
-const postsQuery = queryOptions({
+export const postsQuery = queryOptions({
   queryKey: ["posts", "home"],
   queryFn: () => listPosts({ data: { scope: "home" } }),
 });
