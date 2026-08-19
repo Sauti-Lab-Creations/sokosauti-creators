@@ -499,6 +499,10 @@ export type Database = {
           type: string
           video_normalized: boolean
           views: number
+          watch_completions: number
+          watch_ms: number
+          watch_sessions: number
+          watch_skips: number
         }
         Insert: {
           caption?: string | null
@@ -517,6 +521,10 @@ export type Database = {
           type: string
           video_normalized?: boolean
           views?: number
+          watch_completions?: number
+          watch_ms?: number
+          watch_sessions?: number
+          watch_skips?: number
         }
         Update: {
           caption?: string | null
@@ -535,6 +543,10 @@ export type Database = {
           type?: string
           video_normalized?: boolean
           views?: number
+          watch_completions?: number
+          watch_ms?: number
+          watch_sessions?: number
+          watch_skips?: number
         }
         Relationships: [
           {
@@ -1007,6 +1019,15 @@ export type Database = {
       record_post_view: {
         Args: { _anon_key?: string; _post_id: string; _viewer_id?: string }
         Returns: number
+      }
+      record_watch_session: {
+        Args: {
+          _completed?: boolean
+          _duration_ms: number
+          _post_id: string
+          _watched_ms: number
+        }
+        Returns: undefined
       }
       request_verification: { Args: { _user_id: string }; Returns: string }
     }

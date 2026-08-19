@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { type FeedPost } from "@/lib/posts.functions";
 import { useInView } from "@/hooks/use-in-view";
+import { useWatchTracker } from "@/hooks/use-watch-tracker";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { recordPostView } from "@/lib/postViews.functions";
 import { publishPostMetricsRefresh } from "@/hooks/use-notifications";
@@ -55,6 +56,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
+  useWatchTracker(post.id, videoRef);
   // Pinterest-style native-ratio card with a soft cap only on extremes.
   // Media whose native ratio is within [MIN_RATIO, MAX_RATIO] renders at its
   // native aspect ratio with zero cropping. Media outside that range is

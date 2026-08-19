@@ -67,3 +67,30 @@ export const getPostMetrics = createServerFn({ method: "GET" })
     if (likesError || commentsError || postError) throw likesError ?? commentsError ?? postError;
     return { likes: likes ?? 0, comments: comments ?? 0, views: post?.views ?? 0 };
   });
+
+/**
+ * Attention signal: how long a viewer actually stayed on a piece of content.
+ * Aggregated server-side into posts.watch_* columns and used by the feed
+ * ranker to push content people stay to watch.
+ */
+export const recordWatchSession = createServerFn({ method: "POST" })
+  .inputValidator((input: { postId: string; watchedMs: number; durationMs?: number; completed?: boolean }) => {
+    if (!input || typeof input.postId !== "string" || !UUID_RE.test(input.postId)) {
+      throw new Error("Invalid postId");
+    }
+    const watchedMs = Math.max(0, Math.min(600_000, Math.round(Number(input.watchedMs) || 0)));
+    const durationMs = Math.max(0, Math.min(3_600_000, Math.round(Number(input.durationMs) || 0)));
+    return { postId: input.postId, watchedMs, durationMs, completed: !!input.completed };
+  })
+  .handler(async ({ data }) => {
+    if (data.watchedMs < 300) return { ok: true };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.rpc("record_watch_session", {
+      _post_id: data.postId,
+      _watched_ms: data.watchedMs,
+      _duration_ms: data.durationMs,
+      _completed: data.completed,
+    });
+    if (error) throw error;
+    return { ok: true };
+  });

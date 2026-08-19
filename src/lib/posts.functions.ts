@@ -45,7 +45,7 @@ export const listPosts = createServerFn({ method: "GET" })
   let q = supabaseAdmin
     .from("posts")
     .select(
-      "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
+      "id,type,title,caption,category,industry,is_hd,views,watch_sessions,watch_ms,watch_completions,watch_skips,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
     )
     .order("created_at", { ascending: false })
     .limit(120);
@@ -105,13 +105,43 @@ export const listPosts = createServerFn({ method: "GET" })
     subscribers: sm.get(p.creator?.id) ?? 0,
   }));
 
-  // Engagement-based hot ranking: weighted likes/comments/views with time decay.
-  // Score = (2*likes + 3*comments + 0.1*views + hd_bonus) / (hours_since + 2)^1.5
+  const rawStats = new Map<string, { sessions: number; ms: number; completions: number; skips: number }>(
+    feedRows.map((p: any) => [
+      p.id as string,
+      {
+        sessions: Number(p.watch_sessions ?? 0),
+        ms: Number(p.watch_ms ?? 0),
+        completions: Number(p.watch_completions ?? 0),
+        skips: Number(p.watch_skips ?? 0),
+      },
+    ]),
+  );
+
+  // Attention-first ranking. Watch behaviour dominates: content people stay
+  // to watch (long average watch time, high completion rate, few instant
+  // skips) is boosted, content people scroll past instantly is damped.
+  // Explicit engagement (likes/comments/views) is a secondary signal, and
+  // everything decays with age so fresh work still gets its shot.
   const now = Date.now();
   const scored = mapped.map((p) => {
     const ageH = Math.max(0, (now - new Date(p.created_at).getTime()) / 3_600_000);
+    const raw = rawStats.get(p.id) ?? { sessions: 0, ms: 0, completions: 0, skips: 0 };
+
+    // Bayesian smoothing: a post needs a handful of sessions before its
+    // retention rates carry full weight, so 1 lucky view can't top the feed.
+    const PRIOR = 5;
+    const sessions = raw.sessions;
+    const avgWatchSec = sessions > 0 ? raw.ms / sessions / 1000 : 0;
+    const conf = sessions / (sessions + PRIOR);
+    const completionRate = sessions > 0 ? raw.completions / sessions : 0;
+    const skipRate = sessions > 0 ? raw.skips / sessions : 0;
+
+    // Hold: saturating value of average dwell time (30s of watching ≈ 1.0).
+    const hold = Math.min(1, avgWatchSec / 30);
+    const attention = conf * (3 * hold + 2 * completionRate - 2.5 * skipRate);
+
     const engagement = 2 * p.likes + 3 * p.comments + 0.1 * (p.views ?? 0) + (p.is_hd ? 1 : 0);
-    const score = (engagement + 1) / Math.pow(ageH + 2, 1.5);
+    const score = (engagement + 1) * (1 + Math.max(-0.75, attention)) / Math.pow(ageH + 2, 1.5);
     return { p, score };
   });
   scored.sort((a, b) => b.score - a.score);

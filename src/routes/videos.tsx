@@ -15,6 +15,7 @@ import { formatCount } from "@/lib/creator-data";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { publishPostMetricsRefresh, usePostMetrics } from "@/hooks/use-notifications";
+import { useWatchTracker } from "@/hooks/use-watch-tracker";
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 import { BottomNav } from "@/components/AppShell";
 
@@ -146,6 +147,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
   const viewed = useRef(false);
+  const { flush: flushWatch } = useWatchTracker(post.id, vref);
   const [active, setActive] = useState(priority);
   const [commentsOpen, setCommentsOpen] = useState(false);
   // Only warm the next slide once THIS slide has enough buffered to play
@@ -182,6 +184,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
           }
         } else if (v) {
           v.pause();
+          flushWatch();
           setCanWarmNext(false);
         }
       },
@@ -189,7 +192,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [recordVisibleView]);
+  }, [recordVisibleView, flushWatch]);
 
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
 
