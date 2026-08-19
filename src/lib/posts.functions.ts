@@ -369,6 +369,7 @@ export const markMyPostNormalized = createServerFn({ method: "POST" })
 // original creator.
 const COMMUNITY_CLAIM_TTL_SEC = 10 * 60; // 10 minutes to re-encode and submit
 
+
 export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -484,6 +485,8 @@ export const submitCommunityNormalizedMedia = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
+    const { assertCommunityHelper } = await import("@/lib/community-normalize.server");
+    await assertCommunityHelper(context.supabase, userId);
     if (!data.trailer_url.startsWith(`${userId}/`)) {
       throw new Error("Normalized media must be uploaded to your own folder");
     }
@@ -584,14 +587,20 @@ export const markCommunityVideoUnprocessable = createServerFn({ method: "POST" }
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
+    const { assertCommunityHelper } = await import("@/lib/community-normalize.server");
+    await assertCommunityHelper(context.supabase, userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: claim } = await supabaseAdmin
       .from("video_normalization_claims")
-      .select("claimed_by, claim_token")
+      .select("claimed_by, claim_token, expires_at")
       .eq("post_id", data.post_id)
       .maybeSingle();
     if (!claim || claim.claimed_by !== userId || claim.claim_token !== data.claim_token) {
       throw new Error("No active claim for this post");
+    }
+    if (new Date(claim.expires_at as string).getTime() < Date.now()) {
+      await supabaseAdmin.from("video_normalization_claims").delete().eq("post_id", data.post_id);
+      throw new Error("Claim expired");
     }
     await supabaseAdmin
       .from("posts")
