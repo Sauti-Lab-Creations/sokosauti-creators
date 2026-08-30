@@ -22,6 +22,7 @@ export type Database = {
           brand_name: string | null
           can_upload_deliverables: boolean
           contract_ref: string | null
+          creator_id: string | null
           escrow_id: string | null
           escrow_status: string
           funded_at: string | null
@@ -38,6 +39,7 @@ export type Database = {
           brand_name?: string | null
           can_upload_deliverables?: boolean
           contract_ref?: string | null
+          creator_id?: string | null
           escrow_id?: string | null
           escrow_status: string
           funded_at?: string | null
@@ -54,6 +56,7 @@ export type Database = {
           brand_name?: string | null
           can_upload_deliverables?: boolean
           contract_ref?: string | null
+          creator_id?: string | null
           escrow_id?: string | null
           escrow_status?: string
           funded_at?: string | null
