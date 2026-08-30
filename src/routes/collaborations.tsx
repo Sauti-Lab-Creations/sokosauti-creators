@@ -403,6 +403,55 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
 }
 
 
+// Everything BookingCard needs to classify a booking into a lifecycle bucket,
+// hoisted so the page can group + sort cards by the same live phase.
+function bookingSignals(b: Booking) {
+  const escrow = b.escrow ?? null;
+  const bd = b.deliverables_breakdown ?? {};
+  const itemsRequired = DELIVERABLE_TYPES.reduce((n, t) => n + (bd[t]?.count ?? 0), 0);
+  const linksRequired = (b.link_requirements ?? []).reduce((n, l) => n + (l.required ?? 0), 0);
+  const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
+  const items = escrow?.items ?? [];
+  const breakdownSubmitted = DELIVERABLE_TYPES.reduce(
+    (n, t) => n + Math.min(bd[t]?.submitted ?? 0, bd[t]?.count ?? 0),
+    0,
+  );
+  const submitted = Math.max(
+    escrow?.submitted_deliverables ?? 0,
+    escrow?.approved_deliverables ?? 0,
+    items.length,
+    breakdownSubmitted,
+  );
+  const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
+  const phase = derivePhase({ escrow, itemsRequired, itemsRemaining, endDate: b.end_date });
+  return { escrow, bd, itemsRequired, linksRequired, linksSubmitted, items, submitted, itemsRemaining, phase };
+}
+
+type CollabTab = "invites" | "ongoing" | "processed";
+
+// invites  — new collaboration invitations not yet accepted
+// ongoing  — accepted work in flight: funded campaigns first (upload now),
+//            waiting-for-funding below
+// processed — completed / paid / refunded / declined / cancelled campaigns
+function collabBucket(b: Booking): CollabTab {
+  if (b.status === "pending") return "invites";
+  if (b.status === "completed" || b.status === "declined" || b.status === "cancelled") return "processed";
+  const { phase } = bookingSignals(b);
+  if (phase === "paid" || phase === "refunded" || phase === "ended_unfunded") return "processed";
+  return "ongoing";
+}
+
+// Funded & deliverable campaigns bubble to the top of "ongoing"; campaigns
+// still waiting on the brand's budget sink to the bottom.
+function ongoingRank(b: Booking): number {
+  const { phase } = bookingSignals(b);
+  if (phase === "action_needed") return 0;
+  if (phase === "ready") return 1;
+  if (phase === "awaiting_review" || phase === "payment_processing") return 2;
+  if (phase === "awaiting_funding" || phase === "unknown") return 3;
+  return 4;
+}
+
 function BookingCard({
   b,
   hasWallet,
@@ -612,6 +661,7 @@ function CollabsPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [publishFor, setPublishFor] = useState<Booking | null>(null);
   const [linksFor, setLinksFor] = useState<Booking | null>(null);
+  const [tab, setTab] = useState<CollabTab | null>(null);
 
   const { data: prof } = useQuery({ queryKey: ["my-profile", user?.id], queryFn: () => profileFn(), enabled: !!user });
   const isPremium = !!(prof?.profile as { is_premium?: boolean } | undefined)?.is_premium;
@@ -716,9 +766,24 @@ function CollabsPage() {
     );
   }
 
-  const grouped: Record<Booking["status"], Booking[]> = { pending: [], accepted: [], in_progress: [], completed: [], declined: [], cancelled: [] };
-  for (const b of bookings) grouped[b.status]?.push(b);
-  const orderedKeys: Array<Booking["status"]> = ["pending", "accepted", "in_progress", "completed", "declined", "cancelled"];
+  const buckets: Record<CollabTab, Booking[]> = { invites: [], ongoing: [], processed: [] };
+  for (const b of bookings) buckets[collabBucket(b)].push(b);
+  buckets.ongoing.sort((a, b) => ongoingRank(a) - ongoingRank(b));
+
+  const TABS: Array<{ key: CollabTab; label: string; hint: string; empty: string }> = [
+    { key: "invites", label: "New invites", hint: "New collaboration invitations waiting on your response.", empty: "No new invitations right now. New brand briefs will land here." },
+    { key: "ongoing", label: "Ongoing", hint: "Accepted campaigns. Funded ones are on top — upload deliverables there first.", empty: "Nothing in progress. Accept an invite to get started." },
+    { key: "processed", label: "Processed", hint: "Completed, paid, refunded or closed campaigns.", empty: "No completed or processed campaigns yet." },
+  ];
+  const activeTab: CollabTab =
+    tab !== null && bookings.some((b) => collabBucket(b) === tab)
+      ? tab
+      : buckets.invites.length > 0
+        ? "invites"
+        : buckets.ongoing.length > 0
+          ? "ongoing"
+          : "processed";
+  const shown = buckets[activeTab];
 
   return (
     <AppShell title="Collaborations">
@@ -768,9 +833,40 @@ function CollabsPage() {
 
         ) : (
           <div className="space-y-3">
-            {orderedKeys.flatMap((k) => grouped[k].map((b) => (
-              <BookingCard key={b.id} b={b} hasWallet={!!rate.pi_wallet_address} onPublish={setPublishFor} onLinks={setLinksFor} />
-            )))}
+            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-surface p-1" role="tablist" aria-label="Collaboration stage">
+              {TABS.map((t) => {
+                const count = buckets[t.key].length;
+                const active = t.key === activeTab;
+                return (
+                  <button
+                    key={t.key}
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTab(t.key)}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+                      active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {t.label}
+                    {count > 0 && (
+                      <span className={`rounded-full px-1.5 text-[10px] font-bold ${active ? "bg-black/25" : "bg-surface-elevated"}`}>
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-muted-foreground">{TABS.find((t) => t.key === activeTab)?.hint}</p>
+            {shown.length === 0 ? (
+              <div className="rounded-2xl bg-surface p-6 text-center text-sm text-muted-foreground">
+                {TABS.find((t) => t.key === activeTab)?.empty}
+              </div>
+            ) : (
+              shown.map((b) => (
+                <BookingCard key={b.id} b={b} hasWallet={!!rate.pi_wallet_address} onPublish={setPublishFor} onLinks={setLinksFor} />
+              ))
+            )}
           </div>
         )}
 
