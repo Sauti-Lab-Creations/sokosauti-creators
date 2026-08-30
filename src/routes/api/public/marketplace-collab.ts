@@ -84,10 +84,10 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
 
         const row =
           event === "escrow.funded"
-            ? { ...base, escrow_status: "funded", can_upload_deliverables: true, funded_at: now }
+            ? { ...base, escrow_status: "funded", can_upload_deliverables: true, funded_at: now, released_at: null, refunded_at: null }
             : event === "escrow.released"
-              ? { ...base, escrow_status: "released", can_upload_deliverables: false, released_at: now }
-              : { ...base, escrow_status: "refunded", can_upload_deliverables: false, refunded_at: now };
+              ? { ...base, escrow_status: "released", can_upload_deliverables: false, released_at: now, refunded_at: null }
+              : { ...base, escrow_status: "refunded", can_upload_deliverables: false, refunded_at: now, released_at: null };
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { error } = await supabaseAdmin
