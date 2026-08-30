@@ -121,9 +121,8 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
             ? payload.influencer_id
             : null;
 
-        const row = {
+        const row: Record<string, unknown> = {
           booking_id: bookingId,
-          creator_id: creatorId,
           escrow_id: payload.escrow_id ?? null,
           contract_ref: payload.campaign_code ?? payload.contract_ref ?? null,
           amount: numeric(payload.amount ?? payload.amount_pi),
