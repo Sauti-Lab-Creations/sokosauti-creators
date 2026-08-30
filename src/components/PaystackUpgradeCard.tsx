@@ -158,7 +158,7 @@ export function PaystackUpgradeCard() {
       await new Promise<void>((resolve, reject) => {
         void createPiPayment(
           {
-            amount: 240,
+            amount: 50,
             memo: "SokoSauti Creators Premium — 1 month",
             metadata: { user_id: userId, purpose: "premium_subscription_1mo" },
           },
@@ -336,13 +336,13 @@ export function PaystackUpgradeCard() {
             {piBusy ? (
               <Loader2 className="mx-auto h-4 w-4 animate-spin" />
             ) : (
-              "Test 240 π payment (testnet)"
+              "Test 50 π payment (testnet)"
             )}
           </button>
           <p className="text-[10px] text-muted-foreground">
             Pi is on testnet. Test payments now activate Premium so you can verify the blue tick,
             Collabs access and marketplace listing end-to-end. When mainnet goes live the same
-            240 π payment applies. Paystack remains available (promo code still works while free
+            50 π payment applies. Paystack remains available (promo code still works while free
             Beta Creator slots last).
           </p>
         </div>
