@@ -11,10 +11,22 @@ export type EscrowStatus =
   | "refunded"
   | "awaiting_contract";
 
+export type DeliverableItemStatus = "pending" | "approved" | "revision_requested" | "rejected";
+
+export type DeliverableItem = {
+  id: string;
+  title: string | null;
+  content_type: string | null;
+  status: DeliverableItemStatus;
+  feedback: string | null;
+  media_url: string | null;
+};
+
 export type Escrow = {
   status: EscrowStatus;
   amount_pi: number | null;
   creator_payout_pi: number | null;
+  platform_fee_pi: number | null;
   total_deliverables: number | null;
   submitted_deliverables: number | null;
   approved_deliverables: number | null;
@@ -23,13 +35,66 @@ export type Escrow = {
   released_at?: string | null;
   chain_fund_tx?: string | null;
   chain_settle_tx?: string | null;
+  payout_txid?: string | null;
+  creator_state?: string | null;
+  can_upload?: boolean;
+  items?: DeliverableItem[];
 };
+
+/**
+ * The single source of truth for what the creator sees. Everything here is
+ * derived from state relayed by the brand workspace — never guessed locally.
+ * `unknown` renders a neutral loading state, never "unfunded".
+ */
+export type Phase =
+  | "unknown"
+  | "awaiting_funding"
+  | "ended_unfunded"
+  | "ready"
+  | "awaiting_review"
+  | "action_needed"
+  | "payment_processing"
+  | "paid"
+  | "refunded";
+
+export function derivePhase(input: {
+  escrow: Escrow | null | undefined;
+  itemsRequired: number;
+  itemsRemaining: number;
+  endDate: string | null;
+}): Phase {
+  const { escrow, itemsRequired, itemsRemaining, endDate } = input;
+  if (!escrow) return "unknown";
+
+  const items = escrow.items ?? [];
+  const submitted = escrow.submitted_deliverables ?? items.length;
+  const approved =
+    escrow.approved_deliverables ?? items.filter((i) => i.status === "approved").length;
+  const canUpload = escrow.can_upload === true || escrow.status === "funded";
+  const ended = !!endDate && new Date(endDate).getTime() < Date.now();
+
+  if (escrow.status === "refunded") return "refunded";
+  if (escrow.status === "released") return "paid";
+  if (items.some((i) => i.status === "revision_requested" || i.status === "rejected")) {
+    return "action_needed";
+  }
+  if (itemsRequired > 0 && approved >= itemsRequired) return "payment_processing";
+  if (canUpload && itemsRemaining > 0) return "ready";
+  if (submitted > 0 && itemsRemaining === 0) return "awaiting_review";
+  if (escrow.status === "release_pending") return "payment_processing";
+  if (canUpload) return "ready";
+  if (escrow.status === "awaiting_funding" || escrow.status === "awaiting_contract") {
+    return ended ? "ended_unfunded" : "awaiting_funding";
+  }
+  return "unknown";
+}
 
 export const PI_EXPLORER = "https://blockexplorer.minepi.com/testnet/transactions";
 
 export function campaignCode(bookingId: string | null | undefined): string {
   return `SS-${String(bookingId ?? "").slice(0, 8).toUpperCase() || "UNKNOWN"}`;
 }
+
 
 export function EscrowBadge({ escrow }: { escrow: Escrow | null | undefined }) {
   if (!escrow) return null;
