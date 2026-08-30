@@ -197,11 +197,13 @@ function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): 
   return rows.map((b) => {
     const s = state.get(b.id) ?? state.get(campaignCode(b.id));
     if (!s) return b;
-    const status = (["funded", "released", "refunded"] as const).includes(
+    const pushed = (["funded", "released", "refunded"] as const).includes(
       s.escrow_status as "funded",
     )
       ? (s.escrow_status as Escrow["status"])
       : b.escrow?.status ?? "awaiting_funding";
+    // An explicit upload unlock from the brand app always means funded.
+    const status: Escrow["status"] = s.can_upload_deliverables ? "funded" : pushed;
     const escrow: Escrow = {
       status,
       amount_pi: b.escrow?.amount_pi ?? null,
@@ -517,7 +519,7 @@ function CollabsPage() {
           (b.escrow?.status ?? "awaiting_funding") !== "funded" &&
           b.escrow?.status !== "release_pending",
       );
-      return waiting ? 8_000 : 45_000;
+      return waiting ? 8_000 : 60_000;
     },
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
