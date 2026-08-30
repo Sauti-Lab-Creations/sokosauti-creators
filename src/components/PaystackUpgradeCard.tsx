@@ -172,16 +172,14 @@ export function PaystackUpgradeCard() {
             onReadyForServerCompletion: (paymentId, txid) => {
               void completePiFn({ data: { paymentId, txid } })
                 .then((res) => {
-                  if (res?.testnet) {
-                    toast.success(
-                      "Test payment received on Pi testnet. Premium unlocks automatically once Pi mainnet is live.",
-                    );
-                  } else {
-                    toast.success("Premium activated with Pi.");
-                    qc.invalidateQueries({ queryKey: ["premium-status"] });
-                    qc.invalidateQueries({ queryKey: ["my-profile"] });
-                    qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
-                  }
+                  toast.success(
+                    res?.testnet
+                      ? "Testnet payment complete — Premium activated for testing."
+                      : "Premium activated with Pi.",
+                  );
+                  qc.invalidateQueries({ queryKey: ["premium-status"] });
+                  qc.invalidateQueries({ queryKey: ["my-profile"] });
+                  qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
                   resolve();
                 })
                 .catch((e) => {
@@ -342,10 +340,10 @@ export function PaystackUpgradeCard() {
             )}
           </button>
           <p className="text-[10px] text-muted-foreground">
-            Pi is on testnet — this only tests the wallet flow and does <strong>not</strong> unlock
-            Premium yet. When Pi mainnet goes live, the same 240 π payment will activate Premium
-            automatically. To get Premium today, use Paystack above (promo code still works while
-            free Beta Creator slots last).
+            Pi is on testnet. Test payments now activate Premium so you can verify the blue tick,
+            Collabs access and marketplace listing end-to-end. When mainnet goes live the same
+            240 π payment applies. Paystack remains available (promo code still works while free
+            Beta Creator slots last).
           </p>
         </div>
       )}
