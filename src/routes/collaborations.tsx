@@ -486,7 +486,7 @@ function BookingCard({
             <div className="mt-2 space-y-0.5">
               {DELIVERABLE_TYPES.filter((t) => (bd[t]?.count ?? 0) > 0).map((t) => (
                 <p key={t} className="text-[11px] text-muted-foreground">
-                  {Math.min(bd[t]?.submitted ?? 0, bd[t]?.count ?? 0)} of {bd[t]?.count ?? 0} {t}s submitted
+                  {submittedFor(t)} of {bd[t]?.count ?? 0} {t}s submitted
                 </p>
               ))}
             </div>
