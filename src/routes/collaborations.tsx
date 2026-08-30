@@ -765,9 +765,24 @@ function CollabsPage() {
     );
   }
 
-  const grouped: Record<Booking["status"], Booking[]> = { pending: [], accepted: [], in_progress: [], completed: [], declined: [], cancelled: [] };
-  for (const b of bookings) grouped[b.status]?.push(b);
-  const orderedKeys: Array<Booking["status"]> = ["pending", "accepted", "in_progress", "completed", "declined", "cancelled"];
+  const buckets: Record<CollabTab, Booking[]> = { invites: [], ongoing: [], processed: [] };
+  for (const b of bookings) buckets[collabBucket(b)].push(b);
+  buckets.ongoing.sort((a, b) => ongoingRank(a) - ongoingRank(b));
+
+  const TABS: Array<{ key: CollabTab; label: string; hint: string; empty: string }> = [
+    { key: "invites", label: "New invites", hint: "New collaboration invitations waiting on your response.", empty: "No new invitations right now. New brand briefs will land here." },
+    { key: "ongoing", label: "Ongoing", hint: "Accepted campaigns. Funded ones are on top — upload deliverables there first.", empty: "Nothing in progress. Accept an invite to get started." },
+    { key: "processed", label: "Processed", hint: "Completed, paid, refunded or closed campaigns.", empty: "No completed or processed campaigns yet." },
+  ];
+  const activeTab: CollabTab =
+    tab !== null && bookings.some((b) => collabBucket(b) === tab)
+      ? tab
+      : buckets.invites.length > 0
+        ? "invites"
+        : buckets.ongoing.length > 0
+          ? "ongoing"
+          : "processed";
+  const shown = buckets[activeTab];
 
   return (
     <AppShell title="Collaborations">
