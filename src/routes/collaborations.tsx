@@ -423,22 +423,17 @@ function BookingCard({
   });
   const amount = b.agreed_amount ?? b.budget;
   const escrow = b.escrow ?? null;
-  const canUpload = escrow?.status === "funded";
   const bd = b.deliverables_breakdown ?? {};
   const itemsRequired = DELIVERABLE_TYPES.reduce((n, t) => n + (bd[t]?.count ?? 0), 0);
   const linksRequired = (b.link_requirements ?? []).reduce((n, l) => n + (l.required ?? 0), 0);
   const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
-  const submitted = escrow?.submitted_deliverables ?? 0;
+  const items = escrow?.items ?? [];
+  const submitted = escrow?.submitted_deliverables ?? items.length;
   const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
-  // A campaign whose deadline passed without on-chain funding locks nothing:
-  // no payment, no deliverables required.
-  const endedUnfunded =
-    !!b.end_date &&
-    new Date(b.end_date).getTime() < Date.now() &&
-    escrow?.status !== "funded" &&
-    escrow?.status !== "release_pending" &&
-    escrow?.status !== "released";
+  const phase = derivePhase({ escrow, itemsRequired, itemsRemaining, endDate: b.end_date });
+  const canUpload = phase === "ready" || phase === "action_needed";
   const storyRequired = (bd.story?.count ?? 0) > 0;
+
 
   return (
     <article className="rounded-2xl bg-surface p-4 shadow-card">
