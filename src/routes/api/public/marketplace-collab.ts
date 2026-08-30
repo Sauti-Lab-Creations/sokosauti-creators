@@ -4,19 +4,34 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
-const EventSchema = z.object({
-  event: z.enum(["escrow.funded", "escrow.released", "escrow.refunded"]),
-  payload: z.object({
-    booking_id: z.string().min(1).max(200),
-    escrow_id: z.string().max(200).nullish(),
-    contract_ref: z.string().max(120).nullish(),
-    amount: z.union([z.number(), z.string()]).nullish(),
-    token: z.string().max(40).nullish(),
-    brand_name: z.string().max(200).nullish(),
-    brand_company: z.string().max(200).nullish(),
-  }),
-  sent_at: z.union([z.string(), z.number()]).nullish(),
+const EventName = z.enum(["escrow.funded", "escrow.released", "escrow.refunded"]);
+
+// The brand app sends a FLAT body; older senders wrap the fields in `payload`.
+// Accept both and never 400 a well-signed delivery for envelope shape alone.
+const FieldsSchema = z.object({
+  booking_id: z.string().min(1).max(200).nullish(),
+  campaign_code: z.string().max(120).nullish(),
+  contract_ref: z.string().max(120).nullish(),
+  influencer_id: z.string().max(200).nullish(),
+  escrow_id: z.string().max(200).nullish(),
+  escrow_status: z.string().max(60).nullish(),
+  escrow_funded: z.boolean().nullish(),
+  can_upload_deliverables: z.boolean().nullish(),
+  creator_state: z.string().max(60).nullish(),
+  amount: z.union([z.number(), z.string()]).nullish(),
+  amount_pi: z.union([z.number(), z.string()]).nullish(),
+  creator_payout_pi: z.union([z.number(), z.string()]).nullish(),
+  network: z.string().max(40).nullish(),
+  token: z.string().max(40).nullish(),
+  funded_at: z.union([z.string(), z.number()]).nullish(),
+  brand_name: z.string().max(200).nullish(),
+  brand_company: z.string().max(200).nullish(),
 });
+
+const EventSchema = z
+  .object({ event: EventName, payload: FieldsSchema.nullish() })
+  .passthrough();
+
 
 async function hmacHex(secret: string, body: string): Promise<string> {
   const enc = new TextEncoder();
