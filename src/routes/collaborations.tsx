@@ -361,6 +361,15 @@ function BookingCard({
   const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
   const submitted = escrow?.submitted_deliverables ?? 0;
   const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
+  // A campaign whose deadline passed without on-chain funding locks nothing:
+  // no payment, no deliverables required.
+  const endedUnfunded =
+    !!b.end_date &&
+    new Date(b.end_date).getTime() < Date.now() &&
+    escrow?.status !== "funded" &&
+    escrow?.status !== "release_pending" &&
+    escrow?.status !== "released";
+  const storyRequired = (bd.story?.count ?? 0) > 0;
 
   return (
     <article className="rounded-2xl bg-surface p-4 shadow-card">
