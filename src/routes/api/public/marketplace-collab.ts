@@ -73,43 +73,77 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           return new Response("invalid signature", { status: 401 });
         }
 
-        let parsed: z.infer<typeof EventSchema>;
+        // Replay window: accept deliveries sent within 5 minutes.
+        const tsHeader =
+          request.headers.get("x-soko-timestamp") ??
+          request.headers.get("x-sokosauti-timestamp");
+        if (tsHeader) {
+          const ts = Number(tsHeader);
+          const ms = Number.isFinite(ts) ? (ts < 1e12 ? ts * 1000 : ts) : Date.parse(tsHeader);
+          if (Number.isFinite(ms) && Math.abs(Date.now() - ms) > 5 * 60_000) {
+            return new Response("stale timestamp", { status: 401 });
+          }
+        }
+
+        let body: unknown;
         try {
-          parsed = EventSchema.parse(JSON.parse(raw));
+          body = JSON.parse(raw);
         } catch {
           return new Response("bad payload", { status: 400 });
         }
+        const parsed = EventSchema.safeParse(body);
+        if (!parsed.success) return new Response("bad payload", { status: 400 });
 
-        const { event, payload } = parsed;
+        const flat = FieldsSchema.safeParse(body);
+        const payload = {
+          ...(flat.success ? flat.data : {}),
+          ...(parsed.data.payload ?? {}),
+        };
+        const event = parsed.data.event;
+
+        const bookingId = payload.booking_id ?? payload.campaign_code ?? payload.contract_ref;
+        if (!bookingId) {
+          // Valid signature, nothing addressable — ack so delivery isn't retried.
+          return Response.json({ ok: true, event, skipped: "no booking identifier" });
+        }
+
         const now = new Date().toISOString();
-        const amount =
-          payload.amount == null ? null : Number(payload.amount);
+        const numeric = (v: unknown): number | null => {
+          if (v == null) return null;
+          const n = Number(v);
+          return Number.isFinite(n) ? n : null;
+        };
 
-        const base = {
-          booking_id: payload.booking_id,
+        const row = {
+          booking_id: bookingId,
           escrow_id: payload.escrow_id ?? null,
-          contract_ref: payload.contract_ref ?? null,
-          amount: Number.isFinite(amount as number) ? amount : null,
-          token: payload.token ?? null,
+          contract_ref: payload.campaign_code ?? payload.contract_ref ?? null,
+          amount: numeric(payload.amount ?? payload.amount_pi),
+          token: payload.token ?? payload.network ?? null,
           brand_name: payload.brand_name ?? null,
           brand_company: payload.brand_company ?? null,
-          raw: JSON.parse(raw) as never,
+          raw: body as never,
           updated_at: now,
           funded_at: null as string | null,
           released_at: null as string | null,
           refunded_at: null as string | null,
+          escrow_status: "funded",
+          can_upload_deliverables: false,
         };
 
-        const row = { ...base, escrow_status: "funded", can_upload_deliverables: false };
         if (event === "escrow.funded") {
           row.escrow_status = "funded";
-          row.can_upload_deliverables = true;
-          row.funded_at = now;
+          row.can_upload_deliverables = payload.can_upload_deliverables ?? true;
+          const fundedAt =
+            typeof payload.funded_at === "string" && payload.funded_at ? payload.funded_at : now;
+          row.funded_at = fundedAt;
         } else if (event === "escrow.released") {
           row.escrow_status = "released";
+          row.can_upload_deliverables = false;
           row.released_at = now;
         } else {
           row.escrow_status = "refunded";
+          row.can_upload_deliverables = false;
           row.refunded_at = now;
         }
 
@@ -123,8 +157,8 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           return new Response("store failed", { status: 500 });
         }
 
-        console.log(`[marketplace-collab] ${event} booking=${payload.booking_id} ref=${payload.contract_ref ?? "-"}`);
-        return Response.json({ ok: true, event, booking_id: payload.booking_id });
+        console.log(`[marketplace-collab] ${event} booking=${bookingId} ref=${row.contract_ref ?? "-"}`);
+        return Response.json({ ok: true, event, booking_id: bookingId });
       },
     },
   },
