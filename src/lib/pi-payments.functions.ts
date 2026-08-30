@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 // Pi Network premium pricing. Testnet uses the same amount so the flow is
 // identical when Pi mainnet goes live.
-export const PI_PREMIUM_AMOUNT = 240; // π / month
+export const PI_PREMIUM_AMOUNT = 50; // π / month
 export const PI_PREMIUM_MEMO = "SokoSauti Creators Premium — 1 month";
 export const PI_PREMIUM_PURPOSE = "premium_subscription_1mo";
 

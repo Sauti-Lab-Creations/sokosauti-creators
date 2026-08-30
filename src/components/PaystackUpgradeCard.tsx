@@ -158,7 +158,7 @@ export function PaystackUpgradeCard() {
       await new Promise<void>((resolve, reject) => {
         void createPiPayment(
           {
-            amount: 240,
+            amount: 50,
             memo: "SokoSauti Creators Premium — 1 month",
             metadata: { user_id: userId, purpose: "premium_subscription_1mo" },
           },
@@ -336,7 +336,7 @@ export function PaystackUpgradeCard() {
             {piBusy ? (
               <Loader2 className="mx-auto h-4 w-4 animate-spin" />
             ) : (
-              "Test 240 π payment (testnet)"
+              "Test 50 π payment (testnet)"
             )}
           </button>
           <p className="text-[10px] text-muted-foreground">
