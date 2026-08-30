@@ -89,10 +89,14 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
         try {
           body = JSON.parse(raw);
         } catch {
-          return new Response("bad payload", { status: 400 });
+          return Response.json({ ok: true, skipped: "unparseable body" }, { status: 200 });
         }
         const parsed = EventSchema.safeParse(body);
-        if (!parsed.success) return new Response("bad payload", { status: 400 });
+        if (!parsed.success) {
+          // Signature is valid — ack so the brand app does not retry-loop.
+          return Response.json({ ok: true, skipped: "unrecognised event shape" }, { status: 200 });
+        }
+
 
         const flat = FieldsSchema.safeParse(body);
         const payload = {
