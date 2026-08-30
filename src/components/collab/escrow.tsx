@@ -26,7 +26,7 @@ export type Escrow = {
   status: EscrowStatus;
   amount_pi: number | null;
   creator_payout_pi: number | null;
-  platform_fee_pi: number | null;
+  platform_fee_pi?: number | null;
   total_deliverables: number | null;
   submitted_deliverables: number | null;
   approved_deliverables: number | null;
@@ -120,6 +120,12 @@ export function PhaseBadge({ phase, escrow }: { phase: Phase; escrow: Escrow | n
       {s.text}
     </span>
   );
+}
+
+export function EscrowBadge({ escrow }: { escrow: Escrow | null | undefined }) {
+  if (!escrow) return null;
+  const phase = derivePhase({ escrow, itemsRequired: 0, itemsRemaining: 0, endDate: null });
+  return <PhaseBadge phase={phase} escrow={escrow} />;
 }
 
 const ITEM_BADGE: Record<DeliverableItemStatus, { label: string; cls: string }> = {
