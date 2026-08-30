@@ -17,7 +17,18 @@ import {
 } from "@/lib/collab.functions";
 import { CreatePostSheet, type CollabContext } from "@/components/CreatePostSheet";
 import { LinksWorkspace } from "@/components/collab/LinksWorkspace";
-import { EscrowBadge, PayoutPanel, WalletWarning, WalletPill, campaignCode, type Escrow } from "@/components/collab/escrow";
+import {
+  PhaseBadge,
+  PayoutPanel,
+  PayoutReceipt,
+  DeliverableList,
+  WalletWarning,
+  WalletPill,
+  campaignCode,
+  derivePhase,
+  type Escrow,
+  type DeliverableItem,
+} from "@/components/collab/escrow";
 import { useEscrowState, type EscrowStateRow } from "@/hooks/use-escrow-state";
 
 export const Route = createFileRoute("/collaborations")({
