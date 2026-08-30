@@ -404,6 +404,12 @@ function BookingCard({
             </div>
           )}
 
+          {storyRequired && (
+            <p className="mt-1 text-[11px] font-medium text-primary">
+              Story deliverables also need the live post link submitted under “Post links”.
+            </p>
+          )}
+
           {escrow && (escrow.status === "funded" || escrow.status === "release_pending") && (
             <PayoutPanel
               escrow={escrow}
