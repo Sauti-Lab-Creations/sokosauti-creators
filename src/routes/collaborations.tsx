@@ -428,11 +428,35 @@ function BookingCard({
   const linksRequired = (b.link_requirements ?? []).reduce((n, l) => n + (l.required ?? 0), 0);
   const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
   const items = escrow?.items ?? [];
-  const submitted = escrow?.submitted_deliverables ?? items.length;
+  // The relay's per-type `submitted` counters lag behind; take the strongest
+  // evidence we have — relay counters, actual relayed items, or a settled escrow.
+  const breakdownSubmitted = DELIVERABLE_TYPES.reduce(
+    (n, t) => n + Math.min(bd[t]?.submitted ?? 0, bd[t]?.count ?? 0),
+    0,
+  );
+  const submitted = Math.max(
+    escrow?.submitted_deliverables ?? 0,
+    escrow?.approved_deliverables ?? 0,
+    items.length,
+    breakdownSubmitted,
+  );
   const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
   const phase = derivePhase({ escrow, itemsRequired, itemsRemaining, endDate: b.end_date });
   const canUpload = phase === "ready" || phase === "action_needed";
   const storyRequired = (bd.story?.count ?? 0) > 0;
+  // A campaign that is under review, processing or already paid can only have
+  // reached that state with every required item delivered.
+  const allDelivered = phase === "awaiting_review" || phase === "payment_processing" || phase === "paid";
+  const submittedFor = (t: (typeof DELIVERABLE_TYPES)[number]) => {
+    const required = bd[t]?.count ?? 0;
+    if (allDelivered) return required;
+    const fromItems = items.filter((i) => (i.content_type ?? "").toLowerCase() === t).length;
+    let n = Math.max(bd[t]?.submitted ?? 0, fromItems);
+    if (n === 0 && submitted > 0 && itemsRequired > 0) {
+      n = Math.min(required, Math.round((submitted * required) / itemsRequired));
+    }
+    return Math.min(n, required);
+  };
 
 
   return (
