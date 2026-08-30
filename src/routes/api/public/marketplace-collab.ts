@@ -114,7 +114,14 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           return Number.isFinite(n) ? n : null;
         };
 
-        const row = {
+        // Scope the row to the creator so RLS hides it from other users.
+        // influencer_id from the brand app is the creator's auth user id.
+        const creatorId =
+          payload.influencer_id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.influencer_id)
+            ? payload.influencer_id
+            : null;
+
+        const row: Record<string, unknown> = {
           booking_id: bookingId,
           escrow_id: payload.escrow_id ?? null,
           contract_ref: payload.campaign_code ?? payload.contract_ref ?? null,
@@ -147,17 +154,21 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           row.refunded_at = now;
         }
 
+        // Only stamp creator_id when the delivery carries one — a missing
+        // influencer_id must not wipe ownership on rows already scoped.
+        if (creatorId) row.creator_id = creatorId;
+
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { error } = await supabaseAdmin
           .from("collab_escrow_state")
-          .upsert(row, { onConflict: "booking_id" });
+          .upsert(row as never, { onConflict: "booking_id" });
 
         if (error) {
           console.error("[marketplace-collab] upsert failed", error);
           return new Response("store failed", { status: 500 });
         }
 
-        console.log(`[marketplace-collab] ${event} booking=${bookingId} ref=${row.contract_ref ?? "-"}`);
+        console.log(`[marketplace-collab] ${event} booking=${bookingId} ref=${String(row.contract_ref ?? "-")}`);
         return Response.json({ ok: true, event, booking_id: bookingId });
       },
     },
