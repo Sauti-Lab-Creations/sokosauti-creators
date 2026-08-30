@@ -255,18 +255,34 @@ function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): 
       : b.escrow?.status ?? "awaiting_funding";
     // An explicit upload unlock from the brand app always means funded.
     const status: Escrow["status"] = s.can_upload_deliverables ? "funded" : pushed;
+    const extra = s.raw && typeof s.raw === "object" && !Array.isArray(s.raw)
+      ? (s.raw as Record<string, unknown>)
+      : {};
+    const numOf = (v: unknown): number | null => {
+      const n = Number(v);
+      return v != null && Number.isFinite(n) ? n : null;
+    };
     const escrow: Escrow = {
+      ...(b.escrow ?? {
+        amount_pi: null,
+        creator_payout_pi: null,
+        total_deliverables: null,
+        submitted_deliverables: null,
+        approved_deliverables: null,
+        network: null,
+        funded_at: null,
+        items: [],
+      }),
       status,
-      amount_pi: b.escrow?.amount_pi ?? null,
-      creator_payout_pi: b.escrow?.creator_payout_pi ?? null,
-      total_deliverables: b.escrow?.total_deliverables ?? null,
-      submitted_deliverables: b.escrow?.submitted_deliverables ?? null,
-      approved_deliverables: b.escrow?.approved_deliverables ?? null,
-      network: b.escrow?.network ?? null,
+      creator_payout_pi: numOf(extra.creator_payout_pi) ?? b.escrow?.creator_payout_pi ?? null,
+      platform_fee_pi: numOf(extra.platform_fee_pi) ?? b.escrow?.platform_fee_pi ?? null,
+      amount_pi: numOf(extra.amount_pi ?? extra.amount) ?? b.escrow?.amount_pi ?? null,
+      payout_txid: typeof extra.txid === "string" ? extra.txid : b.escrow?.payout_txid ?? null,
+      creator_state:
+        typeof extra.creator_state === "string" ? extra.creator_state : b.escrow?.creator_state ?? null,
+      can_upload: s.can_upload_deliverables || b.escrow?.can_upload === true,
       funded_at: s.funded_at ?? b.escrow?.funded_at ?? null,
       released_at: s.released_at ?? b.escrow?.released_at ?? null,
-      chain_fund_tx: b.escrow?.chain_fund_tx ?? null,
-      chain_settle_tx: b.escrow?.chain_settle_tx ?? null,
     };
     return { ...b, escrow };
   });
