@@ -403,8 +403,6 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
 }
 
 
-type BookingPhase = ReturnType<typeof derivePhase>;
-
 // Everything BookingCard needs to classify a booking into a lifecycle bucket,
 // hoisted so the page can group + sort cards by the same live phase.
 function bookingSignals(b: Booking) {
