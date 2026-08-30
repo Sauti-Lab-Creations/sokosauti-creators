@@ -519,7 +519,7 @@ function CollabsPage() {
           (b.escrow?.status ?? "awaiting_funding") !== "funded" &&
           b.escrow?.status !== "release_pending",
       );
-      return waiting ? 8_000 : 45_000;
+      return waiting ? 8_000 : 60_000;
     },
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
