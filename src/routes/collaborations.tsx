@@ -403,6 +403,57 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
 }
 
 
+type BookingPhase = ReturnType<typeof derivePhase>;
+
+// Everything BookingCard needs to classify a booking into a lifecycle bucket,
+// hoisted so the page can group + sort cards by the same live phase.
+function bookingSignals(b: Booking) {
+  const escrow = b.escrow ?? null;
+  const bd = b.deliverables_breakdown ?? {};
+  const itemsRequired = DELIVERABLE_TYPES.reduce((n, t) => n + (bd[t]?.count ?? 0), 0);
+  const linksRequired = (b.link_requirements ?? []).reduce((n, l) => n + (l.required ?? 0), 0);
+  const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
+  const items = escrow?.items ?? [];
+  const breakdownSubmitted = DELIVERABLE_TYPES.reduce(
+    (n, t) => n + Math.min(bd[t]?.submitted ?? 0, bd[t]?.count ?? 0),
+    0,
+  );
+  const submitted = Math.max(
+    escrow?.submitted_deliverables ?? 0,
+    escrow?.approved_deliverables ?? 0,
+    items.length,
+    breakdownSubmitted,
+  );
+  const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
+  const phase = derivePhase({ escrow, itemsRequired, itemsRemaining, endDate: b.end_date });
+  return { escrow, bd, itemsRequired, linksRequired, linksSubmitted, items, submitted, itemsRemaining, phase };
+}
+
+type CollabTab = "invites" | "ongoing" | "processed";
+
+// invites  — new collaboration invitations not yet accepted
+// ongoing  — accepted work in flight: funded campaigns first (upload now),
+//            waiting-for-funding below
+// processed — completed / paid / refunded / declined / cancelled campaigns
+function collabBucket(b: Booking): CollabTab {
+  if (b.status === "pending") return "invites";
+  if (b.status === "completed" || b.status === "declined" || b.status === "cancelled") return "processed";
+  const { phase } = bookingSignals(b);
+  if (phase === "paid" || phase === "refunded" || phase === "ended_unfunded") return "processed";
+  return "ongoing";
+}
+
+// Funded & deliverable campaigns bubble to the top of "ongoing"; campaigns
+// still waiting on the brand's budget sink to the bottom.
+function ongoingRank(b: Booking): number {
+  const { phase } = bookingSignals(b);
+  if (phase === "action_needed") return 0;
+  if (phase === "ready") return 1;
+  if (phase === "awaiting_review" || phase === "payment_processing") return 2;
+  if (phase === "awaiting_funding" || phase === "unknown") return 3;
+  return 4;
+}
+
 function BookingCard({
   b,
   hasWallet,
