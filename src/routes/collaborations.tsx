@@ -661,6 +661,7 @@ function CollabsPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [publishFor, setPublishFor] = useState<Booking | null>(null);
   const [linksFor, setLinksFor] = useState<Booking | null>(null);
+  const [tab, setTab] = useState<CollabTab | null>(null);
 
   const { data: prof } = useQuery({ queryKey: ["my-profile", user?.id], queryFn: () => profileFn(), enabled: !!user });
   const isPremium = !!(prof?.profile as { is_premium?: boolean } | undefined)?.is_premium;
@@ -832,9 +833,40 @@ function CollabsPage() {
 
         ) : (
           <div className="space-y-3">
-            {orderedKeys.flatMap((k) => grouped[k].map((b) => (
-              <BookingCard key={b.id} b={b} hasWallet={!!rate.pi_wallet_address} onPublish={setPublishFor} onLinks={setLinksFor} />
-            )))}
+            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-surface p-1" role="tablist" aria-label="Collaboration stage">
+              {TABS.map((t) => {
+                const count = buckets[t.key].length;
+                const active = t.key === activeTab;
+                return (
+                  <button
+                    key={t.key}
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTab(t.key)}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+                      active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {t.label}
+                    {count > 0 && (
+                      <span className={`rounded-full px-1.5 text-[10px] font-bold ${active ? "bg-black/25" : "bg-surface-elevated"}`}>
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-muted-foreground">{TABS.find((t) => t.key === activeTab)?.hint}</p>
+            {shown.length === 0 ? (
+              <div className="rounded-2xl bg-surface p-6 text-center text-sm text-muted-foreground">
+                {TABS.find((t) => t.key === activeTab)?.empty}
+              </div>
+            ) : (
+              shown.map((b) => (
+                <BookingCard key={b.id} b={b} hasWallet={!!rate.pi_wallet_address} onPublish={setPublishFor} onLinks={setLinksFor} />
+              ))
+            )}
           </div>
         )}
 
