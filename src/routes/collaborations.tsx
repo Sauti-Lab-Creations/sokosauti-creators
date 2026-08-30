@@ -568,11 +568,6 @@ function BookingCard({
                 )}
               </>
             )}
-            {b.status === "completed" && (
-              <span className="flex flex-1 items-center justify-center gap-1 rounded-full bg-surface-elevated py-2 text-xs font-medium text-muted-foreground">
-                <CheckCircle2 className="h-3.5 w-3.5" />Paid via SokoSauti
-              </span>
-            )}
             {b.status === "declined" && (
               <span className="flex flex-1 items-center justify-center gap-1 rounded-full bg-surface-elevated py-2 text-xs font-medium text-muted-foreground">
                 <Clock className="h-3.5 w-3.5" />Declined
