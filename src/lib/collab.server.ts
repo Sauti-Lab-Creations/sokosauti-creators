@@ -111,10 +111,15 @@ async function assertFunded(userId: string, bookingId: string): Promise<void> {
     throw new Error("Booking not found");
   }
   const escrow = row.escrow;
-  const status = escrow && typeof escrow === "object" && !Array.isArray(escrow)
-    ? escrow.status
-    : undefined;
+  const nested = escrow && typeof escrow === "object" && !Array.isArray(escrow) ? escrow : null;
+  // The relay returns flat escrow_* fields; `row.status` is the booking status.
+  const canUpload = nested?.can_upload_deliverables === true || row.can_upload_deliverables === true;
+  const fundedFlag = nested?.escrow_funded === true || row.escrow_funded === true;
+  if (canUpload || fundedFlag) return;
+  const rawStatus = nested?.status ?? nested?.escrow_status ?? row.escrow_status;
+  const status = typeof rawStatus === "string" ? rawStatus : undefined;
   if (status && status !== "funded") {
+
     throw new Error(
       status === "awaiting_funding"
         ? "Brands must fund this campaign on-chain before you can upload."
