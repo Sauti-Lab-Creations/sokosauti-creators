@@ -99,22 +99,24 @@ function normaliseEscrow(b: Record<string, Json>): Escrow | null {
   const src: Record<string, Json> = hasNested ? (nested as Record<string, Json>) : b;
 
   const str = (v: Json): string | null => (typeof v === "string" && v ? v : null);
-  const num = (v: Json): number | null => (typeof v === "number" ? v : null);
+  const num = (v: Json): number | null =>
+    typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
   const bool = (v: Json): boolean => v === true;
 
   // `src.status` is the escrow status only inside a nested escrow object — on a
-  // flat booking `status` is the BOOKING status (e.g. "in_progress") and must
-  // never be read as escrow state.
+  // flat booking `status` is the BOOKING status and must never be read as escrow.
   const rawStatus = (hasNested ? str(src.status) : null) ?? str(src.escrow_status) ?? str(b.escrow_status);
   const fundedAt = str(src.funded_at) ?? str(b.escrow_funded_at) ?? str(b.funded_at);
   const fundTx = str(src.chain_fund_tx) ?? str(b.chain_fund_tx) ?? str(b.escrow_fund_tx);
   const settleTx = str(src.chain_settle_tx) ?? str(b.chain_settle_tx);
+  const payoutTxid = str(src.payout_txid) ?? str(b.payout_txid) ?? str(b.txid);
   const releasedAt = str(src.released_at) ?? str(b.released_at);
   const amount = num(src.amount_pi) ?? num(b.escrow_amount_pi);
   const fundedFlag = bool(src.escrow_funded) || bool(b.escrow_funded);
   const canUpload = bool(src.can_upload_deliverables) || bool(b.can_upload_deliverables);
+  const creatorState = str(src.creator_state) ?? str(b.creator_state);
 
-  const hasAny = rawStatus || fundedAt || fundTx || amount != null || fundedFlag || canUpload;
+  const hasAny = rawStatus || fundedAt || fundTx || amount != null || fundedFlag || canUpload || creatorState;
   if (!hasAny) return null;
 
   const known = [
@@ -135,18 +137,44 @@ function normaliseEscrow(b: Record<string, Json>): Escrow | null {
     status = "funded";
   }
 
+  const rawItems = Array.isArray(b.deliverables)
+    ? b.deliverables
+    : Array.isArray(src.deliverables)
+      ? src.deliverables
+      : [];
+  const items: DeliverableItem[] = rawItems.flatMap((raw, index) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const o = raw as Record<string, Json>;
+    const st = str(o.status) ?? "pending";
+    const itemStatus: DeliverableItem["status"] =
+      st === "approved" || st === "revision_requested" || st === "rejected" ? st : "pending";
+    return [{
+      id: str(o.id) ?? `${index}`,
+      title: str(o.title),
+      content_type: str(o.content_type),
+      status: itemStatus,
+      feedback: str(o.feedback) ?? str(o.review_notes) ?? str(o.brand_feedback),
+      media_url: str(o.media_url),
+    }];
+  });
+
   return {
     status,
     amount_pi: amount,
     creator_payout_pi: num(src.creator_payout_pi) ?? num(b.creator_payout_pi),
-    total_deliverables: num(src.total_deliverables),
-    submitted_deliverables: num(src.submitted_deliverables),
-    approved_deliverables: num(src.approved_deliverables),
+    platform_fee_pi: num(src.platform_fee_pi) ?? num(b.platform_fee_pi),
+    total_deliverables: num(src.total_deliverables) ?? num(b.total_deliverables),
+    submitted_deliverables: num(src.submitted_deliverables) ?? num(b.submitted_deliverables),
+    approved_deliverables: num(src.approved_deliverables) ?? num(b.approved_deliverables),
     network: src.network === "mainnet" ? "mainnet" : src.network === "testnet" ? "testnet" : null,
     funded_at: fundedAt,
     released_at: releasedAt,
     chain_fund_tx: fundTx,
     chain_settle_tx: settleTx,
+    payout_txid: payoutTxid,
+    creator_state: creatorState,
+    can_upload: canUpload || fundedFlag,
+    items,
   };
 }
 
