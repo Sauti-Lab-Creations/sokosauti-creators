@@ -80,6 +80,9 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           brand_company: payload.brand_company ?? null,
           raw: JSON.parse(raw) as never,
           updated_at: now,
+          funded_at: null as string | null,
+          released_at: null as string | null,
+          refunded_at: null as string | null,
         };
 
         const row =
