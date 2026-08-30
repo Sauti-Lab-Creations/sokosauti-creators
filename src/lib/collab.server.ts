@@ -74,7 +74,30 @@ async function ensurePremium(supabase: SupabaseClient, userId: string): Promise<
   if (!data?.is_premium) throw new Error("Premium required");
 }
 
+// Funding state pushed by the brand app's lifecycle webhook. Fresher than the
+// relay snapshot, so it can both unlock and lock deliverable actions.
+async function webhookEscrowStatus(bookingId: string): Promise<string | null> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const code = `SS-${bookingId.slice(0, 8).toUpperCase()}`;
+    const { data } = await supabaseAdmin
+      .from("collab_escrow_state")
+      .select("escrow_status,can_upload_deliverables,booking_id,contract_ref")
+      .or(`booking_id.eq.${bookingId},contract_ref.eq.${code}`)
+      .limit(1)
+      .maybeSingle();
+    return data?.escrow_status ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function assertFunded(userId: string, bookingId: string): Promise<void> {
+  const pushed = await webhookEscrowStatus(bookingId);
+  if (pushed === "funded") return;
+  if (pushed === "refunded") throw new Error("This campaign was refunded to the brand — uploads are closed.");
+  if (pushed === "released") throw new Error("This campaign is already settled — uploads are closed.");
+
   const result = await callRelay("bookings.list", userId, {});
   const bookings = result && typeof result === "object" && !Array.isArray(result)
     ? result.bookings
@@ -133,6 +156,22 @@ export async function publishDeliverableForUser(
   data: Record<string, unknown> & { booking_id: string },
 ): Promise<Json> {
   await assertFunded(userId, data.booking_id);
+  // A Story deliverable is only complete with the live social post link.
+  if (data.content_type === "story") {
+    const links = await callRelay("links.list", userId, { booking_id: data.booking_id });
+    const rows = links && typeof links === "object" && !Array.isArray(links)
+      ? (links as Record<string, Json>).links
+      : links;
+    const hasStoryLink = Array.isArray(rows)
+      && rows.some((r) =>
+        !!r && typeof r === "object" && !Array.isArray(r)
+        && Array.isArray((r as Record<string, Json>).urls)
+        && ((r as Record<string, Json>).urls as Json[]).length > 0,
+      );
+    if (!hasStoryLink) {
+      throw new Error("Add the live post link for this Story under “Post links” before uploading the file.");
+    }
+  }
   return await callRelay("deliverable.publish", userId, data);
 }
 

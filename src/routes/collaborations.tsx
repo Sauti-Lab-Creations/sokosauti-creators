@@ -18,6 +18,7 @@ import {
 import { CreatePostSheet, type CollabContext } from "@/components/CreatePostSheet";
 import { LinksWorkspace } from "@/components/collab/LinksWorkspace";
 import { EscrowBadge, PayoutPanel, WalletWarning, WalletPill, campaignCode, type Escrow } from "@/components/collab/escrow";
+import { useEscrowState, type EscrowStateRow } from "@/hooks/use-escrow-state";
 
 export const Route = createFileRoute("/collaborations")({
   head: () => ({
@@ -189,6 +190,35 @@ function asBookings(j: Json): Booking[] {
     });
 }
 
+// Webhook state (escrow.funded / released / refunded) pushed by the brand app
+// always wins over the relay snapshot, which can lag behind on-chain funding.
+function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): Booking[] {
+  if (state.size === 0) return rows;
+  return rows.map((b) => {
+    const s = state.get(b.id) ?? state.get(campaignCode(b.id));
+    if (!s) return b;
+    const status = (["funded", "released", "refunded"] as const).includes(
+      s.escrow_status as "funded",
+    )
+      ? (s.escrow_status as Escrow["status"])
+      : b.escrow?.status ?? "awaiting_funding";
+    const escrow: Escrow = {
+      status,
+      amount_pi: b.escrow?.amount_pi ?? null,
+      creator_payout_pi: b.escrow?.creator_payout_pi ?? null,
+      total_deliverables: b.escrow?.total_deliverables ?? null,
+      submitted_deliverables: b.escrow?.submitted_deliverables ?? null,
+      approved_deliverables: b.escrow?.approved_deliverables ?? null,
+      network: b.escrow?.network ?? null,
+      funded_at: s.funded_at ?? b.escrow?.funded_at ?? null,
+      released_at: s.released_at ?? b.escrow?.released_at ?? null,
+      chain_fund_tx: b.escrow?.chain_fund_tx ?? null,
+      chain_settle_tx: b.escrow?.chain_settle_tx ?? null,
+    };
+    return { ...b, escrow };
+  });
+}
+
 function summariseDeliverables(b: Breakdown | null): string {
   if (!b) return "—";
   const parts: string[] = [];
@@ -331,6 +361,15 @@ function BookingCard({
   const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
   const submitted = escrow?.submitted_deliverables ?? 0;
   const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
+  // A campaign whose deadline passed without on-chain funding locks nothing:
+  // no payment, no deliverables required.
+  const endedUnfunded =
+    !!b.end_date &&
+    new Date(b.end_date).getTime() < Date.now() &&
+    escrow?.status !== "funded" &&
+    escrow?.status !== "release_pending" &&
+    escrow?.status !== "released";
+  const storyRequired = (bd.story?.count ?? 0) > 0;
 
   return (
     <article className="rounded-2xl bg-surface p-4 shadow-card">
@@ -365,6 +404,12 @@ function BookingCard({
             </div>
           )}
 
+          {storyRequired && (
+            <p className="mt-1 text-[11px] font-medium text-primary">
+              Story deliverables also need the live post link submitted under “Post links”.
+            </p>
+          )}
+
           {escrow && (escrow.status === "funded" || escrow.status === "release_pending") && (
             <PayoutPanel
               escrow={escrow}
@@ -386,7 +431,13 @@ function BookingCard({
                 </button>
               </>
             )}
-            {(b.status === "accepted" || b.status === "in_progress") && !canUpload && (
+            {(b.status === "accepted" || b.status === "in_progress") && !canUpload && endedUnfunded && (
+              <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                <XCircle className="h-3.5 w-3.5 shrink-0" />
+                Ended without funding — no payment was locked; no deliverables required.
+              </span>
+            )}
+            {(b.status === "accepted" || b.status === "in_progress") && !canUpload && !endedUnfunded && (
               <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
                 <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[oklch(0.82_0.17_95)]" />
                 <Clock className="h-3.5 w-3.5 shrink-0" />
@@ -400,10 +451,10 @@ function BookingCard({
                   onClick={() => onPublish(b)}
                   className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground"
                 >
-                  <span className="inline-flex items-center justify-center gap-1"><Upload className="h-3.5 w-3.5" />Upload deliverable</span>
+                  <span className="inline-flex items-center justify-center gap-1"><Upload className="h-3.5 w-3.5" />Deliver now</span>
                 </button>
 
-                {linksRequired > 0 && (
+                {(linksRequired > 0 || storyRequired) && (
                   <button
                     onClick={() => onLinks(b)}
                     disabled={!canUpload}
@@ -473,7 +524,10 @@ function CollabsPage() {
     refetchOnReconnect: true,
     staleTime: 0,
   });
-  const bookings = asBookings(bookingsJson as Json);
+  // Webhook-pushed funding state from the brand app is the freshest signal;
+  // it overrides whatever the relay snapshot said.
+  const escrowState = useEscrowState(!!user && isPremium);
+  const bookings = mergeEscrowState(asBookings(bookingsJson as Json), escrowState);
 
   // Announce the moment a campaign becomes funded so the creator knows uploads opened.
   const fundedSeen = useRef<Set<string> | null>(null);

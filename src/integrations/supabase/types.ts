@@ -14,6 +14,57 @@ export type Database = {
   }
   public: {
     Tables: {
+      collab_escrow_state: {
+        Row: {
+          amount: number | null
+          booking_id: string
+          brand_company: string | null
+          brand_name: string | null
+          can_upload_deliverables: boolean
+          contract_ref: string | null
+          escrow_id: string | null
+          escrow_status: string
+          funded_at: string | null
+          raw: Json | null
+          refunded_at: string | null
+          released_at: string | null
+          token: string | null
+          updated_at: string
+        }
+        Insert: {
+          amount?: number | null
+          booking_id: string
+          brand_company?: string | null
+          brand_name?: string | null
+          can_upload_deliverables?: boolean
+          contract_ref?: string | null
+          escrow_id?: string | null
+          escrow_status: string
+          funded_at?: string | null
+          raw?: Json | null
+          refunded_at?: string | null
+          released_at?: string | null
+          token?: string | null
+          updated_at?: string
+        }
+        Update: {
+          amount?: number | null
+          booking_id?: string
+          brand_company?: string | null
+          brand_name?: string | null
+          can_upload_deliverables?: boolean
+          contract_ref?: string | null
+          escrow_id?: string | null
+          escrow_status?: string
+          funded_at?: string | null
+          raw?: Json | null
+          refunded_at?: string | null
+          released_at?: string | null
+          token?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       comment_likes: {
         Row: {
           comment_id: string
