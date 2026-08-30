@@ -114,8 +114,16 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           return Number.isFinite(n) ? n : null;
         };
 
+        // Scope the row to the creator so RLS hides it from other users.
+        // influencer_id from the brand app is the creator's auth user id.
+        const creatorId =
+          payload.influencer_id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.influencer_id)
+            ? payload.influencer_id
+            : null;
+
         const row = {
           booking_id: bookingId,
+          creator_id: creatorId,
           escrow_id: payload.escrow_id ?? null,
           contract_ref: payload.campaign_code ?? payload.contract_ref ?? null,
           amount: numeric(payload.amount ?? payload.amount_pi),
