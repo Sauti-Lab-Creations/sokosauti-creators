@@ -78,7 +78,7 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           token: payload.token ?? null,
           brand_name: payload.brand_name ?? null,
           brand_company: payload.brand_company ?? null,
-          raw: parsed as unknown as Record<string, unknown>,
+          raw: JSON.parse(raw) as never,
           updated_at: now,
         };
 
