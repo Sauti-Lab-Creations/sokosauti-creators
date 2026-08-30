@@ -455,7 +455,7 @@ function BookingCard({
           </div>
           <p className="mt-2 font-mono text-[10px] text-muted-foreground">{campaignCode(b.id)}</p>
 
-          {escrow && <div className="mt-2"><EscrowBadge escrow={escrow} /></div>}
+          <div className="mt-2"><PhaseBadge phase={phase} escrow={escrow} /></div>
           {!hasWallet && <WalletWarning />}
 
           {itemsRequired > 0 && (
@@ -474,7 +474,11 @@ function BookingCard({
             </p>
           )}
 
-          {escrow && (escrow.status === "funded" || escrow.status === "release_pending") && (
+          <DeliverableList items={items} onReupload={() => onPublish(b)} />
+
+          {phase === "paid" && escrow && <PayoutReceipt escrow={escrow} />}
+
+          {escrow && (phase === "ready" || phase === "awaiting_review" || phase === "action_needed") && (
             <PayoutPanel
               escrow={escrow}
               endDate={b.end_date}
@@ -495,37 +499,72 @@ function BookingCard({
                 </button>
               </>
             )}
-            {(b.status === "accepted" || b.status === "in_progress") && !canUpload && endedUnfunded && (
-              <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-                <XCircle className="h-3.5 w-3.5 shrink-0" />
-                Ended without funding — no payment was locked; no deliverables required.
-              </span>
-            )}
-            {(b.status === "accepted" || b.status === "in_progress") && !canUpload && !endedUnfunded && (
-              <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-                <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[oklch(0.82_0.17_95)]" />
-                <Clock className="h-3.5 w-3.5 shrink-0" />
-                Waiting for the campaign budget to be funded
-              </span>
-
-            )}
-            {(b.status === "accepted" || b.status === "in_progress") && canUpload && (
+            {b.status !== "pending" && b.status !== "declined" && b.status !== "cancelled" && (
               <>
-                <button
-                  onClick={() => onPublish(b)}
-                  className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground"
-                >
-                  <span className="inline-flex items-center justify-center gap-1"><Upload className="h-3.5 w-3.5" />Deliver now</span>
-                </button>
+                {phase === "unknown" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                    Checking campaign status…
+                  </span>
+                )}
+                {phase === "awaiting_funding" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[oklch(0.82_0.17_95)]" />
+                    <Clock className="h-3.5 w-3.5 shrink-0" />
+                    Waiting for the campaign budget to be funded
+                  </span>
+                )}
+                {phase === "ended_unfunded" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <XCircle className="h-3.5 w-3.5 shrink-0" />
+                    Ended without funding — no payment was locked; no deliverables required.
+                  </span>
+                )}
+                {phase === "refunded" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <XCircle className="h-3.5 w-3.5 shrink-0" />
+                    Refunded to the brand — uploads are closed.
+                  </span>
+                )}
+                {phase === "awaiting_review" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    All items uploaded — awaiting brand review
+                  </span>
+                )}
+                {phase === "payment_processing" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-primary">
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                    Payment processing — payout in flight
+                  </span>
+                )}
+                {phase === "paid" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    Payment processed
+                  </span>
+                )}
+                {canUpload && (
+                  <>
+                    <button
+                      onClick={() => onPublish(b)}
+                      className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground"
+                    >
+                      <span className="inline-flex items-center justify-center gap-1">
+                        <Upload className="h-3.5 w-3.5" />
+                        {phase === "action_needed" ? "Upload revision" : "Deliver now"}
+                      </span>
+                    </button>
 
-                {(linksRequired > 0 || storyRequired) && (
-                  <button
-                    onClick={() => onLinks(b)}
-                    disabled={!canUpload}
-                    className="flex-1 rounded-full bg-surface-elevated py-2 text-xs font-semibold text-foreground disabled:opacity-50"
-                  >
-                    <span className="inline-flex items-center justify-center gap-1"><Link2 className="h-3.5 w-3.5" />Post links</span>
-                  </button>
+                    {(linksRequired > 0 || storyRequired) && (
+                      <button
+                        onClick={() => onLinks(b)}
+                        className="flex-1 rounded-full bg-surface-elevated py-2 text-xs font-semibold text-foreground"
+                      >
+                        <span className="inline-flex items-center justify-center gap-1"><Link2 className="h-3.5 w-3.5" />Post links</span>
+                      </button>
+                    )}
+                  </>
                 )}
               </>
             )}
