@@ -190,6 +190,35 @@ function asBookings(j: Json): Booking[] {
     });
 }
 
+// Webhook state (escrow.funded / released / refunded) pushed by the brand app
+// always wins over the relay snapshot, which can lag behind on-chain funding.
+function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): Booking[] {
+  if (state.size === 0) return rows;
+  return rows.map((b) => {
+    const s = state.get(b.id) ?? state.get(campaignCode(b.id));
+    if (!s) return b;
+    const status = (["funded", "released", "refunded"] as const).includes(
+      s.escrow_status as "funded",
+    )
+      ? (s.escrow_status as Escrow["status"])
+      : b.escrow?.status ?? "awaiting_funding";
+    const escrow: Escrow = {
+      status,
+      amount_pi: b.escrow?.amount_pi ?? null,
+      creator_payout_pi: b.escrow?.creator_payout_pi ?? null,
+      total_deliverables: b.escrow?.total_deliverables ?? null,
+      submitted_deliverables: b.escrow?.submitted_deliverables ?? null,
+      approved_deliverables: b.escrow?.approved_deliverables ?? null,
+      network: b.escrow?.network ?? null,
+      funded_at: s.funded_at ?? b.escrow?.funded_at ?? null,
+      released_at: s.released_at ?? b.escrow?.released_at ?? null,
+      chain_fund_tx: b.escrow?.chain_fund_tx ?? null,
+      chain_settle_tx: b.escrow?.chain_settle_tx ?? null,
+    };
+    return { ...b, escrow };
+  });
+}
+
 function summariseDeliverables(b: Breakdown | null): string {
   if (!b) return "—";
   const parts: string[] = [];
@@ -474,7 +503,10 @@ function CollabsPage() {
     refetchOnReconnect: true,
     staleTime: 0,
   });
-  const bookings = asBookings(bookingsJson as Json);
+  // Webhook-pushed funding state from the brand app is the freshest signal;
+  // it overrides whatever the relay snapshot said.
+  const escrowState = useEscrowState(!!user && isPremium);
+  const bookings = mergeEscrowState(asBookings(bookingsJson as Json), escrowState);
 
   // Announce the moment a campaign becomes funded so the creator knows uploads opened.
   const fundedSeen = useRef<Set<string> | null>(null);
