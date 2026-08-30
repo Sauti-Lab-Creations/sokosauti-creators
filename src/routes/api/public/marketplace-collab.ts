@@ -154,10 +154,14 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           row.refunded_at = now;
         }
 
+        // Only stamp creator_id when the delivery carries one — a missing
+        // influencer_id must not wipe ownership on rows already scoped.
+        if (creatorId) row.creator_id = creatorId;
+
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { error } = await supabaseAdmin
           .from("collab_escrow_state")
-          .upsert(row, { onConflict: "booking_id" });
+          .upsert(row as never, { onConflict: "booking_id" });
 
         if (error) {
           console.error("[marketplace-collab] upsert failed", error);
