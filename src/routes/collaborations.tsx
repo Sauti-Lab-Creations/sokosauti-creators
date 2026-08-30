@@ -17,7 +17,18 @@ import {
 } from "@/lib/collab.functions";
 import { CreatePostSheet, type CollabContext } from "@/components/CreatePostSheet";
 import { LinksWorkspace } from "@/components/collab/LinksWorkspace";
-import { EscrowBadge, PayoutPanel, WalletWarning, WalletPill, campaignCode, type Escrow } from "@/components/collab/escrow";
+import {
+  PhaseBadge,
+  PayoutPanel,
+  PayoutReceipt,
+  DeliverableList,
+  WalletWarning,
+  WalletPill,
+  campaignCode,
+  derivePhase,
+  type Escrow,
+  type DeliverableItem,
+} from "@/components/collab/escrow";
 import { useEscrowState, type EscrowStateRow } from "@/hooks/use-escrow-state";
 
 export const Route = createFileRoute("/collaborations")({
@@ -99,22 +110,24 @@ function normaliseEscrow(b: Record<string, Json>): Escrow | null {
   const src: Record<string, Json> = hasNested ? (nested as Record<string, Json>) : b;
 
   const str = (v: Json): string | null => (typeof v === "string" && v ? v : null);
-  const num = (v: Json): number | null => (typeof v === "number" ? v : null);
+  const num = (v: Json): number | null =>
+    typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
   const bool = (v: Json): boolean => v === true;
 
   // `src.status` is the escrow status only inside a nested escrow object — on a
-  // flat booking `status` is the BOOKING status (e.g. "in_progress") and must
-  // never be read as escrow state.
+  // flat booking `status` is the BOOKING status and must never be read as escrow.
   const rawStatus = (hasNested ? str(src.status) : null) ?? str(src.escrow_status) ?? str(b.escrow_status);
   const fundedAt = str(src.funded_at) ?? str(b.escrow_funded_at) ?? str(b.funded_at);
   const fundTx = str(src.chain_fund_tx) ?? str(b.chain_fund_tx) ?? str(b.escrow_fund_tx);
   const settleTx = str(src.chain_settle_tx) ?? str(b.chain_settle_tx);
+  const payoutTxid = str(src.payout_txid) ?? str(b.payout_txid) ?? str(b.txid);
   const releasedAt = str(src.released_at) ?? str(b.released_at);
   const amount = num(src.amount_pi) ?? num(b.escrow_amount_pi);
   const fundedFlag = bool(src.escrow_funded) || bool(b.escrow_funded);
   const canUpload = bool(src.can_upload_deliverables) || bool(b.can_upload_deliverables);
+  const creatorState = str(src.creator_state) ?? str(b.creator_state);
 
-  const hasAny = rawStatus || fundedAt || fundTx || amount != null || fundedFlag || canUpload;
+  const hasAny = rawStatus || fundedAt || fundTx || amount != null || fundedFlag || canUpload || creatorState;
   if (!hasAny) return null;
 
   const known = [
@@ -135,18 +148,44 @@ function normaliseEscrow(b: Record<string, Json>): Escrow | null {
     status = "funded";
   }
 
+  const rawItems = Array.isArray(b.deliverables)
+    ? b.deliverables
+    : Array.isArray(src.deliverables)
+      ? src.deliverables
+      : [];
+  const items: DeliverableItem[] = rawItems.flatMap((raw, index) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const o = raw as Record<string, Json>;
+    const st = str(o.status) ?? "pending";
+    const itemStatus: DeliverableItem["status"] =
+      st === "approved" || st === "revision_requested" || st === "rejected" ? st : "pending";
+    return [{
+      id: str(o.id) ?? `${index}`,
+      title: str(o.title),
+      content_type: str(o.content_type),
+      status: itemStatus,
+      feedback: str(o.feedback) ?? str(o.review_notes) ?? str(o.brand_feedback),
+      media_url: str(o.media_url),
+    }];
+  });
+
   return {
     status,
     amount_pi: amount,
     creator_payout_pi: num(src.creator_payout_pi) ?? num(b.creator_payout_pi),
-    total_deliverables: num(src.total_deliverables),
-    submitted_deliverables: num(src.submitted_deliverables),
-    approved_deliverables: num(src.approved_deliverables),
+    platform_fee_pi: num(src.platform_fee_pi) ?? num(b.platform_fee_pi),
+    total_deliverables: num(src.total_deliverables) ?? num(b.total_deliverables),
+    submitted_deliverables: num(src.submitted_deliverables) ?? num(b.submitted_deliverables),
+    approved_deliverables: num(src.approved_deliverables) ?? num(b.approved_deliverables),
     network: src.network === "mainnet" ? "mainnet" : src.network === "testnet" ? "testnet" : null,
     funded_at: fundedAt,
     released_at: releasedAt,
     chain_fund_tx: fundTx,
     chain_settle_tx: settleTx,
+    payout_txid: payoutTxid,
+    creator_state: creatorState,
+    can_upload: canUpload || fundedFlag,
+    items,
   };
 }
 
@@ -216,18 +255,34 @@ function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): 
       : b.escrow?.status ?? "awaiting_funding";
     // An explicit upload unlock from the brand app always means funded.
     const status: Escrow["status"] = s.can_upload_deliverables ? "funded" : pushed;
+    const extra = s.raw && typeof s.raw === "object" && !Array.isArray(s.raw)
+      ? (s.raw as Record<string, unknown>)
+      : {};
+    const numOf = (v: unknown): number | null => {
+      const n = Number(v);
+      return v != null && Number.isFinite(n) ? n : null;
+    };
     const escrow: Escrow = {
+      ...(b.escrow ?? {
+        amount_pi: null,
+        creator_payout_pi: null,
+        total_deliverables: null,
+        submitted_deliverables: null,
+        approved_deliverables: null,
+        network: null,
+        funded_at: null,
+        items: [],
+      }),
       status,
-      amount_pi: b.escrow?.amount_pi ?? null,
-      creator_payout_pi: b.escrow?.creator_payout_pi ?? null,
-      total_deliverables: b.escrow?.total_deliverables ?? null,
-      submitted_deliverables: b.escrow?.submitted_deliverables ?? null,
-      approved_deliverables: b.escrow?.approved_deliverables ?? null,
-      network: b.escrow?.network ?? null,
+      creator_payout_pi: numOf(extra.creator_payout_pi) ?? b.escrow?.creator_payout_pi ?? null,
+      platform_fee_pi: numOf(extra.platform_fee_pi) ?? b.escrow?.platform_fee_pi ?? null,
+      amount_pi: numOf(extra.amount_pi ?? extra.amount) ?? b.escrow?.amount_pi ?? null,
+      payout_txid: typeof extra.txid === "string" ? extra.txid : b.escrow?.payout_txid ?? null,
+      creator_state:
+        typeof extra.creator_state === "string" ? extra.creator_state : b.escrow?.creator_state ?? null,
+      can_upload: s.can_upload_deliverables || b.escrow?.can_upload === true,
       funded_at: s.funded_at ?? b.escrow?.funded_at ?? null,
       released_at: s.released_at ?? b.escrow?.released_at ?? null,
-      chain_fund_tx: b.escrow?.chain_fund_tx ?? null,
-      chain_settle_tx: b.escrow?.chain_settle_tx ?? null,
     };
     return { ...b, escrow };
   });
@@ -368,22 +423,17 @@ function BookingCard({
   });
   const amount = b.agreed_amount ?? b.budget;
   const escrow = b.escrow ?? null;
-  const canUpload = escrow?.status === "funded";
   const bd = b.deliverables_breakdown ?? {};
   const itemsRequired = DELIVERABLE_TYPES.reduce((n, t) => n + (bd[t]?.count ?? 0), 0);
   const linksRequired = (b.link_requirements ?? []).reduce((n, l) => n + (l.required ?? 0), 0);
   const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
-  const submitted = escrow?.submitted_deliverables ?? 0;
+  const items = escrow?.items ?? [];
+  const submitted = escrow?.submitted_deliverables ?? items.length;
   const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
-  // A campaign whose deadline passed without on-chain funding locks nothing:
-  // no payment, no deliverables required.
-  const endedUnfunded =
-    !!b.end_date &&
-    new Date(b.end_date).getTime() < Date.now() &&
-    escrow?.status !== "funded" &&
-    escrow?.status !== "release_pending" &&
-    escrow?.status !== "released";
+  const phase = derivePhase({ escrow, itemsRequired, itemsRemaining, endDate: b.end_date });
+  const canUpload = phase === "ready" || phase === "action_needed";
   const storyRequired = (bd.story?.count ?? 0) > 0;
+
 
   return (
     <article className="rounded-2xl bg-surface p-4 shadow-card">
@@ -405,7 +455,7 @@ function BookingCard({
           </div>
           <p className="mt-2 font-mono text-[10px] text-muted-foreground">{campaignCode(b.id)}</p>
 
-          {escrow && <div className="mt-2"><EscrowBadge escrow={escrow} /></div>}
+          <div className="mt-2"><PhaseBadge phase={phase} escrow={escrow} /></div>
           {!hasWallet && <WalletWarning />}
 
           {itemsRequired > 0 && (
@@ -424,7 +474,11 @@ function BookingCard({
             </p>
           )}
 
-          {escrow && (escrow.status === "funded" || escrow.status === "release_pending") && (
+          <DeliverableList items={items} onReupload={() => onPublish(b)} />
+
+          {phase === "paid" && escrow && <PayoutReceipt escrow={escrow} />}
+
+          {escrow && (phase === "ready" || phase === "awaiting_review" || phase === "action_needed") && (
             <PayoutPanel
               escrow={escrow}
               endDate={b.end_date}
@@ -445,44 +499,74 @@ function BookingCard({
                 </button>
               </>
             )}
-            {(b.status === "accepted" || b.status === "in_progress") && !canUpload && endedUnfunded && (
-              <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-                <XCircle className="h-3.5 w-3.5 shrink-0" />
-                Ended without funding — no payment was locked; no deliverables required.
-              </span>
-            )}
-            {(b.status === "accepted" || b.status === "in_progress") && !canUpload && !endedUnfunded && (
-              <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-                <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[oklch(0.82_0.17_95)]" />
-                <Clock className="h-3.5 w-3.5 shrink-0" />
-                Waiting for the campaign budget to be funded
-              </span>
-
-            )}
-            {(b.status === "accepted" || b.status === "in_progress") && canUpload && (
+            {b.status !== "pending" && b.status !== "declined" && b.status !== "cancelled" && (
               <>
-                <button
-                  onClick={() => onPublish(b)}
-                  className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground"
-                >
-                  <span className="inline-flex items-center justify-center gap-1"><Upload className="h-3.5 w-3.5" />Deliver now</span>
-                </button>
+                {phase === "unknown" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                    Checking campaign status…
+                  </span>
+                )}
+                {phase === "awaiting_funding" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[oklch(0.82_0.17_95)]" />
+                    <Clock className="h-3.5 w-3.5 shrink-0" />
+                    Waiting for the campaign budget to be funded
+                  </span>
+                )}
+                {phase === "ended_unfunded" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <XCircle className="h-3.5 w-3.5 shrink-0" />
+                    Ended without funding — no payment was locked; no deliverables required.
+                  </span>
+                )}
+                {phase === "refunded" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <XCircle className="h-3.5 w-3.5 shrink-0" />
+                    Refunded to the brand — uploads are closed.
+                  </span>
+                )}
+                {phase === "awaiting_review" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    All items uploaded — awaiting brand review
+                  </span>
+                )}
+                {phase === "payment_processing" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-primary">
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                    Payment processing — payout in flight
+                  </span>
+                )}
+                {phase === "paid" && (
+                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    Payment processed
+                  </span>
+                )}
+                {canUpload && (
+                  <>
+                    <button
+                      onClick={() => onPublish(b)}
+                      className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground"
+                    >
+                      <span className="inline-flex items-center justify-center gap-1">
+                        <Upload className="h-3.5 w-3.5" />
+                        {phase === "action_needed" ? "Upload revision" : "Deliver now"}
+                      </span>
+                    </button>
 
-                {(linksRequired > 0 || storyRequired) && (
-                  <button
-                    onClick={() => onLinks(b)}
-                    disabled={!canUpload}
-                    className="flex-1 rounded-full bg-surface-elevated py-2 text-xs font-semibold text-foreground disabled:opacity-50"
-                  >
-                    <span className="inline-flex items-center justify-center gap-1"><Link2 className="h-3.5 w-3.5" />Post links</span>
-                  </button>
+                    {(linksRequired > 0 || storyRequired) && (
+                      <button
+                        onClick={() => onLinks(b)}
+                        className="flex-1 rounded-full bg-surface-elevated py-2 text-xs font-semibold text-foreground"
+                      >
+                        <span className="inline-flex items-center justify-center gap-1"><Link2 className="h-3.5 w-3.5" />Post links</span>
+                      </button>
+                    )}
+                  </>
                 )}
               </>
-            )}
-            {b.status === "completed" && (
-              <span className="flex flex-1 items-center justify-center gap-1 rounded-full bg-surface-elevated py-2 text-xs font-medium text-muted-foreground">
-                <CheckCircle2 className="h-3.5 w-3.5" />Paid via SokoSauti
-              </span>
             )}
             {b.status === "declined" && (
               <span className="flex flex-1 items-center justify-center gap-1 rounded-full bg-surface-elevated py-2 text-xs font-medium text-muted-foreground">
@@ -528,8 +612,9 @@ function CollabsPage() {
       const waiting = rows.some(
         (b) =>
           (b.status === "accepted" || b.status === "in_progress") &&
-          (b.escrow?.status ?? "awaiting_funding") !== "funded" &&
-          b.escrow?.status !== "release_pending",
+          !b.escrow?.can_upload &&
+          b.escrow?.status !== "released" &&
+          b.escrow?.status !== "refunded",
       );
       return waiting ? 8_000 : 60_000;
     },

@@ -15,6 +15,8 @@ export type EscrowStateRow = {
   released_at: string | null;
   refunded_at: string | null;
   updated_at: string;
+  amount: number | null;
+  raw: unknown;
 };
 
 export function useEscrowState(enabled: boolean) {
@@ -31,7 +33,7 @@ export function useEscrowState(enabled: boolean) {
       const { data, error } = await supabase
         .from("collab_escrow_state")
         .select(
-          "booking_id,contract_ref,escrow_status,can_upload_deliverables,funded_at,released_at,refunded_at,updated_at",
+          "booking_id,contract_ref,escrow_status,can_upload_deliverables,funded_at,released_at,refunded_at,updated_at,amount,raw",
         );
       if (error) throw new Error(error.message);
       return (data ?? []) as EscrowStateRow[];
