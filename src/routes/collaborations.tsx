@@ -612,8 +612,9 @@ function CollabsPage() {
       const waiting = rows.some(
         (b) =>
           (b.status === "accepted" || b.status === "in_progress") &&
-          (b.escrow?.status ?? "awaiting_funding") !== "funded" &&
-          b.escrow?.status !== "release_pending",
+          !b.escrow?.can_upload &&
+          b.escrow?.status !== "released" &&
+          b.escrow?.status !== "refunded",
       );
       return waiting ? 8_000 : 60_000;
     },
