@@ -168,7 +168,7 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           return new Response("store failed", { status: 500 });
         }
 
-        console.log(`[marketplace-collab] ${event} booking=${bookingId} ref=${row.contract_ref ?? "-"}`);
+        console.log(`[marketplace-collab] ${event} booking=${bookingId} ref=${String(row.contract_ref ?? "-")}`);
         return Response.json({ ok: true, event, booking_id: bookingId });
       },
     },
