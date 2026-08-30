@@ -29,7 +29,7 @@ async function hmacHex(secret: string, body: string): Promise<string> {
     .join("");
 }
 
-async function callRelay(
+async function callRelayOnce(
   action: RelayAction,
   externalId: string,
   payload: Record<string, unknown>,
@@ -37,6 +37,7 @@ async function callRelay(
   const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
   if (!secret) throw new Error("Marketplace relay secret not configured");
 
+  // Sign the exact byte string that is sent — stringify once, sign that.
   const body = JSON.stringify({ action, external_id: externalId, ...payload });
   const signature = await hmacHex(secret, body);
   const response = await fetch(RELAY_URL, {
@@ -59,10 +60,34 @@ async function callRelay(
     const message = json && typeof json === "object" && !Array.isArray(json) && "error" in json
       ? String(json.error)
       : text || `HTTP ${response.status}`;
-    throw new Error(`Relay ${action} failed: ${message}`);
+    const error = new Error(`Relay ${action} failed: ${message}`);
+    (error as Error & { retryable?: boolean }).retryable = response.status >= 500 || response.status === 429;
+    throw error;
   }
   return json;
 }
+
+async function callRelay(
+  action: RelayAction,
+  externalId: string,
+  payload: Record<string, unknown>,
+): Promise<Json> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await callRelayOnce(action, externalId, payload);
+    } catch (error) {
+      lastError = error;
+      const retryable =
+        (error as Error & { retryable?: boolean }).retryable === true
+        || (error instanceof TypeError); // network failure
+      if (!retryable || attempt === 2) break;
+      await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** attempt));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
 
 async function ensurePremium(supabase: SupabaseClient, userId: string): Promise<void> {
   const { data, error } = await supabase
