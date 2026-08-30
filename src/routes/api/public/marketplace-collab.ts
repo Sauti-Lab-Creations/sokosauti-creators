@@ -89,10 +89,14 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
         try {
           body = JSON.parse(raw);
         } catch {
-          return new Response("bad payload", { status: 400 });
+          return Response.json({ ok: true, skipped: "unparseable body" }, { status: 200 });
         }
         const parsed = EventSchema.safeParse(body);
-        if (!parsed.success) return new Response("bad payload", { status: 400 });
+        if (!parsed.success) {
+          // Signature is valid — ack so the brand app does not retry-loop.
+          return Response.json({ ok: true, skipped: "unrecognised event shape" }, { status: 200 });
+        }
+
 
         const flat = FieldsSchema.safeParse(body);
         const payload = {
@@ -154,22 +158,47 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           row.refunded_at = now;
         }
 
-        // Only stamp creator_id when the delivery carries one — a missing
-        // influencer_id must not wipe ownership on rows already scoped.
-        if (creatorId) row.creator_id = creatorId;
-
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { error } = await supabaseAdmin
-          .from("collab_escrow_state")
-          .upsert(row as never, { onConflict: "booking_id" });
+
+        // Only stamp creator_id when the delivery carries one that exists here —
+        // the brand app's influencer_id is not always a local auth user, and a
+        // foreign-key violation must never fail an otherwise valid delivery.
+        let ownerId: string | null = null;
+        if (creatorId) {
+          const { data: owner } = await supabaseAdmin
+            .from("profiles")
+            .select("id")
+            .eq("id", creatorId)
+            .maybeSingle();
+          ownerId = owner?.id ?? null;
+        }
+        if (ownerId) row.creator_id = ownerId;
+
+        const store = async (payloadRow: Record<string, unknown>) =>
+          await supabaseAdmin
+            .from("collab_escrow_state")
+            .upsert(payloadRow as never, { onConflict: "booking_id" });
+
+        let { error } = await store(row);
+        if (error && ownerId) {
+          // Retry unscoped rather than losing the funding state entirely.
+          const { creator_id: _drop, ...rest } = row;
+          ({ error } = await store(rest));
+        }
 
         if (error) {
+          // Never 500 a validly signed delivery — that causes an infinite
+          // retry loop on the brand side. Ack and log for follow-up.
           console.error("[marketplace-collab] upsert failed", error);
-          return new Response("store failed", { status: 500 });
+          return Response.json(
+            { ok: true, event, booking_id: bookingId, stored: false, error: error.message },
+            { status: 200 },
+          );
         }
 
         console.log(`[marketplace-collab] ${event} booking=${bookingId} ref=${String(row.contract_ref ?? "-")}`);
-        return Response.json({ ok: true, event, booking_id: bookingId });
+        return Response.json({ ok: true, event, booking_id: bookingId, stored: true });
+
       },
     },
   },
