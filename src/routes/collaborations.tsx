@@ -488,12 +488,13 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
   });
   const fields: Array<[DType, string]> = [["photo", "Photo"], ["reel", "Reel"], ["video", "Video"], ["story", "Story"], ["post", "Post"]];
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-0 pt-4 sm:items-center sm:p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-b-3xl bg-background p-5 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
+      <div className="flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-background sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex shrink-0 items-center justify-between px-5 pt-5 pb-3">
           <h2 className="font-display text-lg font-bold">Edit your rate card</h2>
           <button onClick={onClose} aria-label="Close"><X className="h-5 w-5" /></button>
         </div>
+        <div className="flex-1 overflow-y-auto px-5 pb-4">
         <p className="mb-4 text-xs text-muted-foreground">Leave a field blank if you don't offer that deliverable.</p>
         <div className="space-y-3">
           {fields.map(([key, label]) => (
