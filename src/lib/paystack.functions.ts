@@ -4,11 +4,13 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isPiEmail } from "@/lib/pi-identity";
 
 
-// Kenyan Paystack accounts charge in KES. Smallest unit = kobo-equivalent (cents).
-// KES 2,600 ≈ USD 20 at writing.
-const PREMIUM_PRICE_CENTS = 260000; // KES 2,600.00
-const PREMIUM_CURRENCY = "KES" as const;
-const BETA50_CODE = "betacreator-50";
+// Premium is USD 5 / month. East African users may pay the KES equivalent so that
+// local channels (M-Pesa, local cards) are offered at checkout.
+const PRICE_BY_CURRENCY = {
+  USD: 500, // USD 5.00
+  KES: 65000, // KES 650.00 ≈ USD 5
+} as const;
+type PremiumCurrency = keyof typeof PRICE_BY_CURRENCY;
 
 // NOTE: The Paystack public key is intentionally NOT exposed to the client.
 // We use Paystack Inline v2's `resumeTransaction(access_code)` flow — the access code
