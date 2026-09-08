@@ -92,12 +92,15 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
       await supabaseAdmin.from("profiles").update({ billing_email: email } as never).eq("id", userId);
     }
 
+    const currency: PremiumCurrency = data.currency ?? "USD";
+    const amount = PRICE_BY_CURRENCY[currency];
+
     const reference = `ss_premium_${userId.replace(/-/g, "")}_${Date.now()}`;
     const { initializeTransaction } = await import("@/lib/paystack.server");
     const data2 = await initializeTransaction({
       email,
-      amount_cents: PREMIUM_PRICE_CENTS,
-      currency: PREMIUM_CURRENCY,
+      amount_cents: amount,
+      currency,
       reference,
       metadata: { user_id: userId, purpose: "premium_subscription_1mo" },
     });
@@ -105,8 +108,8 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
       kind: "paid" as const,
       access_code: data2.access_code,
       reference: data2.reference,
-      amount_cents: PREMIUM_PRICE_CENTS,
-      currency: PREMIUM_CURRENCY,
+      amount_cents: amount,
+      currency,
       email,
     };
   });
