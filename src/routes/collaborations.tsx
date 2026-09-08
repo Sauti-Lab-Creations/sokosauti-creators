@@ -548,7 +548,7 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
         />
         </div>
 
-        <div className="shrink-0 border-t border-border/60 px-5 pb-5 pt-3">
+        <div className="shrink-0 border-t border-border/60 px-5 pt-3" style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}>
           <button
             onClick={() => {
               const w = row.pi_wallet_address?.trim() ?? "";
