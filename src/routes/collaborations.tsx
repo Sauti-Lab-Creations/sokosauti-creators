@@ -3,7 +3,7 @@ import { useState, useMemo, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles, X, Loader2, Pencil, Link2, Coins, Wallet } from "lucide-react";
+import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles, X, Loader2, Pencil, Link2, Coins, Wallet, Smartphone } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 import { myProfile } from "@/lib/posts.functions";
@@ -12,6 +12,7 @@ import {
   upsertRateCard,
   listBookings,
   updateBookingStatus,
+  verifyPayoutNumber,
   PI_WALLET_RE,
   type Json,
 } from "@/lib/collab.functions";
@@ -55,7 +56,17 @@ type RateRow = {
   currency: Currency;
   pi_wallet_address: string | null;
   pi_wallet_network: "testnet" | "mainnet";
+  mpesa_number: string | null;
+  mpesa_name: string | null;
 };
+type Payout = {
+  status: string;
+  receipt: string | null;
+  amount: number | null;
+  currency: string | null;
+  reason: string | null;
+};
+
 type Breakdown = Partial<Record<"photo" | "reel" | "video" | "story" | "post", { count: number; unit_rate: number; submitted?: number }>>;
 type Booking = {
   id: string;
@@ -75,6 +86,7 @@ type Booking = {
   notes?: string | null;
   created_at: string;
   escrow?: Escrow | null;
+  payout?: Payout | null;
   link_requirements?: Array<{ platform: string; required: number; submitted?: number }> | null;
 };
 
@@ -98,6 +110,8 @@ function asRateRow(j: Json): RateRow | null {
     currency: "USD",
     pi_wallet_address: typeof o.pi_wallet_address === "string" ? o.pi_wallet_address : null,
     pi_wallet_network: o.pi_wallet_network === "mainnet" ? "mainnet" : "testnet",
+    mpesa_number: typeof o.mpesa_number === "string" ? o.mpesa_number : null,
+    mpesa_name: typeof o.mpesa_name === "string" ? o.mpesa_name : null,
   };
 }
 
@@ -284,9 +298,19 @@ function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): 
       funded_at: s.funded_at ?? b.escrow?.funded_at ?? null,
       released_at: s.released_at ?? b.escrow?.released_at ?? null,
     };
-    return { ...b, escrow };
+    const payout = s.payout_status
+      ? {
+          status: s.payout_status,
+          receipt: s.payout_receipt,
+          amount: s.payout_amount,
+          currency: s.currency,
+          reason: s.payout_failure_reason,
+        }
+      : b.payout ?? null;
+    return { ...b, escrow, payout };
   });
 }
+
 
 function summariseDeliverables(b: Breakdown | null): string {
   if (!b) return "—";
@@ -324,7 +348,91 @@ function RateChip({ label, value, currency }: { label: string; value: number | n
   );
 }
 
+// M-Pesa / Pochi payout number. The brand app verifies the line with Daraja and
+// returns the registered name, which the creator must confirm before saving.
+function PayoutNumberSection({
+  number,
+  name,
+  onConfirm,
+  onClear,
+}: {
+  number: string | null;
+  name: string | null;
+  onConfirm: (msisdn: string, name: string | null) => void;
+  onClear: () => void;
+}) {
+  const [input, setInput] = useState(number ?? "");
+  const [pending, setPending] = useState<{ msisdn: string; name: string | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const verifyFn = useServerFn(verifyPayoutNumber);
+  const verify = useMutation({
+    mutationFn: async () => verifyFn({ data: { msisdn: input } }),
+    onSuccess: (res) => {
+      if (!res.ok) {
+        setError(res.reason ?? "We could not verify that number.");
+        setPending(null);
+        return;
+      }
+      setError(null);
+      setPending({ msisdn: res.msisdn, name: res.name });
+    },
+    onError: (e: Error) => { setPending(null); setError(e.message); },
+  });
+
+  return (
+    <div className="mt-4 rounded-2xl bg-surface p-3">
+      <p className="flex items-center gap-1.5 text-sm font-semibold"><Smartphone className="h-4 w-4 text-primary" />M-Pesa payout number</p>
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        Your personal M-Pesa line or a Pochi la Biashara number. Only you and SokoSauti admins can see it.
+      </p>
+      {number && (
+        <div className="mt-2 flex items-center justify-between rounded-xl bg-surface-elevated px-3 py-2 text-xs">
+          <span>
+            <span className="font-semibold text-foreground">{number}</span>
+            {name && <span className="text-muted-foreground"> · {name}</span>}
+          </span>
+          <button type="button" onClick={() => { onClear(); setInput(""); setPending(null); }} className="text-[11px] font-semibold text-destructive">
+            Remove
+          </button>
+        </div>
+      )}
+      <input
+        value={input}
+        onChange={(e) => { setInput(e.target.value); setPending(null); setError(null); }}
+        placeholder="07XX XXX XXX"
+        inputMode="tel"
+        className="mt-2 w-full rounded-xl bg-surface-elevated px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary"
+      />
+      {error && <p className="mt-1 text-[11px] text-destructive">{error}</p>}
+      {pending ? (
+        <div className="mt-2 rounded-xl bg-surface-elevated p-3 text-xs">
+          <p className="text-muted-foreground">Registered as</p>
+          <p className="font-semibold text-foreground">{pending.name ?? "Name not returned"}</p>
+          <p className="text-muted-foreground">{pending.msisdn}</p>
+          <button
+            type="button"
+            onClick={() => { onConfirm(pending.msisdn, pending.name); setInput(pending.msisdn); setPending(null); toast.success("Number confirmed — save to finish."); }}
+            className="mt-2 w-full rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground"
+          >
+            Yes, that's me — use this number
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => { if (input.trim()) verify.mutate(); }}
+          disabled={verify.isPending || !input.trim()}
+          className="mt-2 w-full rounded-full bg-surface-elevated py-2 text-xs font-semibold disabled:opacity-50"
+        >
+          {verify.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Verify this number"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClose: () => void; onSaved: () => void }) {
+
   const [row, setRow] = useState<RateRow>(initial);
   const [walletError, setWalletError] = useState<string | null>(null);
   const fn = useServerFn(upsertRateCard);
@@ -385,6 +493,14 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
             </select>
           </div>
         </div>
+
+        <PayoutNumberSection
+          number={row.mpesa_number}
+          name={row.mpesa_name}
+          onConfirm={(msisdn, name) => setRow({ ...row, mpesa_number: msisdn, mpesa_name: name })}
+          onClear={() => setRow({ ...row, mpesa_number: null, mpesa_name: null })}
+        />
+
         <button
           onClick={() => {
             const w = row.pi_wallet_address?.trim() ?? "";
@@ -528,7 +644,29 @@ function BookingCard({
           </div>
           <p className="mt-2 font-mono text-[10px] text-muted-foreground">{campaignCode(b.id)}</p>
 
-          <div className="mt-2"><PhaseBadge phase={phase} escrow={escrow} /></div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <PhaseBadge phase={phase} escrow={escrow} />
+            {b.payout && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                  b.payout.status === "paid"
+                    ? "bg-[oklch(0.7_0.18_150)]/20 text-[oklch(0.82_0.18_150)]"
+                    : b.payout.status === "failed"
+                      ? "bg-destructive/15 text-destructive"
+                      : "bg-primary/15 text-primary"
+                }`}
+                title={b.payout.reason ?? undefined}
+              >
+                <Smartphone className="h-3 w-3" />
+                {b.payout.status === "paid"
+                  ? `Paid out${b.payout.receipt ? ` · ${b.payout.receipt}` : ""}`
+                  : b.payout.status === "failed"
+                    ? "Payout failed"
+                    : `Payout ${b.payout.status}`}
+              </span>
+            )}
+          </div>
+
           {!hasWallet && <WalletWarning />}
 
           {itemsRequired > 0 && (
@@ -671,7 +809,7 @@ function CollabsPage() {
     queryFn: () => rateFn(),
     enabled: !!user && isPremium,
   });
-  const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "USD", pi_wallet_address: null, pi_wallet_network: "testnet" };
+  const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "USD", pi_wallet_address: null, pi_wallet_network: "testnet", mpesa_number: null, mpesa_name: null };
 
   const { data: bookingsJson, error: bookingsError } = useQuery({
     queryKey: ["collab", "bookings", user?.id],

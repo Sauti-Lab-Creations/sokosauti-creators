@@ -16,6 +16,16 @@ export type EscrowStateRow = {
   refunded_at: string | null;
   updated_at: string;
   amount: number | null;
+  booking_status: string | null;
+  deliverable_state: string | null;
+  payout_status: string | null;
+  payout_receipt: string | null;
+  payout_amount: number | null;
+  payout_failure_reason: string | null;
+  campaign_title: string | null;
+  currency: string | null;
+  rail: string | null;
+  brand_name: string | null;
   raw: unknown;
 };
 
@@ -33,12 +43,13 @@ export function useEscrowState(enabled: boolean) {
       const { data, error } = await supabase
         .from("collab_escrow_state")
         .select(
-          "booking_id,contract_ref,escrow_status,can_upload_deliverables,funded_at,released_at,refunded_at,updated_at,amount,raw",
+          "booking_id,contract_ref,escrow_status,can_upload_deliverables,funded_at,released_at,refunded_at,updated_at,amount,booking_status,deliverable_state,payout_status,payout_receipt,payout_amount,payout_failure_reason,campaign_title,currency,rail,brand_name,raw",
         );
       if (error) throw new Error(error.message);
       return (data ?? []) as EscrowStateRow[];
     },
   });
+
 
   useEffect(() => {
     if (!enabled) return;
