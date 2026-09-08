@@ -4,10 +4,12 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   LinkSubmitSchema,
   LinksListSchema,
+  PayoutVerifySchema,
   PublishSchema,
   RateCardSchema,
   StatusSchema,
 } from "@/lib/collab.shared";
+
 
 export { PI_WALLET_RE, type Json } from "@/lib/collab.shared";
 
@@ -25,6 +27,15 @@ export const upsertRateCard = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { saveRateCardForUser } = await import("@/lib/collab.server");
     return await saveRateCardForUser(context.supabase, context.userId, data);
+  });
+
+// ---------- Payout number verification ----------
+export const verifyPayoutNumber = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => PayoutVerifySchema.parse(d))
+  .handler(async ({ data }) => {
+    const { verifyPayoutMsisdn } = await import("@/lib/collab.server");
+    return await verifyPayoutMsisdn(data.msisdn);
   });
 
 // ---------- Bookings ----------
