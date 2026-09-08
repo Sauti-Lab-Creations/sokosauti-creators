@@ -4,20 +4,45 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
-const EventName = z.enum(["escrow.funded", "escrow.released", "escrow.refunded"]);
+const EventName = z.enum([
+  "booking.created",
+  "booking.accepted",
+  "booking.cancelled",
+  "escrow.funded",
+  "escrow.released",
+  "escrow.refund_initiated",
+  "escrow.refund_completed",
+  "escrow.refunded",
+  "deliverable.submitted",
+  "deliverable.approved",
+  "deliverable.rejected",
+  "payout.paid",
+  "payout.failed",
+]);
 
 // The brand app sends a FLAT body; older senders wrap the fields in `payload`.
 // Accept both and never 400 a well-signed delivery for envelope shape alone.
 const FieldsSchema = z.object({
   booking_id: z.string().min(1).max(200).nullish(),
   campaign_code: z.string().max(120).nullish(),
+  campaign_title: z.string().max(200).nullish(),
   contract_ref: z.string().max(120).nullish(),
   influencer_id: z.string().max(200).nullish(),
   escrow_id: z.string().max(200).nullish(),
   escrow_status: z.string().max(60).nullish(),
+  booking_status: z.string().max(60).nullish(),
   escrow_funded: z.boolean().nullish(),
   can_upload_deliverables: z.boolean().nullish(),
   creator_state: z.string().max(60).nullish(),
+  deliverable_status: z.string().max(60).nullish(),
+  payout_status: z.string().max(60).nullish(),
+  payout_receipt: z.string().max(120).nullish(),
+  mpesa_receipt: z.string().max(120).nullish(),
+  payout_amount: z.union([z.number(), z.string()]).nullish(),
+  failure_reason: z.string().max(400).nullish(),
+  reason: z.string().max(400).nullish(),
+  currency: z.string().max(10).nullish(),
+  rail: z.string().max(20).nullish(),
   amount: z.union([z.number(), z.string()]).nullish(),
   amount_pi: z.union([z.number(), z.string()]).nullish(),
   creator_payout_pi: z.union([z.number(), z.string()]).nullish(),
@@ -27,6 +52,7 @@ const FieldsSchema = z.object({
   brand_name: z.string().max(200).nullish(),
   brand_company: z.string().max(200).nullish(),
 });
+
 
 const EventSchema = z
   .object({ event: EventName, payload: FieldsSchema.nullish() })
