@@ -18,14 +18,23 @@ export type Database = {
         Row: {
           amount: number | null
           booking_id: string
+          booking_status: string | null
           brand_company: string | null
           brand_name: string | null
+          campaign_title: string | null
           can_upload_deliverables: boolean
           contract_ref: string | null
           creator_id: string | null
+          currency: string | null
+          deliverable_state: string | null
           escrow_id: string | null
           escrow_status: string
           funded_at: string | null
+          payout_amount: number | null
+          payout_failure_reason: string | null
+          payout_receipt: string | null
+          payout_status: string | null
+          rail: string | null
           raw: Json | null
           refunded_at: string | null
           released_at: string | null
@@ -35,14 +44,23 @@ export type Database = {
         Insert: {
           amount?: number | null
           booking_id: string
+          booking_status?: string | null
           brand_company?: string | null
           brand_name?: string | null
+          campaign_title?: string | null
           can_upload_deliverables?: boolean
           contract_ref?: string | null
           creator_id?: string | null
+          currency?: string | null
+          deliverable_state?: string | null
           escrow_id?: string | null
           escrow_status: string
           funded_at?: string | null
+          payout_amount?: number | null
+          payout_failure_reason?: string | null
+          payout_receipt?: string | null
+          payout_status?: string | null
+          rail?: string | null
           raw?: Json | null
           refunded_at?: string | null
           released_at?: string | null
@@ -52,14 +70,23 @@ export type Database = {
         Update: {
           amount?: number | null
           booking_id?: string
+          booking_status?: string | null
           brand_company?: string | null
           brand_name?: string | null
+          campaign_title?: string | null
           can_upload_deliverables?: boolean
           contract_ref?: string | null
           creator_id?: string | null
+          currency?: string | null
+          deliverable_state?: string | null
           escrow_id?: string | null
           escrow_status?: string
           funded_at?: string | null
+          payout_amount?: number | null
+          payout_failure_reason?: string | null
+          payout_receipt?: string | null
+          payout_status?: string | null
+          rail?: string | null
           raw?: Json | null
           refunded_at?: string | null
           released_at?: string | null
