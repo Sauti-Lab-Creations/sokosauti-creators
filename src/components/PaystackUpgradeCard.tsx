@@ -67,7 +67,7 @@ export function PaystackUpgradeCard() {
     enabled: isPremium,
   });
 
-  const [promo, setPromo] = useState("");
+  const [currency, setCurrency] = useState<"USD" | "KES">("USD");
   const [billingEmail, setBillingEmail] = useState("");
   const [needsEmail, setNeedsEmail] = useState(false);
   const [busy, setBusy] = useState(false);
