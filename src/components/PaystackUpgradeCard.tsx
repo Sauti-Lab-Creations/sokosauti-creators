@@ -326,8 +326,7 @@ export function PaystackUpgradeCard() {
           <p className="text-[10px] text-muted-foreground">
             Pi is on testnet. Test payments now activate Premium so you can verify the blue tick,
             Collabs access and marketplace listing end-to-end. When mainnet goes live the same
-            50 π payment applies. Paystack remains available (promo code still works while free
-            Beta Creator slots last).
+            50 π payment applies. Paystack remains available.
           </p>
         </div>
       )}
