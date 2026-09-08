@@ -50,7 +50,7 @@ function loadPaystackInline(): Promise<void> {
 export function PaystackUpgradeCard() {
   const qc = useQueryClient();
   const statusFn = useServerFn(myPremiumStatus);
-  const slotsFn = useServerFn(beta50SlotsRemaining);
+  
   const createFn = useServerFn(createPaystackUpgrade);
   const verifyFn = useServerFn(verifyPaystackUpgrade);
   const cancelFn = useServerFn(cancelPremium);
