@@ -55,7 +55,17 @@ type RateRow = {
   currency: Currency;
   pi_wallet_address: string | null;
   pi_wallet_network: "testnet" | "mainnet";
+  mpesa_number: string | null;
+  mpesa_name: string | null;
 };
+type Payout = {
+  status: string;
+  receipt: string | null;
+  amount: number | null;
+  currency: string | null;
+  reason: string | null;
+};
+
 type Breakdown = Partial<Record<"photo" | "reel" | "video" | "story" | "post", { count: number; unit_rate: number; submitted?: number }>>;
 type Booking = {
   id: string;
@@ -284,9 +294,19 @@ function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): 
       funded_at: s.funded_at ?? b.escrow?.funded_at ?? null,
       released_at: s.released_at ?? b.escrow?.released_at ?? null,
     };
-    return { ...b, escrow };
+    const payout = s.payout_status
+      ? {
+          status: s.payout_status,
+          receipt: s.payout_receipt,
+          amount: s.payout_amount,
+          currency: s.currency,
+          reason: s.payout_failure_reason,
+        }
+      : b.payout ?? null;
+    return { ...b, escrow, payout };
   });
 }
+
 
 function summariseDeliverables(b: Breakdown | null): string {
   if (!b) return "—";
