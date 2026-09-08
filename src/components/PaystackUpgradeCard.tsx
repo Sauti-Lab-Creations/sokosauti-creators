@@ -86,19 +86,10 @@ export function PaystackUpgradeCard() {
     try {
       const res = await createFn({
         data: {
-          promo_code: promo.trim() || null,
           billing_email: billingEmail.trim() || null,
+          currency,
         },
       });
-      if (res.kind === "free") {
-        toast.success("🎉 Welcome to Beta Creator Premium — 1 year on the house.");
-        qc.invalidateQueries({ queryKey: ["premium-status"] });
-        qc.invalidateQueries({ queryKey: ["my-profile"] });
-        qc.invalidateQueries({ queryKey: ["beta50-slots"] });
-        qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
-        setPromo("");
-        return;
-      }
       if (res.kind === "need_email") {
         setNeedsEmail(true);
         toast.message("Add an email address for your receipt to continue to checkout.");
