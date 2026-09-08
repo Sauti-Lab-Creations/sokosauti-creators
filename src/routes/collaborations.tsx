@@ -349,6 +349,10 @@ const STATUS_LABEL: Record<Booking["status"], string> = {
   cancelled: "CANCELLED",
 };
 
+function maskMsisdn(n: string): string {
+  return n.length > 6 ? `${n.slice(0, 6)}•••${n.slice(-3)}` : n;
+}
+
 function RateChip({ label, value, currency }: { label: string; value: number | null; currency: Currency }) {
   return (
     <div className="min-w-[78px] rounded-xl bg-black/15 px-3 py-2 text-center">
