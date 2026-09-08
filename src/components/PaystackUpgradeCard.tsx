@@ -248,7 +248,7 @@ export function PaystackUpgradeCard() {
     <section className="space-y-3 rounded-2xl bg-surface p-5">
       <div className="flex items-center gap-2">
         <Crown className="h-5 w-5 text-primary" />
-        <h2 className="font-display text-lg font-bold">Go Premium · KES 2,600 / month</h2>
+        <h2 className="font-display text-lg font-bold">Go Premium · {priceLabel}</h2>
       </div>
       <ul className="space-y-1 text-xs text-muted-foreground">
         <li>✓ Verified blue tick</li>
@@ -256,22 +256,21 @@ export function PaystackUpgradeCard() {
         <li>✓ Ad-free experience</li>
         <li>✓ Eligible for the SokoSauti brands marketplace (rolling out)</li>
       </ul>
-      {slotsRemaining !== null && slotsRemaining > 0 && (
-        <p className="rounded-xl bg-primary/10 px-3 py-2 text-xs font-semibold text-primary">
-          <Sparkles className="mr-1 inline h-3 w-3" />
-          {slotsRemaining} of 50 free Beta Creator slots left — use code{" "}
-          <code className="rounded bg-primary/20 px-1 font-mono">betacreator-50</code> for 1 free year
-        </p>
-
-      )}
-      <div className="flex items-center gap-2 rounded-2xl bg-surface-elevated px-3">
-        <Tag className="h-4 w-4 text-muted-foreground" />
-        <input
-          value={promo}
-          onChange={(e) => setPromo(e.target.value)}
-          placeholder="Promo code (optional)"
-          className="flex-1 bg-transparent py-3 text-sm outline-none"
-        />
+      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-elevated p-1">
+        {(["USD", "KES"] as const).map((c) => (
+          <button
+            key={c}
+            type="button"
+            onClick={() => setCurrency(c)}
+            className={
+              currency === c
+                ? "rounded-xl bg-primary py-2 text-xs font-bold text-primary-foreground"
+                : "rounded-xl py-2 text-xs font-semibold text-muted-foreground"
+            }
+          >
+            {c === "USD" ? "Pay $5 · card" : "Pay KES 650 · M-Pesa or card"}
+          </button>
+        ))}
       </div>
       {needsEmail && (
         <div className="space-y-1">
