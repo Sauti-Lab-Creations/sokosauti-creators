@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Crown, Loader2, Mail, Sparkles, Tag } from "lucide-react";
+import { Crown, Loader2, Mail } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import {
-  beta50SlotsRemaining,
   cancelPremium,
   createPaystackUpgrade,
   myMarketplaceListingStatus,
@@ -51,7 +50,7 @@ function loadPaystackInline(): Promise<void> {
 export function PaystackUpgradeCard() {
   const qc = useQueryClient();
   const statusFn = useServerFn(myPremiumStatus);
-  const slotsFn = useServerFn(beta50SlotsRemaining);
+  
   const createFn = useServerFn(createPaystackUpgrade);
   const verifyFn = useServerFn(verifyPaystackUpgrade);
   const cancelFn = useServerFn(cancelPremium);
@@ -60,7 +59,7 @@ export function PaystackUpgradeCard() {
   const completePiFn = useServerFn(completePiPremium);
 
   const { data: status } = useQuery({ queryKey: ["premium-status"], queryFn: () => statusFn() });
-  const { data: slots } = useQuery({ queryKey: ["beta50-slots"], queryFn: () => slotsFn() });
+  
   const isPremium = !!status?.is_premium;
   const { data: listing } = useQuery({
     queryKey: ["marketplace-listing"],
@@ -68,7 +67,7 @@ export function PaystackUpgradeCard() {
     enabled: isPremium,
   });
 
-  const [promo, setPromo] = useState("");
+  const [currency, setCurrency] = useState<"USD" | "KES">("USD");
   const [billingEmail, setBillingEmail] = useState("");
   const [needsEmail, setNeedsEmail] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -87,19 +86,10 @@ export function PaystackUpgradeCard() {
     try {
       const res = await createFn({
         data: {
-          promo_code: promo.trim() || null,
           billing_email: billingEmail.trim() || null,
+          currency,
         },
       });
-      if (res.kind === "free") {
-        toast.success("🎉 Welcome to Beta Creator Premium — 1 year on the house.");
-        qc.invalidateQueries({ queryKey: ["premium-status"] });
-        qc.invalidateQueries({ queryKey: ["my-profile"] });
-        qc.invalidateQueries({ queryKey: ["beta50-slots"] });
-        qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
-        setPromo("");
-        return;
-      }
       if (res.kind === "need_email") {
         setNeedsEmail(true);
         toast.message("Add an email address for your receipt to continue to checkout.");
@@ -215,8 +205,8 @@ export function PaystackUpgradeCard() {
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Couldn't cancel"),
   });
 
-  const slotsRemaining = slots?.remaining ?? null;
   const listed = listing?.status === "listed";
+  const priceLabel = currency === "USD" ? "$5 / month" : "KES 650 / month";
 
   if (isPremium) {
     return (
@@ -258,7 +248,7 @@ export function PaystackUpgradeCard() {
     <section className="space-y-3 rounded-2xl bg-surface p-5">
       <div className="flex items-center gap-2">
         <Crown className="h-5 w-5 text-primary" />
-        <h2 className="font-display text-lg font-bold">Go Premium · KES 2,600 / month</h2>
+        <h2 className="font-display text-lg font-bold">Go Premium · {priceLabel}</h2>
       </div>
       <ul className="space-y-1 text-xs text-muted-foreground">
         <li>✓ Verified blue tick</li>
@@ -266,22 +256,21 @@ export function PaystackUpgradeCard() {
         <li>✓ Ad-free experience</li>
         <li>✓ Eligible for the SokoSauti brands marketplace (rolling out)</li>
       </ul>
-      {slotsRemaining !== null && slotsRemaining > 0 && (
-        <p className="rounded-xl bg-primary/10 px-3 py-2 text-xs font-semibold text-primary">
-          <Sparkles className="mr-1 inline h-3 w-3" />
-          {slotsRemaining} of 50 free Beta Creator slots left — use code{" "}
-          <code className="rounded bg-primary/20 px-1 font-mono">betacreator-50</code> for 1 free year
-        </p>
-
-      )}
-      <div className="flex items-center gap-2 rounded-2xl bg-surface-elevated px-3">
-        <Tag className="h-4 w-4 text-muted-foreground" />
-        <input
-          value={promo}
-          onChange={(e) => setPromo(e.target.value)}
-          placeholder="Promo code (optional)"
-          className="flex-1 bg-transparent py-3 text-sm outline-none"
-        />
+      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-elevated p-1">
+        {(["USD", "KES"] as const).map((c) => (
+          <button
+            key={c}
+            type="button"
+            onClick={() => setCurrency(c)}
+            className={
+              currency === c
+                ? "rounded-xl bg-primary py-2 text-xs font-bold text-primary-foreground"
+                : "rounded-xl py-2 text-xs font-semibold text-muted-foreground"
+            }
+          >
+            {c === "USD" ? "Pay $5 · card" : "Pay KES 650 · M-Pesa or card"}
+          </button>
+        ))}
       </div>
       {needsEmail && (
         <div className="space-y-1">
@@ -308,16 +297,11 @@ export function PaystackUpgradeCard() {
         disabled={busy}
         className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
       >
-        {busy ? (
-          <Loader2 className="mx-auto h-4 w-4 animate-spin" />
-        ) : promo.trim() ? (
-          "Apply promo"
-        ) : (
-          "Upgrade — KES 2,600 / month"
-        )}
+        {busy ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : `Upgrade — ${priceLabel}`}
       </button>
       <p className="text-[10px] text-muted-foreground">
-        Secure card & M-Pesa payment by Paystack. Card details never touch our servers.
+        Secure payment by Paystack. International cards worldwide; in East Africa you can also pay
+        in KES with M-Pesa or a local card. Card details never touch our servers.
       </p>
 
       {inPi && (
@@ -342,8 +326,7 @@ export function PaystackUpgradeCard() {
           <p className="text-[10px] text-muted-foreground">
             Pi is on testnet. Test payments now activate Premium so you can verify the blue tick,
             Collabs access and marketplace listing end-to-end. When mainnet goes live the same
-            50 π payment applies. Paystack remains available (promo code still works while free
-            Beta Creator slots last).
+            50 π payment applies. Paystack remains available.
           </p>
         </div>
       )}

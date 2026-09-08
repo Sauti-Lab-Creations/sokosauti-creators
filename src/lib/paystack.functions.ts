@@ -4,11 +4,13 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isPiEmail } from "@/lib/pi-identity";
 
 
-// Kenyan Paystack accounts charge in KES. Smallest unit = kobo-equivalent (cents).
-// KES 2,600 ≈ USD 20 at writing.
-const PREMIUM_PRICE_CENTS = 260000; // KES 2,600.00
-const PREMIUM_CURRENCY = "KES" as const;
-const BETA50_CODE = "betacreator-50";
+// Premium is USD 5 / month. East African users may pay the KES equivalent so that
+// local channels (M-Pesa, local cards) are offered at checkout.
+const PRICE_BY_CURRENCY = {
+  USD: 500, // USD 5.00
+  KES: 65000, // KES 650.00 ≈ USD 5
+} as const;
+type PremiumCurrency = keyof typeof PRICE_BY_CURRENCY;
 
 // NOTE: The Paystack public key is intentionally NOT exposed to the client.
 // We use Paystack Inline v2's `resumeTransaction(access_code)` flow — the access code
@@ -36,8 +38,8 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
-        promo_code: z.string().trim().max(64).optional().nullable(),
         billing_email: z.string().trim().max(255).optional().nullable(),
+        currency: z.enum(["USD", "KES"]).optional(),
       })
       .parse(d),
   )
@@ -61,32 +63,6 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
       throw new Error(`Complete your marketplace profile before upgrading: ${missing.join(", ")}.`);
     }
 
-
-    // Promo branch — first 50 free
-    if (data.promo_code && data.promo_code.toLowerCase() === BETA50_CODE) {
-      const { data: result, error } = await supabase.rpc("claim_beta50_slot", { _user_id: userId });
-      if (error) throw new Error(error.message);
-      const status = result as string;
-      if (status === "granted") {
-        // Fire marketplace push (don't block on it)
-        try {
-          const { pushToMarketplace } = await import("@/lib/marketplace.server");
-          await pushToMarketplace(userId, "upserted");
-        } catch (e) {
-          console.error("[marketplace push failed]", e);
-        }
-        return { kind: "free" as const, status };
-      }
-      if (status === "already_premium") throw new Error("You're already on Premium.");
-      if (status === "already_claimed") throw new Error("You've already used this promo code.");
-      if (status === "exhausted") throw new Error("All 50 free Beta Creator slots are gone. Please pay to upgrade.");
-      throw new Error(`Unexpected promo status: ${status}`);
-    }
-
-    // Wrong promo code
-    if (data.promo_code && data.promo_code.trim().length > 0) {
-      throw new Error("Invalid promo code.");
-    }
 
     // Paid branch — resolve a Paystack-usable email.
     const authEmail = (claims?.email as string | undefined) ?? null;
@@ -116,12 +92,15 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
       await supabaseAdmin.from("profiles").update({ billing_email: email } as never).eq("id", userId);
     }
 
+    const currency: PremiumCurrency = data.currency ?? "USD";
+    const amount = PRICE_BY_CURRENCY[currency];
+
     const reference = `ss_premium_${userId.replace(/-/g, "")}_${Date.now()}`;
     const { initializeTransaction } = await import("@/lib/paystack.server");
     const data2 = await initializeTransaction({
       email,
-      amount_cents: PREMIUM_PRICE_CENTS,
-      currency: PREMIUM_CURRENCY,
+      amount_cents: amount,
+      currency,
       reference,
       metadata: { user_id: userId, purpose: "premium_subscription_1mo" },
     });
@@ -129,8 +108,8 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
       kind: "paid" as const,
       access_code: data2.access_code,
       reference: data2.reference,
-      amount_cents: PREMIUM_PRICE_CENTS,
-      currency: PREMIUM_CURRENCY,
+      amount_cents: amount,
+      currency,
       email,
     };
   });
