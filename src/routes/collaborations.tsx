@@ -488,7 +488,7 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
   });
   const fields: Array<[DType, string]> = [["photo", "Photo"], ["reel", "Reel"], ["video", "Video"], ["story", "Story"], ["post", "Post"]];
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
       <div className="flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-background sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex shrink-0 items-center justify-between px-5 pt-5 pb-3">
           <h2 className="font-display text-lg font-bold">Edit your rate card</h2>
