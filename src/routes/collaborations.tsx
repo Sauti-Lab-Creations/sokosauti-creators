@@ -347,7 +347,91 @@ function RateChip({ label, value, currency }: { label: string; value: number | n
   );
 }
 
+// M-Pesa / Pochi payout number. The brand app verifies the line with Daraja and
+// returns the registered name, which the creator must confirm before saving.
+function PayoutNumberSection({
+  number,
+  name,
+  onConfirm,
+  onClear,
+}: {
+  number: string | null;
+  name: string | null;
+  onConfirm: (msisdn: string, name: string | null) => void;
+  onClear: () => void;
+}) {
+  const [input, setInput] = useState(number ?? "");
+  const [pending, setPending] = useState<{ msisdn: string; name: string | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const verifyFn = useServerFn(verifyPayoutNumber);
+  const verify = useMutation({
+    mutationFn: async () => verifyFn({ data: { msisdn: input } }),
+    onSuccess: (res) => {
+      if (!res.ok) {
+        setError(res.reason ?? "We could not verify that number.");
+        setPending(null);
+        return;
+      }
+      setError(null);
+      setPending({ msisdn: res.msisdn, name: res.name });
+    },
+    onError: (e: Error) => { setPending(null); setError(e.message); },
+  });
+
+  return (
+    <div className="mt-4 rounded-2xl bg-surface p-3">
+      <p className="flex items-center gap-1.5 text-sm font-semibold"><Smartphone className="h-4 w-4 text-primary" />M-Pesa payout number</p>
+      <p className="mt-1 text-[11px] text-muted-foreground">
+        Your personal M-Pesa line or a Pochi la Biashara number. Only you and SokoSauti admins can see it.
+      </p>
+      {number && (
+        <div className="mt-2 flex items-center justify-between rounded-xl bg-surface-elevated px-3 py-2 text-xs">
+          <span>
+            <span className="font-semibold text-foreground">{number}</span>
+            {name && <span className="text-muted-foreground"> · {name}</span>}
+          </span>
+          <button type="button" onClick={() => { onClear(); setInput(""); setPending(null); }} className="text-[11px] font-semibold text-destructive">
+            Remove
+          </button>
+        </div>
+      )}
+      <input
+        value={input}
+        onChange={(e) => { setInput(e.target.value); setPending(null); setError(null); }}
+        placeholder="07XX XXX XXX"
+        inputMode="tel"
+        className="mt-2 w-full rounded-xl bg-surface-elevated px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary"
+      />
+      {error && <p className="mt-1 text-[11px] text-destructive">{error}</p>}
+      {pending ? (
+        <div className="mt-2 rounded-xl bg-surface-elevated p-3 text-xs">
+          <p className="text-muted-foreground">Registered as</p>
+          <p className="font-semibold text-foreground">{pending.name ?? "Name not returned"}</p>
+          <p className="text-muted-foreground">{pending.msisdn}</p>
+          <button
+            type="button"
+            onClick={() => { onConfirm(pending.msisdn, pending.name); setInput(pending.msisdn); setPending(null); toast.success("Number confirmed — save to finish."); }}
+            className="mt-2 w-full rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground"
+          >
+            Yes, that's me — use this number
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => { if (input.trim()) verify.mutate(); }}
+          disabled={verify.isPending || !input.trim()}
+          className="mt-2 w-full rounded-full bg-surface-elevated py-2 text-xs font-semibold disabled:opacity-50"
+        >
+          {verify.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Verify this number"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClose: () => void; onSaved: () => void }) {
+
   const [row, setRow] = useState<RateRow>(initial);
   const [walletError, setWalletError] = useState<string | null>(null);
   const fn = useServerFn(upsertRateCard);
