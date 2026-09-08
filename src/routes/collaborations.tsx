@@ -408,6 +408,14 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
             </select>
           </div>
         </div>
+
+        <PayoutNumberSection
+          number={row.mpesa_number}
+          name={row.mpesa_name}
+          onConfirm={(msisdn, name) => setRow({ ...row, mpesa_number: msisdn, mpesa_name: name })}
+          onClear={() => setRow({ ...row, mpesa_number: null, mpesa_name: null })}
+        />
+
         <button
           onClick={() => {
             const w = row.pi_wallet_address?.trim() ?? "";
