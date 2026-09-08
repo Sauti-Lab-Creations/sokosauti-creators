@@ -546,19 +546,22 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
           onConfirm={(msisdn, name) => setRow({ ...row, mpesa_number: msisdn, mpesa_name: name })}
           onClear={() => setRow({ ...row, mpesa_number: null, mpesa_name: null })}
         />
+        </div>
 
-        <button
-          onClick={() => {
-            const w = row.pi_wallet_address?.trim() ?? "";
-            if (w) {
-              if (w.startsWith("S")) { setWalletError("That is a secret key — paste your public key (G...)"); return; }
-              if (!PI_WALLET_RE.test(w)) { setWalletError("Enter a valid Pi/Stellar public key (G… 56 characters)"); return; }
-            }
-            m.mutate();
-          }}
-          disabled={m.isPending} className="mt-5 w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-          {m.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save rates"}
-        </button>
+        <div className="shrink-0 border-t border-border/60 px-5 pb-5 pt-3">
+          <button
+            onClick={() => {
+              const w = row.pi_wallet_address?.trim() ?? "";
+              if (w) {
+                if (w.startsWith("S")) { setWalletError("That is a secret key — paste your public key (G...)"); return; }
+                if (!PI_WALLET_RE.test(w)) { setWalletError("Enter a valid Pi/Stellar public key (G… 56 characters)"); return; }
+              }
+              m.mutate();
+            }}
+            disabled={m.isPending} className="w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+            {m.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save rates"}
+          </button>
+        </div>
       </div>
     </div>
   );
