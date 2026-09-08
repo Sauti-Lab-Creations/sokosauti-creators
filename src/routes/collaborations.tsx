@@ -110,8 +110,18 @@ function asRateRow(j: Json): RateRow | null {
     currency: "USD",
     pi_wallet_address: typeof o.pi_wallet_address === "string" ? o.pi_wallet_address : null,
     pi_wallet_network: o.pi_wallet_network === "mainnet" ? "mainnet" : "testnet",
-    mpesa_number: typeof o.mpesa_number === "string" ? o.mpesa_number : null,
-    mpesa_name: typeof o.mpesa_name === "string" ? o.mpesa_name : null,
+    mpesa_number:
+      typeof o.mpesa_pochi_number === "string"
+        ? o.mpesa_pochi_number
+        : typeof o.mpesa_number === "string"
+          ? o.mpesa_number
+          : null,
+    mpesa_name:
+      typeof o.mpesa_pochi_name === "string"
+        ? o.mpesa_pochi_name
+        : typeof o.mpesa_name === "string"
+          ? o.mpesa_name
+          : null,
   };
 }
 
@@ -339,6 +349,10 @@ const STATUS_LABEL: Record<Booking["status"], string> = {
   cancelled: "CANCELLED",
 };
 
+function maskMsisdn(n: string): string {
+  return n.length > 6 ? `${n.slice(0, 6)}•••${n.slice(-3)}` : n;
+}
+
 function RateChip({ label, value, currency }: { label: string; value: number | null; currency: Currency }) {
   return (
     <div className="min-w-[78px] rounded-xl bg-black/15 px-3 py-2 text-center">
@@ -447,8 +461,30 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
   const fn = useServerFn(upsertRateCard);
   const m = useMutation({
     mutationFn: async () => fn({ data: row }),
-    onSuccess: () => { toast.success("Your rates are now live on SokoSauti."); onSaved(); onClose(); },
-    onError: (e: Error) => toast.error(e.message),
+    onSuccess: (res) => {
+      const r = (res ?? {}) as Record<string, unknown>;
+      const savedNumber = typeof r.saved_mpesa_number === "string" ? r.saved_mpesa_number : null;
+      if (row.mpesa_number && r.payout_saved !== true) {
+        toast.error("Your rates saved, but the M-Pesa number did not stick. Try again in a moment.");
+        onSaved();
+        return;
+      }
+      toast.success(
+        savedNumber
+          ? `Rates live · payout number saved (${maskMsisdn(savedNumber)})`
+          : "Your rates are now live on SokoSauti.",
+      );
+      onSaved();
+      onClose();
+    },
+    onError: (e: Error) => {
+      const msg = e.message.includes("invalid_mpesa_number")
+        ? "Use a Kenyan M-Pesa number, e.g. 0712345678"
+        : e.message.includes("not_authorized")
+          ? "You can only update your own payout details"
+          : e.message;
+      toast.error(msg);
+    },
   });
   const fields: Array<[DType, string]> = [["photo", "Photo"], ["reel", "Reel"], ["video", "Video"], ["story", "Story"], ["post", "Post"]];
   return (
