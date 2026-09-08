@@ -297,16 +297,11 @@ export function PaystackUpgradeCard() {
         disabled={busy}
         className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
       >
-        {busy ? (
-          <Loader2 className="mx-auto h-4 w-4 animate-spin" />
-        ) : promo.trim() ? (
-          "Apply promo"
-        ) : (
-          "Upgrade — KES 2,600 / month"
-        )}
+        {busy ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : `Upgrade — ${priceLabel}`}
       </button>
       <p className="text-[10px] text-muted-foreground">
-        Secure card & M-Pesa payment by Paystack. Card details never touch our servers.
+        Secure payment by Paystack. International cards worldwide; in East Africa you can also pay
+        in KES with M-Pesa or a local card. Card details never touch our servers.
       </p>
 
       {inPi && (
