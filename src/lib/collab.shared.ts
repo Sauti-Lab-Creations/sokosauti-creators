@@ -14,6 +14,25 @@ const WalletSchema = z
     message: "Enter a valid Pi/Stellar public key (G… 56 characters)",
   });
 
+// Kenyan MSISDN — accepts 07XX / 01XX / +254… / 254… and normalises to 2547XXXXXXXX.
+export function normalizeMsisdn(input: string): string | null {
+  const digits = input.replace(/\D/g, "");
+  let n = digits;
+  if (n.startsWith("0")) n = `254${n.slice(1)}`;
+  else if (n.startsWith("7") || n.startsWith("1")) n = `254${n}`;
+  return /^254(7|1)\d{8}$/.test(n) ? n : null;
+}
+
+const MsisdnSchema = z
+  .string()
+  .trim()
+  .refine((v) => normalizeMsisdn(v) !== null, {
+    message: "Enter a valid Kenyan mobile number (e.g. 0712345678)",
+  })
+  .transform((v) => normalizeMsisdn(v) as string);
+
+export const PayoutVerifySchema = z.object({ msisdn: MsisdnSchema });
+
 export const RateCardSchema = z.object({
   photo_rate: z.number().nonnegative().nullable().optional(),
   reel_rate: z.number().nonnegative().nullable().optional(),
@@ -23,7 +42,10 @@ export const RateCardSchema = z.object({
   currency: z.literal("USD").optional(),
   pi_wallet_address: WalletSchema.nullable().optional(),
   pi_wallet_network: z.enum(["testnet", "mainnet"]).optional(),
+  mpesa_number: MsisdnSchema.nullable().optional(),
+  mpesa_name: z.string().trim().max(120).nullable().optional(),
 });
+
 
 export const StatusSchema = z.object({
   booking_id: z.string().uuid(),
