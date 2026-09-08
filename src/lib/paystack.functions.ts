@@ -64,32 +64,6 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
     }
 
 
-    // Promo branch — first 50 free
-    if (data.promo_code && data.promo_code.toLowerCase() === BETA50_CODE) {
-      const { data: result, error } = await supabase.rpc("claim_beta50_slot", { _user_id: userId });
-      if (error) throw new Error(error.message);
-      const status = result as string;
-      if (status === "granted") {
-        // Fire marketplace push (don't block on it)
-        try {
-          const { pushToMarketplace } = await import("@/lib/marketplace.server");
-          await pushToMarketplace(userId, "upserted");
-        } catch (e) {
-          console.error("[marketplace push failed]", e);
-        }
-        return { kind: "free" as const, status };
-      }
-      if (status === "already_premium") throw new Error("You're already on Premium.");
-      if (status === "already_claimed") throw new Error("You've already used this promo code.");
-      if (status === "exhausted") throw new Error("All 50 free Beta Creator slots are gone. Please pay to upgrade.");
-      throw new Error(`Unexpected promo status: ${status}`);
-    }
-
-    // Wrong promo code
-    if (data.promo_code && data.promo_code.trim().length > 0) {
-      throw new Error("Invalid promo code.");
-    }
-
     // Paid branch — resolve a Paystack-usable email.
     const authEmail = (claims?.email as string | undefined) ?? null;
     const supplied = data.billing_email?.trim() || null;
