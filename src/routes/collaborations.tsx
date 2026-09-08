@@ -110,8 +110,18 @@ function asRateRow(j: Json): RateRow | null {
     currency: "USD",
     pi_wallet_address: typeof o.pi_wallet_address === "string" ? o.pi_wallet_address : null,
     pi_wallet_network: o.pi_wallet_network === "mainnet" ? "mainnet" : "testnet",
-    mpesa_number: typeof o.mpesa_number === "string" ? o.mpesa_number : null,
-    mpesa_name: typeof o.mpesa_name === "string" ? o.mpesa_name : null,
+    mpesa_number:
+      typeof o.mpesa_pochi_number === "string"
+        ? o.mpesa_pochi_number
+        : typeof o.mpesa_number === "string"
+          ? o.mpesa_number
+          : null,
+    mpesa_name:
+      typeof o.mpesa_pochi_name === "string"
+        ? o.mpesa_pochi_name
+        : typeof o.mpesa_name === "string"
+          ? o.mpesa_name
+          : null,
   };
 }
 
