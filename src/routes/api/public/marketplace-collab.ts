@@ -151,40 +151,95 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
             ? payload.influencer_id
             : null;
 
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+        // Keep whatever funding state we already hold — booking, deliverable and
+        // payout events must never blank out an escrow that is already funded.
+        const { data: existing } = await supabaseAdmin
+          .from("collab_escrow_state")
+          .select("*")
+          .eq("booking_id", bookingId)
+          .maybeSingle();
+        const prev = (existing ?? {}) as Record<string, unknown>;
+
         const row: Record<string, unknown> = {
           booking_id: bookingId,
-          escrow_id: payload.escrow_id ?? null,
-          contract_ref: payload.campaign_code ?? payload.contract_ref ?? null,
-          amount: numeric(payload.amount ?? payload.amount_pi),
-          token: payload.token ?? payload.network ?? null,
-          brand_name: payload.brand_name ?? null,
-          brand_company: payload.brand_company ?? null,
+          escrow_id: payload.escrow_id ?? prev.escrow_id ?? null,
+          contract_ref: payload.campaign_code ?? payload.contract_ref ?? prev.contract_ref ?? null,
+          campaign_title: payload.campaign_title ?? prev.campaign_title ?? null,
+          amount: numeric(payload.amount ?? payload.amount_pi) ?? (prev.amount as number | null) ?? null,
+          currency: payload.currency ?? prev.currency ?? null,
+          rail: payload.rail ?? payload.network ?? prev.rail ?? null,
+          token: payload.token ?? payload.network ?? prev.token ?? null,
+          brand_name: payload.brand_name ?? prev.brand_name ?? null,
+          brand_company: payload.brand_company ?? prev.brand_company ?? null,
+          booking_status: payload.booking_status ?? prev.booking_status ?? null,
+          deliverable_state: payload.deliverable_status ?? prev.deliverable_state ?? null,
+          payout_status: payload.payout_status ?? prev.payout_status ?? null,
+          payout_receipt: payload.payout_receipt ?? payload.mpesa_receipt ?? prev.payout_receipt ?? null,
+          payout_amount: numeric(payload.payout_amount) ?? (prev.payout_amount as number | null) ?? null,
+          payout_failure_reason: prev.payout_failure_reason ?? null,
           raw: body as never,
           updated_at: now,
-          funded_at: null as string | null,
-          released_at: null as string | null,
-          refunded_at: null as string | null,
-          escrow_status: "funded",
-          can_upload_deliverables: false,
+          funded_at: (prev.funded_at as string | null) ?? null,
+          released_at: (prev.released_at as string | null) ?? null,
+          refunded_at: (prev.refunded_at as string | null) ?? null,
+          escrow_status: (prev.escrow_status as string | null) ?? payload.escrow_status ?? "awaiting_funding",
+          can_upload_deliverables: prev.can_upload_deliverables === true,
         };
 
-        if (event === "escrow.funded") {
-          row.escrow_status = "funded";
-          row.can_upload_deliverables = payload.can_upload_deliverables ?? true;
-          const fundedAt =
-            typeof payload.funded_at === "string" && payload.funded_at ? payload.funded_at : now;
-          row.funded_at = fundedAt;
-        } else if (event === "escrow.released") {
-          row.escrow_status = "released";
-          row.can_upload_deliverables = false;
-          row.released_at = now;
-        } else {
-          row.escrow_status = "refunded";
-          row.can_upload_deliverables = false;
-          row.refunded_at = now;
+        switch (event) {
+          case "booking.created":
+            row.booking_status = payload.booking_status ?? "pending";
+            break;
+          case "booking.accepted":
+            row.booking_status = payload.booking_status ?? "accepted";
+            break;
+          case "booking.cancelled":
+            row.booking_status = "cancelled";
+            row.can_upload_deliverables = false;
+            break;
+          case "escrow.funded":
+            row.escrow_status = "funded";
+            row.can_upload_deliverables = payload.can_upload_deliverables ?? true;
+            row.funded_at =
+              typeof payload.funded_at === "string" && payload.funded_at ? payload.funded_at : now;
+            row.booking_status = payload.booking_status ?? "in_progress";
+            break;
+          case "escrow.released":
+            row.escrow_status = "released";
+            row.can_upload_deliverables = false;
+            row.released_at = now;
+            break;
+          case "escrow.refund_initiated":
+            row.escrow_status = "refund_pending";
+            row.can_upload_deliverables = false;
+            break;
+          case "escrow.refund_completed":
+          case "escrow.refunded":
+            row.escrow_status = "refunded";
+            row.can_upload_deliverables = false;
+            row.refunded_at = now;
+            break;
+          case "deliverable.submitted":
+            row.deliverable_state = payload.deliverable_status ?? "submitted";
+            break;
+          case "deliverable.approved":
+            row.deliverable_state = "approved";
+            break;
+          case "deliverable.rejected":
+            row.deliverable_state = payload.deliverable_status ?? "revision_requested";
+            break;
+          case "payout.paid":
+            row.payout_status = "paid";
+            row.payout_receipt = payload.payout_receipt ?? payload.mpesa_receipt ?? row.payout_receipt;
+            row.payout_failure_reason = null;
+            break;
+          case "payout.failed":
+            row.payout_status = "failed";
+            row.payout_failure_reason = payload.failure_reason ?? payload.reason ?? "Payout failed";
+            break;
         }
-
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
         // Only stamp creator_id when the delivery carries one that exists here —
         // the brand app's influencer_id is not always a local auth user, and a
@@ -199,6 +254,7 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           ownerId = owner?.id ?? null;
         }
         if (ownerId) row.creator_id = ownerId;
+
 
         const store = async (payloadRow: Record<string, unknown>) =>
           await supabaseAdmin
