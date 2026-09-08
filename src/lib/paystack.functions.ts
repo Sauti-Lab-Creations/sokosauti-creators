@@ -38,8 +38,8 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
       .object({
-        promo_code: z.string().trim().max(64).optional().nullable(),
         billing_email: z.string().trim().max(255).optional().nullable(),
+        currency: z.enum(["USD", "KES"]).optional(),
       })
       .parse(d),
   )
