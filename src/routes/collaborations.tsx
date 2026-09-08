@@ -85,6 +85,7 @@ type Booking = {
   notes?: string | null;
   created_at: string;
   escrow?: Escrow | null;
+  payout?: Payout | null;
   link_requirements?: Array<{ platform: string; required: number; submitted?: number }> | null;
 };
 
@@ -108,6 +109,8 @@ function asRateRow(j: Json): RateRow | null {
     currency: "USD",
     pi_wallet_address: typeof o.pi_wallet_address === "string" ? o.pi_wallet_address : null,
     pi_wallet_network: o.pi_wallet_network === "mainnet" ? "mainnet" : "testnet",
+    mpesa_number: typeof o.mpesa_number === "string" ? o.mpesa_number : null,
+    mpesa_name: typeof o.mpesa_name === "string" ? o.mpesa_name : null,
   };
 }
 
@@ -691,7 +694,7 @@ function CollabsPage() {
     queryFn: () => rateFn(),
     enabled: !!user && isPremium,
   });
-  const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "USD", pi_wallet_address: null, pi_wallet_network: "testnet" };
+  const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "USD", pi_wallet_address: null, pi_wallet_network: "testnet", mpesa_number: null, mpesa_name: null };
 
   const { data: bookingsJson, error: bookingsError } = useQuery({
     queryKey: ["collab", "bookings", user?.id],
