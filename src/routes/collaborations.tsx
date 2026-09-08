@@ -457,8 +457,30 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
   const fn = useServerFn(upsertRateCard);
   const m = useMutation({
     mutationFn: async () => fn({ data: row }),
-    onSuccess: () => { toast.success("Your rates are now live on SokoSauti."); onSaved(); onClose(); },
-    onError: (e: Error) => toast.error(e.message),
+    onSuccess: (res) => {
+      const r = (res ?? {}) as Record<string, unknown>;
+      const savedNumber = typeof r.saved_mpesa_number === "string" ? r.saved_mpesa_number : null;
+      if (row.mpesa_number && r.payout_saved !== true) {
+        toast.error("Your rates saved, but the M-Pesa number did not stick. Try again in a moment.");
+        onSaved();
+        return;
+      }
+      toast.success(
+        savedNumber
+          ? `Rates live · payout number saved (${maskMsisdn(savedNumber)})`
+          : "Your rates are now live on SokoSauti.",
+      );
+      onSaved();
+      onClose();
+    },
+    onError: (e: Error) => {
+      const msg = e.message.includes("invalid_mpesa_number")
+        ? "Use a Kenyan M-Pesa number, e.g. 0712345678"
+        : e.message.includes("not_authorized")
+          ? "You can only update your own payout details"
+          : e.message;
+      toast.error(msg);
+    },
   });
   const fields: Array<[DType, string]> = [["photo", "Photo"], ["reel", "Reel"], ["video", "Video"], ["story", "Story"], ["post", "Post"]];
   return (
