@@ -214,17 +214,64 @@ export async function getRateCardForUser(userId: string): Promise<Json> {
 }
 
 
+// The brand app stores payout details on restricted columns
+// (mpesa_pochi_number / mpesa_pochi_name / payout_method) behind an
+// owner-checked function, so send those names too — a plain write of the
+// legacy names is rejected there and silently saves nothing.
+function readPayout(json: Json): { number: string | null; name: string | null } {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return { number: null, name: null };
+  const obj = json as Record<string, Json>;
+  const nested = obj.rates && typeof obj.rates === "object" && !Array.isArray(obj.rates)
+    ? (obj.rates as Record<string, Json>)
+    : obj;
+  const pick = (...keys: string[]): string | null => {
+    for (const k of keys) {
+      const v = nested[k];
+      if (typeof v === "string" && v.trim()) return v.trim();
+    }
+    return null;
+  };
+  return {
+    number: pick("mpesa_pochi_number", "mpesa_number"),
+    name: pick("mpesa_pochi_name", "mpesa_name"),
+  };
+}
+
 export async function saveRateCardForUser(
   supabase: SupabaseClient,
   userId: string,
   data: Record<string, unknown>,
 ): Promise<Json> {
   await ensurePremium(supabase, userId);
-  return await callRelay("rate_card.upsert", userId, {
+  const msisdn = typeof data.mpesa_number === "string" ? data.mpesa_number : null;
+  const payoutName = typeof data.mpesa_name === "string" ? data.mpesa_name : null;
+
+  const result = await callRelay("rate_card.upsert", userId, {
     ...data,
     currency: "USD",
     pi_wallet_network: data.pi_wallet_network ?? "testnet",
+    mpesa_pochi_number: msisdn,
+    mpesa_pochi_name: payoutName,
+    payout_method: msisdn ? "mpesa" : data.pi_wallet_address ? "pi" : null,
   });
+
+  // Read the card back so we only ever report success when the number stuck.
+  let saved = readPayout(result);
+  if (msisdn && saved.number !== msisdn) {
+    try {
+      saved = readPayout(await callRelay("rate_card.get", userId, {}));
+    } catch {
+      /* keep the upsert response */
+    }
+  }
+  const payoutSaved = msisdn ? saved.number === msisdn : true;
+
+  return {
+    ...(result && typeof result === "object" && !Array.isArray(result) ? result : {}),
+    payout_saved: payoutSaved,
+    saved_mpesa_number: saved.number,
+    saved_mpesa_name: saved.name,
+  } as Json;
 }
 
 export async function listBookingsForUser(userId: string): Promise<Json> {
