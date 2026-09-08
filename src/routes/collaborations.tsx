@@ -488,7 +488,7 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
   });
   const fields: Array<[DType, string]> = [["photo", "Photo"], ["reel", "Reel"], ["video", "Video"], ["story", "Story"], ["post", "Post"]];
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
       <div className="flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-background sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex shrink-0 items-center justify-between px-5 pt-5 pb-3">
           <h2 className="font-display text-lg font-bold">Edit your rate card</h2>
@@ -548,7 +548,7 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
         />
         </div>
 
-        <div className="shrink-0 border-t border-border/60 px-5 pb-5 pt-3">
+        <div className="shrink-0 border-t border-border/60 px-5 pt-3" style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}>
           <button
             onClick={() => {
               const w = row.pi_wallet_address?.trim() ?? "";
