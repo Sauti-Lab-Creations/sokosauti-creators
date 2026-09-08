@@ -153,9 +153,53 @@ async function assertFunded(userId: string, bookingId: string): Promise<void> {
   }
 }
 
+// Confirms an M-Pesa / Pochi number with the brand app before the creator saves
+// it, so payouts can never be sent to an unverified line.
+const PAYOUT_VERIFY_URL = "https://www.sokosauti.com/api/public/creator-payout-verify";
+
+export async function verifyPayoutMsisdn(
+  msisdn: string,
+): Promise<{ ok: boolean; msisdn: string; name: string | null; reason: string | null }> {
+  const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
+  if (!secret) throw new Error("Payout verification is not configured");
+
+  const body = JSON.stringify({ msisdn, pochi_number: msisdn });
+  const signature = await hmacHex(secret, body);
+  const response = await fetch(PAYOUT_VERIFY_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-SokoSauti-Signature": `sha256=${signature}`,
+      "X-SokoSauti-Timestamp": String(Date.now()),
+    },
+    body,
+  });
+  const text = await response.text();
+  let json: Record<string, unknown> = {};
+  try {
+    json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    json = {};
+  }
+  if (!response.ok) {
+    throw new Error(
+      typeof json.reason === "string" && json.reason
+        ? json.reason
+        : `Could not verify that number (HTTP ${response.status})`,
+    );
+  }
+  return {
+    ok: json.ok === true,
+    msisdn: typeof json.msisdn === "string" ? json.msisdn : msisdn,
+    name: typeof json.name === "string" && json.name ? json.name : null,
+    reason: typeof json.reason === "string" && json.reason ? json.reason : null,
+  };
+}
+
 export async function getRateCardForUser(userId: string): Promise<Json> {
   return await callRelay("rate_card.get", userId, {});
 }
+
 
 export async function saveRateCardForUser(
   supabase: SupabaseClient,
