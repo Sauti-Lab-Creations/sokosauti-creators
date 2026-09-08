@@ -159,7 +159,13 @@ const PAYOUT_VERIFY_URL = "https://www.sokosauti.com/api/public/creator-payout-v
 
 export async function verifyPayoutMsisdn(
   msisdn: string,
-): Promise<{ ok: boolean; msisdn: string; name: string | null; reason: string | null }> {
+): Promise<{
+  ok: boolean;
+  verified: boolean;
+  msisdn: string;
+  name: string | null;
+  reason: string | null;
+}> {
   const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
   if (!secret) throw new Error("Payout verification is not configured");
 
@@ -188,10 +194,17 @@ export async function verifyPayoutMsisdn(
         : `Could not verify that number (HTTP ${response.status})`,
     );
   }
+  // Brand app (Daraja B2C Hakikisha) returns registered_name + verified.
+  // Older builds returned `name`; accept both.
+  const rawName = [json.registered_name, json.name, json.customer_name].find(
+    (v): v is string => typeof v === "string" && v.trim().length > 0,
+  );
+  const name = rawName ? rawName.trim() : null;
   return {
     ok: json.ok === true,
+    verified: json.verified === true || (json.verified === undefined && !!name),
     msisdn: typeof json.msisdn === "string" ? json.msisdn : msisdn,
-    name: typeof json.name === "string" && json.name ? json.name : null,
+    name,
     reason: typeof json.reason === "string" && json.reason ? json.reason : null,
   };
 }
