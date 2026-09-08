@@ -644,7 +644,29 @@ function BookingCard({
           </div>
           <p className="mt-2 font-mono text-[10px] text-muted-foreground">{campaignCode(b.id)}</p>
 
-          <div className="mt-2"><PhaseBadge phase={phase} escrow={escrow} /></div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <PhaseBadge phase={phase} escrow={escrow} />
+            {b.payout && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                  b.payout.status === "paid"
+                    ? "bg-[oklch(0.7_0.18_150)]/20 text-[oklch(0.82_0.18_150)]"
+                    : b.payout.status === "failed"
+                      ? "bg-destructive/15 text-destructive"
+                      : "bg-primary/15 text-primary"
+                }`}
+                title={b.payout.reason ?? undefined}
+              >
+                <Smartphone className="h-3 w-3" />
+                {b.payout.status === "paid"
+                  ? `Paid out${b.payout.receipt ? ` · ${b.payout.receipt}` : ""}`
+                  : b.payout.status === "failed"
+                    ? "Payout failed"
+                    : `Payout ${b.payout.status}`}
+              </span>
+            )}
+          </div>
+
           {!hasWallet && <WalletWarning />}
 
           {itemsRequired > 0 && (
