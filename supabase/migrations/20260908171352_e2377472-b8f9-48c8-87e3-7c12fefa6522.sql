@@ -1,0 +1,2 @@
+REVOKE SELECT (billing_email), INSERT (billing_email), UPDATE (billing_email), REFERENCES (billing_email) ON public.profiles FROM authenticated, anon;
+GRANT SELECT (billing_email), INSERT (billing_email), UPDATE (billing_email) ON public.profiles TO service_role;
