@@ -205,8 +205,8 @@ export function PaystackUpgradeCard() {
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Couldn't cancel"),
   });
 
-  const slotsRemaining = slots?.remaining ?? null;
   const listed = listing?.status === "listed";
+  const priceLabel = currency === "USD" ? "$5 / month" : "KES 650 / month";
 
   if (isPremium) {
     return (
