@@ -59,7 +59,7 @@ export function PaystackUpgradeCard() {
   const completePiFn = useServerFn(completePiPremium);
 
   const { data: status } = useQuery({ queryKey: ["premium-status"], queryFn: () => statusFn() });
-  const { data: slots } = useQuery({ queryKey: ["beta50-slots"], queryFn: () => slotsFn() });
+  
   const isPremium = !!status?.is_premium;
   const { data: listing } = useQuery({
     queryKey: ["marketplace-listing"],
