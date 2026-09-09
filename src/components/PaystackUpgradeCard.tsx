@@ -269,13 +269,6 @@ export function PaystackUpgradeCard() {
         <li>✓ Ad-free experience</li>
         <li>✓ Eligible for the SokoSauti brands marketplace (rolling out)</li>
       </ul>
-      <button
-        onClick={upgrade}
-        disabled={busy}
-        className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
-      >
-        {busy ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : `Upgrade — ${priceLabel}`}
-      </button>
       {needsEmail && (
         <div className="space-y-1">
           <label className="flex items-center gap-2 rounded-2xl bg-surface-elevated px-3 focus-within:ring-2 focus-within:ring-primary">
@@ -303,10 +296,6 @@ export function PaystackUpgradeCard() {
       >
         {busy ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : `Upgrade — ${priceLabel}`}
       </button>
-      <p className="text-[10px] text-muted-foreground">
-        Secure payment by Paystack. International cards worldwide; in East Africa you can also pay
-        in KES with M-Pesa or a local card. Card details never touch our servers.
-      </p>
 
       {inPi && (
         <div className="mt-2 space-y-2 border-t border-border/50 pt-3">
