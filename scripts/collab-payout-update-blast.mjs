@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const LOVABLE_API_KEY = process.env.LOVABLE_API_KEY;
-const GOOGLE_MAIL_API_KEY = process.env.GOOGLE_MAIL_API_KEY;
+const GOOGLE_MAIL_API_KEY = process.env.GOOGLE_MAIL_API_KEY_1 || process.env.GOOGLE_MAIL_API_KEY;
 
 const GATEWAY = "https://connector-gateway.lovable.dev/google_mail/gmail/v1";
 const LIMIT = parseInt(process.env.LIMIT || "80", 10);
