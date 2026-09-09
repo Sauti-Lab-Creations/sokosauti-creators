@@ -269,22 +269,13 @@ export function PaystackUpgradeCard() {
         <li>✓ Ad-free experience</li>
         <li>✓ Eligible for the SokoSauti brands marketplace (rolling out)</li>
       </ul>
-      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-elevated p-1">
-        {(["USD", "KES"] as const).map((c) => (
-          <button
-            key={c}
-            type="button"
-            onClick={() => setCurrency(c)}
-            className={
-              currency === c
-                ? "rounded-xl bg-primary py-2 text-xs font-bold text-primary-foreground"
-                : "rounded-xl py-2 text-xs font-semibold text-muted-foreground"
-            }
-          >
-            {c === "USD" ? "Pay $5 · card" : "Pay KES 650 · M-Pesa or card"}
-          </button>
-        ))}
-      </div>
+      <button
+        onClick={upgrade}
+        disabled={busy}
+        className="w-full rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
+      >
+        {busy ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : `Upgrade — ${priceLabel}`}
+      </button>
       {needsEmail && (
         <div className="space-y-1">
           <label className="flex items-center gap-2 rounded-2xl bg-surface-elevated px-3 focus-within:ring-2 focus-within:ring-primary">
