@@ -37,6 +37,16 @@ function isPlayableVideoPath(value: unknown): value is string {
   return typeof value === "string" && /\.(mp4|m4v|mov|webm|m3u8)(\?|$)/i.test(value);
 }
 
+/** Deterministic 0..1 hash so SSR and the browser rank identically. */
+function seededUnit(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 100000) / 100000;
+}
+
 export const listPosts = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => HomeFeedSchema.parse(d ?? {}))
   .handler(async ({ data }) => {
