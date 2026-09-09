@@ -67,7 +67,20 @@ export function PaystackUpgradeCard() {
     enabled: isPremium,
   });
 
-  const [currency, setCurrency] = useState<"USD" | "KES">("USD");
+  // Auto-detect currency: East African timezones/locales pay in KES (M-Pesa,
+  // local cards); everyone else pays in USD by card.
+  const isEastAfrica = (() => {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+      if (/Africa\/(Nairobi|Dar_es_Salaam|Kampala|Kigali|Bujumbura|Addis_Ababa|Mogadishu|Juba|Dodoma)/i.test(tz))
+        return true;
+      const locales = navigator.languages ?? [navigator.language];
+      return locales.some((l) => /-(KE|TZ|UG|RW|BI|ET|SO|SS)\b/i.test(l));
+    } catch {
+      return false;
+    }
+  })();
+  const currency: "USD" | "KES" = isEastAfrica ? "KES" : "USD";
   const [billingEmail, setBillingEmail] = useState("");
   const [needsEmail, setNeedsEmail] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -256,22 +269,6 @@ export function PaystackUpgradeCard() {
         <li>✓ Ad-free experience</li>
         <li>✓ Eligible for the SokoSauti brands marketplace (rolling out)</li>
       </ul>
-      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-elevated p-1">
-        {(["USD", "KES"] as const).map((c) => (
-          <button
-            key={c}
-            type="button"
-            onClick={() => setCurrency(c)}
-            className={
-              currency === c
-                ? "rounded-xl bg-primary py-2 text-xs font-bold text-primary-foreground"
-                : "rounded-xl py-2 text-xs font-semibold text-muted-foreground"
-            }
-          >
-            {c === "USD" ? "Pay $5 · card" : "Pay KES 650 · M-Pesa or card"}
-          </button>
-        ))}
-      </div>
       {needsEmail && (
         <div className="space-y-1">
           <label className="flex items-center gap-2 rounded-2xl bg-surface-elevated px-3 focus-within:ring-2 focus-within:ring-primary">
@@ -299,10 +296,6 @@ export function PaystackUpgradeCard() {
       >
         {busy ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : `Upgrade — ${priceLabel}`}
       </button>
-      <p className="text-[10px] text-muted-foreground">
-        Secure payment by Paystack. International cards worldwide; in East Africa you can also pay
-        in KES with M-Pesa or a local card. Card details never touch our servers.
-      </p>
 
       {inPi && (
         <div className="mt-2 space-y-2 border-t border-border/50 pt-3">
