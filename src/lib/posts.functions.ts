@@ -48,7 +48,7 @@ export const listPosts = createServerFn({ method: "GET" })
       "id,type,title,caption,category,industry,is_hd,views,watch_sessions,watch_ms,watch_completions,watch_skips,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
     )
     .order("created_at", { ascending: false })
-    .limit(120);
+    .limit(400);
   if (data.scope === "home") q = q.neq("type", "Video");
   if (data.scope === "videos") q = q.eq("type", "Video");
   if (data.scope === "watch") q = q.eq("type", "Video");
