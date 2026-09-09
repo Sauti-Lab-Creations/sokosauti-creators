@@ -144,10 +144,11 @@ export const listPosts = createServerFn({ method: "GET" })
     const base = (engagement + 1) * (1 + Math.max(-0.75, attention)) / Math.pow(ageH + 2, 1.5);
 
     // Exploration: posts that have barely been shown get a boost so work at
-    // the bottom of the library can surface, and every request re-rolls a
-    // random multiplier so the feed rotates instead of freezing on winners.
+    // the bottom of the library can surface, and the rotation seed re-rolls
+    // every 10 minutes so the feed keeps shuffling instead of freezing on
+    // the same winners. Seeded (not Math.random) so server and browser agree.
     const freshness = 1 + 1.5 / (1 + sessions);
-    const jitter = 0.45 + Math.random() * 1.35;
+    const jitter = 0.45 + seededUnit(`${p.id}:${rotationSeed}`) * 1.35;
     return { p, score: base * freshness * jitter };
   });
   scored.sort((a, b) => b.score - a.score);
