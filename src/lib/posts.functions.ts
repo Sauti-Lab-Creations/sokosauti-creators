@@ -48,7 +48,7 @@ export const listPosts = createServerFn({ method: "GET" })
       "id,type,title,caption,category,industry,is_hd,views,watch_sessions,watch_ms,watch_completions,watch_skips,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
     )
     .order("created_at", { ascending: false })
-    .limit(120);
+    .limit(400);
   if (data.scope === "home") q = q.neq("type", "Video");
   if (data.scope === "videos") q = q.eq("type", "Video");
   if (data.scope === "watch") q = q.eq("type", "Video");
@@ -141,11 +141,35 @@ export const listPosts = createServerFn({ method: "GET" })
     const attention = conf * (3 * hold + 2 * completionRate - 2.5 * skipRate);
 
     const engagement = 2 * p.likes + 3 * p.comments + 0.1 * (p.views ?? 0) + (p.is_hd ? 1 : 0);
-    const score = (engagement + 1) * (1 + Math.max(-0.75, attention)) / Math.pow(ageH + 2, 1.5);
-    return { p, score };
+    const base = (engagement + 1) * (1 + Math.max(-0.75, attention)) / Math.pow(ageH + 2, 1.5);
+
+    // Exploration: posts that have barely been shown get a boost so work at
+    // the bottom of the library can surface, and every request re-rolls a
+    // random multiplier so the feed rotates instead of freezing on winners.
+    const freshness = 1 + 1.5 / (1 + sessions);
+    const jitter = 0.45 + Math.random() * 1.35;
+    return { p, score: base * freshness * jitter };
   });
   scored.sort((a, b) => b.score - a.score);
-  return scored.map((s) => s.p).slice(0, 80);
+
+  // Creator diversity: never stack the same creator back to back, so one
+  // prolific account can't hold the top of the feed.
+  const ordered: FeedPost[] = [];
+  const held: FeedPost[] = [];
+  const pool = scored.map((s) => s.p);
+  for (const post of pool) {
+    const lastCreator = ordered[ordered.length - 1]?.creator?.id;
+    if (lastCreator && post.creator?.id === lastCreator) held.push(post);
+    else ordered.push(post);
+  }
+  for (const post of held) {
+    const idx = ordered.findIndex(
+      (o, i) => o.creator?.id !== post.creator?.id && ordered[i + 1]?.creator?.id !== post.creator?.id,
+    );
+    if (idx >= 0) ordered.splice(idx + 1, 0, post);
+    else ordered.push(post);
+  }
+  return ordered.slice(0, 80);
 });
 
 
