@@ -37,6 +37,16 @@ function isPlayableVideoPath(value: unknown): value is string {
   return typeof value === "string" && /\.(mp4|m4v|mov|webm|m3u8)(\?|$)/i.test(value);
 }
 
+/** Deterministic 0..1 hash so SSR and the browser rank identically. */
+function seededUnit(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 100000) / 100000;
+}
+
 export const listPosts = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => HomeFeedSchema.parse(d ?? {}))
   .handler(async ({ data }) => {
@@ -123,6 +133,9 @@ export const listPosts = createServerFn({ method: "GET" })
   // Explicit engagement (likes/comments/views) is a secondary signal, and
   // everything decays with age so fresh work still gets its shot.
   const now = Date.now();
+  // Rotation window: changes every 10 minutes, so the ordering reshuffles
+  // over time while staying stable within a single page load.
+  const rotationSeed = Math.floor(now / 600_000);
   const scored = mapped.map((p) => {
     const ageH = Math.max(0, (now - new Date(p.created_at).getTime()) / 3_600_000);
     const raw = rawStats.get(p.id) ?? { sessions: 0, ms: 0, completions: 0, skips: 0 };
@@ -144,10 +157,11 @@ export const listPosts = createServerFn({ method: "GET" })
     const base = (engagement + 1) * (1 + Math.max(-0.75, attention)) / Math.pow(ageH + 2, 1.5);
 
     // Exploration: posts that have barely been shown get a boost so work at
-    // the bottom of the library can surface, and every request re-rolls a
-    // random multiplier so the feed rotates instead of freezing on winners.
+    // the bottom of the library can surface, and the rotation seed re-rolls
+    // every 10 minutes so the feed keeps shuffling instead of freezing on
+    // the same winners. Seeded (not Math.random) so server and browser agree.
     const freshness = 1 + 1.5 / (1 + sessions);
-    const jitter = 0.45 + Math.random() * 1.35;
+    const jitter = 0.45 + seededUnit(`${p.id}:${rotationSeed}`) * 1.35;
     return { p, score: base * freshness * jitter };
   });
   scored.sort((a, b) => b.score - a.score);
