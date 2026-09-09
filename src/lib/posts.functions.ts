@@ -133,6 +133,9 @@ export const listPosts = createServerFn({ method: "GET" })
   // Explicit engagement (likes/comments/views) is a secondary signal, and
   // everything decays with age so fresh work still gets its shot.
   const now = Date.now();
+  // Rotation window: changes every 10 minutes, so the ordering reshuffles
+  // over time while staying stable within a single page load.
+  const rotationSeed = Math.floor(now / 600_000);
   const scored = mapped.map((p) => {
     const ageH = Math.max(0, (now - new Date(p.created_at).getTime()) / 3_600_000);
     const raw = rawStats.get(p.id) ?? { sessions: 0, ms: 0, completions: 0, skips: 0 };
