@@ -4,31 +4,15 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isPiEmail } from "@/lib/pi-identity";
 
 
-// Premium is USD 5 / month. Users in countries where Paystack supports local
-// rails (mobile money, USSD, bank transfer) pay the local-currency equivalent so
-// those channels appear at checkout. Everyone else pays USD by card.
+// Premium is USD 5 / month. Only USD and KES are enabled on this Paystack
+// account: Kenyan devices are charged KES 650, everyone else USD 5. No channel
+// filtering is sent to Paystack, so every payment method enabled on the account
+// (cards, M-Pesa, mobile money, etc.) is offered at checkout.
 const PRICE_BY_CURRENCY = {
-  USD: 500, // USD 5.00 (card only)
-  KES: 65000, // KES 650.00 — Kenya: M-Pesa, local cards
-  NGN: 800000, // NGN 8,000.00 — Nigeria: USSD, bank transfer, cards
-  GHS: 8000, // GHS 80.00 — Ghana: mobile money
-  ZAR: 9000, // ZAR 90.00 — South Africa
-  RWF: 750000, // RWF 7,500.00 — Rwanda: mobile money
-  XOF: 300000, // XOF 3,000.00 — West Africa (SN/CI/BJ…): mobile money
-  EGP: 25000, // EGP 250.00 — Egypt
+  USD: 500, // USD 5.00
+  KES: 65000, // KES 650.00
 } as const;
 export type PremiumCurrency = keyof typeof PRICE_BY_CURRENCY;
-
-// Local payment channels per currency. USD stays card-only.
-const CHANNELS_BY_CURRENCY: Partial<Record<PremiumCurrency, string[]>> = {
-  KES: ["card", "mobile_money", "ussd"],
-  NGN: ["card", "bank_transfer", "ussd", "qr"],
-  GHS: ["card", "mobile_money"],
-  ZAR: ["card", "eft"],
-  RWF: ["card", "mobile_money"],
-  XOF: ["card", "mobile_money"],
-  EGP: ["card", "mobile_money"],
-};
 
 // NOTE: The Paystack public key is intentionally NOT exposed to the client.
 // We use Paystack Inline v2's `resumeTransaction(access_code)` flow — the access code
@@ -57,9 +41,7 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
     z
       .object({
         billing_email: z.string().trim().max(255).optional().nullable(),
-        currency: z
-          .enum(["USD", "KES", "NGN", "GHS", "ZAR", "RWF", "XOF", "EGP"])
-          .optional(),
+        currency: z.enum(["USD", "KES"]).optional(),
       })
       .parse(d),
   )
@@ -123,7 +105,6 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
       currency,
       reference,
       metadata: { user_id: userId, purpose: "premium_subscription_1mo" },
-      channels: CHANNELS_BY_CURRENCY[currency],
     });
     return {
       kind: "paid" as const,
