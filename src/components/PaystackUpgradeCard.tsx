@@ -67,42 +67,17 @@ export function PaystackUpgradeCard() {
     enabled: isPremium,
   });
 
-  // Default to USD (cards work worldwide). Users in African countries where
-  // Paystack supports local rails (M-Pesa, mobile money, USSD, bank transfer)
-  // are charged the local-currency equivalent so those channels appear.
-  const TZ_TO_CURRENCY: Record<string, string> = {
-    "Africa/Nairobi": "KES",
-    "Africa/Dar_es_Salaam": "KES", // TZ cards settle KES via Paystack KE
-    "Africa/Kampala": "KES", // UG
-    "Africa/Lagos": "NGN",
-    "Africa/Accra": "GHS",
-    "Africa/Johannesburg": "ZAR",
-    "Africa/Cairo": "EGP",
-    "Africa/Kigali": "RWF",
-    "Africa/Dakar": "XOF",
-    "Africa/Abidjan": "XOF",
-    "Africa/Porto-Novo": "XOF",
-    "Africa/Lome": "XOF",
-    "Africa/Ouagadougou": "XOF",
-    "Africa/Bamako": "XOF",
-    "Africa/Niamey": "XOF",
-    "Africa/Conakry": "XOF",
-    "Africa/Bissau": "XOF",
-  };
-  const LOCALE_TO_CURRENCY: Record<string, string> = {
-    KE: "KES", TZ: "KES", UG: "KES", NG: "NGN", GH: "GHS", ZA: "ZAR",
-    EG: "EGP", RW: "RWF", SN: "XOF", CI: "XOF", BJ: "XOF", TG: "XOF",
-    BF: "XOF", ML: "XOF", NE: "XOF", GN: "XOF", GW: "XOF",
-  };
+  // Only USD and KES are enabled on this Paystack account. Kenyan devices are
+  // charged KES; everyone else pays USD. No channel filtering — Paystack shows
+  // every payment method enabled on the account for the chosen currency.
   const currency = (() => {
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-      if (TZ_TO_CURRENCY[tz]) return TZ_TO_CURRENCY[tz];
+      if (tz === "Africa/Nairobi") return "KES";
       const locales = navigator.languages ?? [navigator.language];
       for (const l of locales) {
         const m = /-([A-Z]{2})\b/i.exec(l);
-        if (m && LOCALE_TO_CURRENCY[m[1].toUpperCase()])
-          return LOCALE_TO_CURRENCY[m[1].toUpperCase()];
+        if (m && m[1].toUpperCase() === "KE") return "KES";
       }
     } catch {
       // fall through
@@ -250,12 +225,6 @@ export function PaystackUpgradeCard() {
   const PRICE_LABELS: Record<string, string> = {
     USD: "$5 / month",
     KES: "KES 650 / month",
-    NGN: "₦8,000 / month",
-    GHS: "GH₵80 / month",
-    ZAR: "R90 / month",
-    RWF: "FRw 7,500 / month",
-    XOF: "CFA 3,000 / month",
-    EGP: "E£250 / month",
   };
   const priceLabel = PRICE_LABELS[currency] ?? "$5 / month";
 
