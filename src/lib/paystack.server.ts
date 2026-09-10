@@ -22,7 +22,7 @@ type InitResponse = {
 export async function initializeTransaction(args: {
   email: string;
   amount_cents: number; // smallest currency unit
-  currency: "USD" | "KES" | "NGN" | "GHS" | "ZAR";
+  currency: "USD" | "KES" | "NGN" | "GHS" | "ZAR" | "RWF" | "XOF" | "EGP";
   reference: string;
   metadata: Record<string, unknown>;
   callback_url?: string;
@@ -41,7 +41,7 @@ export async function initializeTransaction(args: {
       reference: args.reference,
       metadata: args.metadata,
       callback_url: args.callback_url,
-      // USD is card-only; KES additionally supports local rails.
+      // USD is card-only; local currencies use caller-supplied local rails.
       channels: args.channels ?? (args.currency === "USD" ? ["card"] : undefined),
     }),
   });
