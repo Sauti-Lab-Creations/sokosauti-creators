@@ -247,7 +247,17 @@ export function PaystackUpgradeCard() {
   });
 
   const listed = listing?.status === "listed";
-  const priceLabel = currency === "USD" ? "$5 / month" : "KES 650 / month";
+  const PRICE_LABELS: Record<string, string> = {
+    USD: "$5 / month",
+    KES: "KES 650 / month",
+    NGN: "₦8,000 / month",
+    GHS: "GH₵80 / month",
+    ZAR: "R90 / month",
+    RWF: "FRw 7,500 / month",
+    XOF: "CFA 3,000 / month",
+    EGP: "E£250 / month",
+  };
+  const priceLabel = PRICE_LABELS[currency] ?? "$5 / month";
 
   if (isPremium) {
     return (
