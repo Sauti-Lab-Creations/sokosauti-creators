@@ -41,6 +41,8 @@ export async function initializeTransaction(args: {
       reference: args.reference,
       metadata: args.metadata,
       callback_url: args.callback_url,
+      // USD is card-only; KES additionally supports local rails.
+      channels: args.channels ?? (args.currency === "USD" ? ["card"] : undefined),
     }),
   });
   const json = (await res.json()) as InitResponse;
