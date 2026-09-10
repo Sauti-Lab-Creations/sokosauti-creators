@@ -26,6 +26,7 @@ export async function initializeTransaction(args: {
   reference: string;
   metadata: Record<string, unknown>;
   callback_url?: string;
+  channels?: string[];
 }): Promise<InitResponse["data"]> {
   const res = await fetch(`${PAYSTACK_BASE}/transaction/initialize`, {
     method: "POST",
