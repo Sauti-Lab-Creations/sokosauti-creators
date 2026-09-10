@@ -26,6 +26,7 @@ export async function initializeTransaction(args: {
   reference: string;
   metadata: Record<string, unknown>;
   callback_url?: string;
+  channels?: string[];
 }): Promise<InitResponse["data"]> {
   const res = await fetch(`${PAYSTACK_BASE}/transaction/initialize`, {
     method: "POST",
@@ -40,6 +41,8 @@ export async function initializeTransaction(args: {
       reference: args.reference,
       metadata: args.metadata,
       callback_url: args.callback_url,
+      // USD is card-only; KES additionally supports local rails.
+      channels: args.channels ?? (args.currency === "USD" ? ["card"] : undefined),
     }),
   });
   const json = (await res.json()) as InitResponse;
