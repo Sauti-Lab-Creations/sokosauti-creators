@@ -67,20 +67,48 @@ export function PaystackUpgradeCard() {
     enabled: isPremium,
   });
 
-  // Default to USD (cards work worldwide). Only Kenya gets KES, because
-  // Paystack's KES rails (M-Pesa, local cards) only settle Kenyan instruments —
-  // charging KES to a non-Kenyan card is what makes those payments fail.
-  const isKenya = (() => {
+  // Default to USD (cards work worldwide). Users in African countries where
+  // Paystack supports local rails (M-Pesa, mobile money, USSD, bank transfer)
+  // are charged the local-currency equivalent so those channels appear.
+  const TZ_TO_CURRENCY: Record<string, string> = {
+    "Africa/Nairobi": "KES",
+    "Africa/Dar_es_Salaam": "KES", // TZ cards settle KES via Paystack KE
+    "Africa/Kampala": "KES", // UG
+    "Africa/Lagos": "NGN",
+    "Africa/Accra": "GHS",
+    "Africa/Johannesburg": "ZAR",
+    "Africa/Cairo": "EGP",
+    "Africa/Kigali": "RWF",
+    "Africa/Dakar": "XOF",
+    "Africa/Abidjan": "XOF",
+    "Africa/Porto-Novo": "XOF",
+    "Africa/Lome": "XOF",
+    "Africa/Ouagadougou": "XOF",
+    "Africa/Bamako": "XOF",
+    "Africa/Niamey": "XOF",
+    "Africa/Conakry": "XOF",
+    "Africa/Bissau": "XOF",
+  };
+  const LOCALE_TO_CURRENCY: Record<string, string> = {
+    KE: "KES", TZ: "KES", UG: "KES", NG: "NGN", GH: "GHS", ZA: "ZAR",
+    EG: "EGP", RW: "RWF", SN: "XOF", CI: "XOF", BJ: "XOF", TG: "XOF",
+    BF: "XOF", ML: "XOF", NE: "XOF", GN: "XOF", GW: "XOF",
+  };
+  const currency = (() => {
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-      if (/Africa\/Nairobi/i.test(tz)) return true;
+      if (TZ_TO_CURRENCY[tz]) return TZ_TO_CURRENCY[tz];
       const locales = navigator.languages ?? [navigator.language];
-      return locales.some((l) => /-KE\b/i.test(l));
+      for (const l of locales) {
+        const m = /-([A-Z]{2})\b/i.exec(l);
+        if (m && LOCALE_TO_CURRENCY[m[1].toUpperCase()])
+          return LOCALE_TO_CURRENCY[m[1].toUpperCase()];
+      }
     } catch {
-      return false;
+      // fall through
     }
+    return "USD";
   })();
-  const currency: "USD" | "KES" = isKenya ? "KES" : "USD";
   const [billingEmail, setBillingEmail] = useState("");
   const [needsEmail, setNeedsEmail] = useState(false);
   const [busy, setBusy] = useState(false);
