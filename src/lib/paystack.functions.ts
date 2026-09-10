@@ -57,7 +57,9 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
     z
       .object({
         billing_email: z.string().trim().max(255).optional().nullable(),
-        currency: z.enum(["USD", "KES"]).optional(),
+        currency: z
+          .enum(["USD", "KES", "NGN", "GHS", "ZAR", "RWF", "XOF", "EGP"])
+          .optional(),
       })
       .parse(d),
   )
