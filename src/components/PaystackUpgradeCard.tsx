@@ -67,20 +67,20 @@ export function PaystackUpgradeCard() {
     enabled: isPremium,
   });
 
-  // Auto-detect currency: East African timezones/locales pay in KES (M-Pesa,
-  // local cards); everyone else pays in USD by card.
-  const isEastAfrica = (() => {
+  // Default to USD (cards work worldwide). Only Kenya gets KES, because
+  // Paystack's KES rails (M-Pesa, local cards) only settle Kenyan instruments —
+  // charging KES to a non-Kenyan card is what makes those payments fail.
+  const isKenya = (() => {
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-      if (/Africa\/(Nairobi|Dar_es_Salaam|Kampala|Kigali|Bujumbura|Addis_Ababa|Mogadishu|Juba|Dodoma)/i.test(tz))
-        return true;
+      if (/Africa\/Nairobi/i.test(tz)) return true;
       const locales = navigator.languages ?? [navigator.language];
-      return locales.some((l) => /-(KE|TZ|UG|RW|BI|ET|SO|SS)\b/i.test(l));
+      return locales.some((l) => /-KE\b/i.test(l));
     } catch {
       return false;
     }
   })();
-  const currency: "USD" | "KES" = isEastAfrica ? "KES" : "USD";
+  const currency: "USD" | "KES" = isKenya ? "KES" : "USD";
   const [billingEmail, setBillingEmail] = useState("");
   const [needsEmail, setNeedsEmail] = useState(false);
   const [busy, setBusy] = useState(false);
