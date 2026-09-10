@@ -41,8 +41,9 @@ export async function initializeTransaction(args: {
       reference: args.reference,
       metadata: args.metadata,
       callback_url: args.callback_url,
-      // USD is card-only; local currencies use caller-supplied local rails.
-      channels: args.channels ?? (args.currency === "USD" ? ["card"] : undefined),
+      // No default channel filtering — Paystack shows every payment method
+      // enabled on the account for the chosen currency.
+      channels: args.channels,
     }),
   });
   const json = (await res.json()) as InitResponse;
