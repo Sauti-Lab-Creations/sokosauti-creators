@@ -105,7 +105,6 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
       currency,
       reference,
       metadata: { user_id: userId, purpose: "premium_subscription_1mo" },
-      channels: CHANNELS_BY_CURRENCY[currency],
     });
     return {
       kind: "paid" as const,

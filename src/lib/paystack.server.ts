@@ -22,7 +22,7 @@ type InitResponse = {
 export async function initializeTransaction(args: {
   email: string;
   amount_cents: number; // smallest currency unit
-  currency: "USD" | "KES" | "NGN" | "GHS" | "ZAR" | "RWF" | "XOF" | "EGP";
+  currency: "USD" | "KES";
   reference: string;
   metadata: Record<string, unknown>;
   callback_url?: string;
