@@ -320,6 +320,11 @@ function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): 
       can_upload: s.can_upload_deliverables || b.escrow?.can_upload === true,
       funded_at: s.funded_at ?? b.escrow?.funded_at ?? null,
       released_at: s.released_at ?? b.escrow?.released_at ?? null,
+      // The pushed rail/currency is the freshest truth about how this was funded.
+      rail: railOf(s.rail ?? (typeof extra.rail === "string" ? extra.rail : null), s.currency)
+        ?? b.escrow?.rail
+        ?? null,
+      currency: s.currency ?? b.escrow?.currency ?? null,
     };
     const payout = s.payout_status
       ? {
