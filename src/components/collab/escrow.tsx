@@ -100,7 +100,26 @@ export function campaignCode(bookingId: string | null | undefined): string {
 }
 
 
-const pi = (n: number | null | undefined) => (n == null ? "—" : `${n} π`);
+const FIAT_SYMBOL: Record<string, string> = { USD: "$", KES: "KES ", NGN: "₦", GHS: "GH₵", ZAR: "R" };
+
+/** Is this campaign funded on Pi, or with money (Paystack / M-Pesa)? */
+export function isPiRail(escrow: Escrow | null | undefined): boolean {
+  if (!escrow) return false;
+  if (escrow.rail === "pi") return true;
+  if (escrow.rail === "fiat") return false;
+  // No rail relayed: only treat as Pi when there is on-chain evidence.
+  return !!(escrow.network || escrow.chain_fund_tx || escrow.chain_settle_tx);
+}
+
+/** Formats a held/payout amount in the rail the brand actually funded with. */
+export function fmtAmount(escrow: Escrow | null | undefined, n: number | null | undefined): string {
+  if (n == null) return "—";
+  if (isPiRail(escrow)) return `${n} π`;
+  const code = (escrow?.currency ?? "USD").toUpperCase();
+  const sym = FIAT_SYMBOL[code];
+  const value = Number.isInteger(n) ? String(n) : n.toFixed(2);
+  return sym ? `${sym}${value}` : `${code} ${value}`;
+}
 
 export function PhaseBadge({ phase, escrow }: { phase: Phase; escrow: Escrow | null | undefined }) {
   const warn = "bg-[oklch(0.82_0.17_95)]/15 text-[oklch(0.85_0.17_95)]";
