@@ -193,9 +193,22 @@ function normaliseEscrow(b: Record<string, Json>): Escrow | null {
     }];
   });
 
+  // The brand workspace tells us which rail funded the campaign. Never assume Pi.
+  const rawRail = (str(src.rail) ?? str(b.rail) ?? str(src.payment_rail) ?? str(b.payment_rail) ?? "").toLowerCase();
+  const currency = str(src.currency) ?? str(b.escrow_currency) ?? str(b.currency);
+  const rail: Escrow["rail"] = rawRail === "pi"
+    ? "pi"
+    : rawRail
+      ? "fiat"
+      : currency && currency.toUpperCase() !== "PI"
+        ? "fiat"
+        : null;
+
   return {
     status,
-    amount_pi: amount,
+    rail,
+    currency,
+    amount_pi: amount ?? num(src.amount) ?? num(b.amount),
     creator_payout_pi: num(src.creator_payout_pi) ?? num(b.creator_payout_pi),
     platform_fee_pi: num(src.platform_fee_pi) ?? num(b.platform_fee_pi),
     total_deliverables: num(src.total_deliverables) ?? num(b.total_deliverables),
@@ -265,6 +278,16 @@ function asBookings(j: Json): Booking[] {
     });
 }
 
+// Pi vs money, as relayed by the brand workspace. Anything that isn't Pi is fiat.
+function railOf(rail: string | null | undefined, currency: string | null | undefined): Escrow["rail"] {
+  const r = (rail ?? "").toLowerCase();
+  if (r === "pi") return "pi";
+  if (r) return "fiat";
+  const c = (currency ?? "").toUpperCase();
+  if (!c) return null;
+  return c === "PI" ? "pi" : "fiat";
+}
+
 // Webhook state (escrow.funded / released / refunded) pushed by the brand app
 // always wins over the relay snapshot, which can lag behind on-chain funding.
 function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): Booking[] {
@@ -307,6 +330,11 @@ function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): 
       can_upload: s.can_upload_deliverables || b.escrow?.can_upload === true,
       funded_at: s.funded_at ?? b.escrow?.funded_at ?? null,
       released_at: s.released_at ?? b.escrow?.released_at ?? null,
+      // The pushed rail/currency is the freshest truth about how this was funded.
+      rail: railOf(s.rail ?? (typeof extra.rail === "string" ? extra.rail : null), s.currency)
+        ?? b.escrow?.rail
+        ?? null,
+      currency: s.currency ?? b.escrow?.currency ?? null,
     };
     const payout = s.payout_status
       ? {

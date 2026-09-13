@@ -39,6 +39,10 @@ export type Escrow = {
   creator_state?: string | null;
   can_upload?: boolean;
   items?: DeliverableItem[];
+  /** Funding rail relayed by the brand workspace: Pi on-chain vs fiat (Paystack/M-Pesa). */
+  rail?: "pi" | "fiat" | null;
+  /** ISO currency code for fiat rails (USD, KES, …). */
+  currency?: string | null;
 };
 
 /**
@@ -96,7 +100,26 @@ export function campaignCode(bookingId: string | null | undefined): string {
 }
 
 
-const pi = (n: number | null | undefined) => (n == null ? "—" : `${n} π`);
+const FIAT_SYMBOL: Record<string, string> = { USD: "$", KES: "KES ", NGN: "₦", GHS: "GH₵", ZAR: "R" };
+
+/** Is this campaign funded on Pi, or with money (Paystack / M-Pesa)? */
+export function isPiRail(escrow: Escrow | null | undefined): boolean {
+  if (!escrow) return false;
+  if (escrow.rail === "pi") return true;
+  if (escrow.rail === "fiat") return false;
+  // No rail relayed: only treat as Pi when there is on-chain evidence.
+  return !!(escrow.network || escrow.chain_fund_tx || escrow.chain_settle_tx);
+}
+
+/** Formats a held/payout amount in the rail the brand actually funded with. */
+export function fmtAmount(escrow: Escrow | null | undefined, n: number | null | undefined): string {
+  if (n == null) return "—";
+  if (isPiRail(escrow)) return `${n} π`;
+  const code = (escrow?.currency ?? "USD").toUpperCase();
+  const sym = FIAT_SYMBOL[code];
+  const value = Number.isInteger(n) ? String(n) : n.toFixed(2);
+  return sym ? `${sym}${value}` : `${code} ${value}`;
+}
 
 export function PhaseBadge({ phase, escrow }: { phase: Phase; escrow: Escrow | null | undefined }) {
   const warn = "bg-[oklch(0.82_0.17_95)]/15 text-[oklch(0.85_0.17_95)]";
@@ -105,11 +128,11 @@ export function PhaseBadge({ phase, escrow }: { phase: Phase; escrow: Escrow | n
     unknown: { text: "Checking campaign status…", cls: "bg-muted text-muted-foreground" },
     awaiting_funding: { text: "Waiting for brand funding", cls: warn },
     ended_unfunded: { text: "Ended unfunded", cls: "bg-muted text-muted-foreground" },
-    ready: { text: `Ready to deliver · ${pi(escrow?.amount_pi)} held`, cls: good },
+    ready: { text: `Ready to deliver · ${fmtAmount(escrow, escrow?.amount_pi)} held`, cls: good },
     awaiting_review: { text: "Awaiting brand review", cls: "bg-primary/15 text-primary" },
     action_needed: { text: "Action needed · revision requested", cls: warn },
     payment_processing: { text: "Payment processing", cls: "bg-primary/15 text-primary" },
-    paid: { text: `Payment processed · ${pi(escrow?.creator_payout_pi)}`, cls: good },
+    paid: { text: `Payment processed · ${fmtAmount(escrow, escrow?.creator_payout_pi)}`, cls: good },
     refunded: { text: "Refunded to brand", cls: "bg-muted text-muted-foreground" },
   };
   const s = map[phase];
@@ -184,9 +207,9 @@ export function PayoutReceipt({ escrow }: { escrow: Escrow }) {
     <div className="mt-3 rounded-xl bg-surface-elevated p-3 text-[11px]">
       <p className="text-xs font-semibold text-foreground">Payment processed</p>
       <div className="mt-1.5 space-y-0.5 text-muted-foreground">
-        <p>Your payout: <span className="font-semibold text-foreground">{pi(escrow.creator_payout_pi)}</span></p>
-        <p>Platform fee: {pi(escrow.platform_fee_pi)}</p>
-        {escrow.network && <p>Network: {escrow.network}</p>}
+        <p>Your payout: <span className="font-semibold text-foreground">{fmtAmount(escrow, escrow.creator_payout_pi)}</span></p>
+        <p>Platform fee: {fmtAmount(escrow, escrow.platform_fee_pi)}</p>
+        {isPiRail(escrow) && escrow.network && <p>Network: {escrow.network}</p>}
       </div>
       <ChainTxLink label="Payout tx" hash={escrow.payout_txid ?? escrow.chain_settle_tx} />
     </div>
@@ -244,7 +267,7 @@ export function PayoutPanel({
         )}
       </div>
       <ul className="mt-2 space-y-1 text-[11px] leading-relaxed text-muted-foreground">
-        <li>• All items submitted and the brand approves — instant release: 95% to your Pi wallet, 5% platform fee.</li>
+        <li>• All items submitted and the brand approves — instant release: 95% to your {isPiRail(escrow) ? "Pi wallet" : "M-Pesa payout number"}, 5% platform fee.</li>
         <li>• All items submitted but the brand never approves — auto-release at the campaign end date.</li>
         <li>• Not all items submitted at the end date — 100% refund to the brand, you are paid nothing and no fee is taken.</li>
       </ul>
@@ -252,7 +275,7 @@ export function PayoutPanel({
         Payout unlocks when all {itemsRequired} items{linksRequired > 0 ? ` + ${linksRequired} post links` : ""} are submitted.
       </p>
       <p className="mt-1 text-[11px] font-semibold text-primary">Items remaining for payout: {itemsRemaining}</p>
-      {escrow.network === "testnet" && (
+      {isPiRail(escrow) && escrow.network === "testnet" && (
         <p className="mt-2 text-[10px] uppercase tracking-wide text-muted-foreground">Testnet — no real value</p>
       )}
     </div>
