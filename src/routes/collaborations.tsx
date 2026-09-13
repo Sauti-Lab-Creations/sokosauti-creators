@@ -278,6 +278,16 @@ function asBookings(j: Json): Booking[] {
     });
 }
 
+// Pi vs money, as relayed by the brand workspace. Anything that isn't Pi is fiat.
+function railOf(rail: string | null | undefined, currency: string | null | undefined): Escrow["rail"] {
+  const r = (rail ?? "").toLowerCase();
+  if (r === "pi") return "pi";
+  if (r) return "fiat";
+  const c = (currency ?? "").toUpperCase();
+  if (!c) return null;
+  return c === "PI" ? "pi" : "fiat";
+}
+
 // Webhook state (escrow.funded / released / refunded) pushed by the brand app
 // always wins over the relay snapshot, which can lag behind on-chain funding.
 function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): Booking[] {
