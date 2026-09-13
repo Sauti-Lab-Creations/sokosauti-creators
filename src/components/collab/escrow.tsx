@@ -132,7 +132,7 @@ export function PhaseBadge({ phase, escrow }: { phase: Phase; escrow: Escrow | n
     awaiting_review: { text: "Awaiting brand review", cls: "bg-primary/15 text-primary" },
     action_needed: { text: "Action needed · revision requested", cls: warn },
     payment_processing: { text: "Payment processing", cls: "bg-primary/15 text-primary" },
-    paid: { text: `Payment processed · ${pi(escrow?.creator_payout_pi)}`, cls: good },
+    paid: { text: `Payment processed · ${fmtAmount(escrow, escrow?.creator_payout_pi)}`, cls: good },
     refunded: { text: "Refunded to brand", cls: "bg-muted text-muted-foreground" },
   };
   const s = map[phase];
