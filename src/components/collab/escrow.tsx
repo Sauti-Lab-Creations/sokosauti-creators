@@ -267,7 +267,7 @@ export function PayoutPanel({
         )}
       </div>
       <ul className="mt-2 space-y-1 text-[11px] leading-relaxed text-muted-foreground">
-        <li>• All items submitted and the brand approves — instant release: 95% to your Pi wallet, 5% platform fee.</li>
+        <li>• All items submitted and the brand approves — instant release: 95% to your {isPiRail(escrow) ? "Pi wallet" : "M-Pesa payout number"}, 5% platform fee.</li>
         <li>• All items submitted but the brand never approves — auto-release at the campaign end date.</li>
         <li>• Not all items submitted at the end date — 100% refund to the brand, you are paid nothing and no fee is taken.</li>
       </ul>
