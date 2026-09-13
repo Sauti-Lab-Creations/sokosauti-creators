@@ -275,7 +275,7 @@ export function PayoutPanel({
         Payout unlocks when all {itemsRequired} items{linksRequired > 0 ? ` + ${linksRequired} post links` : ""} are submitted.
       </p>
       <p className="mt-1 text-[11px] font-semibold text-primary">Items remaining for payout: {itemsRemaining}</p>
-      {escrow.network === "testnet" && (
+      {isPiRail(escrow) && escrow.network === "testnet" && (
         <p className="mt-2 text-[10px] uppercase tracking-wide text-muted-foreground">Testnet — no real value</p>
       )}
     </div>
