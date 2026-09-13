@@ -193,9 +193,22 @@ function normaliseEscrow(b: Record<string, Json>): Escrow | null {
     }];
   });
 
+  // The brand workspace tells us which rail funded the campaign. Never assume Pi.
+  const rawRail = (str(src.rail) ?? str(b.rail) ?? str(src.payment_rail) ?? str(b.payment_rail) ?? "").toLowerCase();
+  const currency = str(src.currency) ?? str(b.escrow_currency) ?? str(b.currency);
+  const rail: Escrow["rail"] = rawRail === "pi"
+    ? "pi"
+    : rawRail
+      ? "fiat"
+      : currency && currency.toUpperCase() !== "PI"
+        ? "fiat"
+        : null;
+
   return {
     status,
-    amount_pi: amount,
+    rail,
+    currency,
+    amount_pi: amount ?? num(src.amount) ?? num(b.amount),
     creator_payout_pi: num(src.creator_payout_pi) ?? num(b.creator_payout_pi),
     platform_fee_pi: num(src.platform_fee_pi) ?? num(b.platform_fee_pi),
     total_deliverables: num(src.total_deliverables) ?? num(b.total_deliverables),
