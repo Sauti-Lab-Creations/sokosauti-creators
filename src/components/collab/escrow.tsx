@@ -207,9 +207,9 @@ export function PayoutReceipt({ escrow }: { escrow: Escrow }) {
     <div className="mt-3 rounded-xl bg-surface-elevated p-3 text-[11px]">
       <p className="text-xs font-semibold text-foreground">Payment processed</p>
       <div className="mt-1.5 space-y-0.5 text-muted-foreground">
-        <p>Your payout: <span className="font-semibold text-foreground">{pi(escrow.creator_payout_pi)}</span></p>
-        <p>Platform fee: {pi(escrow.platform_fee_pi)}</p>
-        {escrow.network && <p>Network: {escrow.network}</p>}
+        <p>Your payout: <span className="font-semibold text-foreground">{fmtAmount(escrow, escrow.creator_payout_pi)}</span></p>
+        <p>Platform fee: {fmtAmount(escrow, escrow.platform_fee_pi)}</p>
+        {isPiRail(escrow) && escrow.network && <p>Network: {escrow.network}</p>}
       </div>
       <ChainTxLink label="Payout tx" hash={escrow.payout_txid ?? escrow.chain_settle_tx} />
     </div>
