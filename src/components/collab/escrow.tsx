@@ -39,6 +39,10 @@ export type Escrow = {
   creator_state?: string | null;
   can_upload?: boolean;
   items?: DeliverableItem[];
+  /** Funding rail relayed by the brand workspace: Pi on-chain vs fiat (Paystack/M-Pesa). */
+  rail?: "pi" | "fiat" | null;
+  /** ISO currency code for fiat rails (USD, KES, …). */
+  currency?: string | null;
 };
 
 /**
