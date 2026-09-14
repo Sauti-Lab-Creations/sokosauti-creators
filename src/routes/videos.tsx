@@ -139,16 +139,16 @@ function pauseAllExcept(active: HTMLVideoElement) {
 }
 
 function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted: boolean; priority: boolean; nextSrc?: string }) {
-  // Lift metrics to the slide level so the realtime channel stays alive even
-  // when the comments panel is open (which unmounts SlideRail). This way any
-  // comment insert — from this user or anyone else — updates the tally live.
-  const metrics = usePostMetrics(post.id, { likes: post.likes, comments: post.comments, views: post.views });
   const recordView = useServerFn(recordPostView);
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
   const viewed = useRef(false);
   const { flush: flushWatch } = useWatchTracker(post.id, vref);
   const [active, setActive] = useState(priority);
+  // Lift metrics to the slide level so the realtime channel stays alive even
+  // when the comments panel is open (which unmounts SlideRail). Only the
+  // on-screen slide subscribes, so the feed doesn't open dozens of channels.
+  const metrics = usePostMetrics(post.id, { likes: post.likes, comments: post.comments, views: post.views }, active);
   const [commentsOpen, setCommentsOpen] = useState(false);
   // Only warm the next slide once THIS slide has enough buffered to play
   // through — otherwise the next-slide preload steals bandwidth mid-playback
