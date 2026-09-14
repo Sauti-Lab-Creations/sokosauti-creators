@@ -124,6 +124,9 @@ export function usePostMetrics(
   }, [metricsFn, postId]);
 
   useEffect(() => {
+    // Only the visible/active post subscribes and polls. Off-screen feed items
+    // keep their last known counts instead of opening a channel each.
+    if (!enabled) return;
     // Hydrate from DB on mount so counts reflect any activity since the feed
     // was fetched (e.g. comments added while the panel was open and the rail
     // was unmounted).
@@ -134,7 +137,9 @@ export function usePostMetrics(
       if (detail?.postId === postId && !applyRealtimeUpdate(detail)) void refresh();
     };
     window.addEventListener("sokosauti:post-metrics-refresh", onLocalRefresh);
-    const poll = window.setInterval(() => void refresh(), 5_000);
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 10_000);
     const ch = supabase
       .channel(`post-metrics:${postId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "likes", filter: `post_id=eq.${postId}` }, () => void refresh())
@@ -146,7 +151,7 @@ export function usePostMetrics(
       window.removeEventListener("sokosauti:post-metrics-refresh", onLocalRefresh);
       supabase.removeChannel(ch);
     };
-  }, [applyRealtimeUpdate, postId, refresh]);
+  }, [applyRealtimeUpdate, enabled, postId, refresh]);
 
   return m;
 }
