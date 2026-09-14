@@ -91,7 +91,11 @@ export function useNotifications() {
 }
 
 // Realtime per-post metrics (likes/comments/views)
-export function usePostMetrics(postId: string, initial: { likes: number; comments: number; views: number }) {
+export function usePostMetrics(
+  postId: string,
+  initial: { likes: number; comments: number; views: number },
+  enabled = true,
+) {
   const [m, setM] = useState(initial);
   const metricsFn = useServerFn(getPostMetrics);
 
