@@ -56,7 +56,12 @@ export const Route = createFileRoute("/")({
   }),
   loader: ({ context }) => context.queryClient.ensureQueryData(postsQuery),
   component: HomePage,
-  errorComponent: ({ error }) => <div className="p-6 text-sm text-muted-foreground">Couldn&#39;t load feed. Please try again.</div>,
+  errorComponent: () => (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">
+      <h1 className="font-display text-xl font-bold text-foreground">Undergoing System Maintenance</h1>
+      <p className="mt-2 text-sm text-muted-foreground">We will be back soon. Thank you for your patience.</p>
+    </div>
+  ),
   notFoundComponent: () => <div className="p-6">Not found</div>,
 });
 
