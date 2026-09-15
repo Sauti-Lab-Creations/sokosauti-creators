@@ -20,7 +20,18 @@ import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 import { BottomNav } from "@/components/AppShell";
 
 
-const watchQuery = queryOptions({ queryKey: ["posts", "watch"], queryFn: () => listPosts({ data: { scope: "watch" } }) });
+const watchQuery = queryOptions({
+  queryKey: ["posts", "watch"],
+  queryFn: async (): Promise<FeedPost[]> => {
+    try {
+      return await listPosts({ data: { scope: "watch" } });
+    } catch (error) {
+      console.error("listPosts(watch) failed", error);
+      return [];
+    }
+  },
+  retry: false,
+});
 const VideoSearchSchema = z.object({ p: z.string().uuid().optional() });
 
 export const Route = createFileRoute("/videos")({
