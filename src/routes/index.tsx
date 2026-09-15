@@ -7,9 +7,20 @@ import { CategoryChips } from "@/components/CategoryChips";
 import { SearchBar } from "@/components/SearchBar";
 import { listPosts } from "@/lib/posts.functions";
 
+type HomePost = Awaited<ReturnType<typeof listPosts>>[number];
+
 export const postsQuery = queryOptions({
   queryKey: ["posts", "home"],
-  queryFn: () => listPosts({ data: { scope: "home" } }),
+  queryFn: async (): Promise<{ posts: HomePost[]; unavailable: boolean }> => {
+    try {
+      const posts = await listPosts({ data: { scope: "home" } });
+      return { posts, unavailable: false };
+    } catch (error) {
+      console.error("listPosts failed", error);
+      return { posts: [], unavailable: true };
+    }
+  },
+  retry: false,
 });
 
 export const Route = createFileRoute("/")({
@@ -67,12 +78,24 @@ export const Route = createFileRoute("/")({
 
 function HomePage() {
   const [category, setCategory] = useState<string>("All");
-  const { data: posts } = useSuspenseQuery(postsQuery);
+  const { data } = useSuspenseQuery(postsQuery);
+  const posts = data.posts;
 
   const feed = useMemo(
     () => (category === "All" ? posts : posts.filter((p) => p.category === category)),
     [category, posts],
   );
+
+  if (data.unavailable) {
+    return (
+      <AppShell>
+        <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">
+          <h1 className="font-display text-xl font-bold text-foreground">Undergoing System Maintenance</h1>
+          <p className="mt-2 text-sm text-muted-foreground">We will be back soon. Thank you for your patience.</p>
+        </div>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell>
