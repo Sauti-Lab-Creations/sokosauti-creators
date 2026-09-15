@@ -7,9 +7,20 @@ import { CategoryChips } from "@/components/CategoryChips";
 import { SearchBar } from "@/components/SearchBar";
 import { listPosts } from "@/lib/posts.functions";
 
+type HomePost = Awaited<ReturnType<typeof listPosts>>[number];
+
 export const postsQuery = queryOptions({
   queryKey: ["posts", "home"],
-  queryFn: () => listPosts({ data: { scope: "home" } }),
+  queryFn: async (): Promise<{ posts: HomePost[]; unavailable: boolean }> => {
+    try {
+      const posts = await listPosts({ data: { scope: "home" } });
+      return { posts, unavailable: false };
+    } catch (error) {
+      console.error("listPosts failed", error);
+      return { posts: [], unavailable: true };
+    }
+  },
+  retry: false,
 });
 
 export const Route = createFileRoute("/")({
