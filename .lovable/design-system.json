@@ -1,0 +1,721 @@
+{
+  "meta": {
+    "name": "Creator Hub Connect",
+    "package": "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b16bb2a9fc",
+    "version": "1.0.0",
+    "framework": "react",
+    "css_framework": "tailwind",
+    "starter_template": "custom_design_system_tailwind",
+    "theme_files": [
+      "src/styles.css"
+    ],
+    "source_type": "local",
+    "source_manifest": {
+      "#enrichment": "4fe77fd498a42336003b5cdaa6ba64839a35b0728c669ec81521ec0b7c350b4b",
+      ".gitignore": "6d9e901a692b46a83707c245fb03bc91",
+      ".lovable/plan.md": "b6c9c981d66820dcaaae3bc991738b37",
+      ".lovable/project.json": "c0753cc24bcd0818244572c58e5e5f0b",
+      ".prettierignore": "7279a476f196a2da5f7edd18db568dc6",
+      ".prettierrc": "185ef0234746ab738ac1ab6cec5e2bd9",
+      "bunfig.toml": "06df017e61bba1ddb38372a88b93a532",
+      "components.json": "30d3d035361ce807021f5c54620962e9",
+      "eslint.config.js": "345bdd57e188e0e4525edcd00e5003f5",
+      "package.json": "b6908b991eb258d8e57b77b69ff2ba74",
+      "public/llms.txt": "c8f73769d2b8da6a199ead9ea6c17b60",
+      "public/robots.txt": "9f7eed3330f61835ed31bb4b1e239601",
+      "public/validation-key.txt": "132203d8b8e54d500bb69a42bbf9f88a",
+      "scripts/blast-update.mjs": "6f30f107eaa8096e613e86a81d0dc1b3",
+      "scripts/collab-payout-update-blast.mjs": "0e8d8431d802327bdf42ef4848b04f4a",
+      "scripts/creator-ratecard-blast.mjs": "829b8fc3280fe6004b26ab0530ba06d7",
+      "scripts/creator-update-blast.mjs": "f99ea1ad356c7c39d0fe4eae9665a5de",
+      "scripts/whatsapp-blast.mjs": "cc4fb5da4d5f4f6f4757423ad9603c07",
+      "src/assets/sokosauti-logo.png.asset.json": "19fe209dee1e1ea835c2fd55f383fed2",
+      "src/assets/sokosauti-wordmark.png.asset.json": "8a050efaa3abcb726f1a9590c7efec00",
+      "src/components/AdaptiveVideo.tsx": "4edbb1a05405429d8290c3bacea4dcf2",
+      "src/components/AppShell.tsx": "d36aea976d90abad8cacde0c0731d45d",
+      "src/components/CategoryChips.tsx": "add6c87e475a89fe87639e23b7df5c5d",
+      "src/components/ContentCard.tsx": "10e4ce98a72566dd86fa2949516034e1",
+      "src/components/CreatePostSheet.tsx": "e27ae3a60d2aee20af978229ce093941",
+      "src/components/KiteShareIcon.tsx": "ac041a3b6313cd6e2724c6b70ad05fb9",
+      "src/components/NotificationsSheet.tsx": "264e43ceaf91aa3e73902f2fdf26df13",
+      "src/components/PaystackUpgradeCard.tsx": "0186906d85eb04aa40433e16055e90f0",
+      "src/components/PiAutoAuth.tsx": "2a0a7c801c73c07b29cf05d6463223db",
+      "src/components/PostDetailSheet.tsx": "7ef4710e23eab687dcc8f837f0bb2919",
+      "src/components/SearchBar.tsx": "eabb3c9bb931e80c5e38af047ee9861f",
+      "src/components/VerifiedBadge.tsx": "d6687f36ffd5b434f78d225663b71d6a",
+      "src/components/VideoNormalizerWorker.tsx": "a3a8dfccaa197e65215b54b2a7e4111b",
+      "src/components/chat/StoryRail.tsx": "6f01ab818e18b3603d931e921afe10fc",
+      "src/components/collab/LinksWorkspace.tsx": "9b0f8589572e53249bfc8c9b9700c807",
+      "src/components/collab/escrow.tsx": "4affc722a0cf630c2993bb2febd9a54f",
+      "src/components/ui/accordion.tsx": "55f9dda62b4e3913c9b23e5015a86aef",
+      "src/components/ui/alert-dialog.tsx": "96350e949e9b7b674545430a410ab89c",
+      "src/components/ui/alert.tsx": "f993d7e96b1e25ce50e68ed97e11d2a8",
+      "src/components/ui/aspect-ratio.tsx": "c5c364545e1b25a94e9e752cd67ad048",
+      "src/components/ui/avatar.tsx": "72989cd32f72c4122802540ef32525a5",
+      "src/components/ui/badge.tsx": "81cade001fc4260f9943e18dcd79449b",
+      "src/components/ui/breadcrumb.tsx": "bb9ac254f12662b20d5d50b84308bf3a",
+      "src/components/ui/button.tsx": "7d07d520f486b12bd47373d694ecd2ee",
+      "src/components/ui/calendar.tsx": "415d91d7006d4cc654e27620fca340f6",
+      "src/components/ui/card.tsx": "d6c48ea36221b9cdc3576d305d12d5d5",
+      "src/components/ui/carousel.tsx": "e324c68ae00cd5aed49317638abd429a",
+      "src/components/ui/chart.tsx": "6a3baf94f2e89f1f97d4d7a28f3622d2",
+      "src/components/ui/checkbox.tsx": "f78aac270ca482c8c2cb907ef6260462",
+      "src/components/ui/collapsible.tsx": "767631bbc344945c236f185f4078d71d",
+      "src/components/ui/command.tsx": "014782599cc838b021ec68b07ad4ea02",
+      "src/components/ui/context-menu.tsx": "e9d689beb53d9adb63165bfe64838bf6",
+      "src/components/ui/dialog.tsx": "ef4fe8e7de8675730afe3d633b260e09",
+      "src/components/ui/drawer.tsx": "8be333e8fd8e42576b1b5f72f07f4337",
+      "src/components/ui/dropdown-menu.tsx": "32156e221f3473280114c80fdb818829",
+      "src/components/ui/form.tsx": "1b0aa6302b9017ea2a1307c22a1d2983",
+      "src/components/ui/hover-card.tsx": "1442794c5ca2a78d69e4e613b315ed3d",
+      "src/components/ui/input-otp.tsx": "58cff10c8942cac8483c0bcd65d39d3c",
+      "src/components/ui/input.tsx": "1d4cc52a4cd8afb3e18e45bda942bb8a",
+      "src/components/ui/label.tsx": "7e35df4ca8edd0835efd97ca7937ef92",
+      "src/components/ui/menubar.tsx": "5870465653e12c3d0e35a2fad6f9faa9",
+      "src/components/ui/navigation-menu.tsx": "e85351147a02b29577ff83d188b63c24",
+      "src/components/ui/pagination.tsx": "fac6cdbb4bbf78b273d85cd36d6cbb49",
+      "src/components/ui/popover.tsx": "f18aa1da2144f25ee60795c539c51bcd",
+      "src/components/ui/progress.tsx": "55c462e5c9dd678dcf2c0c510b014ac4",
+      "src/components/ui/radio-group.tsx": "0e1ace237a5da3197e3eb1e6683faba9",
+      "src/components/ui/resizable.tsx": "d9fcb9203c749fcab4e125a99bb12a86",
+      "src/components/ui/scroll-area.tsx": "87b65d3eb26f2b02ff35a7acea585ba5",
+      "src/components/ui/select.tsx": "31ea1bbd6671833b010b2e852c8a55d0",
+      "src/components/ui/separator.tsx": "433d163c4ffa00b59398a0c293198b5e",
+      "src/components/ui/sheet.tsx": "0221fbf97b69611b47fcbc10bb27669a",
+      "src/components/ui/sidebar.tsx": "83c1623eb50ebc370d7b1b84a542e369",
+      "src/components/ui/skeleton.tsx": "41b182e6e2fc3805960d41e767d4a972",
+      "src/components/ui/slider.tsx": "4752f1bfa26426988d325599e01c335b",
+      "src/components/ui/sonner.tsx": "97f59f60be3413196d095fcbf7383216",
+      "src/components/ui/switch.tsx": "82f5d8b0c59bb7ff305caa9f502e79ff",
+      "src/components/ui/table.tsx": "7cc889989d53894b659903c73aded96e",
+      "src/components/ui/tabs.tsx": "56e725558c2ce72c18243bf51717f385",
+      "src/components/ui/textarea.tsx": "c7aad96fb9545210d53135a96c76ed6b",
+      "src/components/ui/toggle-group.tsx": "ac26383acf721d116ca8e3ab5c5355d5",
+      "src/components/ui/toggle.tsx": "ee8c5adac74e7242b85b544db1a8fbad",
+      "src/components/ui/tooltip.tsx": "67d71db5a1ab935695d1def497f5b8a6",
+      "src/hooks/use-chat-unread.ts": "2f7e3ba46400c2d3b34e2fc6f9a4b80c",
+      "src/hooks/use-escrow-state.ts": "728a7c5e702778a1c191cddf4539b69b",
+      "src/hooks/use-in-view.ts": "96b67b53d7eaea9657e536488b3059bc",
+      "src/hooks/use-mobile.tsx": "c0a0bdd4638c391a1dd06ac82074e60b",
+      "src/hooks/use-my-interactions.ts": "6efbd97383fbc77982a2bd55b0493f21",
+      "src/hooks/use-notifications.ts": "89141f22537bf7d59747f0d3579e46b4",
+      "src/hooks/use-session.ts": "69caaf69c208278e4dee47b9448073ba",
+      "src/hooks/use-watch-tracker.ts": "cceb14d87f995ace809ebedc89022629",
+      "src/integrations/lovable/index.ts": "2b281422ef62231e654f8668addb90a5",
+      "src/integrations/supabase/auth-attacher.ts": "dad043cda134d909e52de0346c16625e",
+      "src/integrations/supabase/auth-middleware.ts": "07a7c39fd62f38075d67d5aa0cb189ae",
+      "src/integrations/supabase/client.server.ts": "24c2f9d3dadbb91e13970a31918bc153",
+      "src/integrations/supabase/client.ts": "3a64714432051d16e6cacf8c69945f67",
+      "src/integrations/supabase/previewAuthStorage.ts": "bc45a76c9242c4b85d6d4345625c46e9",
+      "src/integrations/supabase/types.ts": "05418c4c9f25189bec83cd8fd5827945",
+      "src/lib/account.functions.ts": "153f86acbfcff126a2a48b511ac46320",
+      "src/lib/anonViewerKey.ts": "81fd69a29e0120c6483c74b937eb1ac5",
+      "src/lib/api/example.functions.ts": "043d58c65b874e64b81caf99e5963ecf",
+      "src/lib/audit.functions.ts": "7d6661d8a0233671c348eb38c67d1a77",
+      "src/lib/auth.functions.ts": "89e8b6ff4addff7007298041a5d2d3ba",
+      "src/lib/capture-video-poster.ts": "1323c367910e30448b5176dbc1484efa",
+      "src/lib/chat.functions.ts": "50fdac5b06ffdc51994365f3f384a406",
+      "src/lib/collab.functions.ts": "8e59b993cad3d08cd8b88c31bc03457d",
+      "src/lib/collab.server.ts": "ac23570db75ae0c3ad926bd4f7f2be0f",
+      "src/lib/collab.shared.ts": "b4765b056430dcf2c0eda589ada188cd",
+      "src/lib/community-normalize.server.ts": "53d6a94c1fd6938290e4654c0d74afa6",
+      "src/lib/config.server.ts": "630ee452f2db063bc3eb97a65e1ade1f",
+      "src/lib/creator-data.ts": "254b3767b9d334a9f650d0d69a89fed4",
+      "src/lib/creator-profile.functions.ts": "782011de71f667c98f0b262c06b33e90",
+      "src/lib/email-templates/email-change.tsx": "36fa79f1737f6cff019eb3f1f087083a",
+      "src/lib/email-templates/invite.tsx": "ac3b0bb2856c98773231546425c1ad25",
+      "src/lib/email-templates/magic-link.tsx": "815b2d9819ae0716a0d30921c469be19",
+      "src/lib/email-templates/reauthentication.tsx": "4823b907c290c73cec183183db0d6bfe",
+      "src/lib/email-templates/recovery.tsx": "909a69e9f31889c347dd438fe3496335",
+      "src/lib/email-templates/signup.tsx": "4028bf43d91578e6fc8908fc453c62ef",
+      "src/lib/error-capture.ts": "00e77bfacfb2d79c0816361e678f1b65",
+      "src/lib/error-page.ts": "8da0ddd7569bac2676b9a5c8edff8a36",
+      "src/lib/lovable-error-reporting.ts": "0e6014b8724d59792cd855f3d014c2fe",
+      "src/lib/marketplace.server.ts": "865de0d8c110d637658eefc8ed28c727",
+      "src/lib/mediaValidation.functions.ts": "10693e8506e287e6331a1ac89b6301c0",
+      "src/lib/moderation.ts": "c999548564c3afc2c4e8f19da26359ae",
+      "src/lib/notifications.functions.ts": "e96c529495ca1f6b5e69328b985addf1",
+      "src/lib/paystack.functions.ts": "f7010eb1fa2e2969882da552c574a144",
+      "src/lib/paystack.server.ts": "4086ee73cdbd5e0289fd8cec5c1b8448",
+      "src/lib/pi-auth.functions.ts": "132386de4ae3a0b3936d49feb084994e",
+      "src/lib/pi-client.ts": "fae7978d750a9a69b375e71d96512c72",
+      "src/lib/pi-identity.ts": "eefeeb413a67414f37fd0f9475b066a9",
+      "src/lib/pi-payments.functions.ts": "b6befb7b4d9d0809b73257946eb00bfb",
+      "src/lib/pi-payments.server.ts": "3d367576cbea6d170345bc0baf1a5b50",
+      "src/lib/postViews.functions.ts": "8d54c8137cdfea31d76e45fb57111fd3",
+      "src/lib/posts.functions.ts": "0467ae374a7605dae8ab9e9045f0724a",
+      "src/lib/sign-media.server.ts": "64405b14919bdea0fca871d5358993fc",
+      "src/lib/transcode-video.ts": "06b17a479450062ad8d0d403ee17a824",
+      "src/lib/utils.ts": "d9837f38cc05303254571985e3164050",
+      "src/routeTree.gen.ts": "c894870f52d43081b76386c4f30306e5",
+      "src/router.tsx": "8f905e713b0eba7fa8148b7995a708c9",
+      "src/routes/README.md": "7f49cf3bb7558aa775fd62140a37b175",
+      "src/routes/__root.tsx": "5d35eadcf3e7a34b4b4663ae7a112fd0",
+      "src/routes/_authenticated/admin.beta50-audit.tsx": "14a0b453e380e057f43066695fbeec61",
+      "src/routes/_authenticated/route.tsx": "cfef1e67d3830b63f600a6d3d70ea3c4",
+      "src/routes/account.tsx": "90e70321a2dd9314588c82838bf3ed27",
+      "src/routes/api/public/marketplace-collab.ts": "80ee0151d7d286353a4d019571696f4f",
+      "src/routes/api/public/webhooks/paystack-relay.ts": "9301c8dff9517c6b965737dfd91a0ec6",
+      "src/routes/api/public/webhooks/paystack.ts": "43ef595ecf069a89f6385d8ed72eb91f",
+      "src/routes/auth.tsx": "e4b73bafa332dcd35f521f9ee54a3f4f",
+      "src/routes/c.$handle.tsx": "78522d552af47aab328145735f7dabd5",
+      "src/routes/chat.$conversationId.tsx": "fd46d96a69a990eb491311526e771ca4",
+      "src/routes/chat.index.tsx": "9d99ed1b200ce026e4a85cc0cd1aa159",
+      "src/routes/collaborations.tsx": "723a2e53e46fde3a9afae280ae7e034e",
+      "src/routes/earnings.tsx": "90adec8c7f3b205af0d605263b29ce1a",
+      "src/routes/index.tsx": "7cd20272ebc1c166de597e048a87593f",
+      "src/routes/lovable/email/auth/preview.ts": "dc9d37d1610be19fc5fe67fdc5950bfe",
+      "src/routes/lovable/email/auth/webhook.ts": "f29f49809391ec426bdb29a6c8a42ee0",
+      "src/routes/lovable/email/queue/process.ts": "ffb2c2bfc92d20965ac56fa36778de4f",
+      "src/routes/privacy.tsx": "b2053fc74d5bfe3568c686bc380708dd",
+      "src/routes/reset-password.tsx": "378d9b1c13e64b9de59efa5d470eaff4",
+      "src/routes/search.tsx": "3fd90b58505f39c823e4a315c9c064a9",
+      "src/routes/settings.tsx": "9d1bd71df1c39f2dbd9d7b742a35b21a",
+      "src/routes/sitemap[.]xml.ts": "470029cf04f8c3833811aa58f1a08db7",
+      "src/routes/terms.tsx": "b362164a266c929d5cc497b77b6806eb",
+      "src/routes/videos.tsx": "a2b331d937927ac51a242991b270e03c",
+      "src/server.ts": "fbc6ebe75c2c10edbbe88119737e2f68",
+      "src/start.ts": "d62714838d9f292acab034ecec1b1af7",
+      "src/styles.css": "052f5ff8ee6a8d1935821291707a2d73",
+      "supabase/config.toml": "16832c354f3fd9fe0aaf207751fead20",
+      "supabase/migrations/20260606044417_09658403-ac0e-4e1d-867c-757c6603fe2f.sql": "9ad48995a987f137739a5056662bdc07",
+      "supabase/migrations/20260606044428_13563e7e-a5ab-4c53-abe4-f5a0f02d8102.sql": "b67eb6b0acadea0b70bc91e97d1ae5c8",
+      "supabase/migrations/20260606044525_aaaf52ca-b902-4328-b156-78bfc91614bc.sql": "ca2c9924da7c7c7c9d7c4ef22ef87720",
+      "supabase/migrations/20260606050227_1bec18a8-270f-4864-9c45-c6a800581d9d.sql": "feef3298dd13bf7ed14c87d0394a311b",
+      "supabase/migrations/20260606052830_1d92e92b-6a88-4687-b85f-e6a08cf1a754.sql": "a4c63bbc7d1337475949625ec865e64a",
+      "supabase/migrations/20260606093451_d2d95708-e930-4655-ace8-11b83abe7a4b.sql": "cd582d846a7ab01e261c7b052211c3da",
+      "supabase/migrations/20260606094117_0d4abd02-041a-4fb8-90a2-0353e322b31c.sql": "0dce8e823b7d4d26d25a05e0191833b5",
+      "supabase/migrations/20260606101509_3410bf4d-97ab-48ab-b2f3-6632a1ba4dbe.sql": "22901216621a2b92b924c155652fe074",
+      "supabase/migrations/20260606101526_7f196bca-dbb0-413e-828f-ea3c3867af8b.sql": "cc9463f20d78d1f2d4804f88f84dd66e",
+      "supabase/migrations/20260606102005_2242422d-9ea5-4aff-9d32-e25f2d317c5e.sql": "f23245760d5780816f2d5d69d263da06",
+      "supabase/migrations/20260606102523_d132fae5-6a67-4883-ad23-0abf77e7287e.sql": "20407f317fd2cc859f29af0968f3d0c8",
+      "supabase/migrations/20260612005128_5c41611a-8c50-47e4-b8f1-c3b7125a2dd8.sql": "6b7f00304ded12cdb3e6e904475950c8",
+      "supabase/migrations/20260617003056_97d90e92-d82c-421b-860e-772531f5af5b.sql": "3b6598e09062264c75d4c96c28018008",
+      "supabase/migrations/20260617003108_ce50b86a-a111-49ea-8926-780ea4f567ba.sql": "f8c81ab2b97bff642fc86829930326a6",
+      "supabase/migrations/20260619014437_a9fbce04-ef8a-4eb4-9a26-c3262e141c1e.sql": "60ca0e1551128c4716ff406e9470b24c",
+      "supabase/migrations/20260619020551_baed6ae9-fb0e-463e-8934-83f2d12c43ac.sql": "1471f161563a9068bc404a47e30328ec",
+      "supabase/migrations/20260626194529_email_infra.sql": "5ce1ca4ea4c5b2e918f0edc06322beba",
+      "supabase/migrations/20260626195832_a9f57bfb-02ea-4f2d-a0ae-bf50664ec3f8.sql": "a9349aa01902d064164e64bcfd0a0bb2",
+      "supabase/migrations/20260626203639_e9bd62fc-530b-4ed9-a3e0-9ee2014177da.sql": "e6df12874ab4bd43dd9a61222eedf73a",
+      "supabase/migrations/20260627030759_25a494a1-e1d8-47ef-a3d0-de14229ce09c.sql": "91dea4d5d8963122ef303669b247afee",
+      "supabase/migrations/20260627032947_bf23b5f6-f4ab-4735-b943-d1d3ac4f1e3f.sql": "655800942105963040b085957b3e456d",
+      "supabase/migrations/20260627044959_154a39f7-22dd-4129-9e4b-b012f2015cc9.sql": "00c7ef9e81654926b081cb3805b12ba8",
+      "supabase/migrations/20260627064911_7860061e-84dd-40d9-9c4a-324ad19f5cc0.sql": "a18d6681ec159e9d313a7ce10fb13965",
+      "supabase/migrations/20260627093011_80c78269-9654-4fdf-9042-e395b6ec4fc9.sql": "054725e24fb5e616e30ca01d2dc97553",
+      "supabase/migrations/20260627093101_db4f3dfd-f8dc-4332-b607-3c6dfdd69895.sql": "bdfc03f1b76f3d9ce53e1fe947f95b8e",
+      "supabase/migrations/20260627094639_9db8776d-9dff-495c-a584-4e1c7c6de94d.sql": "80e839dc99c612d2906e947a33a1aca0",
+      "supabase/migrations/20260627095431_45d33804-af60-4a56-af40-ebf2b184ad8a.sql": "06073b105a10ca278d1e2786e0db6415",
+      "supabase/migrations/20260628132028_db26a073-425c-4587-a744-98a9cb75d803.sql": "f6f29e16c891a34a983aa4fd7b114690",
+      "supabase/migrations/20260629023251_f94f59d4-1b4e-47dc-9a85-8f693932b727.sql": "ee7a36253d70192dd105681f77dae1e3",
+      "supabase/migrations/20260629024152_6e351746-23fc-49d9-be82-1989f012e965.sql": "a6d516eb3391a1a02a65e299779518fc",
+      "supabase/migrations/20260704013431_93882166-9452-4692-9306-907682666738.sql": "48bb8e4e8898d638a7b13c398b105c25",
+      "supabase/migrations/20260706002255_008f72fe-483f-41eb-af31-787b7b4d06c0.sql": "f7fbedf99d73997783cad79485ae52bd",
+      "supabase/migrations/20260708002624_90726724-f9d0-4a60-b6c7-742669d1b3eb.sql": "15e3d5f86f48c292551e5f0e58ef9089",
+      "supabase/migrations/20260709163551_48ffd6a5-94b3-4909-8726-44e7fe0f3dff.sql": "60e9ceb8530a40d9f82934d6e5a5d0b5",
+      "supabase/migrations/20260710005012_dcdafc7b-0394-4fd9-9e8b-d87b5289b8aa.sql": "29a0da2f519058e77ad69f0996f2259f",
+      "supabase/migrations/20260710010232_3f0df7f8-2d4a-4928-97af-10a2a868e42c.sql": "d7017427971790ede916a00705f190aa",
+      "supabase/migrations/20260714034107_e1d55ddf-df98-4b27-a1a4-a6e86a47470e.sql": "712e48ac085f8b509102de5da9052ca9",
+      "supabase/migrations/20260714042427_2d0f8c3c-8226-452e-9f3f-906d19694025.sql": "2d2f9faca956f645ccbdce7874c2d321",
+      "supabase/migrations/20260714042754_71d9aae1-d5e4-4aef-80f7-dcf70f8b0473.sql": "90907c46effca9b33087dee52dde3305",
+      "supabase/migrations/20260714052509_61b8a10c-9936-4ff2-b1b3-635d6943709a.sql": "25b9ccf9d9ebabb940ee8f3f99935a06",
+      "supabase/migrations/20260714053131_717637b8-8367-4e6d-84d4-db85d6ba9067.sql": "5073f4123872402f74ab50b55b3c0fd1",
+      "supabase/migrations/20260714053329_cfe08998-ba03-4578-a292-aae95807d565.sql": "3b4f7e616a9e7fb1b837a2020037486c",
+      "supabase/migrations/20260714053648_181a79a2-756a-4e84-afbc-17715a463743.sql": "6c101e7d5db7ba18c1c63ded4d3011c7",
+      "supabase/migrations/20260714061148_83d4526f-400f-4e36-abe6-dd730bb13c1b.sql": "0dd41df336c328b81ae96390dcba7259",
+      "supabase/migrations/20260715014617_44ce6f36-00f2-4565-9f7d-aed1fbfbae43.sql": "a228c9e7783128b9338d33f7bd056609",
+      "supabase/migrations/20260715015534_0ff202c1-25c8-460c-bea3-b08a33c117b1.sql": "7eafed228123183dbfb95ecf6ee2a9a5",
+      "supabase/migrations/20260716001834_012abd17-01bb-451d-960b-5024618428e7.sql": "f2743875468a4f2bb9e6b50da3ec0bf7",
+      "supabase/migrations/20260717002814_5ac6b68b-505d-4c79-915d-d71fdedf4f1e.sql": "9442edda9c82e12984104a66f7e24028",
+      "supabase/migrations/20260721092203_2c6689cb-44d2-47a7-a190-2131bebc55e1.sql": "c72151504b2d04d8954139e1e8b505aa",
+      "supabase/migrations/20260725141549_98e2df3e-eb4c-468f-b703-5ef894a984f3.sql": "6f57d53c1c776f76651881cc311620e4",
+      "supabase/migrations/20260725144525_e3b661a3-36bc-43d4-9eeb-8ec54d494b2a.sql": "72190e4decc27a6cc2c06b143838ec9c",
+      "supabase/migrations/20260725164132_a3469fa5-87fd-45f1-a27f-f06c7d3ee977.sql": "cb8a71624a57d0ac7309c4f04caf1d80",
+      "supabase/migrations/20260725165259_ba99d3cc-224a-431d-a78d-5f6b7984a1ab.sql": "14492b75f0ba11f77d3c1ecc2dc02816",
+      "supabase/migrations/20260726093148_1af7424b-aba5-4244-bedc-3b09689497ed.sql": "977d6d9b63d7be6de49eedaad667613f",
+      "supabase/migrations/20260726121227_c83e808b-3ef8-491e-b62f-cac41fa1f47d.sql": "4dba75a242c6834d2607c786f688501d",
+      "supabase/migrations/20260726171121_f0e36b02-20ba-42e6-b4f0-56e047958fa3.sql": "0b6d7e68452b0b37ca7b89e5174c822d",
+      "supabase/migrations/20260726172635_3db63bc9-9229-44f9-b418-5e6036c213f6.sql": "6fe6f59a3a5917735b1f2e1614632c4d",
+      "supabase/migrations/20260819083353_8d544027-d96d-4124-89b5-d313a1f66cd4.sql": "1fa4f80ba4b64e063b724a3ac17fd861",
+      "supabase/migrations/20260830095336_d3e6e239-ac67-4d4d-a61b-3b18c65c573f.sql": "3c1bb480ab77a317bc657a1905652564",
+      "supabase/migrations/20260830141120_c1ff778d-9b6d-49cc-89b2-7f8e4cf2407f.sql": "6ed747f83cef8a2c8a4c2d9b2110763e",
+      "supabase/migrations/20260830144516_156a2151-166f-421b-9d13-13cecf0b83b3.sql": "c0275b25e3e74b93e4dca43a392119b9",
+      "supabase/migrations/20260908150302_0dd8168b-88de-41eb-a303-acf9c4ad803d.sql": "844ce2752131728c39ac1485d1e3a6b8",
+      "supabase/migrations/20260908171352_e2377472-b8f9-48c8-87e3-7c12fefa6522.sql": "31f379881b22765a387137482fc6ebe5",
+      "tsconfig.json": "994abf64c2b9f78b568879f80ed0170e",
+      "vite.config.ts": "b7fe89ac3abb056d64b4d22eec591d47"
+    },
+    "pipeline_version": 8
+  },
+  "tokens": {
+    "color": [
+      {
+        "name": "--background",
+        "raw": "oklch(0.14 0.005 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--foreground",
+        "raw": "oklch(0.98 0.005 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--surface",
+        "raw": "oklch(0.18 0.008 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--surface-elevated",
+        "raw": "oklch(0.22 0.01 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--card",
+        "raw": "oklch(0.18 0.008 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--card-foreground",
+        "raw": "oklch(0.98 0.005 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--popover",
+        "raw": "oklch(0.20 0.01 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--popover-foreground",
+        "raw": "oklch(0.98 0.005 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--primary",
+        "raw": "oklch(0.72 0.19 45)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--primary-foreground",
+        "raw": "oklch(0.14 0.005 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--secondary",
+        "raw": "oklch(0.24 0.01 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--secondary-foreground",
+        "raw": "oklch(0.98 0.005 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--muted",
+        "raw": "oklch(0.22 0.008 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--muted-foreground",
+        "raw": "oklch(0.68 0.02 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--accent",
+        "raw": "oklch(0.72 0.19 45)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--accent-foreground",
+        "raw": "oklch(0.14 0.005 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--destructive",
+        "raw": "oklch(0.64 0.22 25)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--destructive-foreground",
+        "raw": "oklch(0.98 0.005 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--border",
+        "raw": "oklch(0.28 0.01 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--input",
+        "raw": "oklch(0.24 0.01 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--ring",
+        "raw": "oklch(0.72 0.19 45)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--chip",
+        "raw": "oklch(0.22 0.008 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--chip-foreground",
+        "raw": "oklch(0.95 0.005 60)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--gradient-primary",
+        "raw": "linear-gradient(135deg, oklch(0.78 0.19 50), oklch(0.62 0.21 32))",
+        "source": "src/styles.css"
+      }
+    ],
+    "typography": [
+      {
+        "name": "--font-display",
+        "raw": "\"Sora\", \"Inter\", system-ui, sans-serif",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--font-sans",
+        "raw": "\"Inter\", system-ui, sans-serif",
+        "source": "src/styles.css"
+      }
+    ],
+    "radius": [
+      {
+        "name": "--radius-sm",
+        "raw": "calc(var(--radius) - 4px)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--radius-md",
+        "raw": "calc(var(--radius) - 2px)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--radius-xl",
+        "raw": "calc(var(--radius) + 4px)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--radius-2xl",
+        "raw": "calc(var(--radius) + 8px)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--radius-3xl",
+        "raw": "calc(var(--radius) + 12px)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--radius",
+        "raw": "1rem",
+        "source": "src/styles.css"
+      }
+    ],
+    "shadow": [
+      {
+        "name": "--shadow-glow",
+        "raw": "0 10px 40px -10px oklch(0.72 0.19 45 / 0.45)",
+        "source": "src/styles.css"
+      },
+      {
+        "name": "--shadow-card",
+        "raw": "0 4px 20px -4px oklch(0 0 0 / 0.5)",
+        "source": "src/styles.css"
+      }
+    ],
+    "other": [
+      {
+        "name": "--gradient-fade-bottom",
+        "raw": "linear-gradient(to top, oklch(0.10 0.01 60 / 0.95), transparent 70%)",
+        "source": "src/styles.css"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "AdaptiveVideo",
+      "file": "src/components/AdaptiveVideo",
+      "import_path": "",
+      "props": [
+        {
+          "name": "src",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "AppShell",
+      "file": "src/components/AppShell",
+      "import_path": ""
+    },
+    {
+      "name": "BottomNav",
+      "file": "src/components/AppShell",
+      "import_path": ""
+    },
+    {
+      "name": "CategoryChips",
+      "file": "src/components/CategoryChips",
+      "import_path": ""
+    },
+    {
+      "name": "ContentCard",
+      "file": "src/components/ContentCard",
+      "import_path": ""
+    },
+    {
+      "name": "KiteShareIcon",
+      "file": "src/components/KiteShareIcon",
+      "import_path": ""
+    },
+    {
+      "name": "NotificationsSheet",
+      "file": "src/components/NotificationsSheet",
+      "import_path": ""
+    },
+    {
+      "name": "PaystackUpgradeCard",
+      "file": "src/components/PaystackUpgradeCard",
+      "import_path": ""
+    },
+    {
+      "name": "PiAutoAuth",
+      "file": "src/components/PiAutoAuth",
+      "import_path": ""
+    },
+    {
+      "name": "PostDetailSheet",
+      "file": "src/components/PostDetailSheet",
+      "import_path": ""
+    },
+    {
+      "name": "SearchBar",
+      "file": "src/components/SearchBar",
+      "import_path": ""
+    },
+    {
+      "name": "VerifiedBadge",
+      "file": "src/components/VerifiedBadge",
+      "import_path": "",
+      "props": [
+        {
+          "name": "className",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "default": "Verified creator"
+        }
+      ]
+    },
+    {
+      "name": "VideoNormalizerWorker",
+      "file": "src/components/VideoNormalizerWorker",
+      "import_path": ""
+    },
+    {
+      "name": "StoryRail",
+      "file": "src/components/chat/StoryRail",
+      "import_path": ""
+    },
+    {
+      "name": "LinksWorkspace",
+      "file": "src/components/collab/LinksWorkspace",
+      "import_path": ""
+    },
+    {
+      "name": "PhaseBadge",
+      "file": "src/components/collab/escrow",
+      "import_path": ""
+    },
+    {
+      "name": "EscrowBadge",
+      "file": "src/components/collab/escrow",
+      "import_path": ""
+    },
+    {
+      "name": "DeliverableList",
+      "file": "src/components/collab/escrow",
+      "import_path": ""
+    },
+    {
+      "name": "PayoutReceipt",
+      "file": "src/components/collab/escrow",
+      "import_path": ""
+    },
+    {
+      "name": "WalletWarning",
+      "file": "src/components/collab/escrow",
+      "import_path": ""
+    },
+    {
+      "name": "PayoutPanel",
+      "file": "src/components/collab/escrow",
+      "import_path": ""
+    },
+    {
+      "name": "ChainTxLink",
+      "file": "src/components/collab/escrow",
+      "import_path": ""
+    },
+    {
+      "name": "WalletPill",
+      "file": "src/components/collab/escrow",
+      "import_path": ""
+    },
+    {
+      "name": "Skeleton",
+      "file": "src/components/ui/skeleton",
+      "import_path": ""
+    },
+    {
+      "name": "Constants",
+      "file": "src/integrations/supabase/types",
+      "import_path": ""
+    },
+    {
+      "name": "EmailChangeEmail",
+      "file": "src/lib/email-templates/email-change",
+      "import_path": "",
+      "props": [
+        {
+          "name": "siteName",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "oldEmail",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "newEmail",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "confirmationUrl",
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "InviteEmail",
+      "file": "src/lib/email-templates/invite",
+      "import_path": "",
+      "props": [
+        {
+          "name": "siteName",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "siteUrl",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "confirmationUrl",
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "MagicLinkEmail",
+      "file": "src/lib/email-templates/magic-link",
+      "import_path": "",
+      "props": [
+        {
+          "name": "siteName",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "confirmationUrl",
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "ReauthenticationEmail",
+      "file": "src/lib/email-templates/reauthentication",
+      "import_path": "",
+      "props": [
+        {
+          "name": "token",
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "RecoveryEmail",
+      "file": "src/lib/email-templates/recovery",
+      "import_path": "",
+      "props": [
+        {
+          "name": "siteName",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "confirmationUrl",
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "SignupEmail",
+      "file": "src/lib/email-templates/signup",
+      "import_path": "",
+      "props": [
+        {
+          "name": "siteName",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "siteUrl",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "recipient",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "confirmationUrl",
+          "type": "string",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "file": "src/assets/sokosauti-logo.png.asset.json",
+      "kind": "logo",
+      "format": "png",
+      "pointer": true
+    },
+    {
+      "file": "src/assets/sokosauti-wordmark.png.asset.json",
+      "kind": "image",
+      "format": "png",
+      "pointer": true
+    }
+  ]
+}
