@@ -22,12 +22,13 @@ import { BottomNav } from "@/components/AppShell";
 
 const watchQuery = queryOptions({
   queryKey: ["posts", "watch"],
-  queryFn: async (): Promise<FeedPost[]> => {
+  queryFn: async (): Promise<{ posts: FeedPost[]; unavailable: boolean }> => {
     try {
-      return await listPosts({ data: { scope: "watch" } });
+      const posts = await listPosts({ data: { scope: "watch" } });
+      return { posts, unavailable: false };
     } catch (error) {
       console.error("listPosts(watch) failed", error);
-      return [];
+      return { posts: [], unavailable: true };
     }
   },
   retry: false,
@@ -49,7 +50,14 @@ export const Route = createFileRoute("/videos")({
   validateSearch: (s) => VideoSearchSchema.parse(s),
   loader: ({ context }) => context.queryClient.ensureQueryData(watchQuery),
   component: VideosPage,
-  errorComponent: () => <div className="p-6 text-sm text-muted-foreground">Couldn&#39;t load. Please try again.</div>,
+  errorComponent: () => (
+    <div className="fixed inset-0 z-40 grid place-items-center bg-black px-6 text-center text-white">
+      <div>
+        <h1 className="text-xl font-bold">Undergoing System Maintenance</h1>
+        <p className="mt-2 text-sm text-white/70">We will be back soon. Thank you for your patience.</p>
+      </div>
+    </div>
+  ),
   notFoundComponent: () => <div className="p-6">Not found</div>,
 });
 
@@ -60,7 +68,8 @@ function isPlayableVideoUrl(value: string | null | undefined) {
 }
 
 function VideosPage() {
-  const { data: posts } = useSuspenseQuery(watchQuery);
+  const { data } = useSuspenseQuery(watchQuery);
+  const posts = data.posts;
   const { p: sharedPostId } = Route.useSearch();
   const [tab, setTab] = useState<Tab>("foryou");
   const { followingIds, subscribedCreatorIds } = useMyInteractions();
@@ -116,10 +125,17 @@ function VideosPage() {
       <div className="h-[100dvh] w-full snap-y snap-mandatory overflow-y-auto overscroll-none">
         {list.length === 0 ? (
           <div className="grid h-full w-full place-items-center text-center text-sm text-white/70">
-            <div>
-              <p className="font-semibold">No videos here yet</p>
-              <p className="mt-1 text-xs">{tab === "following" ? "Follow creators to see their work." : "Check back soon."}</p>
-            </div>
+            {data.unavailable ? (
+              <div>
+                <p className="font-semibold text-white">Undergoing System Maintenance</p>
+                <p className="mt-1 text-xs">We will be back soon. Thank you for your patience.</p>
+              </div>
+            ) : (
+              <div>
+                <p className="font-semibold">No videos here yet</p>
+                <p className="mt-1 text-xs">{tab === "following" ? "Follow creators to see their work." : "Check back soon."}</p>
+              </div>
+            )}
           </div>
         ) : (
           list.map((p, i) => (
