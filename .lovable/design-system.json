@@ -2,7 +2,7 @@
   "meta": {
     "name": "Creator Hub Connect",
     "package": "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b16bb2a9fc",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "framework": "react",
     "css_framework": "tailwind",
     "starter_template": "custom_design_system_tailwind",
@@ -13,8 +13,10 @@
     "source_manifest": {
       "#enrichment": "4fe77fd498a42336003b5cdaa6ba64839a35b0728c669ec81521ec0b7c350b4b",
       ".gitignore": "6d9e901a692b46a83707c245fb03bc91",
+      ".lovable/meta.yaml": "954a981e8847ec1692669dbb04ae9ae9",
       ".lovable/plan.md": "b6c9c981d66820dcaaae3bc991738b37",
       ".lovable/project.json": "c0753cc24bcd0818244572c58e5e5f0b",
+      ".lovable/sources.yaml": "ee6247f6fe77fe1387244cd3c757e6a3",
       ".prettierignore": "7279a476f196a2da5f7edd18db568dc6",
       ".prettierrc": "185ef0234746ab738ac1ab6cec5e2bd9",
       "bunfig.toml": "06df017e61bba1ddb38372a88b93a532",
@@ -101,6 +103,7 @@
       "src/hooks/use-notifications.ts": "89141f22537bf7d59747f0d3579e46b4",
       "src/hooks/use-session.ts": "69caaf69c208278e4dee47b9448073ba",
       "src/hooks/use-watch-tracker.ts": "cceb14d87f995ace809ebedc89022629",
+      "src/index.ts": "8f08c22469c11dc0474c3a71e2177970",
       "src/integrations/lovable/index.ts": "2b281422ef62231e654f8668addb90a5",
       "src/integrations/supabase/auth-attacher.ts": "dad043cda134d909e52de0346c16625e",
       "src/integrations/supabase/auth-middleware.ts": "07a7c39fd62f38075d67d5aa0cb189ae",
