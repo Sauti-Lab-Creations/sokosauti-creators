@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Users, Sparkles, TrendingUp, UserPlus, UserMinus, ArrowLeft, Loader2, Crown, X, MessageCircle } from "lucide-react";
+import { Users, UserPlus, UserMinus, ArrowLeft, Loader2, X, MessageCircle, Grid3X3 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { toast } from "sonner";
@@ -56,12 +56,11 @@ export const Route = createFileRoute("/c/$handle")({
   notFoundComponent: () => <div className="p-6">Creator not found</div>,
 });
 
-function Stat({ icon: Icon, label, value }: { icon: typeof Users; label: string; value: string }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl bg-surface p-3 text-center">
-      <Icon className="mx-auto h-4 w-4 text-primary" />
-      <p className="mt-1 font-display text-base font-bold leading-none">{value}</p>
-      <p className="mt-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
+    <div className="min-w-0 flex-1 text-center">
+      <p className="font-display text-lg font-bold leading-none">{value}</p>
+      <p className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
     </div>
   );
 }
@@ -88,17 +87,17 @@ function CreatorPostTile({ post }: { post: { id: string; cover_url: string; titl
       <button
         type="button"
         onClick={open}
-        className="group relative aspect-square w-full overflow-hidden rounded-xl bg-surface active:scale-[0.98]"
+        className="group relative aspect-square w-full overflow-hidden bg-surface active:scale-[0.98]"
       >
         <img src={post.cover_url} alt={post.title} className="h-full w-full object-cover" onContextMenu={(e) => e.preventDefault()} draggable={false} />
         {post.collab_brand && (
-          <span className="absolute left-1 top-1 rounded-full bg-[oklch(0.55_0.22_295)] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">
+          <span className="absolute left-1 top-1 rounded-full bg-primary px-1.5 py-0.5 text-[8px] font-bold uppercase text-primary-foreground">
             Collab
           </span>
         )}
         {opening && (
-          <span className="absolute inset-0 grid place-items-center bg-black/40">
-            <Loader2 className="h-4 w-4 animate-spin text-white" />
+          <span className="absolute inset-0 grid place-items-center bg-background/60">
+            <Loader2 className="h-4 w-4 animate-spin text-foreground" />
           </span>
         )}
       </button>
@@ -202,153 +201,99 @@ function CreatorProfilePage() {
   }
 
   return (
-    <AppShell title="Creator">
-      <div className="space-y-5 pt-1">
-        <button onClick={() => navigate({ to: "/" })} aria-label="Back to feed" className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-          <ArrowLeft className="h-3.5 w-3.5" /> Back
-        </button>
+    <AppShell showHeader={false}>
+      <div className="-mx-5">
+        <header className="sticky top-0 z-30 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 bg-background/90 px-5 py-4 backdrop-blur-xl">
+          <button onClick={() => navigate({ to: "/" })} aria-label="Back to feed" className="grid h-10 w-10 place-items-center rounded-full text-foreground active:bg-surface">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <p className="truncate text-center font-display text-sm font-bold">@{preview.handle}</p>
+          <button
+            type="button"
+            onClick={async () => {
+              const url = `https://creators.sokosauti.com/c/${preview.handle}`;
+              try {
+                if (navigator.share) await navigator.share({ title: preview.display_name, url });
+                else { await navigator.clipboard.writeText(url); toast.success("Profile link copied"); }
+              } catch { /* sharing was cancelled */ }
+            }}
+            aria-label="Share profile"
+            className="grid h-10 w-10 place-items-center rounded-full text-foreground active:bg-surface"
+          >
+            <KiteShareIcon className="h-5 w-5" />
+          </button>
+        </header>
 
-        <section className="overflow-hidden rounded-3xl bg-surface">
-          <div className="relative h-40 w-full sm:h-52">
-            {preview.cover_url ? (
-              <img src={preview.cover_url} alt={`${preview.display_name}'s cover`} className="h-full w-full object-cover" draggable={false} />
+        <section className="flex flex-col items-center px-5 pb-7 pt-3 text-center">
+          <div className="relative rounded-full border-2 border-primary p-1">
+            {preview.avatar_url ? (
+              <img src={preview.avatar_url} alt={`${preview.display_name}'s avatar`} className="h-24 w-24 rounded-full object-cover" />
             ) : (
-              <div className="h-full w-full bg-gradient-primary opacity-80" />
+              <div className="grid h-24 w-24 place-items-center rounded-full bg-surface-elevated text-3xl font-bold text-primary">
+                {preview.display_name.slice(0, 1).toUpperCase()}
+              </div>
             )}
+            {preview.verified && preview.is_premium && <VerifiedBadge className="absolute bottom-1 right-1 h-6 w-6 rounded-full ring-4 ring-background" />}
           </div>
+          <h1 className="mt-4 flex items-center gap-1.5 font-display text-2xl font-bold">
+            {preview.display_name}
+            {preview.verified && preview.is_premium && <VerifiedBadge className="h-5 w-5" />}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">@{preview.handle}</p>
+          {preview.bio && <p className="mt-3 max-w-sm text-sm leading-relaxed text-foreground/80">{preview.bio}</p>}
 
-          <div className="relative px-4">
-            <div className="flex items-end justify-between -mt-12 sm:-mt-14">
-              <div className="relative">
-                {preview.avatar_url ? (
-                  <img src={preview.avatar_url} alt={`${preview.display_name}'s avatar`} className="h-24 w-24 rounded-full object-cover ring-4 ring-surface sm:h-28 sm:w-28" />
-                ) : (
-                  <div className="grid h-24 w-24 place-items-center rounded-full bg-gradient-primary text-3xl font-bold text-primary-foreground ring-4 ring-surface sm:h-28 sm:w-28">
-                    {preview.display_name.slice(0, 1).toUpperCase()}
-                  </div>
-                )}
-                {preview.verified && preview.is_premium && (
-                  <VerifiedBadge className="absolute bottom-1 right-1 h-7 w-7 rounded-full ring-2 ring-surface" />
-                )}
-              </div>
-
-              <div className="mb-1 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const url = `https://creators.sokosauti.com/c/${preview.handle}`;
-                    const shareData = { title: `@${preview.handle} on SokoSauti`, text: `Check out @${preview.handle} on SokoSauti Creators`, url };
-                    try {
-                      if (typeof navigator !== "undefined" && (navigator as any).share) {
-                        await (navigator as any).share(shareData);
-                      } else {
-                        await navigator.clipboard.writeText(url);
-                        toast.success("Profile link copied");
-                      }
-                    } catch {
-                      try { await navigator.clipboard.writeText(url); toast.success("Profile link copied"); } catch {}
-                    }
-                  }}
-                  aria-label="Share profile"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-elevated text-foreground"
-                >
-                  <KiteShareIcon className="h-4 w-4" />
-                </button>
-                {!isMe && user && following && (
-                  <button
-                    type="button"
-                    onClick={() => chatMut.mutate()}
-                    disabled={chatMut.isPending}
-                    aria-label={`Message @${preview.handle}`}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-elevated text-foreground"
-                  >
-                    {chatMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />}
-                  </button>
-                )}
-                {!isMe && user && (
-                  <button
-                    onClick={() => followMut.mutate()}
-                    disabled={followMut.isPending}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-full px-5 py-2 text-sm font-semibold ${
-                      following ? "bg-surface-elevated text-foreground" : "bg-primary text-primary-foreground"
-                    }`}
-                  >
-                    {following ? <><UserMinus className="h-4 w-4" />Following</> : <><UserPlus className="h-4 w-4" />Follow</>}
-                  </button>
-                )}
-                {!user && (
-                  <Link to="/auth" className="inline-flex items-center justify-center rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground">
-                    Sign in
-                  </Link>
-                )}
-              </div>
+          {canSeeFull && (
+            <div className="mt-6 flex w-full max-w-sm items-center divide-x divide-border">
+              <Stat label="Posts" value={String(creator?.posts ?? 0)} />
+              <button onClick={() => setFollowersOpen(true)} className="min-w-0 flex-1 text-center">
+                <p className="font-display text-lg font-bold leading-none">{formatCount(creator?.followers ?? 0)}</p>
+                <p className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground">Followers</p>
+              </button>
+              <Stat label="Following" value={formatCount(creator?.following ?? 0)} />
             </div>
+          )}
 
-            <div className="mt-3 pb-4">
-              <h1 className="flex items-center gap-1 font-display text-xl font-bold leading-tight">
-                {preview.display_name}
-                {preview.verified && preview.is_premium && <VerifiedBadge className="h-5 w-5" />}
-              </h1>
-              <p className="text-sm text-muted-foreground">@{preview.handle}</p>
-              {preview.is_premium && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary">
-                  <Crown className="h-3 w-3" /> Premium
-                </span>
-              )}
-              {preview.bio && <p className="mt-3 text-sm text-foreground/90">{preview.bio}</p>}
-            </div>
+          <div className="mt-6 grid w-full grid-cols-2 gap-3 px-1">
+            {!isMe && user && (
+              <button onClick={() => followMut.mutate()} disabled={followMut.isPending} className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl text-sm font-bold active:scale-[0.98] ${following ? "bg-surface-elevated text-foreground" : "bg-primary text-primary-foreground"}`}>
+                {following ? <><UserMinus className="h-4 w-4" /> Following</> : <><UserPlus className="h-4 w-4" /> Follow</>}
+              </button>
+            )}
+            {!isMe && user && following && (
+              <button onClick={() => chatMut.mutate()} disabled={chatMut.isPending} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-surface text-sm font-bold text-foreground active:scale-[0.98]">
+                {chatMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />} Message
+              </button>
+            )}
+            {!user && <Link to="/auth" className="col-span-2 grid h-12 place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground">Sign in to follow</Link>}
           </div>
         </section>
 
         {!canSeeFull ? (
-          <section className="rounded-2xl border border-dashed border-border bg-surface p-8 text-center">
-            <UserPlus className="mx-auto h-6 w-6 text-primary" />
-            <p className="mt-2 text-sm font-semibold">Follow @{preview.handle} to see their profile</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Followers can view this creator&#39;s full profile, follower count and posts.
-            </p>
+          <section className="border-y border-border px-6 py-12 text-center">
+            <UserPlus className="mx-auto h-7 w-7 text-primary" />
+            <p className="mt-3 text-sm font-semibold">Follow to view</p>
           </section>
         ) : (
           <>
-            <section className={`grid gap-2 ${isMe ? "grid-cols-3" : "grid-cols-2"}`}>
-              <button
-                onClick={() => setFollowersOpen(true)}
-                className="rounded-2xl bg-surface p-3 text-center transition-colors hover:bg-surface-elevated"
-              >
-                <Users className="mx-auto h-4 w-4 text-primary" />
-                <p className="mt-1 font-display text-base font-bold leading-none">{formatCount(creator?.followers ?? 0)}</p>
-                <p className="mt-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">Followers</p>
-              </button>
-              {(creator?.has_videos || (creator?.subscribers ?? 0) > 0) && (
-                <Stat icon={Sparkles} label="Subscribers" value={formatCount(creator?.subscribers ?? 0)} />
-              )}
-              {isMe && (
-                <Stat icon={TrendingUp} label="Following" value={formatCount(creator?.following ?? 0)} />
-              )}
-            </section>
-
-            <section>
-              <div className="mb-2 flex items-end justify-between">
-                <h2 className="font-display text-lg font-bold">{isMe ? "Created by you" : `Created by ${preview.handle}`}</h2>
-                <span className="text-xs text-muted-foreground">{creator?.posts_list.length ?? 0} items</span>
+            <section className="border-b border-border">
+              <div className="mx-auto grid h-14 w-1/3 place-items-center border-b-2 border-primary" aria-label="Posts">
+                <Grid3X3 className="h-5 w-5" />
               </div>
+            </section>
+            <section>
               {creator && creator.posts_list.length > 0 ? (
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-0.5">
                   {creator.posts_list.map((p) => (
                     <CreatorPostTile key={p.id} post={p} />
                   ))}
                 </div>
 
               ) : (
-                <div className="rounded-2xl bg-surface p-8 text-center">
+                <div className="p-12 text-center">
                   <p className="text-sm font-semibold">No posts yet</p>
                 </div>
               )}
             </section>
-
-            <p className="pt-2 text-center text-[11px] text-muted-foreground">
-              Brand bookings happen on the SokoSauti marketing platform — verified creators are listed in the marketplace.
-            </p>
           </>
         )}
       </div>
