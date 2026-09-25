@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Users, UserPlus, UserMinus, ArrowLeft, Loader2, X, MessageCircle, Grid3X3 } from "lucide-react";
+import { UserPlus, UserMinus, ArrowLeft, Loader2, X, MessageCircle, Grid3X3 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { toast } from "sonner";
