@@ -91,12 +91,14 @@ async function callRelay(
 
 async function ensurePremium(supabase: SupabaseClient, userId: string): Promise<void> {
   const { data, error } = await supabase
-    .from("profiles")
-    .select("is_premium")
-    .eq("id", userId)
-    .maybeSingle();
+    .from("premium_grants")
+    .select("id")
+    .eq("creator_id", userId)
+    .eq("is_active", true)
+    .gt("expires_at", new Date().toISOString())
+    .limit(1);
   if (error) throw new Error(error.message);
-  if (!data?.is_premium) throw new Error("Premium required");
+  if (!data || data.length === 0) throw new Error("Premium required");
 }
 
 // Funding state pushed by the brand app's lifecycle webhook. Fresher than the

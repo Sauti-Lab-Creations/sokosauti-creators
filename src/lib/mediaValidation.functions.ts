@@ -2,6 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 const BUCKET = "creator-media";
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 
 // Magic-byte signatures for the media types we accept. Server-side sniffing
 // prevents an attacker from disguising an SVG/HTML/script as an image or video
@@ -54,14 +56,34 @@ export const validateUploadedMedia = createServerFn({ method: "POST" })
     if (!owned) throw new Error("Forbidden");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Enforce a size cap from object metadata before pulling bytes into memory.
+    const slash = data.path.lastIndexOf("/");
+    const dir = data.path.slice(0, slash);
+    const name = data.path.slice(slash + 1);
+    const { data: listed } = await supabaseAdmin.storage.from(BUCKET).list(dir, { search: name, limit: 10 });
+    const meta = (listed ?? []).find((o) => o.name === name);
+    const metaSize = Number((meta?.metadata as { size?: number } | null)?.size ?? 0);
+    if (!meta) throw new Error("Uploaded file not found");
+    if (metaSize > MAX_VIDEO_BYTES) {
+      await supabaseAdmin.storage.from(BUCKET).remove([data.path]);
+      throw new Error("File is too large.");
+    }
     const { data: file, error } = await supabaseAdmin.storage.from(BUCKET).download(data.path);
     if (error || !file) throw new Error("Uploaded file not found");
+    if (file.size > MAX_VIDEO_BYTES) {
+      await supabaseAdmin.storage.from(BUCKET).remove([data.path]);
+      throw new Error("File is too large.");
+    }
     const bytes = new Uint8Array(await file.arrayBuffer());
     const sniffed = sniffMime(bytes);
     if (!sniffed) {
       // Not a real image/video — remove immediately so the public URL cannot serve it.
       await supabaseAdmin.storage.from(BUCKET).remove([data.path]);
       throw new Error("Unsupported file type. Only JPEG, PNG, GIF, WebP, HEIC, MP4, MOV, and WebM are allowed.");
+    }
+    if (sniffed.startsWith("image/") && bytes.byteLength > MAX_IMAGE_BYTES) {
+      await supabaseAdmin.storage.from(BUCKET).remove([data.path]);
+      throw new Error("Image must be under 25 MB.");
     }
     // Force the object's stored Content-Type to the sniffed value so a client-supplied
     // "image/svg+xml" or "text/html" cannot be served back to viewers.
