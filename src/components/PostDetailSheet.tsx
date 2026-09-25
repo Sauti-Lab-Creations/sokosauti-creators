@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
-import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { formatCount } from "@/lib/creator-data";
@@ -15,7 +15,7 @@ import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
 
 const exploreQuery = queryOptions({
-  queryKey: ["posts", "home"],
+  queryKey: ["posts", "explore"],
   queryFn: () => listPosts({ data: { scope: "home" } }),
 });
 
@@ -512,7 +512,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
 }
 
 function ExploreMore({ currentId }: { currentId: string; onOpenAnother: () => void }) {
-  const { data } = useSuspenseQuery(exploreQuery);
+  const { data = [] } = useQuery(exploreQuery);
   const more = data.filter((p) => p.id !== currentId).slice(0, 8);
   if (more.length === 0) return null;
   return (
