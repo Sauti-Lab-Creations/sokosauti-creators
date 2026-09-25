@@ -30,6 +30,7 @@ export const Route = createFileRoute("/c/$handle")({
       { property: "og:description", content: `Discover @${params.handle}'s work on SokoSauti Creators Hub.` },
       { property: "og:url", content: `https://creators.sokosauti.com/c/${params.handle}` },
       { property: "og:type", content: "profile" },
+      { name: "twitter:card", content: "summary" },
     ],
     links: [{ rel: "canonical", href: `https://creators.sokosauti.com/c/${params.handle}` }],
     scripts: [
