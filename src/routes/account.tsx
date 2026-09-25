@@ -105,7 +105,6 @@ function AccountPage() {
                 {(profile?.display_name ?? "C").slice(0, 1).toUpperCase()}
               </div>
             )}
-            {profile?.verified && <VerifiedBadge className="absolute bottom-1 right-1 h-6 w-6 rounded-full ring-4 ring-background" />}
           </div>
           <h1 className="mt-4 flex items-center gap-1.5 font-display text-2xl font-bold">
             {profile?.display_name ?? "Creator"}
