@@ -32,6 +32,8 @@ const watchQuery = queryOptions({
     }
   },
   retry: false,
+  // Videos feed: serve from cache for 60s, refresh in background after.
+  staleTime: 60_000,
 });
 const VideoSearchSchema = z.object({ p: z.string().uuid().optional() });
 

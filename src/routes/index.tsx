@@ -21,6 +21,8 @@ export const postsQuery = queryOptions({
     }
   },
   retry: false,
+  // Home feed is hot data: serve from cache for 60s, refresh in background after.
+  staleTime: 60_000,
 });
 
 export const Route = createFileRoute("/")({
