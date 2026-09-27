@@ -14,6 +14,36 @@ export type Database = {
   }
   public: {
     Tables: {
+      brand_identities: {
+        Row: {
+          brand_username: string
+          business_name: string
+          created_at: string
+          logo_url: string | null
+          sokosauti_brand_user_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          brand_username: string
+          business_name: string
+          created_at?: string
+          logo_url?: string | null
+          sokosauti_brand_user_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          brand_username?: string
+          business_name?: string
+          created_at?: string
+          logo_url?: string | null
+          sokosauti_brand_user_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       collab_escrow_state: {
         Row: {
           amount: number | null
@@ -391,6 +421,7 @@ export type Database = {
           body: string
           conversation_id: string
           created_at: string
+          external_id: string | null
           id: string
           sender_id: string
         }
@@ -398,6 +429,7 @@ export type Database = {
           body: string
           conversation_id: string
           created_at?: string
+          external_id?: string | null
           id?: string
           sender_id: string
         }
@@ -405,6 +437,7 @@ export type Database = {
           body?: string
           conversation_id?: string
           created_at?: string
+          external_id?: string | null
           id?: string
           sender_id?: string
         }
