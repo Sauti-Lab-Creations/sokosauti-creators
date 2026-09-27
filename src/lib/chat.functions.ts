@@ -295,8 +295,25 @@ export const markConversationRead = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// Opens (or creates) a direct conversation with another creator. The viewer
-// must already follow that creator — mirrors the profile-gating rule.
+async function isBrandAccount(userId: string): Promise<boolean> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data } = await supabaseAdmin
+    .from("brand_identities")
+    .select("user_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  return !!data;
+}
+
+// Public: tells the profile page whether anyone may DM this account.
+export const getMessagingRule = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ peer_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data }): Promise<{ is_brand: boolean }> => ({
+    is_brand: await isBrandAccount(data.peer_id),
+  }));
+
+// Opens (or creates) a direct conversation. Brands can be messaged by anyone;
+// creators can only be messaged by their followers.
 export const startDirectConversation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ peer_id: z.string().uuid() }).parse(d))
@@ -304,13 +321,15 @@ export const startDirectConversation = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     if (data.peer_id === userId) throw new Error("You can't message yourself");
 
-    const { data: follow } = await supabase
-      .from("follows")
-      .select("follower_id")
-      .eq("follower_id", userId)
-      .eq("following_id", data.peer_id)
-      .maybeSingle();
-    if (!follow) throw new Error("Follow this creator to start a chat");
+    if (!(await isBrandAccount(data.peer_id))) {
+      const { data: follow } = await supabase
+        .from("follows")
+        .select("follower_id")
+        .eq("follower_id", userId)
+        .eq("following_id", data.peer_id)
+        .maybeSingle();
+      if (!follow) throw new Error("Follow this creator to message them");
+    }
 
     const { data: mine } = await supabase
       .from("conversation_participants")

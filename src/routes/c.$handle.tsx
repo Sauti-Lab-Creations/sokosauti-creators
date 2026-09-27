@@ -16,7 +16,7 @@ import {
   myFollowState,
   listFollowers,
 } from "@/lib/creator-profile.functions";
-import { startDirectConversation } from "@/lib/chat.functions";
+import { getMessagingRule, startDirectConversation } from "@/lib/chat.functions";
 import { getPostById, type FeedPost } from "@/lib/posts.functions";
 import { PostDetailSheet } from "@/components/PostDetailSheet";
 import { supabase } from "@/integrations/supabase/client";
@@ -120,6 +120,7 @@ function CreatorProfilePage() {
   const followFn = useServerFn(toggleFollow);
   const followersFn = useServerFn(listFollowers);
   const startChatFn = useServerFn(startDirectConversation);
+  const ruleFn = useServerFn(getMessagingRule);
   const [followersOpen, setFollowersOpen] = useState(false);
 
   // Preview gives us identity (always allowed) so we can resolve the
@@ -139,6 +140,14 @@ function CreatorProfilePage() {
 
   const following = !!followState?.following;
   const canSeeFull = isMe || following;
+
+  const { data: rule } = useQuery({
+    queryKey: ["messaging-rule", preview?.id],
+    queryFn: () => ruleFn({ data: { peer_id: preview!.id } }),
+    enabled: !!preview?.id && !isMe,
+  });
+  const isBrand = !!rule?.is_brand;
+  const canMessage = isBrand || following;
 
   // Full creator data only loads once viewer is allowed to see it.
   const { data: creator } = useQuery({
@@ -259,12 +268,16 @@ function CreatorProfilePage() {
                 {following ? <><UserMinus className="h-4 w-4" /> Following</> : <><UserPlus className="h-4 w-4" /> Follow</>}
               </button>
             )}
-            {!isMe && user && following && (
-              <button onClick={() => chatMut.mutate()} disabled={chatMut.isPending} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-surface text-sm font-bold text-foreground active:scale-[0.98]">
+            {!isMe && user && (
+              <button
+                onClick={() => (canMessage ? chatMut.mutate() : toast("Follow to message this creator"))}
+                disabled={chatMut.isPending}
+                className={`inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-surface text-sm font-bold text-foreground active:scale-[0.98] ${canMessage ? "" : "opacity-50"}`}
+              >
                 {chatMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />} Message
               </button>
             )}
-            {!user && <Link to="/auth" className="col-span-2 grid h-12 place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground">Sign in to follow</Link>}
+            {!user && <Link to="/auth" className="col-span-2 grid h-12 place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground">{isBrand ? "Sign in to message" : "Sign in to follow"}</Link>}
           </div>
         </section>
 
