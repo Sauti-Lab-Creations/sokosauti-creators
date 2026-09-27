@@ -940,12 +940,22 @@ export const myProfile = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data, error } = await supabaseAdmin.from("profiles").select("*").eq("id", userId).single();
     if (error) throw error;
+    const { data: brandIdentity } = await supabaseAdmin
+      .from("brand_identities")
+      .select("brand_username")
+      .eq("user_id", userId)
+      .maybeSingle();
     const [{ count: postCount }, { count: subCount }, { count: followerCount }] = await Promise.all([
       supabase.from("posts").select("id", { count: "exact", head: true }).eq("creator_id", userId),
       supabase.from("subscriptions").select("creator_id", { count: "exact", head: true }).eq("creator_id", userId),
       supabase.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", userId),
     ]);
-    return { profile: data, postCount: postCount ?? 0, subscriberCount: subCount ?? 0, followerCount: followerCount ?? 0 };
+    return {
+      profile: { ...data, is_brand: !!brandIdentity },
+      postCount: postCount ?? 0,
+      subscriberCount: subCount ?? 0,
+      followerCount: followerCount ?? 0,
+    };
   });
 
 export const myPosts = createServerFn({ method: "GET" })

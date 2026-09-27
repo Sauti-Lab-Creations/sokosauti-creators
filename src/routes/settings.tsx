@@ -286,10 +286,14 @@ function SettingsPage() {
           <Field label="Display name" value={displayName} onChange={setDisplayName} />
           {(() => {
             const isPiUser = isPiEmail(user?.email);
+            const isBrandUser = !!(profile as Record<string, unknown> | undefined)?.is_brand;
             const last = (profile as any)?.handle_updated_at as string | null | undefined;
             let hint: string | undefined;
             let locked = false;
-            if (isPiUser) {
+            if (isBrandUser) {
+              hint = "Managed on SokoSauti.com — can't be changed here.";
+              locked = true;
+            } else if (isPiUser) {
               hint = "Linked to your Pi Network username — can't be changed here.";
               locked = true;
             } else if (last) {
