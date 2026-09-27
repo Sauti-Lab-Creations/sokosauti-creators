@@ -15,6 +15,13 @@
       "when": 1790501940956,
       "tag": "0001_add_brand_identities_and_message_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790502026644,
+      "tag": "0002_strengthen_brand_handle_and_message_dedupe",
+      "breakpoints": true
     }
   ]
 }
