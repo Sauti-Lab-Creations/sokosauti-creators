@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1790501913653,
+      "tag": "0000_add_brand_account_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1790501940956,
+      "tag": "0001_add_brand_identities_and_message_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790502026644,
+      "tag": "0002_strengthen_brand_handle_and_message_dedupe",
+      "breakpoints": true
+    }
+  ]
+}

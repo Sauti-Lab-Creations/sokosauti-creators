@@ -227,6 +227,58 @@ export const sendMessage = createServerFn({ method: "POST" })
       .update({ last_message_at: row.created_at })
       .eq("id", data.conversation_id);
 
+    // Brand threads are mirrored to the SokoSauti.com Inbox. The local save
+    // remains authoritative and must not be lost when the remote inbox is down.
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: participants } = await supabaseAdmin
+        .from("conversation_participants")
+        .select("user_id")
+        .eq("conversation_id", data.conversation_id);
+      const participantIds = (participants ?? []).map((participant) => participant.user_id);
+      const { data: brands } = participantIds.length
+        ? await supabaseAdmin
+            .from("brand_identities")
+            .select("user_id,sokosauti_brand_user_id")
+            .in("user_id", participantIds)
+        : { data: [] };
+      const brand = brands?.[0];
+
+      if (brand && !row.id.startsWith("ss:")) {
+        const otherId = participantIds.find((id) => id !== brand.user_id);
+        const { data: otherProfile } = otherId
+          ? await supabaseAdmin
+              .from("profiles")
+              .select("id,display_name,avatar_url")
+              .eq("id", otherId)
+              .maybeSingle()
+          : { data: null };
+        const { signedSokoSautiPost } = await import("@/lib/sokosauti-sync.server");
+        const response = await signedSokoSautiPost("/api/public/creators/messages", {
+          brand_user_id: brand.sokosauti_brand_user_id,
+          thread_id: data.conversation_id,
+          participant: {
+            id: otherProfile?.id ?? otherId ?? "unknown",
+            name: otherProfile?.display_name ?? "SokoSauti user",
+            avatar_url: otherProfile?.avatar_url ?? null,
+            role: "user",
+          },
+          message: {
+            id: row.id,
+            body: row.body,
+            sender: userId === brand.user_id ? "brand" : "participant",
+            created_at: row.created_at,
+            attachments: null,
+          },
+        }, 2);
+        if (!response.ok && response.status !== 404) {
+          throw new Error(`SokoSauti inbox returned ${response.status}`);
+        }
+      }
+    } catch (error) {
+      console.error("[sendMessage brand sync]", error);
+    }
+
     return row as ChatMessage;
   });
 

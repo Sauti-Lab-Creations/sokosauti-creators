@@ -69,6 +69,12 @@ export const updateProfile = createServerFn({ method: "POST" })
         .eq("id", userId)
         .maybeSingle();
 
+      const { data: brandIdentity } = await supabase
+        .from("brand_identities")
+        .select("user_id")
+        .eq("user_id", userId)
+        .maybeSingle();
+
       const currentHandle = ((current as any)?.handle ?? "").toLowerCase();
       const nextHandle = (patch.handle as string).toLowerCase();
 
@@ -77,6 +83,10 @@ export const updateProfile = createServerFn({ method: "POST" })
       } else {
         const email = (claims as any)?.email as string | undefined;
         const isPiUser = isPiEmail(email);
+
+        if (brandIdentity) {
+          throw new Error("Your brand username is managed on SokoSauti.com and can't be changed here.");
+        }
 
         if (isPiUser) {
           throw new Error("Your username is linked to your Pi Network username and can't be changed here.");

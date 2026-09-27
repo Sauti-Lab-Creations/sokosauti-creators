@@ -8,6 +8,7 @@ import { useSession } from "@/hooks/use-session";
 import { recordLegalConsent } from "@/lib/auth.functions";
 import { checkHandleAvailable } from "@/lib/posts.functions";
 import { piSignIn } from "@/lib/pi-auth.functions";
+import { unifiedSignIn } from "@/lib/brand-auth.functions";
 import { authenticateWithPi, isPiBrowser } from "@/lib/pi-client";
 import { useServerFn } from "@tanstack/react-start";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -49,6 +50,7 @@ function AuthPage() {
   const [inPiBrowser, setInPiBrowser] = useState<boolean | null>(null);
   const checkFn = useServerFn(checkHandleAvailable);
   const piSignInFn = useServerFn(piSignIn);
+  const unifiedSignInFn = useServerFn(unifiedSignIn);
   const piAutoTried = useRef(false);
 
   useEffect(() => { setInPiBrowser(isPiBrowser()); }, []);
@@ -161,8 +163,20 @@ function AuthPage() {
         toast.success(`Welcome @${cleanHandle}!`);
         await recordLegalConsent({ data: {} });
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
+        const result = await unifiedSignInFn({ data: { identifier: email, password } });
+        if (result.kind === "creator") {
+          const { error } = await supabase.auth.setSession({
+            access_token: result.access_token,
+            refresh_token: result.refresh_token,
+          });
+          if (error) throw error;
+        } else {
+          const { error } = await supabase.auth.verifyOtp({
+            type: "magiclink",
+            token_hash: result.token_hash,
+          });
+          if (error) throw error;
+        }
         toast.success("Welcome back");
       }
       navigate({ to: "/account" });
@@ -177,7 +191,7 @@ function AuthPage() {
       return;
     }
     setBusy(true);
-    const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin + "/account" });
+    const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
     if (res.error) { toast.error(res.error.message ?? "Google sign-in failed"); setBusy(false); }
   };
 
@@ -283,7 +297,10 @@ function AuthPage() {
 
           </>
         )}
-        <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email"
+        <label htmlFor="auth-identifier" className="sr-only">
+          {mode === "signin" ? "Creator Username / Brand Username" : "Email"}
+        </label>
+        <input id="auth-identifier" value={email} onChange={(e) => setEmail(e.target.value)} type={mode === "signin" ? "text" : "email"} placeholder={mode === "signin" ? "Creator Username / Brand Username" : "Email"}
           className={mode === "forgot" ? "mt-6 w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" : "w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary"} />
         {mode !== "forgot" && (
           <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password"

@@ -27,6 +27,7 @@ import { Route as ChatIndexRouteImport } from './routes/chat.index'
 import { Route as ChatConversationIdRouteImport } from './routes/chat.$conversationId'
 import { Route as AuthenticatedAdminBeta50AuditRouteImport } from './routes/_authenticated/admin.beta50-audit'
 import { Route as ApiPublicMarketplaceCollabRouteImport } from './routes/api/public/marketplace-collab'
+import { Route as ApiPublicSokosautiMessagesRouteImport } from './routes/api/public/sokosauti/messages'
 import { Route as ApiPublicWebhooksPaystackRouteImport } from './routes/api/public/webhooks/paystack'
 import { Route as ApiPublicWebhooksPaystackRelayRouteImport } from './routes/api/public/webhooks/paystack-relay'
 import { Route as LovableEmailAuthPreviewRouteImport } from './routes/lovable/email/auth/preview'
@@ -124,6 +125,12 @@ const ApiPublicMarketplaceCollabRoute =
     path: '/api/public/marketplace-collab',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicSokosautiMessagesRoute =
+  ApiPublicSokosautiMessagesRouteImport.update({
+    id: '/api/public/sokosauti/messages',
+    path: '/api/public/sokosauti/messages',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicWebhooksPaystackRoute =
   ApiPublicWebhooksPaystackRouteImport.update({
     id: '/api/public/webhooks/paystack',
@@ -171,6 +178,7 @@ export interface FileRoutesByFullPath {
   '/chat/': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
+  '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
@@ -195,6 +203,7 @@ export interface FileRoutesByTo {
   '/chat': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
+  '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
@@ -221,6 +230,7 @@ export interface FileRoutesById {
   '/chat/': typeof ChatIndexRoute
   '/_authenticated/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
+  '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
@@ -247,6 +257,7 @@ export interface FileRouteTypes {
     | '/chat/'
     | '/admin/beta50-audit'
     | '/api/public/marketplace-collab'
+    | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
@@ -271,6 +282,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/admin/beta50-audit'
     | '/api/public/marketplace-collab'
+    | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
@@ -296,6 +308,7 @@ export interface FileRouteTypes {
     | '/chat/'
     | '/_authenticated/admin/beta50-audit'
     | '/api/public/marketplace-collab'
+    | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
@@ -321,6 +334,7 @@ export interface RootRouteChildren {
   ChatConversationIdRoute: typeof ChatConversationIdRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ApiPublicMarketplaceCollabRoute: typeof ApiPublicMarketplaceCollabRoute
+  ApiPublicSokosautiMessagesRoute: typeof ApiPublicSokosautiMessagesRoute
   ApiPublicWebhooksPaystackRoute: typeof ApiPublicWebhooksPaystackRoute
   ApiPublicWebhooksPaystackRelayRoute: typeof ApiPublicWebhooksPaystackRelayRoute
   LovableEmailAuthPreviewRoute: typeof LovableEmailAuthPreviewRoute
@@ -456,6 +470,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicMarketplaceCollabRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/sokosauti/messages': {
+      id: '/api/public/sokosauti/messages'
+      path: '/api/public/sokosauti/messages'
+      fullPath: '/api/public/sokosauti/messages'
+      preLoaderRoute: typeof ApiPublicSokosautiMessagesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/webhooks/paystack': {
       id: '/api/public/webhooks/paystack'
       path: '/api/public/webhooks/paystack'
@@ -523,6 +544,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatConversationIdRoute: ChatConversationIdRoute,
   ChatIndexRoute: ChatIndexRoute,
   ApiPublicMarketplaceCollabRoute: ApiPublicMarketplaceCollabRoute,
+  ApiPublicSokosautiMessagesRoute: ApiPublicSokosautiMessagesRoute,
   ApiPublicWebhooksPaystackRoute: ApiPublicWebhooksPaystackRoute,
   ApiPublicWebhooksPaystackRelayRoute: ApiPublicWebhooksPaystackRelayRoute,
   LovableEmailAuthPreviewRoute: LovableEmailAuthPreviewRoute,

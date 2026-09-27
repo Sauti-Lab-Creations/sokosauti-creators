@@ -1,0 +1,135 @@
+import { createServerFn } from "@tanstack/react-start";
+import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
+
+const SignInSchema = z.object({
+  identifier: z.string().trim().min(2).max(254),
+  password: z.string().min(1).max(256),
+});
+
+const BrandResponseSchema = z.object({
+  ok: z.literal(true),
+  brand: z.object({
+    brand_user_id: z.string().min(1).max(200),
+    username: z.string().regex(/^[a-zA-Z0-9_]{2,40}$/),
+    business_name: z.string().min(1).max(160),
+    logo_url: z.string().url().nullable().optional(),
+  }),
+});
+
+export const unifiedSignIn = createServerFn({ method: "POST" })
+  .inputValidator((input: unknown) => SignInSchema.parse(input))
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const identifier = data.identifier.replace(/^@/, "").toLowerCase();
+    let creatorEmail = data.identifier.includes("@") ? data.identifier.trim().toLowerCase() : null;
+
+    if (!creatorEmail) {
+      const { data: profile } = await supabaseAdmin
+        .from("profiles")
+        .select("id")
+        .ilike("handle", identifier)
+        .maybeSingle();
+      if (profile) {
+        const { data: authUser } = await supabaseAdmin.auth.admin.getUserById(profile.id);
+        creatorEmail = authUser.user?.email ?? null;
+      }
+    }
+
+    if (creatorEmail) {
+      const url = process.env["SUPABASE_URL"];
+      const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+      if (!url || !key) throw new Error("Sign-in is temporarily unavailable");
+      const authClient = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { data: signedIn, error } = await authClient.auth.signInWithPassword({
+        email: creatorEmail,
+        password: data.password,
+      });
+      if (!error && signedIn.session) {
+        return {
+          kind: "creator" as const,
+          access_token: signedIn.session.access_token,
+          refresh_token: signedIn.session.refresh_token,
+        };
+      }
+      if (data.identifier.includes("@")) throw new Error("Incorrect username or password");
+    }
+
+    const { signedSokoSautiPost, brandInternalEmail } = await import("@/lib/sokosauti-sync.server");
+    const response = await signedSokoSautiPost("/api/public/creators/brand-auth", {
+      username: identifier,
+      password: data.password,
+    });
+    if (response.status === 401) throw new Error("Incorrect username or password");
+    if (response.status === 429) throw new Error("Too many attempts. Please wait and try again.");
+    if (!response.ok) throw new Error("Brand sign-in is temporarily unavailable");
+
+    const parsed = BrandResponseSchema.safeParse(await response.json());
+    if (!parsed.success) throw new Error("Brand sign-in returned an invalid response");
+    const brand = parsed.data.brand;
+    const brandUsername = brand.username.toLowerCase();
+
+    const { data: identity } = await supabaseAdmin
+      .from("brand_identities")
+      .select("user_id")
+      .eq("sokosauti_brand_user_id", brand.brand_user_id)
+      .maybeSingle();
+    let userId = identity?.user_id;
+    const email = await brandInternalEmail(brand.brand_user_id);
+
+    if (!userId) {
+      const { data: clash } = await supabaseAdmin
+        .from("profiles")
+        .select("id")
+        .ilike("handle", brandUsername)
+        .maybeSingle();
+      if (clash) throw new Error("This brand username is already used by a creator account");
+
+      const { data: created, error } = await supabaseAdmin.auth.admin.createUser({
+        email,
+        email_confirm: true,
+        user_metadata: {
+          handle: brandUsername,
+          display_name: brand.business_name,
+          avatar_url: brand.logo_url ?? null,
+          provider: "sokosauti_brand",
+        },
+      });
+      if (error || !created.user) throw new Error("Couldn't create the linked brand account");
+      userId = created.user.id;
+    }
+
+    const { data: usernameOwner } = await supabaseAdmin
+      .from("profiles")
+      .select("id")
+      .ilike("handle", brandUsername)
+      .neq("id", userId)
+      .maybeSingle();
+    if (usernameOwner) throw new Error("This brand username is already used by another account");
+
+    const { error: identityError } = await supabaseAdmin.from("brand_identities").upsert({
+      user_id: userId,
+      sokosauti_brand_user_id: brand.brand_user_id,
+      brand_username: brandUsername,
+      business_name: brand.business_name,
+      logo_url: brand.logo_url ?? null,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "sokosauti_brand_user_id" });
+    if (identityError) throw new Error("Couldn't link the brand account");
+
+    const { error: profileError } = await supabaseAdmin.from("profiles").update({
+      handle: brandUsername,
+      display_name: brand.business_name,
+      avatar_url: brand.logo_url ?? null,
+    }).eq("id", userId);
+    if (profileError) throw new Error("Couldn't refresh the brand profile");
+
+    await supabaseAdmin.from("user_roles").upsert(
+      { user_id: userId, role: "brand" },
+      { onConflict: "user_id,role" },
+    );
+
+    const { data: link, error: linkError } = await supabaseAdmin.auth.admin.generateLink({ type: "magiclink", email });
+    if (linkError || !link.properties?.hashed_token) throw new Error("Couldn't start the brand session");
+    return { kind: "brand" as const, token_hash: link.properties.hashed_token };
+  });
