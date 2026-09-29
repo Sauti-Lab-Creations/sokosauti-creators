@@ -229,6 +229,7 @@ export const sendMessage = createServerFn({ method: "POST" })
 
     // Brand threads are mirrored to the SokoSauti.com Inbox. The local save
     // remains authoritative and must not be lost when the remote inbox is down.
+    let brandSyncFailed = false;
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { data: participants } = await supabaseAdmin
@@ -243,24 +244,23 @@ export const sendMessage = createServerFn({ method: "POST" })
             .in("user_id", participantIds)
         : { data: [] };
       const brand = brands?.[0];
+      const otherId = brand ? participantIds.find((id) => id !== brand.user_id) : undefined;
 
-      if (brand && !row.id.startsWith("ss:")) {
-        const otherId = participantIds.find((id) => id !== brand.user_id);
-        const { data: otherProfile } = otherId
-          ? await supabaseAdmin
-              .from("profiles")
-              .select("id,display_name,avatar_url")
-              .eq("id", otherId)
-              .maybeSingle()
-          : { data: null };
+      if (brand && otherId && !row.id.startsWith("ss:")) {
+        const { data: otherProfile } = await supabaseAdmin
+          .from("profiles")
+          .select("id,display_name,handle,avatar_url")
+          .eq("id", otherId)
+          .maybeSingle();
+        const avatar = otherProfile?.avatar_url;
         const { signedSokoSautiPost } = await import("@/lib/sokosauti-sync.server");
         const response = await signedSokoSautiPost("/api/public/creators/messages", {
           brand_user_id: brand.sokosauti_brand_user_id,
           thread_id: data.conversation_id,
           participant: {
-            id: otherProfile?.id ?? otherId ?? "unknown",
-            name: otherProfile?.display_name ?? "SokoSauti user",
-            avatar_url: otherProfile?.avatar_url ?? null,
+            id: otherId,
+            name: otherProfile?.display_name || otherProfile?.handle || "SokoSauti user",
+            avatar_url: avatar && /^https?:\/\//.test(avatar) ? avatar : null,
             role: "user",
           },
           message: {
@@ -271,15 +271,17 @@ export const sendMessage = createServerFn({ method: "POST" })
             attachments: null,
           },
         }, 2);
-        if (!response.ok && response.status !== 404) {
-          throw new Error(`SokoSauti inbox returned ${response.status}`);
+        if (!response.ok) {
+          const detail = (await response.text().catch(() => "")).slice(0, 300);
+          throw new Error(`SokoSauti inbox returned ${response.status}: ${detail}`);
         }
       }
     } catch (error) {
+      brandSyncFailed = true;
       console.error("[sendMessage brand sync]", error);
     }
 
-    return row as ChatMessage;
+    return { ...(row as ChatMessage), brand_sync_failed: brandSyncFailed };
   });
 
 export const markConversationRead = createServerFn({ method: "POST" })
