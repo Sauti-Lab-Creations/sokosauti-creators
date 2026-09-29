@@ -209,7 +209,7 @@ export const sendMessage = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z.object({ conversation_id: z.string().uuid(), body: z.string().trim().min(1).max(2000) }).parse(d),
   )
-  .handler(async ({ data, context }): Promise<ChatMessage> => {
+  .handler(async ({ data, context }): Promise<ChatMessage & { brand_sync_failed: boolean }> => {
     const { supabase, userId } = context;
     const body = sanitizeText(data.body);
     const verdict = moderateText(body);
