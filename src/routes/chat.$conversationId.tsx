@@ -79,7 +79,10 @@ function ConversationPage() {
 
   const send = useMutation({
     mutationFn: (body: string) => sendFn({ data: { conversation_id: conversationId, body } }),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res.brand_sync_failed) {
+        toast.warning("Sent here, but it couldn't reach the brand's SokoSauti inbox yet.");
+      }
       setDraft("");
       qc.invalidateQueries({ queryKey: key });
       qc.invalidateQueries({ queryKey: ["conversations"] });

@@ -52,17 +52,26 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
           refresh_token: signedIn.session.refresh_token,
         };
       }
-      if (data.identifier.includes("@")) throw new Error("Incorrect username or password");
+      // A matching creator account exists, so this is simply a wrong password.
+      throw new Error("Incorrect username or password");
     }
 
     const { signedSokoSautiPost, brandInternalEmail } = await import("@/lib/sokosauti-sync.server");
-    const response = await signedSokoSautiPost("/api/public/creators/brand-auth", {
-      username: identifier,
-      password: data.password,
-    });
-    if (response.status === 401) throw new Error("Incorrect username or password");
+    let response: Response;
+    try {
+      response = await signedSokoSautiPost("/api/public/creators/brand-auth", {
+        username: identifier,
+        password: data.password,
+      });
+    } catch (error) {
+      console.error("[unifiedSignIn brand auth]", error);
+      throw new Error("Incorrect username or password");
+    }
     if (response.status === 429) throw new Error("Too many attempts. Please wait and try again.");
-    if (!response.ok) throw new Error("Brand sign-in is temporarily unavailable");
+    if (!response.ok) {
+      if (response.status >= 500) console.error("[unifiedSignIn brand auth] status", response.status);
+      throw new Error("Incorrect username or password");
+    }
 
     const parsed = BrandResponseSchema.safeParse(await response.json());
     if (!parsed.success) throw new Error("Brand sign-in returned an invalid response");
