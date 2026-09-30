@@ -31,8 +31,17 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
         .ilike("handle", identifier)
         .maybeSingle();
       if (profile) {
-        const { data: authUser } = await supabaseAdmin.auth.admin.getUserById(profile.id);
-        creatorEmail = authUser.user?.email ?? null;
+        // Linked brand accounts also have a profile handle, but their password
+        // lives on SokoSauti.com — send them through the brand flow instead.
+        const { data: brandLink } = await supabaseAdmin
+          .from("brand_identities")
+          .select("user_id")
+          .eq("user_id", profile.id)
+          .maybeSingle();
+        if (!brandLink) {
+          const { data: authUser } = await supabaseAdmin.auth.admin.getUserById(profile.id);
+          creatorEmail = authUser.user?.email ?? null;
+        }
       }
     }
 

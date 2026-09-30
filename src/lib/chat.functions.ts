@@ -271,7 +271,8 @@ export const sendMessage = createServerFn({ method: "POST" })
             attachments: null,
           },
         }, 2);
-        if (!response.ok) {
+        // 404 = brand not set up on the SokoSauti inbox; not a delivery failure.
+        if (!response.ok && response.status !== 404) {
           const detail = (await response.text().catch(() => "")).slice(0, 300);
           throw new Error(`SokoSauti inbox returned ${response.status}: ${detail}`);
         }
