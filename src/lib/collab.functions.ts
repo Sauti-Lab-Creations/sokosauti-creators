@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
@@ -27,6 +28,43 @@ export const upsertRateCard = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { saveRateCardForUser } = await import("@/lib/collab.server");
     return await saveRateCardForUser(context.supabase, context.userId, data);
+  });
+
+// ---------- Availability ----------
+const AvailabilitySchema = z.object({ status: z.enum(["available", "busy", "unavailable"]) });
+
+export const getAvailability = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data } = await context.supabase
+      .from("profiles")
+      .select("availability_status")
+      .eq("id", context.userId)
+      .maybeSingle();
+    return { status: (data?.availability_status ?? "available") as "available" | "busy" | "unavailable" };
+  });
+
+// Saves locally first (owner-only via RLS), then pushes to SokoSauti.
+// The save succeeds even if the sync fails; failures are logged.
+export const setAvailability = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => AvailabilitySchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: row, error } = await context.supabase
+      .from("profiles")
+      .update({ availability_status: data.status })
+      .eq("id", context.userId)
+      .select("availability_status")
+      .single();
+    if (error || row?.availability_status !== data.status) throw new Error("Couldn't save your availability");
+    let synced = false;
+    try {
+      const { pushToMarketplace } = await import("@/lib/marketplace.server");
+      synced = await pushToMarketplace(context.userId, "upserted");
+    } catch (e) {
+      console.error("[setAvailability sync]", e);
+    }
+    return { status: data.status, synced };
   });
 
 // ---------- Payout number verification ----------
