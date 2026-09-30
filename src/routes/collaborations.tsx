@@ -13,9 +13,56 @@ import {
   listBookings,
   updateBookingStatus,
   verifyPayoutNumber,
+  getAvailability,
+  setAvailability,
   PI_WALLET_RE,
   type Json,
 } from "@/lib/collab.functions";
+import { AVAILABILITY_OPTIONS, type AvailabilityStatus } from "@/components/AvailabilityBadge";
+
+function AvailabilityControl() {
+  const qc = useQueryClient();
+  const getFn = useServerFn(getAvailability);
+  const setFn = useServerFn(setAvailability);
+  const { data } = useQuery({ queryKey: ["availability"], queryFn: () => getFn() });
+  const current = data?.status ?? "available";
+  const mut = useMutation({
+    mutationFn: (status: AvailabilityStatus) => setFn({ data: { status } }),
+    onSuccess: (res) => {
+      qc.setQueryData(["availability"], { status: res.status });
+      qc.invalidateQueries({ queryKey: ["creator-preview"] });
+      const label = AVAILABILITY_OPTIONS.find((o) => o.value === res.status)?.label;
+      if (res.synced) toast.success(`Saved: ${label}`);
+      else toast.success(`Saved: ${label}. SokoSauti will update shortly.`);
+    },
+    onError: (e: Error) => toast.error(e.message || "Couldn't save your availability"),
+  });
+  return (
+    <section className="rounded-2xl bg-surface p-4">
+      <p className="text-sm font-semibold">Availability</p>
+      <p className="text-xs text-muted-foreground">Shown on your profile and on SokoSauti.</p>
+      <div className="mt-3 grid gap-2" role="radiogroup" aria-label="Availability">
+        {AVAILABILITY_OPTIONS.map((o) => {
+          const active = (mut.isPending ? mut.variables : current) === o.value;
+          return (
+            <button
+              key={o.value}
+              role="radio"
+              aria-checked={active}
+              disabled={mut.isPending}
+              onClick={() => o.value !== current && mut.mutate(o.value)}
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-medium ${active ? "border-primary bg-primary/10" : "border-border"}`}
+            >
+              <span className={`h-2.5 w-2.5 rounded-full ${o.dot}`} aria-hidden />
+              {o.value === "busy" ? "Limited availability (busy)" : o.label}
+              {active && mut.isPending && <Loader2 className="ml-auto h-4 w-4 animate-spin" />}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 import { CreatePostSheet, type CollabContext } from "@/components/CreatePostSheet";
 import { LinksWorkspace } from "@/components/collab/LinksWorkspace";
 import {
@@ -1074,6 +1121,8 @@ function CollabsPage() {
             );
           })()}
         </section>
+
+        <AvailabilityControl />
 
         {bookingsError ? (
           <div className="rounded-2xl bg-surface p-6 text-center text-sm text-muted-foreground">
