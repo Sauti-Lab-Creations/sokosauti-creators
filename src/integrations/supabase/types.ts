@@ -721,6 +721,7 @@ export type Database = {
         Row: {
           accepted_privacy_at: string | null
           accepted_terms_at: string | null
+          availability_status: string
           avatar_url: string | null
           billing_email: string | null
           bio: string | null
@@ -760,6 +761,7 @@ export type Database = {
         Insert: {
           accepted_privacy_at?: string | null
           accepted_terms_at?: string | null
+          availability_status?: string
           avatar_url?: string | null
           billing_email?: string | null
           bio?: string | null
@@ -799,6 +801,7 @@ export type Database = {
         Update: {
           accepted_privacy_at?: string | null
           accepted_terms_at?: string | null
+          availability_status?: string
           avatar_url?: string | null
           billing_email?: string | null
           bio?: string | null
