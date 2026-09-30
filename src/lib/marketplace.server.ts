@@ -23,7 +23,7 @@ async function loadCreatorPayload(creatorId: string) {
   const { data: p } = await supabaseAdmin
     .from("profiles")
     .select(
-      "id,handle,display_name,bio,avatar_url,cover_url,verified,is_premium,premium_expires_at,instagram_handle,tiktok_handle,x_handle,instagram_followers,tiktok_followers,x_followers,niche,region,city,languages",
+      "id,handle,display_name,bio,avatar_url,cover_url,verified,is_premium,premium_expires_at,instagram_handle,tiktok_handle,x_handle,instagram_followers,tiktok_followers,x_followers,niche,region,city,languages,availability_status",
     )
     .eq("id", creatorId)
     .maybeSingle();
@@ -108,10 +108,13 @@ async function loadCreatorPayload(creatorId: string) {
     sokosauti_followers: followers ?? 0,
     sokosauti_posts: posts ?? 0,
     platforms,
+    availability_status: (p as { availability_status?: string }).availability_status ?? "available",
   };
 }
 
-export async function pushToMarketplace(creatorId: string, event: MarketplaceEvent): Promise<void> {
+// Returns true when SokoSauti accepted the push. One initial try plus up to
+// 3 retries with increasing waits; every attempt is logged.
+export async function pushToMarketplace(creatorId: string, event: MarketplaceEvent): Promise<boolean> {
   const url = process.env.MARKETPLACE_WEBHOOK_URL;
   const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -126,13 +129,13 @@ export async function pushToMarketplace(creatorId: string, event: MarketplaceEve
       attempt: 0,
       error: null,
     });
-    return;
+    return false;
   }
 
   const creator = await loadCreatorPayload(creatorId);
   if (!creator && event !== "deleted") {
     console.warn(`[marketplace] creator ${creatorId} not found — skipping`);
-    return;
+    return false;
   }
 
   const body = JSON.stringify({
@@ -142,8 +145,9 @@ export async function pushToMarketplace(creatorId: string, event: MarketplaceEve
   });
   const sig = await hmacSha256Hex(secret, body);
 
-  const backoff = [1000, 4000, 16000];
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  const backoff = [1000, 3000, 9000];
+  const maxAttempts = 4;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const res = await fetch(url, {
         method: "POST",
@@ -163,7 +167,7 @@ export async function pushToMarketplace(creatorId: string, event: MarketplaceEve
         attempt,
         error: res.ok ? null : `HTTP ${res.status}`,
       });
-      if (res.ok) return;
+      if (res.ok) return true;
     } catch (e: unknown) {
       await supabaseAdmin.from("marketplace_sync_log").insert({
         creator_id: creatorId,
@@ -174,6 +178,8 @@ export async function pushToMarketplace(creatorId: string, event: MarketplaceEve
         error: e instanceof Error ? e.message : String(e),
       });
     }
-    if (attempt < 3) await new Promise((r) => setTimeout(r, backoff[attempt - 1]));
+    if (attempt < maxAttempts) await new Promise((r) => setTimeout(r, backoff[attempt - 1]));
   }
+  console.error(`[marketplace] push ${event} for ${creatorId} failed after ${maxAttempts} attempts`);
+  return false;
 }
