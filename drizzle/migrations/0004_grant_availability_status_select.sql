@@ -1,0 +1,1 @@
+GRANT SELECT (availability_status) ON public.profiles TO authenticated;

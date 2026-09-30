@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles, X, Loader2, Pencil, Link2, Coins, Wallet, Smartphone } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 import { myProfile } from "@/lib/posts.functions";
@@ -41,22 +42,27 @@ function AvailabilityControl() {
     <section className="rounded-2xl bg-surface p-4">
       <p className="text-sm font-semibold">Availability</p>
       <p className="text-xs text-muted-foreground">Shown on your profile and on SokoSauti.</p>
-      <div className="mt-3 grid gap-2" role="radiogroup" aria-label="Availability">
+      <div className="mt-3 grid gap-2" role="group" aria-label="Availability">
         {AVAILABILITY_OPTIONS.map((o) => {
           const active = (mut.isPending ? mut.variables : current) === o.value;
           return (
-            <button
+            <div
               key={o.value}
-              role="radio"
-              aria-checked={active}
-              disabled={mut.isPending}
-              onClick={() => o.value !== current && mut.mutate(o.value)}
-              className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-medium ${active ? "border-primary bg-primary/10" : "border-border"}`}
+              className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-medium ${active ? "border-primary bg-primary/10" : "border-border"}`}
             >
               <span className={`h-2.5 w-2.5 rounded-full ${o.dot}`} aria-hidden />
-              {o.value === "busy" ? "Limited availability (busy)" : o.label}
-              {active && mut.isPending && <Loader2 className="ml-auto h-4 w-4 animate-spin" />}
-            </button>
+              <span className="flex-1">{o.value === "busy" ? "Limited availability (busy)" : o.label}</span>
+              {active && mut.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              <Switch
+                checked={active}
+                disabled={mut.isPending}
+                aria-label={o.label}
+                onCheckedChange={(on) => {
+                  // One option is always on: turning one on switches the others off.
+                  if (on && o.value !== current) mut.mutate(o.value);
+                }}
+              />
+            </div>
           );
         })}
       </div>
