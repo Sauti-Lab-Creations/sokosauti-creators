@@ -88,8 +88,8 @@ export const completePiPremium = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // Testnet payments now also grant Premium so we can validate the full
-    // upgrade + marketplace listing flow before Pi mainnet goes live.
+    // Testnet payments are recorded as completed for testing, but only a
+    // verified mainnet payment may activate Premium.
     const network = (remote.network ?? "testnet").toLowerCase();
     const isTestnet = network !== "mainnet";
 
