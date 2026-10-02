@@ -258,9 +258,8 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
             if (payload.reference) row.payout_receipt = payload.reference;
             const minor = numeric(payload.amount_minor);
             if (minor != null) row.payout_amount = minor / 100;
-            if (payload.currency) row.currency = payload.currency;
+            if (payload.currency && !row.currency) row.currency = payload.currency;
             row.payout_failure_reason = payload.error ?? (row.payout_status === "paid" ? null : row.payout_failure_reason);
-            row.rail = payload.payout_rail ?? row.rail;
             break;
           }
           case "payout.failed":
