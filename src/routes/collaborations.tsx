@@ -528,32 +528,15 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
           </div>
         </div>
 
-        <div className="mt-5 rounded-2xl bg-surface p-3">
-          <p className="flex items-center gap-1.5 text-sm font-semibold"><Wallet className="h-4 w-4 text-primary" />Pi wallet</p>
-          <p className="mt-1 text-[11px] text-muted-foreground">Brands fund campaigns into a Pi escrow contract and payouts settle to this address. Paste your public key (G…), never your secret key.</p>
-          <input
-            value={row.pi_wallet_address ?? ""}
-            onChange={(e) => { setRow({ ...row, pi_wallet_address: e.target.value.trim() || null }); setWalletError(null); }}
-            placeholder="G…"
-            spellCheck={false}
-            autoCapitalize="characters"
-            className="mt-2 w-full rounded-xl bg-surface-elevated px-3 py-2 font-mono text-xs outline-none focus:ring-2 focus:ring-primary"
-          />
-          {walletError && <p className="mt-1 text-[11px] text-destructive">{walletError}</p>}
-          <div className="mt-2 flex items-center gap-3">
-            <label className="text-xs font-medium">Network</label>
-            <select
-              value={row.pi_wallet_network}
-              onChange={(e) => setRow({ ...row, pi_wallet_network: e.target.value as "testnet" | "mainnet" })}
-              className="flex-1 rounded-xl bg-surface-elevated px-3 py-2 text-xs"
-            >
-              <option value="testnet">Testnet</option>
-              <option value="mainnet">Mainnet</option>
-            </select>
-          </div>
-        </div>
-
-        <PayoutAccountSection />
+        <PayoutAccountSection
+          pi={{
+            address: row.pi_wallet_address,
+            network: row.pi_wallet_network,
+            error: walletError,
+            onAddress: (v) => { setRow((r) => ({ ...r, pi_wallet_address: v })); setWalletError(null); },
+            onNetwork: (v) => setRow((r) => ({ ...r, pi_wallet_network: v })),
+          }}
+        />
         </div>
 
         <div className="shrink-0 border-t border-border/60 px-5 pt-3" style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}>
@@ -567,7 +550,7 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
               m.mutate();
             }}
             disabled={m.isPending} className="w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-            {m.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save rates"}
+            {m.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save rates & payouts"}
           </button>
         </div>
       </div>
