@@ -13,12 +13,12 @@ import {
   upsertRateCard,
   listBookings,
   updateBookingStatus,
-  verifyPayoutNumber,
   getAvailability,
   setAvailability,
   PI_WALLET_RE,
   type Json,
 } from "@/lib/collab.functions";
+import { PayoutAccountSection, usePayoutAccount } from "@/components/collab/PayoutAccount";
 import { AVAILABILITY_OPTIONS, type AvailabilityStatus } from "@/components/AvailabilityBadge";
 
 function AvailabilityControl() {
@@ -116,8 +116,6 @@ type RateRow = {
   currency: Currency;
   pi_wallet_address: string | null;
   pi_wallet_network: "testnet" | "mainnet";
-  mpesa_number: string | null;
-  mpesa_name: string | null;
 };
 type Payout = {
   status: string;
@@ -170,18 +168,6 @@ function asRateRow(j: Json): RateRow | null {
     currency: "USD",
     pi_wallet_address: typeof o.pi_wallet_address === "string" ? o.pi_wallet_address : null,
     pi_wallet_network: o.pi_wallet_network === "mainnet" ? "mainnet" : "testnet",
-    mpesa_number:
-      typeof o.mpesa_pochi_number === "string"
-        ? o.mpesa_pochi_number
-        : typeof o.mpesa_number === "string"
-          ? o.mpesa_number
-          : null,
-    mpesa_name:
-      typeof o.mpesa_pochi_name === "string"
-        ? o.mpesa_pochi_name
-        : typeof o.mpesa_name === "string"
-          ? o.mpesa_name
-          : null,
   };
 }
 
@@ -448,6 +434,21 @@ function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): 
 }
 
 
+function payoutLabel(p: Payout): string {
+  switch (p.status) {
+    case "paid": return `Paid ✓${p.receipt ? ` ref ${p.receipt}` : ""}`;
+    case "failed":
+    case "reversed": return "Payout delayed, we're retrying";
+    case "awaiting_payout_account": return "Add a payout account to get paid";
+    default: return "Payout on the way";
+  }
+}
+
+function fmtMoney(amount: number, currency: string | null): string {
+  const sym = currency === "KES" ? "KSh " : currency === "NGN" ? "₦" : currency === "GHS" ? "GH₵" : currency === "ZAR" ? "R" : currency === "USD" ? "$" : currency ? `${currency} ` : "";
+  return `${sym}${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+}
+
 function summariseDeliverables(b: Breakdown | null): string {
   if (!b) return "—";
   const parts: string[] = [];
@@ -475,111 +476,6 @@ const STATUS_LABEL: Record<Booking["status"], string> = {
   cancelled: "CANCELLED",
 };
 
-function maskMsisdn(n: string): string {
-  return n.length > 6 ? `${n.slice(0, 6)}•••${n.slice(-3)}` : n;
-}
-
-function RateChip({ label, value, currency }: { label: string; value: number | null; currency: Currency }) {
-  return (
-    <div className="min-w-[78px] rounded-xl bg-black/15 px-3 py-2 text-center">
-      <p className="text-[10px] uppercase opacity-80">{label}</p>
-      <p className="text-base font-bold">{value == null ? "—" : `${CURRENCY_SYMBOL[currency]}${value}`}</p>
-    </div>
-  );
-}
-
-// M-Pesa / Pochi payout number. The name lookup (Hakikisha) runs on the brand
-// app; payouts themselves are always initiated there, never from this app.
-function PayoutNumberSection({
-  number,
-  name,
-  onConfirm,
-  onClear,
-}: {
-  number: string | null;
-  name: string | null;
-  onConfirm: (msisdn: string, name: string | null) => void;
-  onClear: () => void;
-}) {
-  const [input, setInput] = useState(number ?? "");
-  const [pending, setPending] = useState<{ msisdn: string; name: string | null; verified: boolean } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const verifyFn = useServerFn(verifyPayoutNumber);
-  const verify = useMutation({
-    mutationFn: async () => verifyFn({ data: { msisdn: input } }),
-    onSuccess: (res) => {
-      if (!res.ok) {
-        setError(res.reason ?? "We could not check that number.");
-        setPending(null);
-        return;
-      }
-      setError(null);
-      setPending({ msisdn: res.msisdn, name: res.name, verified: res.verified && !!res.name });
-    },
-    onError: (e: Error) => { setPending(null); setError(e.message); },
-  });
-
-  return (
-    <div className="mt-4 rounded-2xl bg-surface p-3">
-      <p className="flex items-center gap-1.5 text-sm font-semibold"><Smartphone className="h-4 w-4 text-primary" />M-Pesa payout number</p>
-      <p className="mt-1 text-[11px] text-muted-foreground">
-        Your personal M-Pesa line or a Pochi la Biashara number. Only you and SokoSauti admins can see it.
-      </p>
-      {number && (
-        <div className="mt-2 flex items-center justify-between rounded-xl bg-surface-elevated px-3 py-2 text-xs">
-          <span>
-            <span className="font-semibold text-foreground">{number}</span>
-            {name && <span className="text-muted-foreground"> · {name}</span>}
-          </span>
-          <button type="button" onClick={() => { onClear(); setInput(""); setPending(null); }} className="text-[11px] font-semibold text-destructive">
-            Remove
-          </button>
-        </div>
-      )}
-      <input
-        value={input}
-        onChange={(e) => { setInput(e.target.value); setPending(null); setError(null); }}
-        placeholder="07XX XXX XXX"
-        inputMode="tel"
-        className="mt-2 w-full rounded-xl bg-surface-elevated px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary"
-      />
-      {error && <p className="mt-1 text-[11px] text-destructive">{error}</p>}
-      {pending ? (
-        <div className="mt-2 rounded-xl bg-surface-elevated p-3 text-xs">
-          {pending.verified ? (
-            <>
-              <p className="text-muted-foreground">Registered as</p>
-              <p className="font-semibold text-foreground">{pending.name}</p>
-            </>
-          ) : (
-            <p className="text-muted-foreground">
-              Safaricom didn’t return a name for this line right now. You can still save it — the name is
-              confirmed again before any payout is sent.
-            </p>
-          )}
-          <p className="mt-1 text-muted-foreground">{pending.msisdn}</p>
-          <button
-            type="button"
-            onClick={() => { onConfirm(pending.msisdn, pending.name); setInput(pending.msisdn); setPending(null); toast.success("Number saved to your card — save to finish."); }}
-            className="mt-2 w-full rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground"
-          >
-            {pending.verified ? "Yes, that's me — use this number" : "Use this number"}
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => { if (input.trim()) verify.mutate(); }}
-          disabled={verify.isPending || !input.trim()}
-          className="mt-2 w-full rounded-full bg-surface-elevated py-2 text-xs font-semibold disabled:opacity-50"
-        >
-          {verify.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Check this number"}
-        </button>
-      )}
-    </div>
-  );
-}
-
 function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClose: () => void; onSaved: () => void }) {
 
   const [row, setRow] = useState<RateRow>(initial);
@@ -587,30 +483,12 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
   const fn = useServerFn(upsertRateCard);
   const m = useMutation({
     mutationFn: async () => fn({ data: row }),
-    onSuccess: (res) => {
-      const r = (res ?? {}) as Record<string, unknown>;
-      const savedNumber = typeof r.saved_mpesa_number === "string" ? r.saved_mpesa_number : null;
-      if (row.mpesa_number && r.payout_saved !== true) {
-        toast.error("Your rates saved, but the M-Pesa number did not stick. Try again in a moment.");
-        onSaved();
-        return;
-      }
-      toast.success(
-        savedNumber
-          ? `Rates live · payout number saved (${maskMsisdn(savedNumber)})`
-          : "Your rates are now live on SokoSauti.",
-      );
+    onSuccess: () => {
+      toast.success("Your rates are now live on SokoSauti.");
       onSaved();
       onClose();
     },
-    onError: (e: Error) => {
-      const msg = e.message.includes("invalid_mpesa_number")
-        ? "Use a Kenyan M-Pesa number, e.g. 0712345678"
-        : e.message.includes("not_authorized")
-          ? "You can only update your own payout details"
-          : e.message;
-      toast.error(msg);
-    },
+    onError: (e: Error) => toast.error(e.message),
   });
   const fields: Array<[DType, string]> = [["photo", "Photo"], ["reel", "Reel"], ["video", "Video"], ["story", "Story"], ["post", "Post"]];
   return (
@@ -666,12 +544,7 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
           </div>
         </div>
 
-        <PayoutNumberSection
-          number={row.mpesa_number}
-          name={row.mpesa_name}
-          onConfirm={(msisdn, name) => setRow({ ...row, mpesa_number: msisdn, mpesa_name: name })}
-          onClear={() => setRow({ ...row, mpesa_number: null, mpesa_name: null })}
-        />
+        <PayoutAccountSection />
         </div>
 
         <div className="shrink-0 border-t border-border/60 px-5 pt-3" style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}>
@@ -826,18 +699,13 @@ function BookingCard({
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
                   b.payout.status === "paid"
                     ? "bg-[oklch(0.7_0.18_150)]/20 text-[oklch(0.82_0.18_150)]"
-                    : b.payout.status === "failed"
+                    : b.payout.status === "failed" || b.payout.status === "reversed"
                       ? "bg-destructive/15 text-destructive"
                       : "bg-primary/15 text-primary"
                 }`}
-                title={b.payout.reason ?? undefined}
               >
                 <Smartphone className="h-3 w-3" />
-                {b.payout.status === "paid"
-                  ? `Paid out${b.payout.receipt ? ` · ${b.payout.receipt}` : ""}`
-                  : b.payout.status === "failed"
-                    ? "Payout failed"
-                    : `Payout ${b.payout.status}`}
+                {payoutLabel(b.payout)}
               </span>
             )}
           </div>
@@ -984,7 +852,7 @@ function CollabsPage() {
     queryFn: () => rateFn(),
     enabled: !!user && isPremium,
   });
-  const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "USD", pi_wallet_address: null, pi_wallet_network: "testnet", mpesa_number: null, mpesa_name: null };
+  const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "USD", pi_wallet_address: null, pi_wallet_network: "testnet" };
 
   const { data: bookingsJson, error: bookingsError } = useQuery({
     queryKey: ["collab", "bookings", user?.id],
@@ -1013,6 +881,7 @@ function CollabsPage() {
   // Webhook-pushed funding state from the brand app is the freshest signal;
   // it overrides whatever the relay snapshot said.
   const escrowState = useEscrowState(!!user && isPremium);
+  const payoutAcct = usePayoutAccount(!!user && isPremium);
   const bookings = mergeEscrowState(asBookings(bookingsJson as Json), escrowState);
 
   // Announce the moment a campaign becomes funded so the creator knows uploads opened.
@@ -1134,6 +1003,19 @@ function CollabsPage() {
             );
           })()}
         </section>
+
+        {(() => {
+          const waiting = bookings.filter((b) => b.payout?.status === "awaiting_payout_account");
+          if (waiting.length === 0 || payoutAcct.isLoading || payoutAcct.data?.account) return null;
+          const total = waiting.reduce((n, b) => n + (b.payout?.amount ?? 0), 0);
+          const cur = waiting[0]?.payout?.currency ?? "KES";
+          return (
+            <button type="button" onClick={() => setEditOpen(true)} className="w-full rounded-2xl border border-primary bg-primary/10 p-4 text-left text-sm">
+              <p className="font-semibold">A brand approved your work. Add a payout account to receive {fmtMoney(total, cur)}.</p>
+              <p className="mt-1 text-xs text-muted-foreground">Tap to add a bank account or mobile money. Waiting campaigns are paid automatically once it's saved.</p>
+            </button>
+          );
+        })()}
 
         <AvailabilityControl />
 
