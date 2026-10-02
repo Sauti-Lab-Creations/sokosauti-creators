@@ -14,6 +14,24 @@ export type Database = {
   }
   public: {
     Tables: {
+      booking_invite_emails: {
+        Row: {
+          booking_id: string
+          creator_id: string
+          sent_at: string
+        }
+        Insert: {
+          booking_id: string
+          creator_id: string
+          sent_at?: string
+        }
+        Update: {
+          booking_id?: string
+          creator_id?: string
+          sent_at?: string
+        }
+        Relationships: []
+      }
       brand_identities: {
         Row: {
           brand_username: string
@@ -249,6 +267,21 @@ export type Database = {
           is_group?: boolean
           last_message_at?: string
           title?: string | null
+        }
+        Relationships: []
+      }
+      cron_runs: {
+        Row: {
+          last_run_at: string
+          name: string
+        }
+        Insert: {
+          last_run_at?: string
+          name: string
+        }
+        Update: {
+          last_run_at?: string
+          name?: string
         }
         Relationships: []
       }
