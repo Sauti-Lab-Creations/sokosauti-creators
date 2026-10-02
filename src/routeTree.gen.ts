@@ -30,6 +30,7 @@ import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe
 import { Route as AuthenticatedAdminBeta50AuditRouteImport } from './routes/_authenticated/admin.beta50-audit'
 import { Route as ApiPublicMarketplaceCollabRouteImport } from './routes/api/public/marketplace-collab'
 import { Route as LovableEmailSuppressionRouteImport } from './routes/lovable/email/suppression'
+import { Route as ApiPublicCronBookingInvitesRouteImport } from './routes/api/public/cron/booking-invites'
 import { Route as ApiPublicSokosautiMessagesRouteImport } from './routes/api/public/sokosauti/messages'
 import { Route as ApiPublicWebhooksPaystackRouteImport } from './routes/api/public/webhooks/paystack'
 import { Route as ApiPublicWebhooksPaystackRelayRouteImport } from './routes/api/public/webhooks/paystack-relay'
@@ -145,6 +146,12 @@ const LovableEmailSuppressionRoute = LovableEmailSuppressionRouteImport.update({
   path: '/lovable/email/suppression',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicCronBookingInvitesRoute =
+  ApiPublicCronBookingInvitesRouteImport.update({
+    id: '/api/public/cron/booking-invites',
+    path: '/api/public/cron/booking-invites',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicSokosautiMessagesRoute =
   ApiPublicSokosautiMessagesRouteImport.update({
     id: '/api/public/sokosauti/messages',
@@ -213,6 +220,7 @@ export interface FileRoutesByFullPath {
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
+  '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
@@ -243,6 +251,7 @@ export interface FileRoutesByTo {
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
+  '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
@@ -275,6 +284,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
+  '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
@@ -307,6 +317,7 @@ export interface FileRouteTypes {
     | '/admin/beta50-audit'
     | '/api/public/marketplace-collab'
     | '/lovable/email/suppression'
+    | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
@@ -337,6 +348,7 @@ export interface FileRouteTypes {
     | '/admin/beta50-audit'
     | '/api/public/marketplace-collab'
     | '/lovable/email/suppression'
+    | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
@@ -368,6 +380,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/beta50-audit'
     | '/api/public/marketplace-collab'
     | '/lovable/email/suppression'
+    | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
@@ -399,6 +412,7 @@ export interface RootRouteChildren {
   ChatIndexRoute: typeof ChatIndexRoute
   ApiPublicMarketplaceCollabRoute: typeof ApiPublicMarketplaceCollabRoute
   LovableEmailSuppressionRoute: typeof LovableEmailSuppressionRoute
+  ApiPublicCronBookingInvitesRoute: typeof ApiPublicCronBookingInvitesRoute
   ApiPublicSokosautiMessagesRoute: typeof ApiPublicSokosautiMessagesRoute
   ApiPublicWebhooksPaystackRoute: typeof ApiPublicWebhooksPaystackRoute
   ApiPublicWebhooksPaystackRelayRoute: typeof ApiPublicWebhooksPaystackRelayRoute
@@ -558,6 +572,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LovableEmailSuppressionRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/cron/booking-invites': {
+      id: '/api/public/cron/booking-invites'
+      path: '/api/public/cron/booking-invites'
+      fullPath: '/api/public/cron/booking-invites'
+      preLoaderRoute: typeof ApiPublicCronBookingInvitesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/sokosauti/messages': {
       id: '/api/public/sokosauti/messages'
       path: '/api/public/sokosauti/messages'
@@ -649,6 +670,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatIndexRoute: ChatIndexRoute,
   ApiPublicMarketplaceCollabRoute: ApiPublicMarketplaceCollabRoute,
   LovableEmailSuppressionRoute: LovableEmailSuppressionRoute,
+  ApiPublicCronBookingInvitesRoute: ApiPublicCronBookingInvitesRoute,
   ApiPublicSokosautiMessagesRoute: ApiPublicSokosautiMessagesRoute,
   ApiPublicWebhooksPaystackRoute: ApiPublicWebhooksPaystackRoute,
   ApiPublicWebhooksPaystackRelayRoute: ApiPublicWebhooksPaystackRelayRoute,
