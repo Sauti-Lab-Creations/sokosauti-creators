@@ -25,14 +25,18 @@ import { Route as VideosRouteImport } from './routes/videos'
 import { Route as CHandleRouteImport } from './routes/c.$handle'
 import { Route as ChatIndexRouteImport } from './routes/chat.index'
 import { Route as ChatConversationIdRouteImport } from './routes/chat.$conversationId'
+import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
 import { Route as AuthenticatedAdminBeta50AuditRouteImport } from './routes/_authenticated/admin.beta50-audit'
 import { Route as ApiPublicMarketplaceCollabRouteImport } from './routes/api/public/marketplace-collab'
+import { Route as LovableEmailSuppressionRouteImport } from './routes/lovable/email/suppression'
 import { Route as ApiPublicSokosautiMessagesRouteImport } from './routes/api/public/sokosauti/messages'
 import { Route as ApiPublicWebhooksPaystackRouteImport } from './routes/api/public/webhooks/paystack'
 import { Route as ApiPublicWebhooksPaystackRelayRouteImport } from './routes/api/public/webhooks/paystack-relay'
 import { Route as LovableEmailAuthPreviewRouteImport } from './routes/lovable/email/auth/preview'
 import { Route as LovableEmailAuthWebhookRouteImport } from './routes/lovable/email/auth/webhook'
 import { Route as LovableEmailQueueProcessRouteImport } from './routes/lovable/email/queue/process'
+import { Route as LovableEmailTransactionalPreviewRouteImport } from './routes/lovable/email/transactional/preview'
+import { Route as LovableEmailTransactionalSendRouteImport } from './routes/lovable/email/transactional/send'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -113,6 +117,11 @@ const ChatConversationIdRoute = ChatConversationIdRouteImport.update({
   path: '/chat/$conversationId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EmailUnsubscribeRoute = EmailUnsubscribeRouteImport.update({
+  id: '/email/unsubscribe',
+  path: '/email/unsubscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedAdminBeta50AuditRoute =
   AuthenticatedAdminBeta50AuditRouteImport.update({
     id: '/admin/beta50-audit',
@@ -125,6 +134,11 @@ const ApiPublicMarketplaceCollabRoute =
     path: '/api/public/marketplace-collab',
     getParentRoute: () => rootRouteImport,
   } as any)
+const LovableEmailSuppressionRoute = LovableEmailSuppressionRouteImport.update({
+  id: '/lovable/email/suppression',
+  path: '/lovable/email/suppression',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicSokosautiMessagesRoute =
   ApiPublicSokosautiMessagesRouteImport.update({
     id: '/api/public/sokosauti/messages',
@@ -159,6 +173,18 @@ const LovableEmailQueueProcessRoute =
     path: '/lovable/email/queue/process',
     getParentRoute: () => rootRouteImport,
   } as any)
+const LovableEmailTransactionalPreviewRoute =
+  LovableEmailTransactionalPreviewRouteImport.update({
+    id: '/lovable/email/transactional/preview',
+    path: '/lovable/email/transactional/preview',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const LovableEmailTransactionalSendRoute =
+  LovableEmailTransactionalSendRouteImport.update({
+    id: '/lovable/email/transactional/send',
+    path: '/lovable/email/transactional/send',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -175,15 +201,19 @@ export interface FileRoutesByFullPath {
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
+  '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/chat/': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
+  '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
   '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
   '/lovable/email/queue/process': typeof LovableEmailQueueProcessRoute
+  '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
+  '/lovable/email/transactional/send': typeof LovableEmailTransactionalSendRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -200,15 +230,19 @@ export interface FileRoutesByTo {
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
+  '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/chat': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
+  '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
   '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
   '/lovable/email/queue/process': typeof LovableEmailQueueProcessRoute
+  '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
+  '/lovable/email/transactional/send': typeof LovableEmailTransactionalSendRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -227,15 +261,19 @@ export interface FileRoutesById {
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
+  '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/chat/': typeof ChatIndexRoute
   '/_authenticated/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
+  '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
   '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
   '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
   '/lovable/email/queue/process': typeof LovableEmailQueueProcessRoute
+  '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
+  '/lovable/email/transactional/send': typeof LovableEmailTransactionalSendRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -254,15 +292,19 @@ export interface FileRouteTypes {
     | '/videos'
     | '/c/$handle'
     | '/chat/$conversationId'
+    | '/email/unsubscribe'
     | '/chat/'
     | '/admin/beta50-audit'
     | '/api/public/marketplace-collab'
+    | '/lovable/email/suppression'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
     | '/lovable/email/auth/webhook'
     | '/lovable/email/queue/process'
+    | '/lovable/email/transactional/preview'
+    | '/lovable/email/transactional/send'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -279,15 +321,19 @@ export interface FileRouteTypes {
     | '/videos'
     | '/c/$handle'
     | '/chat/$conversationId'
+    | '/email/unsubscribe'
     | '/chat'
     | '/admin/beta50-audit'
     | '/api/public/marketplace-collab'
+    | '/lovable/email/suppression'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
     | '/lovable/email/auth/webhook'
     | '/lovable/email/queue/process'
+    | '/lovable/email/transactional/preview'
+    | '/lovable/email/transactional/send'
   id:
     | '__root__'
     | '/'
@@ -305,15 +351,19 @@ export interface FileRouteTypes {
     | '/videos'
     | '/c/$handle'
     | '/chat/$conversationId'
+    | '/email/unsubscribe'
     | '/chat/'
     | '/_authenticated/admin/beta50-audit'
     | '/api/public/marketplace-collab'
+    | '/lovable/email/suppression'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
     | '/lovable/email/auth/preview'
     | '/lovable/email/auth/webhook'
     | '/lovable/email/queue/process'
+    | '/lovable/email/transactional/preview'
+    | '/lovable/email/transactional/send'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -332,14 +382,18 @@ export interface RootRouteChildren {
   VideosRoute: typeof VideosRoute
   CHandleRoute: typeof CHandleRoute
   ChatConversationIdRoute: typeof ChatConversationIdRoute
+  EmailUnsubscribeRoute: typeof EmailUnsubscribeRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ApiPublicMarketplaceCollabRoute: typeof ApiPublicMarketplaceCollabRoute
+  LovableEmailSuppressionRoute: typeof LovableEmailSuppressionRoute
   ApiPublicSokosautiMessagesRoute: typeof ApiPublicSokosautiMessagesRoute
   ApiPublicWebhooksPaystackRoute: typeof ApiPublicWebhooksPaystackRoute
   ApiPublicWebhooksPaystackRelayRoute: typeof ApiPublicWebhooksPaystackRelayRoute
   LovableEmailAuthPreviewRoute: typeof LovableEmailAuthPreviewRoute
   LovableEmailAuthWebhookRoute: typeof LovableEmailAuthWebhookRoute
   LovableEmailQueueProcessRoute: typeof LovableEmailQueueProcessRoute
+  LovableEmailTransactionalPreviewRoute: typeof LovableEmailTransactionalPreviewRoute
+  LovableEmailTransactionalSendRoute: typeof LovableEmailTransactionalSendRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -456,6 +510,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatConversationIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/email/unsubscribe': {
+      id: '/email/unsubscribe'
+      path: '/email/unsubscribe'
+      fullPath: '/email/unsubscribe'
+      preLoaderRoute: typeof EmailUnsubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/admin/beta50-audit': {
       id: '/_authenticated/admin/beta50-audit'
       path: '/admin/beta50-audit'
@@ -468,6 +529,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/marketplace-collab'
       fullPath: '/api/public/marketplace-collab'
       preLoaderRoute: typeof ApiPublicMarketplaceCollabRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lovable/email/suppression': {
+      id: '/lovable/email/suppression'
+      path: '/lovable/email/suppression'
+      fullPath: '/lovable/email/suppression'
+      preLoaderRoute: typeof LovableEmailSuppressionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/sokosauti/messages': {
@@ -512,6 +580,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LovableEmailQueueProcessRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lovable/email/transactional/preview': {
+      id: '/lovable/email/transactional/preview'
+      path: '/lovable/email/transactional/preview'
+      fullPath: '/lovable/email/transactional/preview'
+      preLoaderRoute: typeof LovableEmailTransactionalPreviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lovable/email/transactional/send': {
+      id: '/lovable/email/transactional/send'
+      path: '/lovable/email/transactional/send'
+      fullPath: '/lovable/email/transactional/send'
+      preLoaderRoute: typeof LovableEmailTransactionalSendRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -542,14 +624,18 @@ const rootRouteChildren: RootRouteChildren = {
   VideosRoute: VideosRoute,
   CHandleRoute: CHandleRoute,
   ChatConversationIdRoute: ChatConversationIdRoute,
+  EmailUnsubscribeRoute: EmailUnsubscribeRoute,
   ChatIndexRoute: ChatIndexRoute,
   ApiPublicMarketplaceCollabRoute: ApiPublicMarketplaceCollabRoute,
+  LovableEmailSuppressionRoute: LovableEmailSuppressionRoute,
   ApiPublicSokosautiMessagesRoute: ApiPublicSokosautiMessagesRoute,
   ApiPublicWebhooksPaystackRoute: ApiPublicWebhooksPaystackRoute,
   ApiPublicWebhooksPaystackRelayRoute: ApiPublicWebhooksPaystackRelayRoute,
   LovableEmailAuthPreviewRoute: LovableEmailAuthPreviewRoute,
   LovableEmailAuthWebhookRoute: LovableEmailAuthWebhookRoute,
   LovableEmailQueueProcessRoute: LovableEmailQueueProcessRoute,
+  LovableEmailTransactionalPreviewRoute: LovableEmailTransactionalPreviewRoute,
+  LovableEmailTransactionalSendRoute: LovableEmailTransactionalSendRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
