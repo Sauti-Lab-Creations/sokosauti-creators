@@ -292,6 +292,38 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
         }
 
         console.log(`[marketplace-collab] ${event} booking=${bookingId} ref=${String(row.contract_ref ?? "-")}`);
+
+        // New booking request → email the creator (once per booking; queue dedupes by key).
+        if (event === "booking.created" && ownerId && !existing) {
+          try {
+            const [{ data: u }, { data: prof }] = await Promise.all([
+              supabaseAdmin.auth.admin.getUserById(ownerId),
+              supabaseAdmin.from("profiles").select("display_name").eq("id", ownerId).maybeSingle(),
+            ]);
+            const to = u?.user?.email;
+            if (to && !to.endsWith(".internal") && !to.includes("@sokosauti.local")) {
+              const amt = row.amount != null ? `${row.currency ?? ""} ${Number(row.amount).toLocaleString()}`.trim() : undefined;
+              const { enqueueAppEmail } = await import("@/lib/email/enqueue.server");
+              const r = await enqueueAppEmail({
+                templateName: "booking-request",
+                recipientEmail: to,
+                idempotencyKey: `booking-request-${bookingId}`,
+                fromName: "SokoSauti Bookings",
+                fromLocalPart: "bookings",
+                templateData: {
+                  name: prof?.display_name ?? undefined,
+                  brandName: (row.brand_company as string) || (row.brand_name as string) || undefined,
+                  campaignTitle: (row.campaign_title as string) || undefined,
+                  amount: amt,
+                  link: "https://creators.sokosauti.com/collaborations",
+                },
+              });
+              if (!r.ok) console.warn("[marketplace-collab] booking email not sent", r.reason);
+            }
+          } catch (e) {
+            console.error("[marketplace-collab] booking email failed", e);
+          }
+        }
         return Response.json({ ok: true, event, booking_id: bookingId, stored: true });
 
       },
