@@ -476,6 +476,15 @@ const STATUS_LABEL: Record<Booking["status"], string> = {
   cancelled: "CANCELLED",
 };
 
+function RateChip({ label, value, currency }: { label: string; value: number | null; currency: Currency }) {
+  return (
+    <div className="min-w-[78px] rounded-xl bg-black/15 px-3 py-2 text-center">
+      <p className="text-[10px] uppercase opacity-80">{label}</p>
+      <p className="text-base font-bold">{value == null ? "—" : `${CURRENCY_SYMBOL[currency]}${value}`}</p>
+    </div>
+  );
+}
+
 function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClose: () => void; onSaved: () => void }) {
 
   const [row, setRow] = useState<RateRow>(initial);
