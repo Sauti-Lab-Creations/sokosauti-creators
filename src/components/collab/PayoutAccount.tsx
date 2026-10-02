@@ -47,23 +47,12 @@ export function usePayoutAccount(enabled = true) {
   return useQuery({ queryKey: PAYOUT_ACCOUNT_KEY, queryFn: () => getFn(), enabled, retry: 1 });
 }
 
-export type PiWalletProps = {
-  address: string | null;
-  network: "testnet" | "mainnet";
-  error: string | null;
-  onAddress: (v: string | null) => void;
-  onNetwork: (v: "testnet" | "mainnet") => void;
-};
-
-export function PayoutAccountSection({ pi }: { pi?: PiWalletProps }) {
+export function PayoutAccountSection() {
   const qc = useQueryClient();
   const { data, isLoading, error } = usePayoutAccount();
   const removeFn = useServerFn(payoutRemove);
   const [flow, setFlow] = useState<Kind | null>(null);
-  const [piOpen, setPiOpen] = useState(false);
   const account = data?.account ?? null;
-  const hasPi = !!pi?.address;
-  const showPiEditor = !!pi && (piOpen || !!pi.error);
 
   const remove = useMutation({
     mutationFn: () => removeFn(),
@@ -74,50 +63,17 @@ export function PayoutAccountSection({ pi }: { pi?: PiWalletProps }) {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const addButtons: Array<{ key: string; label: string; Icon: typeof Wallet; onClick: () => void }> = [];
-  if (pi && !hasPi && !showPiEditor) addButtons.push({ key: "pi", label: "Pi wallet", Icon: Wallet, onClick: () => setPiOpen(true) });
+  const addButtons: Array<{ key: string; label: string; Icon: typeof Wallet; onClick?: () => void; disabled?: boolean; hint?: string }> = [];
   if (!account && !isLoading && !error) {
     addButtons.push({ key: "bank", label: "Bank account", Icon: Building2, onClick: () => setFlow("bank") });
     addButtons.push({ key: "mobile", label: "Mobile money", Icon: Smartphone, onClick: () => setFlow("mobile") });
   }
+  addButtons.push({ key: "pi", label: "Pi wallet", Icon: Wallet, disabled: true, hint: "Coming soon" });
 
   return (
     <div className="mt-5 rounded-2xl bg-surface p-3">
       <p className="text-sm font-semibold">Payout methods</p>
-      <p className="mt-0.5 text-[11px] text-muted-foreground">Where brands' payments reach you. Add a Pi wallet, a bank account or mobile money.</p>
-
-      {pi && (hasPi && !showPiEditor ? (
-        <div className="mt-2 flex items-center gap-3 rounded-xl bg-surface-elevated p-3">
-          <span className="grid h-10 w-10 place-items-center rounded-full bg-primary/15 text-primary"><Wallet className="h-5 w-5" /></span>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Pi wallet · {pi.address!.slice(0, 4)}…{pi.address!.slice(-4)}</p>
-            <p className="text-xs text-muted-foreground">{pi.network === "mainnet" ? "Mainnet" : "Testnet"} · saved with your rates</p>
-          </div>
-          <button type="button" onClick={() => setPiOpen(true)} className="text-xs font-semibold text-primary">Change</button>
-        </div>
-      ) : showPiEditor ? (
-        <div className="mt-2 rounded-xl bg-surface-elevated p-3">
-          <p className="flex items-center gap-1.5 text-xs font-semibold"><Wallet className="h-4 w-4 text-primary" />Pi wallet</p>
-          <p className="mt-1 text-[11px] text-muted-foreground">Paste your public key (G…), never your secret key. Tap Save at the bottom to keep it.</p>
-          <input
-            value={pi.address ?? ""}
-            onChange={(e) => pi.onAddress(e.target.value.trim() || null)}
-            placeholder="G…"
-            spellCheck={false}
-            autoCapitalize="characters"
-            className="mt-2 w-full rounded-xl bg-surface px-3 py-2 font-mono text-xs outline-none focus:ring-2 focus:ring-primary"
-          />
-          {pi.error && <p className="mt-1 text-[11px] text-destructive">{pi.error}</p>}
-          <div className="mt-2 flex items-center gap-2">
-            <select value={pi.network} onChange={(e) => pi.onNetwork(e.target.value as "testnet" | "mainnet")} className="flex-1 rounded-xl bg-surface px-3 py-2 text-xs">
-              <option value="testnet">Testnet</option>
-              <option value="mainnet">Mainnet</option>
-            </select>
-            {hasPi && <button type="button" onClick={() => { pi.onAddress(null); setPiOpen(false); }} className="rounded-full bg-surface px-3 py-2 text-xs font-semibold text-destructive">Remove</button>}
-            <button type="button" onClick={() => setPiOpen(false)} className="rounded-full bg-surface px-3 py-2 text-xs font-semibold">Done</button>
-          </div>
-        </div>
-      ) : null)}
+      <p className="mt-0.5 text-[11px] text-muted-foreground">Where brands' payments reach you.</p>
 
       {flow ? (
         <AddFlow
@@ -147,10 +103,10 @@ export function PayoutAccountSection({ pi }: { pi?: PiWalletProps }) {
       {!flow && addButtons.length > 0 && (
         <>
           <p className="mt-3 text-xs font-medium text-muted-foreground">Add payout method</p>
-          <div className={`mt-2 grid gap-2 ${addButtons.length === 3 ? "grid-cols-3" : addButtons.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
-            {addButtons.map(({ key, label, Icon, onClick }) => (
-              <button key={key} type="button" onClick={onClick} className="flex flex-col items-center gap-1 rounded-xl bg-surface-elevated py-3 text-xs font-semibold active:scale-[0.98]">
-                <Icon className="h-5 w-5 text-primary" />{label}
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {addButtons.map(({ key, label, Icon, onClick, disabled, hint }) => (
+              <button key={key} type="button" onClick={onClick} disabled={disabled} className="flex min-w-0 flex-col items-center gap-1 rounded-xl bg-surface-elevated px-1 py-3 text-xs font-semibold active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45">
+                <Icon className="h-5 w-5 text-primary" /><span>{label}</span>{hint && <span className="text-[9px] font-medium text-muted-foreground">{hint}</span>}
               </button>
             ))}
           </div>

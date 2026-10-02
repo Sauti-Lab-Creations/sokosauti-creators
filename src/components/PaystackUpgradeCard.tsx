@@ -180,7 +180,7 @@ export function PaystackUpgradeCard() {
                 .then((res) => {
                   toast.success(
                     res?.testnet
-                      ? "Testnet payment complete — Premium activated for testing."
+                      ? "Testnet payment complete. No Premium access was granted."
                       : "Premium activated with Pi.",
                   );
                   qc.invalidateQueries({ queryKey: ["premium-status"] });
@@ -324,9 +324,8 @@ export function PaystackUpgradeCard() {
             )}
           </button>
           <p className="text-[10px] text-muted-foreground">
-            Pi is on testnet. Test payments now activate Premium so you can verify the blue tick,
-            Collabs access and marketplace listing end-to-end. When mainnet goes live the same
-            50 π payment applies. Paystack remains available.
+            Pi is on testnet for payment testing only. Test payments do not activate Premium.
+            Use Paystack to upgrade now.
           </p>
         </div>
       )}

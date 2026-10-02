@@ -3,7 +3,7 @@ import { useState, useMemo, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles, X, Loader2, Pencil, Link2, Coins, Wallet, Smartphone } from "lucide-react";
+import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles, X, Loader2, Pencil, Link2, Coins, Smartphone } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
@@ -15,7 +15,6 @@ import {
   updateBookingStatus,
   getAvailability,
   setAvailability,
-  PI_WALLET_RE,
   type Json,
 } from "@/lib/collab.functions";
 import { PayoutAccountSection, usePayoutAccount } from "@/components/collab/PayoutAccount";
@@ -84,7 +83,6 @@ import {
   PayoutReceipt,
   DeliverableList,
   WalletWarning,
-  WalletPill,
   campaignCode,
   derivePhase,
   type Escrow,
@@ -488,7 +486,6 @@ function RateChip({ label, value, currency }: { label: string; value: number | n
 function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClose: () => void; onSaved: () => void }) {
 
   const [row, setRow] = useState<RateRow>(initial);
-  const [walletError, setWalletError] = useState<string | null>(null);
   const fn = useServerFn(upsertRateCard);
   const m = useMutation({
     mutationFn: async () => fn({ data: row }),
@@ -528,29 +525,16 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
           </div>
         </div>
 
-        <PayoutAccountSection
-          pi={{
-            address: row.pi_wallet_address,
-            network: row.pi_wallet_network,
-            error: walletError,
-            onAddress: (v) => { setRow((r) => ({ ...r, pi_wallet_address: v })); setWalletError(null); },
-            onNetwork: (v) => setRow((r) => ({ ...r, pi_wallet_network: v })),
-          }}
-        />
+        <PayoutAccountSection />
         </div>
 
         <div className="shrink-0 border-t border-border/60 px-5 pt-3" style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}>
           <button
             onClick={() => {
-              const w = row.pi_wallet_address?.trim() ?? "";
-              if (w) {
-                if (w.startsWith("S")) { setWalletError("That is a secret key — paste your public key (G...)"); return; }
-                if (!PI_WALLET_RE.test(w)) { setWalletError("Enter a valid Pi/Stellar public key (G… 56 characters)"); return; }
-              }
               m.mutate();
             }}
             disabled={m.isPending} className="w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-            {m.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save rates & payouts"}
+            {m.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save rates"}
           </button>
         </div>
       </div>
@@ -975,7 +959,6 @@ function CollabsPage() {
             </div>
             <div className="flex items-center gap-2">
               <span className="rounded-full bg-black/25 px-2 py-1 text-[10px] font-bold">USD</span>
-              <WalletPill address={rate.pi_wallet_address} />
               <Briefcase className="h-7 w-7 opacity-90" />
             </div>
           </div>

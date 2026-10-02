@@ -103,19 +103,21 @@ export const completePiPremium = createServerFn({ method: "POST" })
       } as never)
       .eq("pi_payment_id", remote.identifier);
 
-    const { error } = await supabaseAdmin.rpc("activate_pi_grant", {
-      _user_id: context.userId,
-      _pi_payment_id: remote.identifier,
-      _amount: Number(remote.amount),
-      _txid: data.txid,
-    });
-    if (error) throw new Error(error.message);
+    if (!isTestnet) {
+      const { error } = await supabaseAdmin.rpc("activate_pi_grant", {
+        _user_id: context.userId,
+        _pi_payment_id: remote.identifier,
+        _amount: Number(remote.amount),
+        _txid: data.txid,
+      });
+      if (error) throw new Error(error.message);
 
-    try {
-      const { pushToMarketplace } = await import("@/lib/marketplace.server");
-      await pushToMarketplace(context.userId, "upserted");
-    } catch (e) {
-      console.error("[marketplace push failed]", e);
+      try {
+        const { pushToMarketplace } = await import("@/lib/marketplace.server");
+        await pushToMarketplace(context.userId, "upserted");
+      } catch (e) {
+        console.error("[marketplace push failed]", e);
+      }
     }
 
     return { ok: true as const, testnet: isTestnet };
