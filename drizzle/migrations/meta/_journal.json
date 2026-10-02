@@ -43,6 +43,13 @@
       "when": 1790933484389,
       "tag": "0005_pin_email_queue_search_path",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1790934704114,
+      "tag": "0006_migration",
+      "breakpoints": true
     }
   ]
 }
