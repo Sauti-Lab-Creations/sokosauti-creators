@@ -57,10 +57,16 @@ export const setAvailability = createServerFn({ method: "POST" })
       .select("availability_status")
       .single();
     if (error || row?.availability_status !== data.status) throw new Error("Couldn't save your availability");
+    // Don't make the creator wait for the retry chain: wait at most ~2.5s for the
+    // first result, then return; remaining retries continue in the background.
     let synced = false;
     try {
       const { pushToMarketplace } = await import("@/lib/marketplace.server");
-      synced = await pushToMarketplace(context.userId, "upserted");
+      const push = pushToMarketplace(context.userId, "upserted").catch((e) => {
+        console.error("[setAvailability sync]", e);
+        return false;
+      });
+      synced = await Promise.race([push, new Promise<boolean>((r) => setTimeout(() => r(false), 2500))]);
     } catch (e) {
       console.error("[setAvailability sync]", e);
     }

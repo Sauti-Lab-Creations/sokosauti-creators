@@ -29,6 +29,12 @@ function AvailabilityControl() {
   const current = data?.status ?? "available";
   const mut = useMutation({
     mutationFn: (status: AvailabilityStatus) => setFn({ data: { status } }),
+    onMutate: async (status) => {
+      await qc.cancelQueries({ queryKey: ["availability"] });
+      const prev = qc.getQueryData(["availability"]);
+      qc.setQueryData(["availability"], { status });
+      return { prev };
+    },
     onSuccess: (res) => {
       qc.setQueryData(["availability"], { status: res.status });
       qc.invalidateQueries({ queryKey: ["creator-preview"] });
@@ -36,7 +42,10 @@ function AvailabilityControl() {
       if (res.synced) toast.success(`Saved: ${label}`);
       else toast.success(`Saved: ${label}. SokoSauti will update shortly.`);
     },
-    onError: (e: Error) => toast.error(e.message || "Couldn't save your availability"),
+    onError: (e: Error, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["availability"], ctx.prev);
+      toast.error(e.message || "Couldn't save your availability");
+    },
   });
   return (
     <section className="rounded-2xl bg-surface p-4">
@@ -52,10 +61,8 @@ function AvailabilityControl() {
             >
               <span className={`h-2.5 w-2.5 rounded-full ${o.dot}`} aria-hidden />
               <span className="flex-1">{o.value === "busy" ? "Limited availability (busy)" : o.label}</span>
-              {active && mut.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               <Switch
                 checked={active}
-                disabled={mut.isPending}
                 aria-label={o.label}
                 onCheckedChange={(on) => {
                   // One option is always on: turning one on switches the others off.
