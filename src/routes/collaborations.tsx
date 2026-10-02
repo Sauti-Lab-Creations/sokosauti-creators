@@ -550,7 +550,7 @@ function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClo
               m.mutate();
             }}
             disabled={m.isPending} className="w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-            {m.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save rates"}
+            {m.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save rates & payouts"}
           </button>
         </div>
       </div>
