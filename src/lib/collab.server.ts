@@ -155,89 +155,10 @@ async function assertFunded(userId: string, bookingId: string): Promise<void> {
   }
 }
 
-// Confirms an M-Pesa / Pochi number with the brand app before the creator saves
-// it, so payouts can never be sent to an unverified line.
-const PAYOUT_VERIFY_URL = "https://www.sokosauti.com/api/public/creator-payout-verify";
-
-export async function verifyPayoutMsisdn(
-  msisdn: string,
-): Promise<{
-  ok: boolean;
-  verified: boolean;
-  msisdn: string;
-  name: string | null;
-  reason: string | null;
-}> {
-  const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
-  if (!secret) throw new Error("Payout verification is not configured");
-
-  const body = JSON.stringify({ msisdn, pochi_number: msisdn });
-  const signature = await hmacHex(secret, body);
-  const response = await fetch(PAYOUT_VERIFY_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-SokoSauti-Signature": `sha256=${signature}`,
-      "X-SokoSauti-Timestamp": String(Date.now()),
-    },
-    body,
-  });
-  const text = await response.text();
-  let json: Record<string, unknown> = {};
-  try {
-    json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  } catch {
-    json = {};
-  }
-  if (!response.ok) {
-    throw new Error(
-      typeof json.reason === "string" && json.reason
-        ? json.reason
-        : `Could not verify that number (HTTP ${response.status})`,
-    );
-  }
-  // Brand app (Daraja B2C Hakikisha) returns registered_name + verified.
-  // Older builds returned `name`; accept both.
-  const rawName = [json.registered_name, json.name, json.customer_name].find(
-    (v): v is string => typeof v === "string" && v.trim().length > 0,
-  );
-  const name = rawName ? rawName.trim() : null;
-  return {
-    ok: json.ok === true,
-    verified: json.verified === true || (json.verified === undefined && !!name),
-    msisdn: typeof json.msisdn === "string" ? json.msisdn : msisdn,
-    name,
-    reason: typeof json.reason === "string" && json.reason ? json.reason : null,
-  };
-}
-
 export async function getRateCardForUser(userId: string): Promise<Json> {
   return await callRelay("rate_card.get", userId, {});
 }
 
-
-// The brand app stores payout details on restricted columns
-// (mpesa_pochi_number / mpesa_pochi_name / payout_method) behind an
-// owner-checked function, so send those names too — a plain write of the
-// legacy names is rejected there and silently saves nothing.
-function readPayout(json: Json): { number: string | null; name: string | null } {
-  if (!json || typeof json !== "object" || Array.isArray(json)) return { number: null, name: null };
-  const obj = json as Record<string, Json>;
-  const nested = obj.rates && typeof obj.rates === "object" && !Array.isArray(obj.rates)
-    ? (obj.rates as Record<string, Json>)
-    : obj;
-  const pick = (...keys: string[]): string | null => {
-    for (const k of keys) {
-      const v = nested[k];
-      if (typeof v === "string" && v.trim()) return v.trim();
-    }
-    return null;
-  };
-  return {
-    number: pick("mpesa_pochi_number", "mpesa_number"),
-    name: pick("mpesa_pochi_name", "mpesa_name"),
-  };
-}
 
 export async function saveRateCardForUser(
   supabase: SupabaseClient,
@@ -245,35 +166,12 @@ export async function saveRateCardForUser(
   data: Record<string, unknown>,
 ): Promise<Json> {
   await ensurePremium(supabase, userId);
-  const msisdn = typeof data.mpesa_number === "string" ? data.mpesa_number : null;
-  const payoutName = typeof data.mpesa_name === "string" ? data.mpesa_name : null;
-
-  const result = await callRelay("rate_card.upsert", userId, {
+  // Payout accounts are managed separately through SokoSauti (Paystack Transfers).
+  return await callRelay("rate_card.upsert", userId, {
     ...data,
     currency: "USD",
     pi_wallet_network: data.pi_wallet_network ?? "testnet",
-    mpesa_pochi_number: msisdn,
-    mpesa_pochi_name: payoutName,
-    payout_method: msisdn ? "mpesa" : data.pi_wallet_address ? "pi" : null,
   });
-
-  // Read the card back so we only ever report success when the number stuck.
-  let saved = readPayout(result);
-  if (msisdn && saved.number !== msisdn) {
-    try {
-      saved = readPayout(await callRelay("rate_card.get", userId, {}));
-    } catch {
-      /* keep the upsert response */
-    }
-  }
-  const payoutSaved = msisdn ? saved.number === msisdn : true;
-
-  return {
-    ...(result && typeof result === "object" && !Array.isArray(result) ? result : {}),
-    payout_saved: payoutSaved,
-    saved_mpesa_number: saved.number,
-    saved_mpesa_name: saved.name,
-  } as Json;
 }
 
 export async function listBookingsForUser(userId: string): Promise<Json> {

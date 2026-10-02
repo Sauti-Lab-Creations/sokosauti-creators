@@ -5,7 +5,6 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   LinkSubmitSchema,
   LinksListSchema,
-  PayoutVerifySchema,
   PublishSchema,
   RateCardSchema,
   StatusSchema,
@@ -71,15 +70,6 @@ export const setAvailability = createServerFn({ method: "POST" })
       console.error("[setAvailability sync]", e);
     }
     return { status: data.status, synced };
-  });
-
-// ---------- Payout number verification ----------
-export const verifyPayoutNumber = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => PayoutVerifySchema.parse(d))
-  .handler(async ({ data }) => {
-    const { verifyPayoutMsisdn } = await import("@/lib/collab.server");
-    return await verifyPayoutMsisdn(data.msisdn);
   });
 
 // ---------- Bookings ----------
