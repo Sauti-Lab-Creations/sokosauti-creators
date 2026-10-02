@@ -50,6 +50,13 @@
       "when": 1790934704114,
       "tag": "0006_migration",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790962993256,
+      "tag": "0007_block_testnet_pi_premium_grants",
+      "breakpoints": true
     }
   ]
 }
