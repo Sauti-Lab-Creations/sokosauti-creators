@@ -38,7 +38,7 @@ export async function callPayout<T = Record<string, unknown>>(payload: Record<st
     if (code === "recipient_create_failed" && typeof json.message === "string" && json.message) {
       throw new Error(`Paystack couldn't verify these details: ${json.message.slice(0, 200)}`);
     }
-    if (res.status === 401 || res.status === 403) {
+    if (res.status === 401 || res.status === 403 || (res.status === 404 && !code)) {
       throw new Error("Payouts are temporarily unavailable. Try again shortly.");
     }
     throw new Error(FRIENDLY[code] ?? FRIENDLY.server_error);
