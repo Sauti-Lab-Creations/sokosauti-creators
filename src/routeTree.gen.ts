@@ -21,6 +21,7 @@ import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as UnsubscribeRouteImport } from './routes/unsubscribe'
 import { Route as VideosRouteImport } from './routes/videos'
 import { Route as CHandleRouteImport } from './routes/c.$handle'
 import { Route as ChatIndexRouteImport } from './routes/chat.index'
@@ -95,6 +96,11 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UnsubscribeRoute = UnsubscribeRouteImport.update({
+  id: '/unsubscribe',
+  path: '/unsubscribe',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VideosRoute = VideosRouteImport.update({
@@ -198,6 +204,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
@@ -227,6 +234,7 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
@@ -258,6 +266,7 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/terms': typeof TermsRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/videos': typeof VideosRoute
   '/c/$handle': typeof CHandleRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
@@ -289,6 +298,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sitemap.xml'
     | '/terms'
+    | '/unsubscribe'
     | '/videos'
     | '/c/$handle'
     | '/chat/$conversationId'
@@ -318,6 +328,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sitemap.xml'
     | '/terms'
+    | '/unsubscribe'
     | '/videos'
     | '/c/$handle'
     | '/chat/$conversationId'
@@ -348,6 +359,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sitemap.xml'
     | '/terms'
+    | '/unsubscribe'
     | '/videos'
     | '/c/$handle'
     | '/chat/$conversationId'
@@ -379,6 +391,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TermsRoute: typeof TermsRoute
+  UnsubscribeRoute: typeof UnsubscribeRoute
   VideosRoute: typeof VideosRoute
   CHandleRoute: typeof CHandleRoute
   ChatConversationIdRoute: typeof ChatConversationIdRoute
@@ -480,6 +493,13 @@ declare module '@tanstack/react-router' {
       path: '/terms'
       fullPath: '/terms'
       preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/unsubscribe': {
+      id: '/unsubscribe'
+      path: '/unsubscribe'
+      fullPath: '/unsubscribe'
+      preLoaderRoute: typeof UnsubscribeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/videos': {
@@ -621,6 +641,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   TermsRoute: TermsRoute,
+  UnsubscribeRoute: UnsubscribeRoute,
   VideosRoute: VideosRoute,
   CHandleRoute: CHandleRoute,
   ChatConversationIdRoute: ChatConversationIdRoute,
