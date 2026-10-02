@@ -18,6 +18,7 @@ const EventName = z.enum([
   "deliverable.rejected",
   "payout.paid",
   "payout.failed",
+  "payout.updated",
 ]);
 
 // The brand app sends a FLAT body; older senders wrap the fields in `payload`.
@@ -37,7 +38,9 @@ const FieldsSchema = z.object({
   deliverable_status: z.string().max(60).nullish(),
   payout_status: z.string().max(60).nullish(),
   payout_receipt: z.string().max(120).nullish(),
-  mpesa_receipt: z.string().max(120).nullish(),
+  reference: z.string().max(160).nullish(),
+  amount_minor: z.union([z.number(), z.string()]).nullish(),
+  error: z.string().max(400).nullish(),
   payout_amount: z.union([z.number(), z.string()]).nullish(),
   failure_reason: z.string().max(400).nullish(),
   reason: z.string().max(400).nullish(),
@@ -186,7 +189,7 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
           booking_status: payload.booking_status ?? prev.booking_status ?? null,
           deliverable_state: payload.deliverable_status ?? prev.deliverable_state ?? null,
           payout_status: payload.payout_status ?? prev.payout_status ?? null,
-          payout_receipt: payload.payout_receipt ?? payload.mpesa_receipt ?? prev.payout_receipt ?? null,
+          payout_receipt: payload.payout_receipt ?? prev.payout_receipt ?? null,
           payout_amount:
             numeric(payload.payout_amount ?? payload.creator_payout_usd ?? payload.creator_payout_kes ?? payload.creator_payout_pi) ??
             (prev.payout_amount as number | null) ??
@@ -245,9 +248,20 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
             break;
           case "payout.paid":
             row.payout_status = "paid";
-            row.payout_receipt = payload.payout_receipt ?? payload.mpesa_receipt ?? row.payout_receipt;
+            row.payout_receipt = payload.payout_receipt ?? payload.reference ?? row.payout_receipt;
             row.payout_failure_reason = null;
             break;
+          case "payout.updated": {
+            // Idempotent by campaign_code: the latest status simply overwrites the row.
+            const allowed = ["awaiting_payout_account", "processing", "paid", "failed", "reversed", "otp_required"];
+            if (payload.payout_status && allowed.includes(payload.payout_status)) row.payout_status = payload.payout_status;
+            if (payload.reference) row.payout_receipt = payload.reference;
+            const minor = numeric(payload.amount_minor);
+            if (minor != null) row.payout_amount = minor / 100;
+            if (payload.currency && !row.currency) row.currency = payload.currency;
+            row.payout_failure_reason = payload.error ?? (row.payout_status === "paid" ? null : row.payout_failure_reason);
+            break;
+          }
           case "payout.failed":
             row.payout_status = "failed";
             row.payout_failure_reason = payload.failure_reason ?? payload.reason ?? "Payout failed";

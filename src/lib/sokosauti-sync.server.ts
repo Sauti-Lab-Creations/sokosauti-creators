@@ -1,7 +1,7 @@
 const FIVE_MINUTES_MS = 5 * 60_000;
 
 function configured() {
-  const secret = process.env["SOKOSAUTI_SYNC_SECRET"];
+  const secret = process.env["SOKOSAUTI_SYNC_SECRET"] ?? process.env["CREATORS_SYNC_SECRET"];
   const baseUrl = process.env["SOKOSAUTI_SYNC_URL"] ?? "https://sokosauti.com";
   if (!secret) throw new Error("SokoSauti sync is not configured");
   return { secret, baseUrl: baseUrl.replace(/\/$/, "") };
