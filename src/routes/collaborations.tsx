@@ -29,6 +29,12 @@ function AvailabilityControl() {
   const current = data?.status ?? "available";
   const mut = useMutation({
     mutationFn: (status: AvailabilityStatus) => setFn({ data: { status } }),
+    onMutate: async (status) => {
+      await qc.cancelQueries({ queryKey: ["availability"] });
+      const prev = qc.getQueryData(["availability"]);
+      qc.setQueryData(["availability"], { status });
+      return { prev };
+    },
     onSuccess: (res) => {
       qc.setQueryData(["availability"], { status: res.status });
       qc.invalidateQueries({ queryKey: ["creator-preview"] });
