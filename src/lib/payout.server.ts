@@ -45,3 +45,48 @@ export async function callPayout<T = Record<string, unknown>>(payload: Record<st
   }
   return json as T;
 }
+
+// Returns the creator's own verified sign-up email, or null for placeholder accounts.
+export async function verifiedCreatorEmail(userId: string): Promise<string | null> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data } = await supabaseAdmin.auth.admin.getUserById(userId);
+  const u = data?.user;
+  const email = u?.email?.trim().toLowerCase();
+  if (!email || !u?.email_confirmed_at) return null;
+  if (email.endsWith("@brand.sokosauti.com") || /pi\.|\.pi$|@pi[-.]/.test(email.split("@")[1] ?? "")) return null;
+  const { isPiEmail } = await import("@/lib/pi-identity");
+  if (isPiEmail(email)) return null;
+  return email;
+}
+
+// Sends the creator's email to SokoSauti for Paystack receipts. Never throws.
+export async function syncPayoutEmail(userId: string, email: string): Promise<"ok" | "no_account" | "failed"> {
+  const waits = [0, 1000, 3000, 9000];
+  for (let i = 0; i < waits.length; i++) {
+    if (waits[i]) await new Promise((r) => setTimeout(r, waits[i]));
+    try {
+      const res = await signedSokoSautiPost(PATH, { action: "set_email", creator_external_id: userId, email });
+      const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (res.ok && body.ok) {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        await supabaseAdmin.from("payout_email_sync").upsert({ creator_id: userId, email, synced_at: new Date().toISOString() });
+        return "ok";
+      }
+      if (res.status === 404) return "no_account";
+      if (res.status !== 502 && res.status < 500) {
+        console.warn(`[payout] set_email status=${res.status} error=${body.error ?? "-"}`);
+        return "failed";
+      }
+    } catch { /* retry */ }
+  }
+  console.warn(`[payout] set_email failed after retries creator=${userId}`);
+  return "failed";
+}
+
+// Re-syncs only when the email differs from the last one SokoSauti accepted.
+export async function ensurePayoutEmailSynced(userId: string, email: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data } = await supabaseAdmin.from("payout_email_sync").select("email").eq("creator_id", userId).maybeSingle();
+  if (data?.email === email) return;
+  await syncPayoutEmail(userId, email);
+}
