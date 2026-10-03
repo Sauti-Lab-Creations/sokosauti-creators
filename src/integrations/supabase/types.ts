@@ -84,6 +84,7 @@ export type Database = {
           payout_status: string | null
           rail: string | null
           raw: Json | null
+          receipt_sent_at: string | null
           refunded_at: string | null
           released_at: string | null
           token: string | null
@@ -110,6 +111,7 @@ export type Database = {
           payout_status?: string | null
           rail?: string | null
           raw?: Json | null
+          receipt_sent_at?: string | null
           refunded_at?: string | null
           released_at?: string | null
           token?: string | null
@@ -136,6 +138,7 @@ export type Database = {
           payout_status?: string | null
           rail?: string | null
           raw?: Json | null
+          receipt_sent_at?: string | null
           refunded_at?: string | null
           released_at?: string | null
           token?: string | null
