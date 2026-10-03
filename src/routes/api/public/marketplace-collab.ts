@@ -338,6 +338,77 @@ export const Route = createFileRoute("/api/public/marketplace-collab")({
             console.error("[marketplace-collab] booking email failed", e);
           }
         }
+        // Payout receipt — once per campaign. Claim receipt_sent_at atomically so
+        // resent payout.updated deliveries never send a second email.
+        const receiptOwner = ownerId ?? (prev.creator_id as string | null) ?? null;
+        if ((event === "payout.updated" || event === "payout.paid") && row.payout_status === "paid" && receiptOwner) {
+          try {
+            const { data: claimed } = await supabaseAdmin
+              .from("collab_escrow_state")
+              .update({ receipt_sent_at: now } as never)
+              .eq("booking_id", bookingId)
+              .is("receipt_sent_at", null)
+              .select("booking_id");
+            if (claimed && claimed.length > 0) {
+              const release = () =>
+                supabaseAdmin.from("collab_escrow_state").update({ receipt_sent_at: null } as never).eq("booking_id", bookingId);
+              const [{ data: u }, { data: prof }] = await Promise.all([
+                supabaseAdmin.auth.admin.getUserById(receiptOwner),
+                supabaseAdmin.from("profiles").select("display_name").eq("id", receiptOwner).maybeSingle(),
+              ]);
+              const to = u?.user?.email;
+              if (!to || to.endsWith(".internal") || to.includes("@sokosauti.local")) {
+                await release();
+              } else {
+                let accountLabel: string | undefined;
+                try {
+                  const { callPayout } = await import("@/lib/payout.server");
+                  const res = await callPayout<{ account?: { type?: string; bank_name?: string; account_last4?: string } | null }>({
+                    action: "get", creator_external_id: receiptOwner,
+                  });
+                  const a = res.account;
+                  if (a) {
+                    const last4 = String(a.account_last4 ?? "").replace(/\D/g, "").slice(-4);
+                    const kind = a.bank_name || (a.type === "mobile_money" ? "Mobile money" : "Bank account");
+                    accountLabel = last4 ? `${kind} •••• ${last4}` : kind;
+                  }
+                } catch {
+                  /* account label optional */
+                }
+                const code = String(row.contract_ref ?? payload.campaign_code ?? bookingId);
+                const minor = numeric(payload.amount_minor);
+                const amt = minor != null ? minor / 100 : (row.payout_amount as number | null);
+                const cur = (payload.currency ?? row.currency ?? "") as string;
+                const { enqueueAppEmail } = await import("@/lib/email/enqueue.server");
+                const r = await enqueueAppEmail({
+                  templateName: "payout-receipt",
+                  recipientEmail: to,
+                  idempotencyKey: `payout-receipt-${code}`,
+                  fromName: "SokoSauti Creators",
+                  fromLocalPart: "payouts",
+                  templateData: {
+                    name: prof?.display_name ?? undefined,
+                    campaignCode: code,
+                    brandName: (row.brand_company as string) || (row.brand_name as string) || undefined,
+                    amount: amt != null ? `${cur} ${amt.toLocaleString("en-US", { maximumFractionDigits: 2 })}`.trim() : undefined,
+                    reference: (row.payout_receipt as string) || `ss-payout-${code}`,
+                    account: accountLabel,
+                    paidDate: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Nairobi" }),
+                  },
+                });
+                if (!r.ok) {
+                  console.warn("[marketplace-collab] payout receipt not sent", r.reason);
+                  if (r.reason !== "suppressed") await release();
+                } else {
+                  console.log(`[marketplace-collab] payout receipt queued ref=${code}`);
+                }
+              }
+            }
+          } catch (e) {
+            console.error("[marketplace-collab] payout receipt failed", e instanceof Error ? e.message : "unknown");
+          }
+        }
+
         return Response.json({ ok: true, event, booking_id: bookingId, stored: true });
 
       },

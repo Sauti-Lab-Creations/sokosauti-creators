@@ -112,9 +112,6 @@ export function PayoutAccountSection() {
           </div>
         </>
       )}
-      {!flow && !account && !isLoading && !error && (
-        <p className="mt-3 text-[11px] text-muted-foreground">Bank and mobile money payouts are sent by Paystack once the brand approves your work.</p>
-      )}
     </div>
   );
 }
@@ -318,7 +315,7 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
           </label>
           <button type="button" onClick={() => { setErr(null); save.mutate(); }} disabled={!confirmed || save.isPending}
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-primary py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">
-            {save.isPending ? (<><Loader2 className="h-4 w-4 animate-spin" />Verifying with Paystack…</>) : "Save payout account"}
+            {save.isPending ? (<><Loader2 className="h-4 w-4 animate-spin" />Verifying…</>) : "Save payout account"}
           </button>
         </div>
       )}

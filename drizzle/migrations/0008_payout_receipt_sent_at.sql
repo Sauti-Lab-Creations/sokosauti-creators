@@ -1,0 +1,1 @@
+ALTER TABLE public.collab_escrow_state ADD COLUMN IF NOT EXISTS receipt_sent_at timestamptz;
