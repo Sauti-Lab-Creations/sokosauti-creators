@@ -64,6 +64,13 @@
       "when": 1791011076335,
       "tag": "0008_payout_receipt_sent_at",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1791014028732,
+      "tag": "0009_payout_email_sync",
+      "breakpoints": true
     }
   ]
 }
