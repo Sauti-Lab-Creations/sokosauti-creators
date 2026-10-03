@@ -528,6 +528,24 @@ export type Database = {
           },
         ]
       }
+      payout_email_sync: {
+        Row: {
+          creator_id: string
+          email: string
+          synced_at: string
+        }
+        Insert: {
+          creator_id: string
+          email: string
+          synced_at?: string
+        }
+        Update: {
+          creator_id?: string
+          email?: string
+          synced_at?: string
+        }
+        Relationships: []
+      }
       pi_payments: {
         Row: {
           amount: number
