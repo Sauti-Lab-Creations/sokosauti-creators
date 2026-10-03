@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
+import { Link } from "@tanstack/react-router";
 import { ArrowLeft, BadgeCheck, Building2, Loader2, Search, Smartphone, Wallet } from "lucide-react";
 import {
   payoutGet,
@@ -57,7 +58,7 @@ export function PayoutAccountSection() {
   const remove = useMutation({
     mutationFn: () => removeFn(),
     onSuccess: () => {
-      qc.setQueryData(PAYOUT_ACCOUNT_KEY, { account: null });
+      qc.setQueryData(PAYOUT_ACCOUNT_KEY, { account: null, receipt_email: data?.receipt_email ?? null });
       toast.success("Payout account removed");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -80,7 +81,7 @@ export function PayoutAccountSection() {
           kind={flow}
           onCancel={() => setFlow(null)}
           onSaved={(acc) => {
-            qc.setQueryData(PAYOUT_ACCOUNT_KEY, { account: acc });
+            qc.setQueryData(PAYOUT_ACCOUNT_KEY, { account: acc, receipt_email: data?.receipt_email ?? null });
             qc.invalidateQueries({ queryKey: ["collab"] });
             setFlow(null);
           }}
@@ -98,6 +99,12 @@ export function PayoutAccountSection() {
             if (confirm("Remove this payout account? You won't be paid until you add a new one.")) remove.mutate();
           }}
         />
+      ) : null}
+      {!flow && account && data?.receipt_email ? (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          Payout receipts are emailed to <span className="font-semibold text-foreground">{data.receipt_email}</span> by Paystack.{" "}
+          <Link to="/settings" className="font-semibold text-primary underline-offset-2 hover:underline">Change email</Link>
+        </p>
       ) : null}
 
       {!flow && addButtons.length > 0 && (

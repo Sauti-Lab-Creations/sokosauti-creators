@@ -60,24 +60,34 @@ export const payoutSave = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { callPayout } = await load();
+    const { callPayout, verifiedCreatorEmail } = await load();
+    const email = await verifiedCreatorEmail(context.userId);
     const r = await callPayout<{ account?: PayoutAccount }>({
       action: "save",
       creator_external_id: context.userId,
       ...data,
+      ...(email ? { email } : {}),
     });
-    return { account: r.account ?? null };
+    if (email && r.account) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      await supabaseAdmin.from("payout_email_sync").upsert({ creator_id: context.userId, email, synced_at: new Date().toISOString() });
+    }
+    return { account: r.account ?? null, receipt_email: email };
   });
 
 export const payoutGet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { callPayout } = await load();
+    const { callPayout, verifiedCreatorEmail, ensurePayoutEmailSynced } = await load();
     const r = await callPayout<{ account?: PayoutAccount | null }>({
       action: "get",
       creator_external_id: context.userId,
     });
-    return { account: r.account ?? null };
+    const account = r.account ?? null;
+    const email = await verifiedCreatorEmail(context.userId);
+    // Keeps SokoSauti's receipt email current (backfill + after email changes); never blocks.
+    if (account && email) await ensurePayoutEmailSynced(context.userId, email).catch(() => {});
+    return { account, receipt_email: email };
   });
 
 export const payoutRemove = createServerFn({ method: "POST" })

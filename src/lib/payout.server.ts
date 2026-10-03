@@ -53,7 +53,7 @@ export async function verifiedCreatorEmail(userId: string): Promise<string | nul
   const u = data?.user;
   const email = u?.email?.trim().toLowerCase();
   if (!email || !u?.email_confirmed_at) return null;
-  if (email.endsWith("@brand.sokosauti.com") || /pi\.|\.pi$|@pi[-.]/.test(email.split("@")[1] ?? "")) return null;
+  if (email.endsWith("@brand.sokosauti.com")) return null;
   const { isPiEmail } = await import("@/lib/pi-identity");
   if (isPiEmail(email)) return null;
   return email;
