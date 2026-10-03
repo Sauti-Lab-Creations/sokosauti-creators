@@ -685,6 +685,9 @@ function BookingCard({
               </span>
             )}
           </div>
+          {b.payout?.status === "reversed" && (
+            <p className="mt-2 text-xs text-destructive">Your payout was returned. Please check your payout details in your rate card.</p>
+          )}
 
           {!hasWallet && <WalletWarning />}
 
