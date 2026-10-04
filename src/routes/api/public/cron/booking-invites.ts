@@ -1,7 +1,7 @@
 // Scheduled check (every 5 min) for new booking invites on the brand relay.
 // The brand app does not push booking.created, so we poll and email each
-// creator once per pending booking. Public but harmless: throttled, and it
-// only emails real creators about their own real invites, once per booking.
+// creator once per pending booking. Requires the BOOKING_CRON_SECRET bearer
+// token; also throttled and once-per-booking.
 import { createFileRoute } from "@tanstack/react-router";
 
 type Obj = Record<string, unknown>;
