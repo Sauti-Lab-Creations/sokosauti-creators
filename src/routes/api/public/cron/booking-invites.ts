@@ -1,7 +1,7 @@
 // Scheduled check (every 5 min) for new booking invites on the brand relay.
 // The brand app does not push booking.created, so we poll and email each
-// creator once per pending booking. Public but harmless: throttled, and it
-// only emails real creators about their own real invites, once per booking.
+// creator once per pending booking. Requires the BOOKING_CRON_SECRET bearer
+// token; also throttled and once-per-booking.
 import { createFileRoute } from "@tanstack/react-router";
 
 type Obj = Record<string, unknown>;
@@ -9,7 +9,18 @@ type Obj = Record<string, unknown>;
 export const Route = createFileRoute("/api/public/cron/booking-invites")({
   server: {
     handlers: {
-      POST: async () => {
+      POST: async ({ request }) => {
+        // Only the scheduler (which holds BOOKING_CRON_SECRET) may run this job.
+        const expected = process.env["BOOKING_CRON_SECRET"];
+        const auth = request.headers.get("authorization") ?? "";
+        const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+        if (!expected || !token || token.length !== expected.length) {
+          return new Response("Unauthorized", { status: 401 });
+        }
+        const { timingSafeEqual } = await import("node:crypto");
+        if (!timingSafeEqual(Buffer.from(token), Buffer.from(expected))) {
+          return new Response("Unauthorized", { status: 401 });
+        }
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
         // Throttle: at most one run every 2 minutes.
