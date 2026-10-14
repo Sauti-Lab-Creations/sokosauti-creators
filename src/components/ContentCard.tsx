@@ -1,6 +1,7 @@
 import { Volume2, VolumeX, Layers } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { useNavigate } from "@tanstack/react-router";
 import { type FeedPost } from "@/lib/posts.functions";
 import { useInView } from "@/hooks/use-in-view";
 import { useWatchTracker } from "@/hooks/use-watch-tracker";
@@ -43,19 +44,26 @@ function fmtTime(s: number) {
 }
 
 /**
- * `variant`: "grid" for 2-column grids (explore more), "feed" for the
- * single-column home feed where the card spans the whole screen width.
+ * `variant`: "grid" for 2-column grids (explore more) — tapping opens the
+ * post sheet; "feed" for the full-bleed single-column home feed, where the
+ * card is media only (FeedPost adds the header, actions and caption):
+ * tapping a reel toggles sound, tapping a video opens the player, and a
+ * double tap fires `onDoubleTap` (like).
  */
 export function ContentCard({
   post,
   onRatio,
   variant = "grid",
+  onDoubleTap,
 }: {
   post: FeedPost;
   onRatio?: (postId: string, ratio: number) => void;
   variant?: "grid" | "feed";
+  onDoubleTap?: () => void;
 }) {
   const isFeed = variant === "feed";
+  const navigate = useNavigate();
+  const lastTap = useRef(0);
   const recordView = useServerFn(recordPostView);
   const [open, setOpen] = useState(false);
   const [muted, setMuted] = useState(true);
@@ -76,9 +84,9 @@ export function ContentCard({
   // media is drawn with object-contain, so creators' work is never cropped.
   // Only extreme shapes are capped to keep one card from filling the screen;
   // those are letterboxed over a blurred copy of the same image instead of
-  // being cut. Grid cards allow 1:2 to 2:1; full-width feed cards use the
-  // Instagram-style 4:5 to 1.91:1 so a 9:16 reel never exceeds the viewport.
-  const MIN_RATIO = isFeed ? 4 / 5 : 1 / 2;
+  // being cut. Grid cards allow 1:2 to 2:1; full-width feed cards allow
+  // 9:16 to 1.91:1, so phone photos and reels fill the width edge to edge.
+  const MIN_RATIO = isFeed ? 9 / 16 : 1 / 2;
   const MAX_RATIO = isFeed ? 1.91 : 2;
   const EPS = 0.01;
   const clampRatio = (r: number) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
@@ -187,10 +195,28 @@ export function ContentCard({
     <>
       <article
         ref={cardRef}
-        className="group relative cursor-pointer overflow-hidden rounded-2xl bg-surface shadow-card select-none"
+        className={`group relative overflow-hidden bg-surface select-none ${
+          isFeed ? "" : "cursor-pointer rounded-2xl shadow-card"
+        }`}
         onClick={() => {
-          noteAttention(post, SIGNAL.open);
-          setOpen(true);
+          if (!isFeed) {
+            noteAttention(post, SIGNAL.open);
+            setOpen(true);
+            return;
+          }
+          const now = Date.now();
+          if (now - lastTap.current < 300) {
+            lastTap.current = 0;
+            onDoubleTap?.();
+            return;
+          }
+          lastTap.current = now;
+          if (isVideo) {
+            noteAttention(post, SIGNAL.open);
+            navigate({ to: "/videos", search: { p: post.id } });
+          } else if (isReel) {
+            setMuted((m) => !m);
+          }
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
@@ -349,7 +375,7 @@ export function ContentCard({
         </div>
       </article>
 
-      {open && <PostDetailSheet post={post} onClose={() => setOpen(false)} />}
+      {open && !isFeed && <PostDetailSheet post={post} onClose={() => setOpen(false)} />}
     </>
   );
 }

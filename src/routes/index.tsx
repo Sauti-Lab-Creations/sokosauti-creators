@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
 import { AppShell } from "@/components/AppShell";
-import { ContentCard } from "@/components/ContentCard";
+import { FeedPost } from "@/components/FeedPost";
 import { CategoryChips } from "@/components/CategoryChips";
 import { SearchBar } from "@/components/SearchBar";
 import { listPosts } from "@/lib/posts.functions";
@@ -128,10 +128,11 @@ function HomePage() {
             <p className="mt-1 text-xs text-muted-foreground">Be the first creator to publish. Tap the + button.</p>
           </div>
         ) : (
-          <div className="flex flex-col gap-4 pt-1">
+          // Full-bleed: cancel the shell's side padding so media runs edge to edge.
+          <div className="-mx-5 flex flex-col divide-y divide-border/60 pt-1">
             {feed.map((post, i) => (
               <FeedSlot key={post.id} postId={post.id} index={i} onReach={markReached}>
-                <ContentCard post={post} variant="feed" />
+                <FeedPost post={post} />
               </FeedSlot>
             ))}
           </div>
