@@ -42,7 +42,20 @@ function fmtTime(s: number) {
   return `${m}:${r}`;
 }
 
-export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (postId: string, ratio: number) => void }) {
+/**
+ * `variant`: "grid" for 2-column grids (explore more), "feed" for the
+ * single-column home feed where the card spans the whole screen width.
+ */
+export function ContentCard({
+  post,
+  onRatio,
+  variant = "grid",
+}: {
+  post: FeedPost;
+  onRatio?: (postId: string, ratio: number) => void;
+  variant?: "grid" | "feed";
+}) {
+  const isFeed = variant === "feed";
   const recordView = useServerFn(recordPostView);
   const [open, setOpen] = useState(false);
   const [muted, setMuted] = useState(true);
@@ -61,11 +74,12 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
   useWatchTracker(post.id, videoRef, { post, inGrid: true });
   // Full-media cards: the card takes the media's native aspect ratio and the
   // media is drawn with object-contain, so creators' work is never cropped.
-  // Only extreme shapes (taller than 1:2 or wider than 2:1) are capped to keep
-  // one card from filling the screen; those are letterboxed over a blurred
-  // copy of the same image instead of being cut.
-  const MIN_RATIO = 1 / 2;
-  const MAX_RATIO = 2;
+  // Only extreme shapes are capped to keep one card from filling the screen;
+  // those are letterboxed over a blurred copy of the same image instead of
+  // being cut. Grid cards allow 1:2 to 2:1; full-width feed cards use the
+  // Instagram-style 4:5 to 1.91:1 so a 9:16 reel never exceeds the viewport.
+  const MIN_RATIO = isFeed ? 4 / 5 : 1 / 2;
+  const MAX_RATIO = isFeed ? 1.91 : 2;
   const EPS = 0.01;
   const clampRatio = (r: number) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
   const needsBackdrop = (raw: number | undefined, box: number | null) =>
@@ -103,12 +117,14 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
   const hasSlides = post.type === "Photo" && post.slides && post.slides.length > 1;
   const allSlides = hasSlides ? post.slides : [];
 
-  // Responsive thumbnail sized to a 2-column grid card on phones (~220px).
-  const coverThumb = thumb(post.cover_url, 480);
-  const coverSrcSet = post.cover_url
-    ? `${thumb(post.cover_url, 320)} 320w, ${thumb(post.cover_url, 480)} 480w, ${thumb(post.cover_url, 720)} 720w`
-    : undefined;
-  const coverSizes = "(max-width: 640px) 50vw, 240px";
+  // Responsive thumbnails: a grid card is ~half the phone width, a feed card
+  // spans the full width, so the feed variant requests sharper sources.
+  const W = isFeed ? 720 : 480;
+  const widths = isFeed ? [480, 720, 1080] : [320, 480, 720];
+  const srcSetFor = (url: string) => widths.map((w) => `${thumb(url, w)} ${w}w`).join(", ");
+  const coverThumb = thumb(post.cover_url, W);
+  const coverSrcSet = post.cover_url ? srcSetFor(post.cover_url) : undefined;
+  const coverSizes = isFeed ? "(max-width: 640px) 100vw, 480px" : "(max-width: 640px) 50vw, 240px";
 
   // Reel countdown of remaining time (playback follows on-screen state below).
   useEffect(() => {
@@ -222,7 +238,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
               <AdaptiveVideo
                 ref={videoRef}
                 src={trailer}
-                poster={post.cover_url && !coverIsVideo ? thumb(post.cover_url, 480) : undefined}
+                poster={post.cover_url && !coverIsVideo ? thumb(post.cover_url, W) : undefined}
                 autoPlay={onScreen}
                 muted
                 loop
@@ -241,7 +257,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
             <>
               {!coverFailed && post.cover_url ? (
                 <img
-                  src={thumb(post.cover_url, 480)}
+                  src={thumb(post.cover_url, W)}
                   srcSet={coverSrcSet}
                   sizes={coverSizes}
                   alt={post.title}
@@ -273,11 +289,11 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
               }}
             >
               {allSlides.map((src, i) => {
-                const srcSet = `${thumb(src, 320)} 320w, ${thumb(src, 480)} 480w, ${thumb(src, 720)} 720w`;
+                const srcSet = srcSetFor(src);
                 return (
                   <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
                     <img
-                      src={thumb(src, 480)}
+                      src={thumb(src, W)}
                       srcSet={srcSet}
                       sizes={coverSizes}
                       alt={`${post.title} ${i + 1}`}

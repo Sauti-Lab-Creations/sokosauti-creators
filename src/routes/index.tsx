@@ -95,16 +95,13 @@ function HomePage() {
     () => (category === "All" ? posts : posts.filter((p) => p.category === category)),
     [category, posts],
   );
-  // Two explicit columns filled left/right in rank order, so the top of the
-  // ranking is what the viewer sees first (CSS columns fill top-to-bottom,
-  // which parked the #1 post top-left while the rest hid down column one).
+  // One card per row in rank order, so the top of the ranking is what the
+  // viewer sees first and every post gets the full screen width.
   const { items: feed, markReached } = usePersonalFeed(filtered, {
-    lookahead: 2,
+    lookahead: 1,
     resetKey: category,
     holdUntilInteraction: true,
   });
-  const columns = useMemo(() => [feed.filter((_, i) => i % 2 === 0), feed.filter((_, i) => i % 2 === 1)], [feed]);
-  const indexOf = useMemo(() => new Map(feed.map((p, i) => [p.id, i])), [feed]);
 
   if (data.unavailable) {
     return (
@@ -131,15 +128,11 @@ function HomePage() {
             <p className="mt-1 text-xs text-muted-foreground">Be the first creator to publish. Tap the + button.</p>
           </div>
         ) : (
-          <div className="flex items-start gap-3 pt-1">
-            {columns.map((col, c) => (
-              <div key={c} className="flex min-w-0 flex-1 flex-col gap-3">
-                {col.map((post) => (
-                  <FeedSlot key={post.id} postId={post.id} index={indexOf.get(post.id) ?? 0} onReach={markReached}>
-                    <ContentCard post={post} />
-                  </FeedSlot>
-                ))}
-              </div>
+          <div className="flex flex-col gap-4 pt-1">
+            {feed.map((post, i) => (
+              <FeedSlot key={post.id} postId={post.id} index={i} onReach={markReached}>
+                <ContentCard post={post} variant="feed" />
+              </FeedSlot>
             ))}
           </div>
         )}
