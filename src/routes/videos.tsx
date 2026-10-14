@@ -16,6 +16,8 @@ import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { publishPostMetricsRefresh, usePostMetrics } from "@/hooks/use-notifications";
 import { useWatchTracker } from "@/hooks/use-watch-tracker";
+import { usePersonalFeed } from "@/hooks/use-personal-feed";
+import { noteAttention, noteImpression, SIGNAL, tastePayload } from "@/lib/feed-taste";
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 import { BottomNav } from "@/components/AppShell";
 
@@ -24,7 +26,7 @@ const watchQuery = queryOptions({
   queryKey: ["posts", "watch"],
   queryFn: async (): Promise<{ posts: FeedPost[]; unavailable: boolean }> => {
     try {
-      const posts = await listPosts({ data: { scope: "watch" } });
+      const posts = await listPosts({ data: { scope: "watch", taste: tastePayload(getAnonViewerKey()) } });
       return { posts, unavailable: false };
     } catch (error) {
       console.error("listPosts(watch) failed", error);
@@ -32,8 +34,10 @@ const watchQuery = queryOptions({
     }
   },
   retry: false,
-  // Videos feed: serve from cache for 60s, refresh in background after.
-  staleTime: 60_000,
+  // Re-rank for this viewer on every visit; usePersonalFeed keeps the slides
+  // already reached in place, so a refresh never yanks the current video.
+  staleTime: 30_000,
+  refetchOnMount: "always",
 });
 const VideoSearchSchema = z.object({ p: z.string().uuid().optional() });
 
@@ -78,7 +82,7 @@ function VideosPage() {
   const navigate = useNavigate();
   const [muted, setMuted] = useState(true);
 
-  const list = useMemo(() => {
+  const ranked = useMemo(() => {
     const playable = posts.filter((p) => isPlayableVideoUrl(p.trailer_url));
     const scoped = tab === "following"
       ? playable.filter((p) => followingIds.has(p.creator.id) || subscribedCreatorIds.has(p.creator.id))
@@ -89,6 +93,12 @@ function VideosPage() {
     const selected = playable.find((p) => p.id === sharedPostId);
     return selected ? [selected, ...scoped.filter((p) => p.id !== selected.id)] : scoped;
   }, [posts, tab, followingIds, subscribedCreatorIds, sharedPostId]);
+  // For You: when a video holds the viewer, similar ones are lined up next.
+  const { items: list, markReached } = usePersonalFeed(ranked, {
+    lookahead: 0,
+    resetKey: tab,
+    pull: tab === "foryou" ? 3 : 0,
+  });
 
   return (
     <div className="fixed inset-0 z-40 bg-black text-white">
@@ -147,6 +157,7 @@ function VideosPage() {
               muted={muted}
               priority={i === 0}
               nextSrc={list[i + 1]?.trailer_url ?? undefined}
+              onActive={() => markReached(i)}
             />
           ))
 
@@ -167,12 +178,26 @@ function pauseAllExcept(active: HTMLVideoElement) {
   });
 }
 
-function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted: boolean; priority: boolean; nextSrc?: string }) {
+function VideoSlide({
+  post,
+  muted,
+  priority,
+  nextSrc,
+  onActive,
+}: {
+  post: FeedPost;
+  muted: boolean;
+  priority: boolean;
+  nextSrc?: string;
+  onActive: () => void;
+}) {
   const recordView = useServerFn(recordPostView);
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
   const viewed = useRef(false);
-  const { flush: flushWatch } = useWatchTracker(post.id, vref);
+  const { flush: flushWatch } = useWatchTracker(post.id, vref, { post, inGrid: false });
+  const onActiveRef = useRef(onActive);
+  onActiveRef.current = onActive;
   const [active, setActive] = useState(priority);
   // Lift metrics to the slide level so the realtime channel stays alive even
   // when the comments panel is open (which unmounts SlideRail). Only the
@@ -207,6 +232,8 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
         const isActive = e.isIntersecting && e.intersectionRatio > 0.6;
         setActive(isActive);
         if (isActive) {
+          onActiveRef.current();
+          noteImpression(post.id);
           if (!viewed.current) {
             viewed.current = true;
             void recordVisibleView();
@@ -221,7 +248,7 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [recordVisibleView, flushWatch]);
+  }, [recordVisibleView, flushWatch, post.id]);
 
   useEffect(() => { if (vref.current) vref.current.muted = muted; }, [muted]);
 
@@ -296,7 +323,15 @@ function VideoSlide({ post, muted, priority, nextSrc }: { post: FeedPost; muted:
         {!commentsOpen && (
           <>
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black via-black/70 to-transparent" />
-            <SlideRail post={post} metrics={metrics} onOpenComments={() => setCommentsOpen(true)} captionExpanded={captionExpanded} />
+            <SlideRail
+              post={post}
+              metrics={metrics}
+              onOpenComments={() => {
+                noteAttention(post, SIGNAL.open);
+                setCommentsOpen(true);
+              }}
+              captionExpanded={captionExpanded}
+            />
             <div className="absolute inset-x-0 bottom-20 z-20 px-3 pr-16 text-white">
               <SubscribeButton post={post} />
               <div className="mt-2">
@@ -362,6 +397,7 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
   });
 
   const onShare = async () => {
+    noteAttention(post, SIGNAL.share);
     const url = window.location.origin + "/videos?p=" + post.id;
     try {
       if (navigator.share) await navigator.share({ title: post.title, text: `Watch ${post.title} on SokoSauti`, url });
@@ -387,7 +423,12 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
         </button>
         {!following && (
           <button
-            onClick={() => requireAuth(() => followMut.mutate())}
+            onClick={() =>
+              requireAuth(() => {
+                noteAttention(post, SIGNAL.follow);
+                followMut.mutate();
+              })
+            }
             aria-label="Follow"
             className="absolute -bottom-1.5 left-1/2 grid h-4 w-4 -translate-x-1/2 place-items-center rounded-full bg-primary text-[10px] leading-none text-primary-foreground ring-2 ring-black"
           >
@@ -399,7 +440,12 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
       <RailButton
         icon={<Heart className={`h-6 w-6 ${liked ? "fill-primary text-primary" : ""}`} />}
         label={formatCount(metrics.likes)}
-        onClick={() => requireAuth(() => likeMut.mutate())}
+        onClick={() =>
+          requireAuth(() => {
+            if (!liked) noteAttention(post, SIGNAL.like);
+            likeMut.mutate();
+          })
+        }
       />
       <RailButton
         icon={<MessageCircle className="h-6 w-6" />}
@@ -435,7 +481,12 @@ function SubscribeButton({ post }: { post: FeedPost }) {
   if (post.type !== "Video") return null;
   return (
     <button
-      onClick={() => requireAuth(() => subMut.mutate())}
+      onClick={() =>
+        requireAuth(() => {
+          if (!subscribed) noteAttention(post, SIGNAL.follow);
+          subMut.mutate();
+        })
+      }
       className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
         subscribed ? "bg-white/20 text-white" : "bg-primary text-primary-foreground"
       }`}

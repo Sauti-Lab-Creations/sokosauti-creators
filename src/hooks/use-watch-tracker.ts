@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { recordWatchSession } from "@/lib/postViews.functions";
+import { noteAttention, watchWeight, type TastePost } from "@/lib/feed-taste";
 
 /**
  * Measures how long a viewer actually stays watching a video element and
  * reports the session when they scroll away, leave, or the tab is hidden.
- * This is the core attention signal behind the feed ranker.
+ * This is the core attention signal behind the feed ranker, and (with
+ * `taste`) feeds the viewer's own For You profile too.
  */
-export function useWatchTracker(postId: string, videoRef: React.RefObject<HTMLVideoElement | null>) {
+export function useWatchTracker(
+  postId: string,
+  videoRef: React.RefObject<HTMLVideoElement | null>,
+  taste?: { post: TastePost; inGrid: boolean },
+) {
   const record = useServerFn(recordWatchSession);
   const watchedMs = useRef(0);
   const lastTick = useRef<number | null>(null);
@@ -36,8 +42,10 @@ export function useWatchTracker(postId: string, videoRef: React.RefObject<HTMLVi
     const v = videoRef.current;
     const durationMs = v && isFinite(v.duration) ? Math.round(v.duration * 1000) : 0;
     const completed = !!durationMs && ms >= durationMs * 0.85;
+    if (taste) noteAttention(taste.post, watchWeight(ms, completed, taste.inGrid));
     void record({ data: { postId, watchedMs: ms, durationMs, completed } }).catch(() => {});
-  }, [postId, record, tick, videoRef]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- taste.post is keyed by postId
+  }, [postId, record, tick, videoRef, taste?.inGrid]);
 
   useEffect(() => {
     const v = videoRef.current;

@@ -31,7 +31,26 @@ export type FeedPost = {
   subscribers: number;
 };
 
-const HomeFeedSchema = z.object({ scope: z.enum(["home", "videos", "watch", "all"]).optional().default("home") });
+const WeightList = z.array(z.tuple([z.string().max(60), z.number().finite().min(-50).max(50)])).max(20).optional().default([]);
+// Per-viewer taste profile built in the browser (see src/lib/feed-taste.ts).
+const TasteSchema = z.object({
+  seed: z.string().max(16).optional().default(""),
+  cat: WeightList,
+  creator: WeightList,
+  type: WeightList,
+  industry: WeightList,
+  seen: z.array(z.string().max(12)).max(180).optional().default([]),
+});
+const HomeFeedSchema = z.object({
+  scope: z.enum(["home", "videos", "watch", "all"]).optional().default("home"),
+  taste: TasteSchema.optional(),
+});
+
+/** Normalise a weight list to [-0.4, 1] relative to the viewer's strongest interest. */
+function affinityMap(list: [string, number][]) {
+  const max = Math.max(1, ...list.map(([, w]) => w));
+  return new Map(list.map(([k, w]) => [k, Math.max(-0.4, Math.min(1, w / max))]));
+}
 
 function isPlayableVideoPath(value: unknown): value is string {
   return typeof value === "string" && /\.(mp4|m4v|mov|webm|m3u8)(\?|$)/i.test(value);
@@ -127,17 +146,25 @@ export const listPosts = createServerFn({ method: "GET" })
     ]),
   );
 
-  // Attention-first ranking. Watch behaviour dominates: content people stay
-  // to watch (long average watch time, high completion rate, few instant
-  // skips) is boosted, content people scroll past instantly is damped.
-  // Explicit engagement (likes/comments/views) is a secondary signal, and
-  // everything decays with age so fresh work still gets its shot.
+  // Ranking = quality x recency x personal affinity x novelty x rotation.
+  // Watch behaviour dominates quality: content people stay to watch (long
+  // average watch time, high completion, few instant skips) is boosted and
+  // content people scroll past is damped. Popularity is log-scaled so one
+  // viral post can't sit on top for days, and the rotation term re-rolls
+  // every 5 minutes per viewer so the feed keeps changing.
   const now = Date.now();
-  // Rotation window: changes every 10 minutes, so the ordering reshuffles
-  // over time while staying stable within a single page load.
-  const rotationSeed = Math.floor(now / 600_000);
+  const taste = data.taste;
+  const catAff = affinityMap(taste?.cat ?? []);
+  const creatorAff = affinityMap(taste?.creator ?? []);
+  const typeAff = affinityMap(taste?.type ?? []);
+  const industryAff = affinityMap(taste?.industry ?? []);
+  const seenCount = new Map<string, number>();
+  for (const k of taste?.seen ?? []) seenCount.set(k, (seenCount.get(k) ?? 0) + 1);
+  const personal = !!taste && (catAff.size > 0 || creatorAff.size > 0);
+  const rotationSeed = `${taste?.seed ?? ""}:${Math.floor(now / 300_000)}`;
+
   const scored = mapped.map((p) => {
-    const ageH = Math.max(0, (now - new Date(p.created_at).getTime()) / 3_600_000);
+    const ageDays = Math.max(0, (now - new Date(p.created_at).getTime()) / 86_400_000);
     const raw = rawStats.get(p.id) ?? { sessions: 0, ms: 0, completions: 0, skips: 0 };
 
     // Bayesian smoothing: a post needs a handful of sessions before its
@@ -148,29 +175,65 @@ export const listPosts = createServerFn({ method: "GET" })
     const conf = sessions / (sessions + PRIOR);
     const completionRate = sessions > 0 ? raw.completions / sessions : 0;
     const skipRate = sessions > 0 ? raw.skips / sessions : 0;
-
     // Hold: saturating value of average dwell time (30s of watching ≈ 1.0).
     const hold = Math.min(1, avgWatchSec / 30);
     const attention = conf * (3 * hold + 2 * completionRate - 2.5 * skipRate);
 
     const engagement = 2 * p.likes + 3 * p.comments + 0.1 * (p.views ?? 0) + (p.is_hd ? 1 : 0);
-    const base = (engagement + 1) * (1 + Math.max(-0.75, attention)) / Math.pow(ageH + 2, 1.5);
+    const quality = (1 + Math.log1p(engagement)) * (1 + Math.max(-0.75, Math.min(1.5, attention)));
+    const recency = 1 / Math.pow(1 + ageDays, 0.6);
 
-    // Exploration: posts that have barely been shown get a boost so work at
-    // the bottom of the library can surface, and the rotation seed re-rolls
-    // every 10 minutes so the feed keeps shuffling instead of freezing on
-    // the same winners. Seeded (not Math.random) so server and browser agree.
-    const freshness = 1 + 1.5 / (1 + sessions);
-    const jitter = 0.45 + seededUnit(`${p.id}:${rotationSeed}`) * 1.35;
-    return { p, score: base * freshness * jitter };
+    // How well this post matches what this viewer pays attention to.
+    const affinity =
+      1 +
+      1.2 * (catAff.get(p.category ?? "") ?? 0) +
+      1.0 * (creatorAff.get(p.creator?.id ?? "") ?? 0) +
+      0.5 * (industryAff.get(p.industry ?? "") ?? 0) +
+      0.3 * (typeAff.get(p.type) ?? 0);
+
+    // Already shown to this viewer: step it down so unseen work rises.
+    const seen = seenCount.get(p.id.replace(/-/g, "").slice(0, 10)) ?? 0;
+    const novelty = Math.pow(0.45, Math.min(seen, 3));
+
+    // Exploration: barely-shown posts get a lift so work at the bottom of the
+    // library can surface. Seeded (not Math.random) so SSR and browser agree.
+    const freshness = 1 + 1.2 / (1 + sessions);
+    const jitter = 0.6 + seededUnit(`${p.id}:${rotationSeed}`) * 0.9;
+    return { p, affinity, score: quality * recency * affinity * novelty * freshness * jitter };
   });
   scored.sort((a, b) => b.score - a.score);
+
+  // Keep discovery alive: when the feed is personalised, every 5th slot goes
+  // to the best post outside the viewer's current interests so their feed
+  // never collapses into one topic.
+  let pool = scored.map((s) => s.p);
+  if (personal) {
+    const explore = scored.filter((s) => s.affinity <= 1.05).map((s) => s.p);
+    const mixed: FeedPost[] = [];
+    const used = new Set<string>();
+    let ei = 0;
+    for (const s of scored) {
+      if (used.has(s.p.id)) continue;
+      if (mixed.length % 5 === 4) {
+        while (ei < explore.length && used.has(explore[ei].id)) ei++;
+        if (ei < explore.length) {
+          mixed.push(explore[ei]);
+          used.add(explore[ei].id);
+          ei++;
+        }
+      }
+      if (!used.has(s.p.id)) {
+        mixed.push(s.p);
+        used.add(s.p.id);
+      }
+    }
+    pool = mixed;
+  }
 
   // Creator diversity: never stack the same creator back to back, so one
   // prolific account can't hold the top of the feed.
   const ordered: FeedPost[] = [];
   const held: FeedPost[] = [];
-  const pool = scored.map((s) => s.p);
   for (const post of pool) {
     const lastCreator = ordered[ordered.length - 1]?.creator?.id;
     if (lastCreator && post.creator?.id === lastCreator) held.push(post);

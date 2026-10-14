@@ -13,10 +13,13 @@ import { formatCount } from "@/lib/creator-data";
 import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, toggleCommentLike, listPosts, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
+import { useWatchTracker } from "@/hooks/use-watch-tracker";
+import { noteAttention, similarity, SIGNAL, tastePayload } from "@/lib/feed-taste";
+import { getAnonViewerKey } from "@/lib/anonViewerKey";
 
 const exploreQuery = queryOptions({
   queryKey: ["posts", "explore"],
-  queryFn: () => listPosts({ data: { scope: "home" } }),
+  queryFn: () => listPosts({ data: { scope: "home", taste: tastePayload(getAnonViewerKey()) } }),
 });
 
 export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
@@ -36,6 +39,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
   const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
   const videoRef = useRef<HTMLVideoElement>(null);
+  useWatchTracker(post.id, videoRef, { post, inGrid: false });
 
   useEffect(() => { setLiked(likedPostIds.has(post.id)); }, [likedPostIds, post.id]);
   useEffect(() => { setFollowing(followingIds.has(post.creator.id)); }, [followingIds, post.creator.id]);
@@ -84,6 +88,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   };
 
   const onShare = async () => {
+    noteAttention(post, SIGNAL.share);
     const path = post.type === "Video" ? "/videos?p=" : "/?p=";
     const url = typeof window !== "undefined" ? window.location.origin + path + post.id : "";
     try {
@@ -222,7 +227,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 disablePictureInPicture
                 disableRemotePlayback
                 controlsList="nodownload noplaybackrate noremoteplayback"
-                className="h-full w-full object-cover"
+                className="h-full w-full object-contain"
                 onContextMenu={(e) => e.preventDefault()}
               />
             ) : hasSlides ? (
@@ -240,7 +245,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 >
                   {slides.map((src, i) => (
                     <img key={i} src={src} alt={`${post.title} ${i + 1}`} draggable={false}
-                      className="h-full w-full shrink-0 object-cover" />
+                      className="h-full w-full shrink-0 object-contain" />
                   ))}
                 </div>
                 <div className="pointer-events-none absolute left-0 right-0 top-2 flex items-center justify-center gap-1">
@@ -251,7 +256,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 </div>
               </>
             ) : (
-              <img src={post.cover_url} alt={post.title} draggable={false} className="h-full w-full object-cover" />
+              <img src={post.cover_url} alt={post.title} draggable={false} className="h-full w-full object-contain" />
             )}
 
             {/* Mute toggle for reel/video */}
@@ -271,7 +276,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
         <div className="mt-3 flex items-center justify-between px-4">
           <div className="flex items-center gap-1">
             <button
-              onClick={() => requireAuth(() => likeMut.mutate())}
+              onClick={() => requireAuth(() => { if (!liked) noteAttention(post, SIGNAL.like); likeMut.mutate(); })}
               aria-label="Like"
               className="flex items-center gap-1.5 rounded-full px-2.5 py-2 text-sm font-semibold"
             >
@@ -292,7 +297,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
             </button>
           </div>
           <button
-            onClick={() => requireAuth(() => saveMut.mutate())}
+            onClick={() => requireAuth(() => { if (!saved) noteAttention(post, SIGNAL.save); saveMut.mutate(); })}
             aria-label={saved ? "Unsave" : "Save"}
             className={`flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold shadow-card ${
               saved ? "bg-surface-elevated text-foreground" : "bg-primary text-primary-foreground"
@@ -359,7 +364,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
               </button>
             ) : (
               <button
-                onClick={() => requireAuth(() => followMut.mutate())}
+                onClick={() => requireAuth(() => { noteAttention(post, SIGNAL.follow); followMut.mutate(); })}
                 className="w-full rounded-full bg-primary py-2.5 text-sm font-semibold text-primary-foreground"
               >
                 Follow
@@ -369,7 +374,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
 
           {isVideo && (
             <button
-              onClick={() => requireAuth(() => subMut.mutate())}
+              onClick={() => requireAuth(() => { noteAttention(post, SIGNAL.follow); subMut.mutate(); })}
               className="mt-1 w-full rounded-full border border-border bg-transparent py-2 text-xs font-semibold text-muted-foreground"
             >
               Subscribe for full video access
@@ -384,7 +389,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
         </div>
 
         {/* Explore more */}
-        <ExploreMore currentId={post.id} onOpenAnother={() => { /* card opens its own sheet */ }} />
+        <ExploreMore current={post} />
 
         {/* Comments drawer */}
         {commentsOpen && (
@@ -476,6 +481,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                   e.preventDefault();
                   if (!user) { toast("Sign in to comment"); navigate({ to: "/auth" }); return; }
                   if (!commentText.trim()) return;
+                  noteAttention(post, SIGNAL.comment);
                   commentMut.mutate({ body: commentText.trim(), parent_id: replyTo?.id ?? null });
                 }}
                 className="fixed inset-x-0 bottom-0 mx-auto max-w-[480px] border-t border-border bg-popover p-3"
@@ -511,13 +517,19 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   );
 }
 
-function ExploreMore({ currentId }: { currentId: string; onOpenAnother: () => void }) {
+/** "More like this": the viewer's ranked feed, re-sorted by closeness to this post. */
+function ExploreMore({ current }: { current: FeedPost }) {
   const { data = [] } = useQuery(exploreQuery);
-  const more = data.filter((p) => p.id !== currentId).slice(0, 8);
+  const more = data
+    .filter((p) => p.id !== current.id)
+    .map((p, rank) => ({ p, rank, s: similarity(current, p) }))
+    .sort((a, b) => b.s - a.s || a.rank - b.rank)
+    .slice(0, 8)
+    .map((x) => x.p);
   if (more.length === 0) return null;
   return (
     <div className="mt-6 px-4">
-      <h3 className="mb-3 font-display text-base font-bold">Explore more</h3>
+      <h3 className="mb-3 font-display text-base font-bold">More like this</h3>
       <div className="grid grid-cols-2 gap-3">
         {more.map((p) => <ContentCard key={p.id} post={p} />)}
       </div>
