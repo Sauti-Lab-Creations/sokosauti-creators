@@ -80,13 +80,13 @@ export function ContentCard({
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
   useWatchTracker(post.id, videoRef, { post, inGrid: true });
-  // Full-media cards: the card takes the media's native aspect ratio and the
-  // media is drawn with object-contain, so creators' work is never cropped.
-  // Only extreme shapes are capped to keep one card from filling the screen;
-  // those are letterboxed over a blurred copy of the same image instead of
-  // being cut. Grid cards allow 1:2 to 2:1; full-width feed cards allow
-  // 9:16 to 1.91:1, so phone photos and reels fill the width edge to edge.
-  const MIN_RATIO = isFeed ? 9 / 16 : 1 / 2;
+  // The card takes the media's native aspect ratio, so anything within the
+  // caps renders whole with no bars. Grid cards allow 1:2 to 2:1 and
+  // letterbox extremes over a blurred copy. Full-width feed cards use
+  // Instagram's 4:5 to 1.91:1 so a post never exceeds the phone screen, and
+  // media beyond those caps fills the card (object-cover) rather than
+  // showing side bars — a 9:16 phone photo loses a little top and bottom.
+  const MIN_RATIO = isFeed ? 4 / 5 : 1 / 2;
   const MAX_RATIO = isFeed ? 1.91 : 2;
   const EPS = 0.01;
   const clampRatio = (r: number) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
@@ -184,12 +184,14 @@ export function ContentCard({
 
   const trailer = post.trailer_url ?? undefined;
   const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);
-  const singleMediaFit = "object-contain";
+  // In-range media matches the box exactly, so cover and contain look the
+  // same; they only differ for capped shapes (feed fills, grid letterboxes).
+  const singleMediaFit = isFeed ? "object-cover" : "object-contain";
   // Blurred fill behind letterboxed media, so capped shapes still look full.
   const backdropSrc = hasSlides ? thumb(allSlides[slideIdx], 120) : post.cover_url && !coverIsVideo ? thumb(post.cover_url, 120) : undefined;
-  const showBackdrop = hasSlides
+  const showBackdrop = !isFeed && (hasSlides
     ? needsBackdrop(slideRatios[slideIdx], mediaRatio)
-    : rawOutOfRange;
+    : rawOutOfRange);
 
   return (
     <>
@@ -328,7 +330,7 @@ export function ContentCard({
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
                       onLoad={handleSlideRatio(i)}
-                      className="relative h-full w-full object-contain"
+                      className={`relative h-full w-full ${singleMediaFit}`}
                     />
                   </div>
                 );
