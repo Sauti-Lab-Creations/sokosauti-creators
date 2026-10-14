@@ -6,6 +6,7 @@ import { useInView } from "@/hooks/use-in-view";
 import { useWatchTracker } from "@/hooks/use-watch-tracker";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { recordPostView } from "@/lib/postViews.functions";
+import { noteAttention, SIGNAL } from "@/lib/feed-taste";
 import { publishPostMetricsRefresh } from "@/hooks/use-notifications";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PostDetailSheet } from "./PostDetailSheet";
@@ -23,7 +24,8 @@ function thumb(url: string | null | undefined, width: number): string | undefine
     if (u.pathname.includes("/storage/v1/object/")) {
       u.pathname = u.pathname.replace("/object/", "/render/image/");
       u.searchParams.set("width", String(width));
-      u.searchParams.set("resize", "cover");
+      // Width only + contain keeps the native aspect ratio (never crops).
+      u.searchParams.set("resize", "contain");
       u.searchParams.set("quality", "70");
       return u.toString();
     }
@@ -52,55 +54,48 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
   const [mediaRatio, setMediaRatio] = useState<number | null>(null);
   const [rawOutOfRange, setRawOutOfRange] = useState(false);
   const [slideRatios, setSlideRatios] = useState<Record<number, number>>({});
-  const [slideOutOfRange, setSlideOutOfRange] = useState<Record<number, boolean>>({});
+  const [onScreen, setOnScreen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
-  useWatchTracker(post.id, videoRef);
-  // Pinterest-style native-ratio card with a soft cap only on extremes.
-  // Media whose native ratio is within [MIN_RATIO, MAX_RATIO] renders at its
-  // native aspect ratio with zero cropping. Media outside that range is
-  // clamped to the nearest cap and object-cover crops the excess — this is
-  // the accepted tradeoff so no single card can dominate the screen.
-  const MIN_RATIO = 3 / 4;   // 0.75 — soft cap for tall portraits
-  const MAX_RATIO = 1.91;    // soft cap for extreme landscape
+  useWatchTracker(post.id, videoRef, { post, inGrid: true });
+  // Full-media cards: the card takes the media's native aspect ratio and the
+  // media is drawn with object-contain, so creators' work is never cropped.
+  // Only extreme shapes (taller than 1:2 or wider than 2:1) are capped to keep
+  // one card from filling the screen; those are letterboxed over a blurred
+  // copy of the same image instead of being cut.
+  const MIN_RATIO = 1 / 2;
+  const MAX_RATIO = 2;
   const EPS = 0.01;
-  const isOutOfRange = (r: number) =>
-    isFinite(r) && r > 0 && (r < MIN_RATIO - EPS || r > MAX_RATIO + EPS);
-  const reportRatio = (r: number, setOor: (v: boolean) => void) => {
+  const clampRatio = (r: number) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
+  const needsBackdrop = (raw: number | undefined, box: number | null) =>
+    !!raw && !!box && Math.abs(raw - box) / box > EPS;
+  const reportRatio = (r: number) => {
     if (!isFinite(r) || r <= 0) return;
-    const clamped = Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
+    const clamped = clampRatio(r);
     setMediaRatio(clamped);
-    setOor(isOutOfRange(r));
+    setRawOutOfRange(needsBackdrop(r, clamped));
     onRatio?.(post.id, clamped);
   };
   const handleImgRatio = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
-    if (img.naturalWidth && img.naturalHeight) {
-      reportRatio(img.naturalWidth / img.naturalHeight, setRawOutOfRange);
-    }
+    if (img.naturalWidth && img.naturalHeight) reportRatio(img.naturalWidth / img.naturalHeight);
   };
   const handleVideoRatio = () => {
     const v = videoRef.current;
-    if (v && v.videoWidth && v.videoHeight) {
-      reportRatio(v.videoWidth / v.videoHeight, setRawOutOfRange);
-    }
+    if (v && v.videoWidth && v.videoHeight) reportRatio(v.videoWidth / v.videoHeight);
   };
+  // A carousel keeps the first photo's shape so the card doesn't resize while
+  // swiping; photos with a different shape are shown whole, letterboxed.
   const handleSlideRatio = (idx: number) => (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (!img.naturalWidth || !img.naturalHeight) return;
     const raw = img.naturalWidth / img.naturalHeight;
-    const oor = isOutOfRange(raw);
     setSlideRatios((r) => (r[idx] === raw ? r : { ...r, [idx]: raw }));
-    setSlideOutOfRange((s) => (s[idx] === oor ? s : { ...s, [idx]: oor }));
-    if (idx === slideIdx) reportRatio(raw, setRawOutOfRange);
+    if (idx === 0) reportRatio(raw);
   };
 
-  const showSlide = (idx: number) => {
-    setSlideIdx(idx);
-    const raw = slideRatios[idx];
-    if (raw) reportRatio(raw, setRawOutOfRange);
-  };
+  const showSlide = (idx: number) => setSlideIdx(idx);
 
 
   const isReel = post.type === "Reel";
@@ -115,13 +110,12 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
     : undefined;
   const coverSizes = "(max-width: 640px) 50vw, 240px";
 
-  // Reel autoplay (muted) on mount, with countdown of remaining time.
+  // Reel countdown of remaining time (playback follows on-screen state below).
   useEffect(() => {
     if (!isReel || !inView) return;
     const v = videoRef.current;
     if (!v) return;
     v.muted = true;
-    v.play().catch(() => {});
     const onTime = () => {
       const left = (v.duration || 0) - v.currentTime;
       setRemaining(left);
@@ -145,16 +139,43 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
     if (videoRef.current) videoRef.current.muted = muted;
   }, [muted]);
 
+  // Only play grid reels while they're actually on screen, so they don't
+  // burn data off-screen and watch time reflects real attention.
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!isReel || !el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setOnScreen(e.isIntersecting && e.intersectionRatio >= 0.5), {
+      threshold: [0, 0.5, 1],
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [isReel, cardRef]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!isReel || !inView || !v) return;
+    if (onScreen) v.play().catch(() => {});
+    else v.pause();
+  }, [isReel, inView, onScreen]);
+
   const trailer = post.trailer_url ?? undefined;
   const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);
-  const singleMediaFit = "object-cover";
+  const singleMediaFit = "object-contain";
+  // Blurred fill behind letterboxed media, so capped shapes still look full.
+  const backdropSrc = hasSlides ? thumb(allSlides[slideIdx], 120) : post.cover_url && !coverIsVideo ? thumb(post.cover_url, 120) : undefined;
+  const showBackdrop = hasSlides
+    ? needsBackdrop(slideRatios[slideIdx], mediaRatio)
+    : rawOutOfRange;
 
   return (
     <>
       <article
         ref={cardRef}
         className="group relative cursor-pointer overflow-hidden rounded-2xl bg-surface shadow-card select-none"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          noteAttention(post, SIGNAL.open);
+          setOpen(true);
+        }}
         onContextMenu={(e) => e.preventDefault()}
       >
         <div
@@ -166,6 +187,16 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
           {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
           {(!inView || (!isReel && !hasSlides && post.cover_url && !coverIsVideo && !coverLoaded && !coverFailed) || (isReel && !videoReady)) && (
             <Skeleton className="absolute inset-0 h-full w-full rounded-none" />
+          )}
+
+          {inView && showBackdrop && backdropSrc && (
+            <img
+              src={backdropSrc}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-xl"
+            />
           )}
 
           {/* Multi-photo dot indicator (top of card) */}
@@ -192,7 +223,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                 ref={videoRef}
                 src={trailer}
                 poster={post.cover_url && !coverIsVideo ? thumb(post.cover_url, 480) : undefined}
-                autoPlay
+                autoPlay={onScreen}
                 muted
                 loop
                 playsInline
@@ -255,7 +286,7 @@ export function ContentCard({ post, onRatio }: { post: FeedPost; onRatio?: (post
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
                       onLoad={handleSlideRatio(i)}
-                      className="relative h-full w-full object-cover"
+                      className="relative h-full w-full object-contain"
                     />
                   </div>
                 );

@@ -1,11 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
 import { AppShell } from "@/components/AppShell";
 import { ContentCard } from "@/components/ContentCard";
 import { CategoryChips } from "@/components/CategoryChips";
 import { SearchBar } from "@/components/SearchBar";
 import { listPosts } from "@/lib/posts.functions";
+import { getAnonViewerKey } from "@/lib/anonViewerKey";
+import { noteImpression, tastePayload } from "@/lib/feed-taste";
+import { usePersonalFeed } from "@/hooks/use-personal-feed";
 
 type HomePost = Awaited<ReturnType<typeof listPosts>>[number];
 
@@ -13,7 +16,9 @@ export const postsQuery = queryOptions({
   queryKey: ["posts", "home"],
   queryFn: async (): Promise<{ posts: HomePost[]; unavailable: boolean }> => {
     try {
-      const posts = await listPosts({ data: { scope: "home" } });
+      // In the browser this carries the viewer's For You profile; on the
+      // server it's undefined and the feed is ranked for everyone.
+      const posts = await listPosts({ data: { scope: "home", taste: tastePayload(getAnonViewerKey()) } });
       return { posts, unavailable: false };
     } catch (error) {
       console.error("listPosts failed", error);
@@ -21,8 +26,11 @@ export const postsQuery = queryOptions({
     }
   },
   retry: false,
-  // Home feed is hot data: serve from cache for 60s, refresh in background after.
-  staleTime: 60_000,
+  // Re-rank on every visit and every 5 minutes on the page. usePersonalFeed
+  // only reorders what the viewer hasn't scrolled to yet, so this never jumps.
+  staleTime: 30_000,
+  refetchOnMount: "always",
+  refetchInterval: 300_000,
 });
 
 export const Route = createFileRoute("/")({
@@ -83,10 +91,20 @@ function HomePage() {
   const { data } = useSuspenseQuery(postsQuery);
   const posts = data.posts;
 
-  const feed = useMemo(
+  const filtered = useMemo(
     () => (category === "All" ? posts : posts.filter((p) => p.category === category)),
     [category, posts],
   );
+  // Two explicit columns filled left/right in rank order, so the top of the
+  // ranking is what the viewer sees first (CSS columns fill top-to-bottom,
+  // which parked the #1 post top-left while the rest hid down column one).
+  const { items: feed, markReached } = usePersonalFeed(filtered, {
+    lookahead: 2,
+    resetKey: category,
+    holdUntilInteraction: true,
+  });
+  const columns = useMemo(() => [feed.filter((_, i) => i % 2 === 0), feed.filter((_, i) => i % 2 === 1)], [feed]);
+  const indexOf = useMemo(() => new Map(feed.map((p, i) => [p.id, i])), [feed]);
 
   if (data.unavailable) {
     return (
@@ -107,22 +125,76 @@ function HomePage() {
         <CategoryChips active={category} onChange={setCategory} />
 
         <h2 className="sr-only">Featured creator feed</h2>
-        <div className="columns-2 gap-3 pt-1 [column-fill:_balance]">
-          {feed.map((post) => (
-            <div key={post.id} className="mb-3 break-inside-avoid">
-              <ContentCard post={post} />
-            </div>
-          ))}
-          {feed.length === 0 && (
-            <div className="rounded-2xl bg-surface p-8 text-center">
-              <p className="text-sm font-semibold">No posts yet</p>
-              <p className="mt-1 text-xs text-muted-foreground">Be the first creator to publish. Tap the + button.</p>
-            </div>
-          )}
-        </div>
+        {feed.length === 0 ? (
+          <div className="rounded-2xl bg-surface p-8 text-center">
+            <p className="text-sm font-semibold">No posts yet</p>
+            <p className="mt-1 text-xs text-muted-foreground">Be the first creator to publish. Tap the + button.</p>
+          </div>
+        ) : (
+          <div className="flex items-start gap-3 pt-1">
+            {columns.map((col, c) => (
+              <div key={c} className="flex min-w-0 flex-1 flex-col gap-3">
+                {col.map((post) => (
+                  <FeedSlot key={post.id} postId={post.id} index={indexOf.get(post.id) ?? 0} onReach={markReached}>
+                    <ContentCard post={post} />
+                  </FeedSlot>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
 
 
       </div>
     </AppShell>
   );
+}
+
+/**
+ * Reports feed progress: `onReach` fires once the slot is within a screen of
+ * the viewport (so the feed stops reordering it), and an impression is
+ * recorded after it has been at least half visible for a second.
+ */
+function FeedSlot({
+  postId,
+  index,
+  onReach,
+  children,
+}: {
+  postId: string;
+  index: number;
+  onReach: (index: number) => void;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const indexRef = useRef(index);
+  indexRef.current = index;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const near = new IntersectionObserver(
+      ([e]) => {
+        if (e.isIntersecting) onReach(indexRef.current);
+      },
+      { rootMargin: "900px 0px" },
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const seen = new IntersectionObserver(
+      ([e]) => {
+        clearTimeout(timer);
+        if (e.isIntersecting && e.intersectionRatio >= 0.5) timer = setTimeout(() => noteImpression(postId), 1000);
+      },
+      { threshold: [0, 0.5] },
+    );
+    near.observe(el);
+    seen.observe(el);
+    return () => {
+      clearTimeout(timer);
+      near.disconnect();
+      seen.disconnect();
+    };
+  }, [postId, onReach]);
+
+  return <div ref={ref}>{children}</div>;
 }
