@@ -215,7 +215,10 @@ export function FeedPost({ post }: { post: FeedPostData }) {
           aria="Comments"
         />
         <ActionButton icon={<KiteShareIcon className="h-6 w-6" />} label="" onClick={onShare} aria="Share" />
-        <ActionButton icon={<Eye className="h-6 w-6" />} label={formatCount(metrics.views)} onClick={() => {}} aria="Views" />
+        {/* Views only mean something for reels and videos; photos stay clean. */}
+        {(post.type === "Reel" || post.type === "Video") && (
+          <ActionButton icon={<Eye className="h-6 w-6" />} label={formatCount(metrics.views)} onClick={() => {}} aria="Views" />
+        )}
         <div className="flex-1" />
         <button
           type="button"
