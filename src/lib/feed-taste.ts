@@ -34,6 +34,8 @@ export type TastePost = {
 
 export type TastePayload = {
   seed: string;
+  /** Per-page-load token: the ranker rolls its rotation on it. */
+  visit: string;
   cat: [string, number][];
   creator: [string, number][];
   type: [string, number][];
@@ -56,6 +58,10 @@ export const SIGNAL = {
 
 /** Compact post id used for "already seen" lists sent over the wire. */
 export const seenKey = (id: string) => id.replace(/-/g, "").slice(0, 10);
+
+// One token per page load. The feed's rotation is seeded with it, so each
+// visit opens differently while refreshes during the same page view agree.
+const VISIT = Math.random().toString(36).slice(2, 10);
 
 function empty(): Taste {
   return { v: 1, t: Date.now(), cat: {}, creator: {}, type: {}, industry: {}, seen: {} };
@@ -185,6 +191,7 @@ export function tastePayload(seed: string): TastePayload | undefined {
     .flatMap(([id, [n]]) => (n > 2 ? [seenKey(id), seenKey(id)] : [seenKey(id)]));
   return {
     seed: seed.slice(0, 16),
+    visit: VISIT,
     cat: top(t.cat, 12),
     creator: top(t.creator, 20),
     type: top(t.type, 4),
