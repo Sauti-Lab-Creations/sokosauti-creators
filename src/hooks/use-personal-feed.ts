@@ -13,7 +13,9 @@ import { onTasteSignal, similarity, wasSeen, type TastePost } from "@/lib/feed-t
  * on their way into view (and therefore never moved). With
  * `holdUntilInteraction`, refreshes may replace the whole feed until the
  * viewer first scrolls or taps — so the personalised ranking that lands right
- * after page load also decides the top of the feed.
+ * after page load also decides the top of the feed. The one exception is the
+ * card the viewer landed on: if it is new to them it stays put, so the first
+ * card doesn't swap under their eyes; one they have already seen gives way.
  */
 export function usePersonalFeed<T extends TastePost>(
   posts: T[],
@@ -29,6 +31,11 @@ export function usePersonalFeed<T extends TastePost>(
   const frontier = useRef(-1);
   const lastReset = useRef(resetKey);
   const interacted = useRef(!holdUntilInteraction);
+  const landing = useRef<{ id: string; fresh: boolean } | null>(null);
+  if (landing.current === null) {
+    const first = posts[0];
+    landing.current = { id: first?.id ?? "", fresh: !!first && !wasSeen(first.id) };
+  }
 
   useEffect(() => {
     if (interacted.current) return;
@@ -53,8 +60,14 @@ export function usePersonalFeed<T extends TastePost>(
       return;
     }
     setOrder((prev) => {
-      const keep = interacted.current ? Math.min(prev.length, frontier.current + 1 + lookahead) : 0;
-      const kept = prev.slice(0, Math.max(0, keep)).filter((id) => byId.has(id));
+      let kept: string[];
+      if (interacted.current) {
+        const keep = Math.min(prev.length, frontier.current + 1 + lookahead);
+        kept = prev.slice(0, Math.max(0, keep)).filter((id) => byId.has(id));
+      } else {
+        const l = landing.current;
+        kept = l?.fresh && prev[0] === l.id && byId.has(l.id) ? [l.id] : [];
+      }
       const keptSet = new Set(kept);
       return [...kept, ...posts.map((p) => p.id).filter((id) => !keptSet.has(id))];
     });

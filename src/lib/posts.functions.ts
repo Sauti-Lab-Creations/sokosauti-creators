@@ -35,6 +35,7 @@ const WeightList = z.array(z.tuple([z.string().max(60), z.number().finite().min(
 // Per-viewer taste profile built in the browser (see src/lib/feed-taste.ts).
 const TasteSchema = z.object({
   seed: z.string().max(16).optional().default(""),
+  visit: z.string().max(16).optional().default(""),
   cat: WeightList,
   creator: WeightList,
   type: WeightList,
@@ -150,8 +151,8 @@ export const listPosts = createServerFn({ method: "GET" })
   // Watch behaviour dominates quality: content people stay to watch (long
   // average watch time, high completion, few instant skips) is boosted and
   // content people scroll past is damped. Popularity is log-scaled so one
-  // viral post can't sit on top for days, and the rotation term re-rolls
-  // every 5 minutes per viewer so the feed keeps changing.
+  // viral post can't sit on top for days, and the rotation term re-rolls on
+  // every visit per viewer so the feed keeps changing.
   const now = Date.now();
   const taste = data.taste;
   const catAff = affinityMap(taste?.cat ?? []);
@@ -161,7 +162,11 @@ export const listPosts = createServerFn({ method: "GET" })
   const seenCount = new Map<string, number>();
   for (const k of taste?.seen ?? []) seenCount.set(k, (seenCount.get(k) ?? 0) + 1);
   const personal = !!taste && (catAff.size > 0 || creatorAff.size > 0);
-  const rotationSeed = `${taste?.seed ?? ""}:${Math.floor(now / 300_000)}`;
+  // One roll per visit: the browser sends a per-page-load token, so refreshes
+  // during one page view agree; a server render without one rolls fresh.
+  const visit = taste?.visit || crypto.randomUUID().slice(0, 8);
+  const rotationSeed = `${taste?.seed ?? ""}:${visit}`;
+  const seenOf = (id: string) => seenCount.get(id.replace(/-/g, "").slice(0, 10)) ?? 0;
 
   const scored = mapped.map((p) => {
     const ageDays = Math.max(0, (now - new Date(p.created_at).getTime()) / 86_400_000);
@@ -192,7 +197,7 @@ export const listPosts = createServerFn({ method: "GET" })
       0.3 * (typeAff.get(p.type) ?? 0);
 
     // Already shown to this viewer: step it down so unseen work rises.
-    const seen = seenCount.get(p.id.replace(/-/g, "").slice(0, 10)) ?? 0;
+    const seen = seenOf(p.id);
     const novelty = Math.pow(0.45, Math.min(seen, 3));
 
     // Exploration: barely-shown posts get a lift so work at the bottom of the
@@ -203,16 +208,37 @@ export const listPosts = createServerFn({ method: "GET" })
   });
   scored.sort((a, b) => b.score - a.score);
 
+  // The opening cards rotate. Scores spread far wider than the rotation
+  // term, so by score alone one strong post would lead every visit for every
+  // viewer. Instead the first LEAD slots are drawn per visit from the top of
+  // the ranking, preferring posts this viewer hasn't been shown, weighted by
+  // rank so better work still leads more often (weighted sampling without
+  // replacement: key = u^(1/w), w = 1/rank). The rest follow in score order.
+  const LEAD = 3;
+  const top = scored.slice(0, 20);
+  const draw = (group: typeof scored) =>
+    group
+      .slice(0, 8)
+      .map((s, rank) => ({ s, key: Math.pow(Math.max(1e-5, seededUnit(`${s.p.id}:${rotationSeed}:lead`)), rank + 1) }))
+      .sort((a, b) => b.key - a.key)
+      .map((c) => c.s);
+  const lead = [
+    ...draw(top.filter((s) => seenOf(s.p.id) === 0)),
+    ...draw(top.filter((s) => seenOf(s.p.id) > 0)),
+  ].slice(0, LEAD);
+  const leadIds = new Set(lead.map((s) => s.p.id));
+  const ranked = [...lead, ...scored.filter((s) => !leadIds.has(s.p.id))];
+
   // Keep discovery alive: when the feed is personalised, every 5th slot goes
   // to the best post outside the viewer's current interests so their feed
   // never collapses into one topic.
-  let pool = scored.map((s) => s.p);
+  let pool = ranked.map((s) => s.p);
   if (personal) {
-    const explore = scored.filter((s) => s.affinity <= 1.05).map((s) => s.p);
+    const explore = ranked.filter((s) => s.affinity <= 1.05).map((s) => s.p);
     const mixed: FeedPost[] = [];
     const used = new Set<string>();
     let ei = 0;
-    for (const s of scored) {
+    for (const s of ranked) {
       if (used.has(s.p.id)) continue;
       if (mixed.length % 5 === 4) {
         while (ei < explore.length && used.has(explore[ei].id)) ei++;
