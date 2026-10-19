@@ -1,9 +1,8 @@
 // Lifecycle push webhook from the SokoSauti brand app. Server-only.
-// Served at /api/public/directory-collab and, until stage 3 of the rename, at the
-// old /api/public/marketplace-collab: both routes run this same handler.
+// Served at /api/public/directory-collab.
 // Public (no session) — authenticated exclusively by an HMAC-SHA256 signature
-// over the raw body using the shared DIRECTORY_WEBHOOK_SECRET (or the old
-// MARKETPLACE_WEBHOOK_SECRET); see directory-webhook.server.ts.
+// over the raw body using the shared DIRECTORY_WEBHOOK_SECRET; see
+// directory-webhook.server.ts.
 import { z } from "zod";
 
 import { verifyDirectorySignature } from "@/lib/directory-webhook.server";

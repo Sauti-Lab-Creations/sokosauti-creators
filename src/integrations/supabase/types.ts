@@ -1361,39 +1361,6 @@ export type Database = {
         }
         Relationships: []
       }
-      marketplace_sync_log: {
-        Row: {
-          attempt: number | null
-          creator_id: string | null
-          error: string | null
-          event: string | null
-          id: string | null
-          response_body: string | null
-          sent_at: string | null
-          status_code: number | null
-        }
-        Insert: {
-          attempt?: number | null
-          creator_id?: string | null
-          error?: string | null
-          event?: string | null
-          id?: string | null
-          response_body?: string | null
-          sent_at?: string | null
-          status_code?: number | null
-        }
-        Update: {
-          attempt?: number | null
-          creator_id?: string | null
-          error?: string | null
-          event?: string | null
-          id?: string | null
-          response_body?: string | null
-          sent_at?: string | null
-          status_code?: number | null
-        }
-        Relationships: []
-      }
     }
     Functions: {
       activate_paid_grant: {

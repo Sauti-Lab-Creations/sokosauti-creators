@@ -92,6 +92,13 @@
       "when": 1792417071287,
       "tag": "0012_directory_sync_log",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1792417072287,
+      "tag": "0013_drop_marketplace_sync_log_view",
+      "breakpoints": true
     }
   ]
 }
