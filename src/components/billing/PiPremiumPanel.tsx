@@ -22,7 +22,7 @@ export function PiPremiumPanel({
   /** The account's Premium renews on a card today. */
   cardRenews?: boolean;
   /**
-   * A new Premium whose marketplace profile is incomplete: no Pi payment is
+   * A new Premium whose directory profile is incomplete: no Pi payment is
    * created at all, since the server would refuse to approve it.
    */
   blocked?: boolean;

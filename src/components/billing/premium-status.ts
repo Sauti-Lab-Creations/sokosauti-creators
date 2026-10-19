@@ -486,7 +486,7 @@ export const PREMIUM_FEATURES = [
   "Your blue tick",
   "Brand collab briefs and the Collabs tab",
   "Your booking link",
-  "Your SokoSauti marketplace listing",
+  "Your SokoSauti directory listing",
 ];
 
 export interface DowngradeCopy {

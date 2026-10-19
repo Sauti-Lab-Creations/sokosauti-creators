@@ -1,4 +1,4 @@
-// The marketplace-profile gate on the two paths that START Premium before any
+// The directory-profile gate on the two paths that START Premium before any
 // money moves: Paystack's startPremiumCheckout (assertCanStartPremium) and
 // Pi's approvePiPremium (gatePiApproval). Both read the profile and the
 // Premium row from the database and exempt renewals. Server functions compile
@@ -39,7 +39,7 @@ const thinProfile = {
   languages: [],
 };
 const NEEDS =
-  "Complete your marketplace profile in Settings first: profile photo, bio (at least 30 characters), niche, region / country, city, at least one language.";
+  "Complete your directory profile in Settings first: profile photo, bio (at least 30 characters), niche, region / country, city, at least one language.";
 
 const premium = premiumRow({
   user_id: USER,
@@ -95,7 +95,7 @@ describe("assertCanStartPremium (Paystack checkout gate)", () => {
   it("names only what is missing: a photo-less profile", async () => {
     const { admin } = setup({ ...completeProfile, avatar_url: null });
     await expect(assertCanStartPremium(admin, USER, NOW)).rejects.toThrow(
-      "Complete your marketplace profile in Settings first: profile photo.",
+      "Complete your directory profile in Settings first: profile photo.",
     );
   });
 

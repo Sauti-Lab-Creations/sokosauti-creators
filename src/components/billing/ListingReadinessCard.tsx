@@ -6,17 +6,17 @@ const COPY = {
   /** A new Premium: the payment buttons wait for these. */
   start: {
     title: "Complete your profile to go Premium",
-    body: "Premium lists you on the SokoSauti brands marketplace, and brands see these first. Add them in Settings, then come back here to pay.",
+    body: "Premium lists you in the SokoSauti creator directory, and brands see these first. Add them in Settings, then come back here to pay.",
   },
   /** A renewal: payments go through, but the listing is held. */
   held: {
-    title: "Your marketplace listing is on hold",
+    title: "Your directory listing is on hold",
     body: "SokoSauti only lists complete profiles. Until you add these in Settings, your listing there isn't updated and it leaves the directory when its current period ends. Your Premium payments aren't affected.",
   },
 } as const;
 
 /**
- * The billing page's profile checklist: what the SokoSauti marketplace
+ * The billing page's profile checklist: what the SokoSauti creator directory
  * listing still needs. `start` before a new Premium (the page holds its pay
  * buttons), `held` for a renewal whose listing is not being sent. Plain
  * props, so it renders without a router; the page passes the Settings link as

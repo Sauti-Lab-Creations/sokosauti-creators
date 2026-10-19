@@ -233,7 +233,7 @@ describe("DowngradeDialog", () => {
     expect(html).toContain("Your blue tick");
     expect(html).toContain("Brand collab briefs and the Collabs tab");
     expect(html).toContain("Your booking link");
-    expect(html).toContain("Your SokoSauti marketplace listing");
+    expect(html).toContain("Your SokoSauti directory listing");
   });
 
   it("scrolls inside the screen when the screen is short (a phone on its side)", () => {
@@ -331,7 +331,7 @@ describe("BillingView: a renewal whose marketplace listing is on hold", () => {
       <BillingView {...props(row(), { listingGaps: [], profileGaps, completeProfile: link })} />,
     );
     const text = toText(html);
-    expect(text).toContain("Your marketplace listing is on hold");
+    expect(text).toContain("Your directory listing is on hold");
     expect(text).toContain("Your Premium payments aren't affected.");
     expect(text).toContain("Profile photo");
     expect(text).not.toContain("Complete your profile to go Premium");
@@ -346,7 +346,7 @@ describe("BillingView: a renewal whose marketplace listing is on hold", () => {
   it("shows only the start checklist for a new Premium, never both", () => {
     const text = render(null, { listingGaps: profileGaps, profileGaps });
     expect(text).toContain("Complete your profile to go Premium");
-    expect(text).not.toContain("Your marketplace listing is on hold");
+    expect(text).not.toContain("Your directory listing is on hold");
   });
 });
 

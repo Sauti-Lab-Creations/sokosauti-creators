@@ -93,7 +93,7 @@ export const myPremiumStatus = createServerFn({ method: "GET" })
     };
   });
 
-// Honest marketplace-listing status. Reads the most recent successful push for this user.
+// Honest directory-listing status. Reads the most recent successful push for this user.
 // Until MARKETPLACE_WEBHOOK_URL is configured and a sync returns 2xx, this returns `pending`.
 export const myMarketplaceListingStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

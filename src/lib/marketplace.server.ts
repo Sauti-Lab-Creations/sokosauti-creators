@@ -1,4 +1,4 @@
-// Outbound push to the SokoSauti marketplace. Server-only.
+// Outbound push to the SokoSauti creator directory. Server-only.
 // No-ops (with a warning) if MARKETPLACE_WEBHOOK_URL / _SECRET aren't set yet.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -27,7 +27,7 @@ type PremiumRowLike = {
 } | null;
 
 /**
- * What the marketplace is told about a creator's Premium, from the lifecycle
+ * What the SokoSauti creator directory is told about a creator's Premium, from the lifecycle
  * row only: Premium until the period ends, a scheduled move to Free included
  * (it still counts until then). premium_expires_at is the period end, so
  * SokoSauti's influencers_public hides the creator exactly when it passes,

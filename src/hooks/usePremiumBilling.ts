@@ -48,7 +48,7 @@ export function usePremiumBilling() {
     currencies: query.data?.currencies ?? null,
     /** What the profile lacks before Premium can START; empty for renewals and complete profiles. */
     listingGaps: query.data?.listingGaps ?? EMPTY_GAPS,
-    /** What the profile lacks for the marketplace listing, renewals included; it never blocks a payment. */
+    /** What the profile lacks for the directory listing, renewals included; it never blocks a payment. */
     profileGaps: query.data?.profileGaps ?? EMPTY_GAPS,
     /** The row has been read (it may be null). */
     loaded: query.isSuccess,

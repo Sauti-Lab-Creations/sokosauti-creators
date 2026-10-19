@@ -445,7 +445,7 @@ export async function fulfillPremiumPayment(
     throw e;
   }
 
-  // The SokoSauti marketplace listing follows the new period (best effort).
+  // The SokoSauti directory listing follows the new period (best effort).
   await pushPremiumToMarketplace(purchase.userId);
   return granted;
 }

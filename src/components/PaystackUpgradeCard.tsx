@@ -15,7 +15,7 @@ const BENEFITS = [
   "Blue verified tick on your profile",
   "Brand collaboration briefs",
   "A booking link for brands",
-  "Listed in the SokoSauti brands marketplace",
+  "Listed in the SokoSauti creator directory",
 ];
 
 /**
@@ -85,15 +85,15 @@ export function PaystackUpgradeCard() {
           {profileGaps.length > 0 ? (
             // pushToMarketplace sends nothing for an incomplete profile.
             <p className="rounded-2xl bg-black/40 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-white">
-              Your marketplace listing is on hold until you add: {settingsGapsHint(profileGaps)}
+              Your directory listing is on hold until you add: {settingsGapsHint(profileGaps)}
             </p>
           ) : (
             listing && (
               <p className="flex items-center gap-2 text-xs font-semibold opacity-90">
                 <Check className="h-3.5 w-3.5" aria-hidden />
                 {listing.status === "listed"
-                  ? "Live on the SokoSauti brands marketplace"
-                  : "Marketplace listing: pending"}
+                  ? "Live in the SokoSauti creator directory"
+                  : "Directory listing: pending"}
               </p>
             )
           )}
