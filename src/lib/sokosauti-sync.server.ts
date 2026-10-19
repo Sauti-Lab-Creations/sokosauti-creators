@@ -1,10 +1,18 @@
 const FIVE_MINUTES_MS = 5 * 60_000;
 
+/**
+ * The SokoSauti web app's origin, without a trailing slash. Needs no secret.
+ * An empty or blank SOKOSAUTI_SYNC_URL counts as unset.
+ */
+export function sokosautiBaseUrl(): string {
+  const base = process.env["SOKOSAUTI_SYNC_URL"]?.trim();
+  return (base || "https://sokosauti.com").replace(/\/$/, "");
+}
+
 function configured() {
   const secret = process.env["SOKOSAUTI_SYNC_SECRET"] ?? process.env["CREATORS_SYNC_SECRET"];
-  const baseUrl = process.env["SOKOSAUTI_SYNC_URL"] ?? "https://sokosauti.com";
   if (!secret) throw new Error("SokoSauti sync is not configured");
-  return { secret, baseUrl: baseUrl.replace(/\/$/, "") };
+  return { secret, baseUrl: sokosautiBaseUrl() };
 }
 
 async function hmacHex(secret: string, value: string): Promise<string> {

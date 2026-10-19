@@ -1,19 +1,33 @@
 // Outbound push to the SokoSauti creator directory. Server-only.
-// No-ops (with a warning) if DIRECTORY_WEBHOOK_URL / DIRECTORY_WEBHOOK_SECRET (or
-// their old MARKETPLACE_* names) aren't set yet; see directory-webhook.server.ts.
+// No-ops (with a warning) if DIRECTORY_WEBHOOK_SECRET (or its old name
+// MARKETPLACE_WEBHOOK_SECRET) isn't set; see directory-webhook.server.ts.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listingGaps, listingGapsText } from "@/lib/billing/listing-readiness";
 import {
-  SECRET_ENV_NAMES,
-  URL_ENV_NAMES,
+  SECRET_NOT_CONFIGURED,
   directoryWebhookUrl,
+  fetchFirstServed,
   hmacSha256Hex,
   readDirectoryEnv,
   signingSecret,
+  type DirectoryEnv,
 } from "@/lib/directory-webhook.server";
+import { sokosautiBaseUrl } from "@/lib/sokosauti-sync.server";
 
 type DirectoryEvent = "upserted" | "deleted";
+
+// The listing endpoint as a route of the SokoSauti web app (its worker): it ships
+// with every SokoSauti publish, unlike the sync-creator-listing edge function.
+export const WORKER_LISTING_PATH = "/api/public/creators/directory-listing";
+
+/** Where listings are pushed, in order: the web app route, then DIRECTORY_WEBHOOK_URL if set. */
+export function listingUrls(env: DirectoryEnv = readDirectoryEnv()): string[] {
+  const urls = [`${sokosautiBaseUrl()}${WORKER_LISTING_PATH}`, directoryWebhookUrl(env)].filter(
+    (u): u is string => !!u,
+  );
+  return [...new Set(urls)];
+}
 
 type PremiumRowLike = {
   plan: string | null;
@@ -142,15 +156,12 @@ async function loadCreatorPayload(creatorId: string) {
 // 3 retries with increasing waits; every attempt is logged.
 export async function pushToDirectory(creatorId: string, event: DirectoryEvent): Promise<boolean> {
   const env = readDirectoryEnv();
-  const url = directoryWebhookUrl(env);
+  const urls = listingUrls(env);
   const secret = signingSecret(env);
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-  if (!url || !secret) {
-    const missing = [url ? null : URL_ENV_NAMES, secret ? null : SECRET_ENV_NAMES];
-    console.warn(
-      `[directory] ${missing.filter(Boolean).join(" and ")} not configured — skipping push`,
-    );
+  if (!secret) {
+    console.warn(`[directory] ${SECRET_NOT_CONFIGURED} — skipping push`);
     await supabaseAdmin.from("directory_sync_log").insert({
       creator_id: creatorId,
       event,
@@ -209,7 +220,10 @@ export async function pushToDirectory(creatorId: string, event: DirectoryEvent):
   const maxAttempts = 4;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const res = await fetch(url, {
+      // The fallback happens inside an attempt: the edge function gets the same
+      // request only when nothing is served at the web app route, and the attempt
+      // logs the answer that counted. Every retry starts again at the route.
+      const { response: res, text } = await fetchFirstServed(urls, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -218,7 +232,6 @@ export async function pushToDirectory(creatorId: string, event: DirectoryEvent):
         },
         body,
       });
-      const text = await res.text();
       await supabaseAdmin.from("directory_sync_log").insert({
         creator_id: creatorId,
         event,
