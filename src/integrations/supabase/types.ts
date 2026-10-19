@@ -288,6 +288,39 @@ export type Database = {
         }
         Relationships: []
       }
+      directory_sync_log: {
+        Row: {
+          attempt: number
+          creator_id: string | null
+          error: string | null
+          event: string
+          id: string
+          response_body: string | null
+          sent_at: string
+          status_code: number | null
+        }
+        Insert: {
+          attempt?: number
+          creator_id?: string | null
+          error?: string | null
+          event: string
+          id?: string
+          response_body?: string | null
+          sent_at?: string
+          status_code?: number | null
+        }
+        Update: {
+          attempt?: number
+          creator_id?: string | null
+          error?: string | null
+          event?: string
+          id?: string
+          response_body?: string | null
+          sent_at?: string
+          status_code?: number | null
+        }
+        Relationships: []
+      }
       email_send_log: {
         Row: {
           created_at: string
@@ -418,39 +451,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      }
-      marketplace_sync_log: {
-        Row: {
-          attempt: number
-          creator_id: string | null
-          error: string | null
-          event: string
-          id: string
-          response_body: string | null
-          sent_at: string
-          status_code: number | null
-        }
-        Insert: {
-          attempt?: number
-          creator_id?: string | null
-          error?: string | null
-          event: string
-          id?: string
-          response_body?: string | null
-          sent_at?: string
-          status_code?: number | null
-        }
-        Update: {
-          attempt?: number
-          creator_id?: string | null
-          error?: string | null
-          event?: string
-          id?: string
-          response_body?: string | null
-          sent_at?: string
-          status_code?: number | null
-        }
-        Relationships: []
       }
       messages: {
         Row: {
@@ -1358,6 +1358,39 @@ export type Database = {
           redeemed_at: string | null
           redemption_id: string | null
           user_id: string | null
+        }
+        Relationships: []
+      }
+      marketplace_sync_log: {
+        Row: {
+          attempt: number | null
+          creator_id: string | null
+          error: string | null
+          event: string | null
+          id: string | null
+          response_body: string | null
+          sent_at: string | null
+          status_code: number | null
+        }
+        Insert: {
+          attempt?: number | null
+          creator_id?: string | null
+          error?: string | null
+          event?: string | null
+          id?: string | null
+          response_body?: string | null
+          sent_at?: string | null
+          status_code?: number | null
+        }
+        Update: {
+          attempt?: number | null
+          creator_id?: string | null
+          error?: string | null
+          event?: string | null
+          id?: string | null
+          response_body?: string | null
+          sent_at?: string | null
+          status_code?: number | null
         }
         Relationships: []
       }

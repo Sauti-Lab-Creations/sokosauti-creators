@@ -169,7 +169,7 @@ function asRateRow(j: Json): RateRow | null {
   };
 }
 
-// The marketplace relay may return escrow data either as a nested `escrow`
+// The directory relay may return escrow data either as a nested `escrow`
 // object or as flat `escrow_*` columns on the booking. Accept both, and infer
 // "funded" from on-chain evidence when a status string is missing.
 function normaliseEscrow(b: Record<string, Json>): Escrow | null {

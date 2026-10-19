@@ -39,7 +39,7 @@ export function usePremiumBilling() {
     void qc.invalidateQueries({ queryKey: [PREMIUM_BILLING_KEY] });
     void qc.invalidateQueries({ queryKey: ["my-profile"] });
     void qc.invalidateQueries({ queryKey: ["premium-status"] });
-    void qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
+    void qc.invalidateQueries({ queryKey: ["directory-listing"] });
   }, [qc]);
 
   return {

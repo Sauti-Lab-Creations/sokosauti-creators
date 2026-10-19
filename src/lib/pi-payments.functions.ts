@@ -289,8 +289,8 @@ export const completePiPremium = createServerFn({ method: "POST" })
 
     if (mainnet) {
       // Best effort and bounded; never throws.
-      const { pushPremiumToMarketplace } = await import("@/lib/billing/activate.server");
-      await pushPremiumToMarketplace(context.userId);
+      const { pushPremiumToDirectory } = await import("@/lib/billing/activate.server");
+      await pushPremiumToDirectory(context.userId);
     }
 
     return { ok: true as const, testnet: !mainnet };

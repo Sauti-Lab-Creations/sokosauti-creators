@@ -785,7 +785,7 @@ export interface PremiumBilling {
   listingGaps: ListingGap[];
   /**
    * What the profile lacks for the directory listing, Premium or not: while
-   * any is missing, pushToMarketplace sends SokoSauti nothing, so a renewing
+   * any is missing, pushToDirectory sends SokoSauti nothing, so a renewing
    * creator's listing is not refreshed (it never blocks a payment).
    */
   profileGaps: ListingGap[];

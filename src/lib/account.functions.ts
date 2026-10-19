@@ -126,11 +126,11 @@ export const updateProfile = createServerFn({ method: "POST" })
         .eq("id", userId)
         .maybeSingle();
       if (prof?.is_premium) {
-        const { pushToMarketplace } = await import("@/lib/marketplace.server");
-        await pushToMarketplace(userId, "upserted");
+        const { pushToDirectory } = await import("@/lib/directory.server");
+        await pushToDirectory(userId, "upserted");
       }
     } catch (e) {
-      console.error("[updateProfile marketplace push]", e);
+      console.error("[updateProfile directory push]", e);
     }
     return { ok: true };
   });
