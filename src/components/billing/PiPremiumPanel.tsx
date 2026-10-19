@@ -15,11 +15,17 @@ export function PiPremiumPanel({
   onPaid,
   onUseCard,
   cardRenews = false,
+  blocked = false,
 }: {
   onPaid: () => void;
   onUseCard: () => void;
   /** The account's Premium renews on a card today. */
   cardRenews?: boolean;
+  /**
+   * A new Premium whose marketplace profile is incomplete: no Pi payment is
+   * created at all, since the server would refuse to approve it.
+   */
+  blocked?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const approveFn = useServerFn(approvePiPremium);
@@ -27,6 +33,7 @@ export function PiPremiumPanel({
   const inPi = typeof window !== "undefined" && isPiBrowser();
 
   const pay = async () => {
+    if (blocked) return;
     setBusy(true);
     try {
       // The payment's metadata binds it to this account.
@@ -110,11 +117,19 @@ export function PiPremiumPanel({
           Paying with Pi stops your card renewal.
         </p>
       )}
+      {blocked && (
+        <p
+          role="note"
+          className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground"
+        >
+          Complete your profile above to pay with Pi.
+        </p>
+      )}
       {inPi ? (
         <button
           type="button"
           onClick={pay}
-          disabled={busy}
+          disabled={busy || blocked}
           className="w-full rounded-full bg-[#8a2be2] py-3 text-sm font-bold text-white disabled:opacity-60"
         >
           {busy ? (

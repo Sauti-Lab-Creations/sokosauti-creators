@@ -134,12 +134,18 @@ async function grantPiPremium(args: {
  * Called from the Pi SDK's `onReadyForServerApproval` callback.
  * Verifies the payment against the Pi Platform, checks it belongs to the
  * current user, records it locally, then approves it server-to-server.
+ *
+ * This is the last step before any Pi moves (the pioneer signs only after
+ * approval), so it is where a new Premium is held to the marketplace profile
+ * rules, exactly as startPremiumCheckout does for Paystack. A refused payment
+ * is cancelled at Pi. Completion and incomplete-payment recovery are never
+ * gated: by then the Pi has been paid.
  */
 export const approvePiPremium = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ paymentId: z.string().min(6).max(120) }).parse(d))
   .handler(async ({ data, context }) => {
-    const { getPiPayment, approvePiPayment, assertPaidToAppWallet, piNetwork } =
+    const { getPiPayment, approvePiPayment, cancelPiPayment, assertPaidToAppWallet, piNetwork } =
       await import("@/lib/pi-payments.server");
     const remote = await getPiPayment(data.paymentId);
     assertPaidToAppWallet(remote);
@@ -157,6 +163,18 @@ export const approvePiPremium = createServerFn({ method: "POST" })
     }
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // Gate: a new Premium needs the marketplace listing fields; a renewal
+    // (Premium now, or ended within the notice window) never does. Read from
+    // the database, never from the payment's metadata. Refused payments are
+    // cancelled at Pi; nothing is recorded or approved.
+    const { gatePiApproval } = await import("@/lib/billing/listing-readiness.server");
+    await gatePiApproval(supabaseAdmin as unknown as SupabaseClient, {
+      userId: context.userId,
+      payment: remote,
+      cancel: cancelPiPayment,
+    });
+
     await supabaseAdmin.from("pi_payments").upsert(
       {
         pi_payment_id: remote.identifier,

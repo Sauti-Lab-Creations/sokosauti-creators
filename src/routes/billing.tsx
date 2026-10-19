@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { CreditCard, Loader2, Lock, Mail } from "lucide-react";
+import { ArrowRight, CreditCard, Loader2, Lock, Mail } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { BillingView, PLAN_GRID_ID, type BillingViewProps } from "@/components/billing/BillingView";
 import { DowngradeDialog } from "@/components/billing/DowngradeDialog";
@@ -133,6 +133,8 @@ function BillingPage() {
     user,
     subscription,
     currencies: enabled,
+    listingGaps,
+    profileGaps,
     loaded,
     loading,
     error,
@@ -194,7 +196,12 @@ function BillingPage() {
       const state = describeCard("premium", subscription, target);
       const action = state.cta?.action;
       showTab("paystack");
-      if (action?.kind === "upgrade") {
+      if (action?.kind === "upgrade" && listingGaps.length > 0) {
+        // The checkout would be refused: the checklist above says what to add.
+        toast("Complete your profile first", {
+          description: "Premium lists you on the brands marketplace, so it needs a full profile.",
+        });
+      } else if (action?.kind === "upgrade") {
         // One tap away: the card's button opens Paystack's checkout.
         toast(`Tap "${state.cta?.label}" to continue to checkout.`);
       } else if (action?.kind === "downgrade") {
@@ -209,7 +216,7 @@ function BillingPage() {
       replace: true,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, subscription, search.plan, search.billing]);
+  }, [loaded, subscription, listingGaps, search.plan, search.billing]);
 
   // Back from Paystack's hosted page: verify server-side so Premium applies
   // even when the relayed webhook is late, retrying once before giving up.
@@ -462,6 +469,19 @@ function BillingPage() {
     onManageCard: () => void handleManageCard(),
     onPayWithPi: () => showTab("pi"),
     busy: { change: changing || checkoutLoading, manage: portalLoading, confirming },
+    listingGaps,
+    profileGaps,
+    completeProfile:
+      profileGaps.length > 0 || listingGaps.length > 0 ? (
+        // Photo first: Settings shows it above the profile form.
+        <Link
+          to="/settings"
+          hash={(listingGaps[0] ?? profileGaps[0]).anchor}
+          className="flex w-full items-center justify-center gap-1 rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground transition active:scale-[0.98]"
+        >
+          Complete profile <ArrowRight className="h-4 w-4" aria-hidden />
+        </Link>
+      ) : null,
   };
 
   return (
@@ -519,6 +539,7 @@ function BillingPage() {
               onPaid={refresh}
               onUseCard={() => showTab("paystack")}
               cardRenews={subscription?.plan === "premium" && !!subscription.auto_renew}
+              blocked={listingGaps.length > 0}
             />
           </div>
         )}

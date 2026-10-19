@@ -3,8 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useSession } from "@/hooks/use-session";
 import { myPremiumBilling, type PremiumRow } from "@/lib/billing.functions";
+import type { ListingGap } from "@/lib/billing/listing-readiness";
 
-export type { PremiumRow };
+export type { PremiumRow, ListingGap };
 export {
   formatPlanDate,
   pendingChangeOf,
@@ -13,7 +14,9 @@ export {
   type PendingChange,
 } from "@/components/billing/premium-status";
 
-/** Query key of the account's Premium row; invalidate it after any payment or change. */
+const EMPTY_GAPS: ListingGap[] = [];
+
+/** Query key of the account's Premium row; invalidate it after any payment, change or profile edit. */
 export const PREMIUM_BILLING_KEY = "premium-billing";
 
 /**
@@ -43,6 +46,10 @@ export function usePremiumBilling() {
     user,
     subscription: query.data?.subscription ?? null,
     currencies: query.data?.currencies ?? null,
+    /** What the profile lacks before Premium can START; empty for renewals and complete profiles. */
+    listingGaps: query.data?.listingGaps ?? EMPTY_GAPS,
+    /** What the profile lacks for the marketplace listing, renewals included; it never blocks a payment. */
+    profileGaps: query.data?.profileGaps ?? EMPTY_GAPS,
     /** The row has been read (it may be null). */
     loaded: query.isSuccess,
     loading: sessionLoading || (!!user && query.isPending),

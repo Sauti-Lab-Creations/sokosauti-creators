@@ -28,7 +28,15 @@ import {
 } from "@/lib/billing/pricing";
 import { CURRENCY_CHANNELS } from "@/lib/billing/payment-methods";
 import { isDowngrade, periodEnd } from "@/lib/billing/plan-lifecycle";
+import {
+  listingGaps as listingGapsOf,
+  premiumStartGaps,
+  type ListingGap,
+} from "@/lib/billing/listing-readiness";
 import type { SubscriptionRow } from "@/lib/billing/paystack-subscriptions.server";
+
+// Moved to plan-lifecycle.ts (pure) so the Pi gate and the page share it.
+export { renewsPremium } from "@/lib/billing/plan-lifecycle";
 
 const ENV = "live";
 const TABLE = "premium_subscriptions";
@@ -145,26 +153,6 @@ function safeCallbackUrl(url: string | null | undefined): string {
   }
 }
 
-/** How long after Premium ended the billing page still offers to renew it (premium-status.ts). */
-const ENDED_NOTICE_DAYS = 14;
-const DAY_MS = 86_400_000;
-
-/**
- * A checkout that renews Premium rather than starting it: the row is on
- * Premium (running, in its renewal window or grace, or moving to Free), or
- * its Premium ended within the notice window.
- */
-export function renewsPremium(
-  row: Pick<PremiumRow, "plan" | "previous_plan" | "previous_plan_ended_at"> | null,
-  now: Date,
-): boolean {
-  if (!row) return false;
-  if (row.plan === "premium") return true;
-  if (row.previous_plan !== "premium" || !row.previous_plan_ended_at) return false;
-  const ended = new Date(row.previous_plan_ended_at).getTime();
-  return Number.isFinite(ended) && now.getTime() - ended <= ENDED_NOTICE_DAYS * DAY_MS;
-}
-
 /**
  * The verify result for a transaction Paystack does not report as 'success':
  * 'not_successful' only when it definitely did not go through, 'pending' for
@@ -207,36 +195,19 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data, context }) => {
-    const { supabase, userId, claims } = context;
+    const { userId, claims } = context;
     const billing: Billing = data.billing;
     if (billing === "yearly" && !YEARLY_ENABLED)
       throw new Error("Yearly billing isn't available yet.");
 
     const admin = await adminClient();
 
-    // Gate: the marketplace listing needs these fields. Only for a new
-    // Premium: a renewal (Premium now, or ended within the notice window)
-    // must never be blocked by a profile field added after the creator joined.
-    if (!renewsPremium(await readPremiumRow(admin, userId), new Date())) {
-      const { data: prof } = await supabase
-        .from("profiles")
-        .select("display_name,bio,niche,region,city,languages")
-        .eq("id", userId)
-        .maybeSingle();
-      const missing: string[] = [];
-      if (!prof?.display_name?.trim()) missing.push("display name");
-      if (!prof?.bio?.trim() || prof.bio.trim().length < 30) missing.push("bio (min 30 chars)");
-      if (!prof?.niche?.trim()) missing.push("niche");
-      if (!prof?.region?.trim()) missing.push("region");
-      if (!prof?.city?.trim()) missing.push("city");
-      if (!prof?.languages || (prof.languages as string[]).length === 0)
-        missing.push("at least one language");
-      if (missing.length > 0) {
-        throw new Error(
-          `Complete your marketplace profile in Settings first: ${missing.join(", ")}.`,
-        );
-      }
-    }
+    // Gate: Premium lists the creator in the SokoSauti brands directory, so a
+    // new Premium needs the listing fields first (listing-readiness.ts). A
+    // renewal (Premium now, or ended within the notice window) is never
+    // blocked. Checked before the transaction exists, so no money has moved.
+    const { assertCanStartPremium } = await import("@/lib/billing/listing-readiness.server");
+    await assertCanStartPremium(admin, userId, new Date());
 
     // A Paystack-usable email: the sign-in email, else one supplied now, else the saved one.
     const authEmail = (claims?.email as string | undefined) ?? null;
@@ -806,11 +777,24 @@ export interface PremiumBilling {
   prices: typeof PRICING;
   yearlyEnabled: boolean;
   piMonthly: number;
+  /**
+   * What the profile still needs before this account can START Premium (the
+   * same rule startPremiumCheckout and approvePiPremium enforce). Always empty
+   * for a renewal: Premium now, or ended within the notice window.
+   */
+  listingGaps: ListingGap[];
+  /**
+   * What the profile lacks for the marketplace listing, Premium or not: while
+   * any is missing, pushToMarketplace sends SokoSauti nothing, so a renewing
+   * creator's listing is not refreshed (it never blocks a payment).
+   */
+  profileGaps: ListingGap[];
 }
 
 /**
  * The account's Premium row, settled first so a period that ended between
- * cron runs reads as ended, plus the prices and currencies the page offers.
+ * cron runs reads as ended, plus the prices and currencies the page offers
+ * and what the profile lacks for a new Premium.
  */
 export const myPremiumBilling = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -820,11 +804,25 @@ export const myPremiumBilling = createServerFn({ method: "GET" })
     if (settleErr)
       console.warn("[billing] settle_my_premium failed (non-fatal)", settleErr.message);
     const subscription = await readPremiumRow(db, context.userId);
+    // The checklist only steers the page; the payment gates enforce the rule
+    // themselves, so a failed read shows no checklist rather than no page.
+    let listingGaps: ListingGap[] = [];
+    let profileGaps: ListingGap[] = [];
+    try {
+      const { readListingProfile } = await import("@/lib/billing/listing-readiness.server");
+      const profile = await readListingProfile(await adminClient(), context.userId);
+      listingGaps = premiumStartGaps(subscription, profile, new Date());
+      profileGaps = listingGapsOf(profile);
+    } catch (e) {
+      console.warn("[billing] listing profile read failed", e instanceof Error ? e.message : e);
+    }
     return {
       subscription,
       currencies: enabledCurrencies(process.env.PAYSTACK_ENABLED_CURRENCIES),
       prices: PRICING,
       yearlyEnabled: YEARLY_ENABLED,
       piMonthly: PI_PREMIUM_MONTHLY,
+      listingGaps,
+      profileGaps,
     };
   });
