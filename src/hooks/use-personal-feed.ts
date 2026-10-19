@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { onTasteSignal, similarity, wasSeen, type TastePost } from "@/lib/feed-taste";
+import {
+  landingStays,
+  onTasteSignal,
+  recentTops,
+  similarity,
+  wasSeen,
+  type TastePost,
+} from "@/lib/feed-taste";
 
 /**
  * Keeps a ranked feed stable around where the viewer is, while letting
@@ -14,8 +21,9 @@ import { onTasteSignal, similarity, wasSeen, type TastePost } from "@/lib/feed-t
  * `holdUntilInteraction`, refreshes may replace the whole feed until the
  * viewer first scrolls or taps — so the personalised ranking that lands right
  * after page load also decides the top of the feed. The one exception is the
- * card the viewer landed on: if it is new to them it stays put, so the first
- * card doesn't swap under their eyes; one they have already seen gives way.
+ * card the viewer landed on: if it is new to them and didn't open one of their
+ * recent feed loads (see `landingStays`), it stays put, so the first card
+ * doesn't swap under their eyes; otherwise it gives way to the ranked top.
  */
 export function usePersonalFeed<T extends TastePost>(
   posts: T[],
@@ -31,10 +39,13 @@ export function usePersonalFeed<T extends TastePost>(
   const frontier = useRef(-1);
   const lastReset = useRef(resetKey);
   const interacted = useRef(!holdUntilInteraction);
-  const landing = useRef<{ id: string; fresh: boolean } | null>(null);
+  const landing = useRef<{ id: string; stays: boolean } | null>(null);
   if (landing.current === null) {
     const first = posts[0];
-    landing.current = { id: first?.id ?? "", fresh: !!first && !wasSeen(first.id) };
+    landing.current = {
+      id: first?.id ?? "",
+      stays: !!first && landingStays(first, wasSeen(first.id), recentTops()),
+    };
   }
 
   useEffect(() => {
@@ -66,7 +77,7 @@ export function usePersonalFeed<T extends TastePost>(
         kept = prev.slice(0, Math.max(0, keep)).filter((id) => byId.has(id));
       } else {
         const l = landing.current;
-        kept = l?.fresh && prev[0] === l.id && byId.has(l.id) ? [l.id] : [];
+        kept = l?.stays && prev[0] === l.id && byId.has(l.id) ? [l.id] : [];
       }
       const keptSet = new Set(kept);
       return [...kept, ...posts.map((p) => p.id).filter((id) => !keptSet.has(id))];

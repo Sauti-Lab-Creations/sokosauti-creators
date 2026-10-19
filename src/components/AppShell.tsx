@@ -16,7 +16,7 @@ const COLLABS_NAV: NavItemDef = { to: "/collaborations", label: "Collabs", icon:
 const CHAT_NAV: NavItemDef = { to: "/chat", label: "Chat", icon: MessageCircle };
 const ACCOUNT_NAV: NavItemDef = { to: "/account", label: "Account", icon: User };
 
-export function AppShell({ children, title, showHeader = true }: { children: ReactNode; title?: string; showHeader?: boolean }) {
+export function AppShell({ children, title, showHeader = true, onHomeReselect }: { children: ReactNode; title?: string; showHeader?: boolean; onHomeReselect?: () => void }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const { pathname } = useLocation();
@@ -114,6 +114,7 @@ export function AppShell({ children, title, showHeader = true }: { children: Rea
               key={item.to}
               item={item}
               active={item.to === "/" ? pathname === "/" : pathname.startsWith(item.to)}
+              onReselect={item.to === "/" ? onHomeReselect : undefined}
             />
           ))}
         </div>
@@ -163,10 +164,13 @@ function NavItem({
   item,
   active,
   dark = false,
+  onReselect,
 }: {
   item: { to: string; label: string; icon: typeof Home; badge?: number };
   active: boolean;
   dark?: boolean;
+  /** Runs instead of navigating when the tab is tapped while already active. */
+  onReselect?: () => void;
 }) {
   const Icon = item.icon;
   const tone = dark
@@ -180,6 +184,14 @@ function NavItem({
     <Link
       to={item.to}
       aria-label={item.label}
+      onClick={
+        active && onReselect
+          ? (e) => {
+              e.preventDefault();
+              onReselect();
+            }
+          : undefined
+      }
       style={{ touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}
       className={`relative flex min-h-12 flex-1 items-center justify-center rounded-xl ${dark ? "active:bg-white/10" : "active:bg-surface"} ${tone}`}
     >

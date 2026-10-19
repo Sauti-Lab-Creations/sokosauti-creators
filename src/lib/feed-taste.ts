@@ -5,13 +5,17 @@
 // weights for the post's category, creator, type and industry. Weights decay
 // with a 7-day half-life so the feed follows what the viewer is into *now*.
 // The compact summary is sent to `listPosts`, which ranks matching work
-// higher and demotes posts this viewer has already seen.
+// higher and demotes posts this viewer has already seen. Next to it sits a
+// short history of the cards recent feed loads opened on, so the ranker can
+// lead each load with something else.
 
 const STORAGE_KEY = "ss_feed_taste_v1";
+const TOPS_KEY = "ss_feed_tops_v1";
 const EVENT = "ss:taste";
 const HALF_LIFE_MS = 7 * 24 * 3_600_000;
 const MAX_KEYS = 60;
 const MAX_SEEN = 400;
+const MAX_TOPS = 5;
 
 type Weights = Record<string, number>;
 type Taste = {
@@ -23,6 +27,7 @@ type Taste = {
   industry: Weights;
   seen: Record<string, [count: number, at: number]>;
 };
+type Top = [visit: string, post: string, creator: string];
 
 export type TastePost = {
   id: string;
@@ -34,13 +39,15 @@ export type TastePost = {
 
 export type TastePayload = {
   seed: string;
-  /** Per-page-load token: the ranker rolls its rotation on it. */
+  /** Per-feed-load token: the ranker rolls its rotation on it. */
   visit: string;
   cat: [string, number][];
   creator: [string, number][];
   type: [string, number][];
   industry: [string, number][];
   seen: string[];
+  /** Cards that opened this viewer's earlier feed loads, newest first. */
+  tops: [post: string, creator: string][];
 };
 
 export type TasteSignal = { postId: string; weight: number };
@@ -59,15 +66,22 @@ export const SIGNAL = {
 /** Compact post id used for "already seen" lists sent over the wire. */
 export const seenKey = (id: string) => id.replace(/-/g, "").slice(0, 10);
 
-// One token per page load. The feed's rotation is seeded with it, so each
-// visit opens differently while refreshes during the same page view agree.
-const VISIT = Math.random().toString(36).slice(2, 10);
+// One token per feed load. The feed's rotation is seeded with it, so each
+// load opens differently while background refreshes of the same view agree.
+const newVisit = () => Math.random().toString(36).slice(2, 10);
+let visit = newVisit();
+
+/** Start a new feed load: the next ranking rolls a fresh rotation. */
+export function rollVisit() {
+  visit = newVisit();
+}
 
 function empty(): Taste {
   return { v: 1, t: Date.now(), cat: {}, creator: {}, type: {}, industry: {}, seen: {} };
 }
 
 let cache: Taste | null = null;
+let topsCache: Top[] | null = null;
 
 function load(): Taste {
   if (cache) return cache;
@@ -172,6 +186,55 @@ export function wasSeen(postId: string) {
   return !!load().seen[postId];
 }
 
+const isTop = (t: unknown): t is Top =>
+  Array.isArray(t) && t.length === 3 && t.every((v) => typeof v === "string");
+
+function loadTops(): Top[] {
+  if (topsCache) return topsCache;
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(TOPS_KEY) ?? "[]");
+    topsCache = Array.isArray(parsed) ? parsed.filter(isTop).slice(0, MAX_TOPS) : [];
+  } catch {
+    topsCache = [];
+  }
+  return topsCache;
+}
+
+/**
+ * Remember the card this feed load opened on. One entry per load: if the top
+ * changes while the feed settles, the latest one wins.
+ */
+export function noteTop(post: TastePost) {
+  if (typeof window === "undefined") return;
+  const entry: Top = [visit, seenKey(post.id), post.creator?.id ?? ""];
+  const tops = [entry, ...loadTops().filter(([v]) => v !== visit)].slice(0, MAX_TOPS);
+  topsCache = tops;
+  try {
+    window.localStorage.setItem(TOPS_KEY, JSON.stringify(tops));
+  } catch {
+    /* storage full or blocked — the next load just can't steer away from it */
+  }
+}
+
+/** Cards that opened this viewer's earlier feed loads (not this one), newest first. */
+export function recentTops(): [post: string, creator: string][] {
+  if (typeof window === "undefined") return [];
+  return loadTops()
+    .filter(([v]) => v !== visit)
+    .map(([, post, creator]) => [post.slice(0, 12), creator.slice(0, 60)]);
+}
+
+/**
+ * Whether the card a feed load landed on may stay first once the viewer's own
+ * ranking arrives. The server render can't see their history, so a card they
+ * have already seen, one that opened a recent load, or one by the creator who
+ * led last time gives way to the ranked top.
+ */
+export function landingStays(post: TastePost, seen: boolean, tops: [string, string][]) {
+  const key = seenKey(post.id);
+  return !seen && !tops.some(([p]) => p === key) && post.creator?.id !== tops[0]?.[1];
+}
+
 const top = (w: Weights, n: number): [string, number][] =>
   Object.entries(w)
     .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
@@ -191,12 +254,13 @@ export function tastePayload(seed: string): TastePayload | undefined {
     .flatMap(([id, [n]]) => (n > 2 ? [seenKey(id), seenKey(id)] : [seenKey(id)]));
   return {
     seed: seed.slice(0, 16),
-    visit: VISIT,
+    visit,
     cat: top(t.cat, 12),
     creator: top(t.creator, 20),
     type: top(t.type, 4),
     industry: top(t.industry, 8),
     seen: seen.slice(0, 180),
+    tops: recentTops(),
   };
 }
 
