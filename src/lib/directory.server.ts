@@ -1,25 +1,19 @@
 // Outbound push to the SokoSauti creator directory. Server-only.
-// No-ops (with a warning) if MARKETPLACE_WEBHOOK_URL / _SECRET aren't set yet.
+// No-ops (with a warning) if DIRECTORY_WEBHOOK_URL / DIRECTORY_WEBHOOK_SECRET (or
+// their old MARKETPLACE_* names) aren't set yet; see directory-webhook.server.ts.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listingGaps, listingGapsText } from "@/lib/billing/listing-readiness";
+import {
+  SECRET_ENV_NAMES,
+  URL_ENV_NAMES,
+  directoryWebhookUrl,
+  hmacSha256Hex,
+  readDirectoryEnv,
+  signingSecret,
+} from "@/lib/directory-webhook.server";
 
-type MarketplaceEvent = "upserted" | "deleted";
-
-async function hmacSha256Hex(secret: string, body: string): Promise<string> {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(body));
-  return Array.from(new Uint8Array(sig))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
+type DirectoryEvent = "upserted" | "deleted";
 
 type PremiumRowLike = {
   plan: string | null;
@@ -146,14 +140,18 @@ async function loadCreatorPayload(creatorId: string) {
 
 // Returns true when SokoSauti accepted the push. One initial try plus up to
 // 3 retries with increasing waits; every attempt is logged.
-export async function pushToMarketplace(creatorId: string, event: MarketplaceEvent): Promise<boolean> {
-  const url = process.env.MARKETPLACE_WEBHOOK_URL;
-  const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
+export async function pushToDirectory(creatorId: string, event: DirectoryEvent): Promise<boolean> {
+  const env = readDirectoryEnv();
+  const url = directoryWebhookUrl(env);
+  const secret = signingSecret(env);
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
   if (!url || !secret) {
-    console.warn("[marketplace] MARKETPLACE_WEBHOOK_URL / _SECRET not set — skipping push");
-    await supabaseAdmin.from("marketplace_sync_log").insert({
+    const missing = [url ? null : URL_ENV_NAMES, secret ? null : SECRET_ENV_NAMES];
+    console.warn(
+      `[directory] ${missing.filter(Boolean).join(" and ")} not configured — skipping push`,
+    );
+    await supabaseAdmin.from("directory_sync_log").insert({
       creator_id: creatorId,
       event,
       status_code: 0,
@@ -168,11 +166,11 @@ export async function pushToMarketplace(creatorId: string, event: MarketplaceEve
   try {
     creator = await loadCreatorPayload(creatorId);
   } catch (e: unknown) {
-    console.error(`[marketplace] couldn't build the payload for ${creatorId} — skipping`, e);
+    console.error(`[directory] couldn't build the payload for ${creatorId} — skipping`, e);
     return false;
   }
   if (!creator && event !== "deleted") {
-    console.warn(`[marketplace] creator ${creatorId} not found — skipping`);
+    console.warn(`[directory] creator ${creatorId} not found — skipping`);
     return false;
   }
   // SokoSauti lists only complete profiles: the listing-readiness rule the
@@ -188,8 +186,8 @@ export async function pushToMarketplace(creatorId: string, event: MarketplaceEve
   // current period. No payment is ever refused over it.
   const held = event === "upserted" && creator ? listingGaps(creator) : [];
   if (held.length > 0) {
-    console.warn(`[marketplace] listing for ${creatorId} held: profile incomplete — skipping`);
-    await supabaseAdmin.from("marketplace_sync_log").insert({
+    console.warn(`[directory] listing for ${creatorId} held: profile incomplete — skipping`);
+    await supabaseAdmin.from("directory_sync_log").insert({
       creator_id: creatorId,
       event,
       status_code: 0,
@@ -221,7 +219,7 @@ export async function pushToMarketplace(creatorId: string, event: MarketplaceEve
         body,
       });
       const text = await res.text();
-      await supabaseAdmin.from("marketplace_sync_log").insert({
+      await supabaseAdmin.from("directory_sync_log").insert({
         creator_id: creatorId,
         event,
         status_code: res.status,
@@ -231,7 +229,7 @@ export async function pushToMarketplace(creatorId: string, event: MarketplaceEve
       });
       if (res.ok) return true;
     } catch (e: unknown) {
-      await supabaseAdmin.from("marketplace_sync_log").insert({
+      await supabaseAdmin.from("directory_sync_log").insert({
         creator_id: creatorId,
         event,
         status_code: null,
@@ -242,6 +240,6 @@ export async function pushToMarketplace(creatorId: string, event: MarketplaceEve
     }
     if (attempt < maxAttempts) await new Promise((r) => setTimeout(r, backoff[attempt - 1]));
   }
-  console.error(`[marketplace] push ${event} for ${creatorId} failed after ${maxAttempts} attempts`);
+  console.error(`[directory] push ${event} for ${creatorId} failed after ${maxAttempts} attempts`);
   return false;
 }

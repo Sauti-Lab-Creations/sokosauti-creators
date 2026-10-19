@@ -1,5 +1,5 @@
 // Shared escrow/on-chain UI primitives for the creator collab surface.
-// All values come from the shared backend via marketplace-collab-relay — no mock data.
+// All values come from the shared backend via directory-collab-relay — no mock data.
 import { useEffect, useState } from "react";
 import { AlertTriangle, ShieldCheck, Clock, Wallet, ExternalLink, Loader2, Upload } from "lucide-react";
 

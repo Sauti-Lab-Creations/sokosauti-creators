@@ -255,7 +255,7 @@ describe("DowngradeDialog", () => {
   });
 });
 
-describe("BillingView: a new Premium with an incomplete marketplace profile", () => {
+describe("BillingView: a new Premium with an incomplete directory profile", () => {
   // Like the Pi creator that paid without a profile: a name and a short bio.
   const gaps = listingGaps({ display_name: "Test Creator", bio: "Pi pioneer" });
   const link = <a href="/settings#photo">Complete profile</a>;
@@ -314,7 +314,7 @@ describe("BillingView: a new Premium with an incomplete marketplace profile", ()
   });
 });
 
-describe("BillingView: a renewal whose marketplace listing is on hold", () => {
+describe("BillingView: a renewal whose directory listing is on hold", () => {
   // Like the Premium creator without a photo: payments go through, the listing is not sent.
   const profileGaps = listingGaps({
     display_name: "Test Creator",

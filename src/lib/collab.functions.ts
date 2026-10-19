@@ -60,8 +60,8 @@ export const setAvailability = createServerFn({ method: "POST" })
     // first result, then return; remaining retries continue in the background.
     let synced = false;
     try {
-      const { pushToMarketplace } = await import("@/lib/marketplace.server");
-      const push = pushToMarketplace(context.userId, "upserted").catch((e) => {
+      const { pushToDirectory } = await import("@/lib/directory.server");
+      const push = pushToDirectory(context.userId, "upserted").catch((e) => {
         console.error("[setAvailability sync]", e);
         return false;
       });

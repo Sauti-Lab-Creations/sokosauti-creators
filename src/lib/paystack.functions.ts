@@ -94,13 +94,14 @@ export const myPremiumStatus = createServerFn({ method: "GET" })
   });
 
 // Honest directory-listing status. Reads the most recent successful push for this user.
-// Until MARKETPLACE_WEBHOOK_URL is configured and a sync returns 2xx, this returns `pending`.
-export const myMarketplaceListingStatus = createServerFn({ method: "GET" })
+// Until DIRECTORY_WEBHOOK_URL (or MARKETPLACE_WEBHOOK_URL) is configured and a sync returns 2xx,
+// this returns `pending`.
+export const myDirectoryListingStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data } = await supabaseAdmin
-      .from("marketplace_sync_log")
+      .from("directory_sync_log")
       .select("event,status_code,sent_at,response_body")
       .eq("creator_id", context.userId)
       .order("sent_at", { ascending: false })

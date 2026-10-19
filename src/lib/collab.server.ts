@@ -1,9 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Json } from "@/lib/collab.shared";
+import { SECRET_NOT_CONFIGURED, signDirectoryBody } from "@/lib/directory-webhook.server";
 
-const RELAY_URL =
-  "https://pezdneoqfuszivmyyewb.supabase.co/functions/v1/marketplace-collab-relay";
+const FUNCTIONS_URL = "https://pezdneoqfuszivmyyewb.supabase.co/functions/v1";
+export const RELAY_URL = `${FUNCTIONS_URL}/directory-collab-relay`;
+// The relay's old name. SokoSauti keeps it deployed until stage 3 of the rename.
+export const LEGACY_RELAY_URL = `${FUNCTIONS_URL}/marketplace-collab-relay`;
 
 type RelayAction =
   | "rate_card.get"
@@ -14,19 +17,25 @@ type RelayAction =
   | "links.list"
   | "link.submit";
 
-async function hmacHex(secret: string, body: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(body));
-  return Array.from(new Uint8Array(signature))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
+/**
+ * True when a 404 came from the platform (no function deployed under that name)
+ * rather than from the relay: the relay always answers JSON with a boolean `ok`,
+ * including its own 404s (booking_not_found and the like), which are final.
+ * Supabase's missing-function answer is {"code":"NOT_FOUND",...} or plain text.
+ */
+export function isMissingRelayFunction(status: number, text: string): boolean {
+  if (status !== 404) return false;
+  try {
+    const json: unknown = JSON.parse(text);
+    return !(
+      json &&
+      typeof json === "object" &&
+      !Array.isArray(json) &&
+      typeof (json as { ok?: unknown }).ok === "boolean"
+    );
+  } catch {
+    return true;
+  }
 }
 
 async function callRelayOnce(
@@ -34,22 +43,28 @@ async function callRelayOnce(
   externalId: string,
   payload: Record<string, unknown>,
 ): Promise<Json> {
-  const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
-  if (!secret) throw new Error("Directory relay secret not configured");
-
   // Sign the exact byte string that is sent — stringify once, sign that.
   const body = JSON.stringify({ action, external_id: externalId, ...payload });
-  const signature = await hmacHex(secret, body);
-  const response = await fetch(RELAY_URL, {
+  const signature = await signDirectoryBody(body);
+  if (!signature) throw new Error(`Directory relay: ${SECRET_NOT_CONFIGURED}`);
+
+  const init: RequestInit = {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-SokoSauti-Signature": `sha256=${signature}`,
+      "X-SokoSauti-Signature": signature,
       "X-SokoSauti-Timestamp": String(Date.now()),
     },
     body,
-  });
-  const text = await response.text();
+  };
+  let response = await fetch(RELAY_URL, init);
+  let text = await response.text();
+  // Until SokoSauti deploys directory-collab-relay, send the same signed request
+  // once to the old name. Never for the relay's own (business) 404s.
+  if (isMissingRelayFunction(response.status, text)) {
+    response = await fetch(LEGACY_RELAY_URL, init);
+    text = await response.text();
+  }
   let json: Json = null;
   try {
     json = text ? (JSON.parse(text) as Json) : null;

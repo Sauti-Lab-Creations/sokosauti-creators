@@ -161,7 +161,7 @@ function SettingsPage() {
       qc.invalidateQueries({ queryKey: ["my-profile"] });
       // The billing page's checklist reads these fields too, and a Premium save pushes the listing.
       qc.invalidateQueries({ queryKey: [PREMIUM_BILLING_KEY] });
-      qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
+      qc.invalidateQueries({ queryKey: ["directory-listing"] });
     },
     onError: (e: Error) => toast.error(e.message ?? "Couldn't save"),
   });
@@ -306,7 +306,7 @@ function SettingsPage() {
       toast.success(kind === "avatar" ? "Profile picture updated" : "Cover image updated");
       qc.invalidateQueries({ queryKey: ["my-profile"] });
       qc.invalidateQueries({ queryKey: [PREMIUM_BILLING_KEY] });
-      qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
+      qc.invalidateQueries({ queryKey: ["directory-listing"] });
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : "Upload failed");
     } finally {

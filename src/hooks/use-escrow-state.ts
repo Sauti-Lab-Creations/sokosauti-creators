@@ -1,5 +1,5 @@
 // Live campaign funding state pushed from the brand app via the
-// /api/public/marketplace-collab webhook. Realtime keeps the creator's screen
+// /api/public/directory-collab webhook. Realtime keeps the creator's screen
 // in sync the moment a brand funds, releases or refunds an escrow.
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

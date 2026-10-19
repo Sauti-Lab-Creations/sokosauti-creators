@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/marketplace.server", () => ({
-  pushToMarketplace: vi.fn(async () => true),
+vi.mock("@/lib/directory.server", () => ({
+  pushToDirectory: vi.fn(async () => true),
 }));
 
 import {

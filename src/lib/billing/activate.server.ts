@@ -204,11 +204,11 @@ export async function activatePremium(
  * push (which retries for up to ~13 s) so a relayed webhook still answers
  * SokoSauti in time; never throws.
  */
-export async function pushPremiumToMarketplace(userId: string, waitMs = 5000): Promise<boolean> {
+export async function pushPremiumToDirectory(userId: string, waitMs = 5000): Promise<boolean> {
   try {
-    const { pushToMarketplace } = await import("@/lib/marketplace.server");
-    const push = pushToMarketplace(userId, "upserted").catch((e: unknown) => {
-      console.error("[billing] marketplace push failed", e);
+    const { pushToDirectory } = await import("@/lib/directory.server");
+    const push = pushToDirectory(userId, "upserted").catch((e: unknown) => {
+      console.error("[billing] directory push failed", e);
       return false;
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -219,7 +219,7 @@ export async function pushPremiumToMarketplace(userId: string, waitMs = 5000): P
     if (timer) clearTimeout(timer);
     return result;
   } catch (e) {
-    console.error("[billing] marketplace push failed", e);
+    console.error("[billing] directory push failed", e);
     return false;
   }
 }

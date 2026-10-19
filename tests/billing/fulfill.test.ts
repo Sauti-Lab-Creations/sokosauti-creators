@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/marketplace.server", () => ({
-  pushToMarketplace: vi.fn(async () => true),
+vi.mock("@/lib/directory.server", () => ({
+  pushToDirectory: vi.fn(async () => true),
 }));
 
-import { pushToMarketplace } from "@/lib/marketplace.server";
+import { pushToDirectory } from "@/lib/directory.server";
 import { fulfillPremiumPayment, type PaystackTx } from "../../src/lib/billing/fulfill.server";
 import { activatePremium } from "../../src/lib/billing/activate.server";
 import { FakeDb, ok, on, premiumRow, stubPaystack, type PaystackRoute } from "./fakes";
@@ -73,7 +73,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.mocked(pushToMarketplace).mockClear();
+  vi.mocked(pushToDirectory).mockClear();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -194,8 +194,8 @@ describe("exactly once", () => {
       currency: "KES",
       expires_at: "2026-11-19T10:00:00.000Z",
     });
-    expect(pushToMarketplace).toHaveBeenCalledTimes(1);
-    expect(pushToMarketplace).toHaveBeenCalledWith("u1", "upserted");
+    expect(pushToDirectory).toHaveBeenCalledTimes(1);
+    expect(pushToDirectory).toHaveBeenCalledWith("u1", "upserted");
   });
 
   it("does not extend twice when a released claim is retried for the same reference", async () => {
@@ -222,7 +222,7 @@ describe("exactly once", () => {
     });
     expect(db.rows("payment_fulfillments")).toHaveLength(0);
     expect(db.writes.filter((w) => w.table === "payment_fulfillments")).toHaveLength(0);
-    expect(pushToMarketplace).not.toHaveBeenCalled();
+    expect(pushToDirectory).not.toHaveBeenCalled();
   });
 
   it("releases the claim and rethrows when activation fails", async () => {
@@ -240,7 +240,7 @@ describe("exactly once", () => {
       "delete",
     ]);
     expect(db.rows("payment_fulfillments")).toHaveLength(0);
-    expect(pushToMarketplace).not.toHaveBeenCalled();
+    expect(pushToDirectory).not.toHaveBeenCalled();
   });
 
   it("creates the Free row through ensure_premium_row, never by INSERT", async () => {

@@ -8,7 +8,7 @@ import { usePremiumBilling } from "@/hooks/usePremiumBilling";
 import { useBillingCurrency } from "@/lib/billing-currency";
 import { settingsGapsHint } from "@/lib/billing/listing-readiness";
 import { PRICING } from "@/lib/billing/pricing";
-import { myMarketplaceListingStatus } from "@/lib/paystack.functions";
+import { myDirectoryListingStatus } from "@/lib/paystack.functions";
 import { cn } from "@/lib/utils";
 
 const BENEFITS = [
@@ -26,10 +26,10 @@ const BENEFITS = [
 export function PaystackUpgradeCard() {
   const { subscription, currencies, profileGaps, loading } = usePremiumBilling();
   const [currency] = useBillingCurrency(subscription, currencies);
-  const listingFn = useServerFn(myMarketplaceListingStatus);
+  const listingFn = useServerFn(myDirectoryListingStatus);
   const isPremium = subscription?.plan === "premium";
   const { data: listing } = useQuery({
-    queryKey: ["marketplace-listing"],
+    queryKey: ["directory-listing"],
     queryFn: () => listingFn(),
     enabled: isPremium,
   });
@@ -83,7 +83,7 @@ export function PaystackUpgradeCard() {
           </p>
 
           {profileGaps.length > 0 ? (
-            // pushToMarketplace sends nothing for an incomplete profile.
+            // pushToDirectory sends nothing for an incomplete profile.
             <p className="rounded-2xl bg-black/40 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-white">
               Your directory listing is on hold until you add: {settingsGapsHint(profileGaps)}
             </p>

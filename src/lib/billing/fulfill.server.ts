@@ -16,7 +16,7 @@
 // See docs/premium-lifecycle.md.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { activatePremium, pushPremiumToMarketplace } from "./activate.server";
+import { activatePremium, pushPremiumToDirectory } from "./activate.server";
 import {
   cardSubscriptionWanted,
   expectedPlanAmount,
@@ -446,7 +446,7 @@ export async function fulfillPremiumPayment(
   }
 
   // The SokoSauti directory listing follows the new period (best effort).
-  await pushPremiumToMarketplace(purchase.userId);
+  await pushPremiumToDirectory(purchase.userId);
   return granted;
 }
 

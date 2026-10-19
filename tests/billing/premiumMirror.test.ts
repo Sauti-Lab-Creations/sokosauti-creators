@@ -1,7 +1,7 @@
 // What the SokoSauti creator directory is told about a creator's Premium
 // (loadCreatorPayload's is_premium / is_verified / premium_expires_at).
 import { describe, expect, it } from "vitest";
-import { premiumMirror } from "../../src/lib/marketplace.server";
+import { premiumMirror } from "../../src/lib/directory.server";
 
 const NOW = new Date("2026-10-19T12:00:00.000Z");
 const END = "2026-11-18T12:00:00.000Z";
