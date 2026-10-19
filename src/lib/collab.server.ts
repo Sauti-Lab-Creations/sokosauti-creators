@@ -1,20 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Json } from "@/lib/collab.shared";
-import {
-  SECRET_NOT_CONFIGURED,
-  fetchFirstServed,
-  signDirectoryBody,
-} from "@/lib/directory-webhook.server";
+import { SECRET_NOT_CONFIGURED, signDirectoryBody } from "@/lib/directory-webhook.server";
 import { sokosautiBaseUrl } from "@/lib/sokosauti-sync.server";
 
-// The relay as a route of the SokoSauti web app (its worker): it ships with every
-// SokoSauti publish, while the edge functions below are deployed separately.
+// The relay, a route of the SokoSauti web app (its worker).
 export const WORKER_RELAY_PATH = "/api/public/creators/collab-relay";
-const FUNCTIONS_URL = "https://pezdneoqfuszivmyyewb.supabase.co/functions/v1";
-export const RELAY_URL = `${FUNCTIONS_URL}/directory-collab-relay`;
-// The relay's old name. SokoSauti keeps it deployed until stage 3 of the rename.
-export const LEGACY_RELAY_URL = `${FUNCTIONS_URL}/marketplace-collab-relay`;
 
 type RelayAction =
   | "rate_card.get"
@@ -25,9 +16,9 @@ type RelayAction =
   | "links.list"
   | "link.submit";
 
-/** Where the relay is called, in order: the web app route, then the edge functions. */
-export function relayUrls(): string[] {
-  return [`${sokosautiBaseUrl()}${WORKER_RELAY_PATH}`, RELAY_URL, LEGACY_RELAY_URL];
+/** Where the relay is called: the SokoSauti web app's relay route. */
+export function relayUrl(): string {
+  return `${sokosautiBaseUrl()}${WORKER_RELAY_PATH}`;
 }
 
 async function callRelayOnce(
@@ -49,9 +40,8 @@ async function callRelayOnce(
     },
     body,
   };
-  // The next URL gets the same signed request only when nothing is served at the
-  // previous one; never for the relay's own (business) 404s.
-  const { response, text } = await fetchFirstServed(relayUrls(), init);
+  const response = await fetch(relayUrl(), init);
+  const text = await response.text();
   let json: Json = null;
   try {
     json = text ? (JSON.parse(text) as Json) : null;

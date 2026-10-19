@@ -69,7 +69,7 @@ same rule is also enforced where every listing passes, `pushToDirectory`
 (`src/lib/directory.server.ts`): an `upserted` push for a profile with any
 gap sends SokoSauti nothing and logs `skipped: listing profile incomplete
 (…)` in `directory_sync_log`. It does not send `is_premium=false` instead:
-SokoSauti's `sync-creator-listing` never unverifies or shortens a listing, so
+SokoSauti's listing route never unverifies or shortens a listing, so
 that would only copy the blanks onto a live listing. The last complete listing
 stays as it was and leaves `influencers_public` when its `premium_expires_at`
 passes (renewals are not forwarded meanwhile); the first push after the

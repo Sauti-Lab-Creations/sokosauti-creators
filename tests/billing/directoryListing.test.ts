@@ -14,11 +14,10 @@ vi.mock("@/integrations/supabase/client.server", () => ({
   },
 }));
 
-import { WORKER_LISTING_PATH, listingUrls, pushToDirectory } from "../../src/lib/directory.server";
+import { WORKER_LISTING_PATH, listingUrl, pushToDirectory } from "../../src/lib/directory.server";
 
 const USER = "u1";
 const WORKER = "https://sokosauti.test/api/public/creators/directory-listing";
-const WEBHOOK = "https://directory.test/functions/v1/sync-creator-listing";
 // What the SokoSauti web app answers for a path it has no route for.
 const WORKER_404 = "<!DOCTYPE html><html><head><title>Not Found</title></head><body></body></html>";
 const OK = JSON.stringify({ ok: true });
@@ -45,7 +44,7 @@ const livePremium = premiumRow({
 
 let db: FakeDb;
 let sent: Array<{ event: string; creator: Record<string, unknown> }>;
-// Answers per URL, in order; the web app route answers 200 once its queue is empty.
+// Answers per URL, in order; the listing route answers 200 once its queue is empty.
 let replies: Record<string, Array<{ status: number; body: string }>>;
 
 function setup(
@@ -76,10 +75,7 @@ function skipRetryWaits() {
 
 beforeEach(() => {
   vi.stubEnv("SOKOSAUTI_SYNC_URL", "https://sokosauti.test");
-  vi.stubEnv("DIRECTORY_WEBHOOK_URL", WEBHOOK);
   vi.stubEnv("DIRECTORY_WEBHOOK_SECRET", "test-secret");
-  vi.stubEnv("MARKETPLACE_WEBHOOK_URL", undefined);
-  vi.stubEnv("MARKETPLACE_WEBHOOK_SECRET", undefined);
   sent = [];
   replies = {};
   vi.stubGlobal(
@@ -166,12 +162,9 @@ describe("pushToDirectory: only complete profiles are listed", () => {
   });
 });
 
-describe("pushToDirectory: env names during the directory rename", () => {
-  const OLD_WEBHOOK = "https://old.test/functions/v1/sync-creator-listing";
-
-  function sentSignature(): string {
-    const init = vi.mocked(fetch).mock.calls[0][1] as RequestInit;
-    return (init.headers as Record<string, string>)["X-SokoSauti-Signature"];
+describe("pushToDirectory: signed with DIRECTORY_WEBHOOK_SECRET", () => {
+  function sentHeaders(): Record<string, string> {
+    return (vi.mocked(fetch).mock.calls[0][1] as RequestInit).headers as Record<string, string>;
   }
   function sentBody(): string {
     return String((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body);
@@ -179,97 +172,47 @@ describe("pushToDirectory: env names during the directory rename", () => {
   const hmac = (secret: string, body: string) =>
     `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
 
-  it("still pushes with only the old MARKETPLACE_* names", async () => {
-    vi.stubEnv("DIRECTORY_WEBHOOK_URL", undefined);
-    vi.stubEnv("DIRECTORY_WEBHOOK_SECRET", undefined);
-    vi.stubEnv("MARKETPLACE_WEBHOOK_URL", WEBHOOK);
-    vi.stubEnv("MARKETPLACE_WEBHOOK_SECRET", "old-secret");
+  it("signs the exact body sent with DIRECTORY_WEBHOOK_SECRET", async () => {
     setup(completeProfile);
     await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
-    expect(sentSignature()).toBe(hmac("old-secret", sentBody()));
+    expect(sentHeaders()["X-SokoSauti-Signature"]).toBe(hmac("test-secret", sentBody()));
+    expect(Number(sentHeaders()["X-SokoSauti-Timestamp"])).toBeGreaterThan(0);
   });
 
-  it("falls back to DIRECTORY_WEBHOOK_URL, not MARKETPLACE_WEBHOOK_URL, when both are set", async () => {
-    vi.stubEnv("MARKETPLACE_WEBHOOK_URL", OLD_WEBHOOK);
-    replies[WORKER] = [{ status: 404, body: WORKER_404 }];
-    replies[WEBHOOK] = [{ status: 200, body: OK }];
-    setup(completeProfile);
-    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
-    expect(fetchedUrls()).toEqual([WORKER, WEBHOOK]);
-  });
-
-  it("falls back to MARKETPLACE_WEBHOOK_URL when only it is set", async () => {
-    vi.stubEnv("DIRECTORY_WEBHOOK_URL", undefined);
-    vi.stubEnv("MARKETPLACE_WEBHOOK_URL", OLD_WEBHOOK);
-    replies[WORKER] = [{ status: 404, body: WORKER_404 }];
-    replies[OLD_WEBHOOK] = [{ status: 200, body: OK }];
-    setup(completeProfile);
-    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
-    expect(fetchedUrls()).toEqual([WORKER, OLD_WEBHOOK]);
-  });
-
-  it("signs with DIRECTORY_WEBHOOK_SECRET while both secrets are set", async () => {
-    vi.stubEnv("MARKETPLACE_WEBHOOK_SECRET", "old-secret");
-    setup(completeProfile);
-    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
-    expect(sentSignature()).toBe(hmac("test-secret", sentBody()));
-  });
-
-  it("signs with DIRECTORY_WEBHOOK_SECRET when only it is set", async () => {
-    setup(completeProfile);
-    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
-    expect(sentSignature()).toBe(hmac("test-secret", sentBody()));
-  });
-
-  it("skips and names both secret variables when neither is set", async () => {
-    vi.stubEnv("DIRECTORY_WEBHOOK_SECRET", undefined);
-    setup(completeProfile);
-    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(false);
+  it("skips and names the secret when it is unset (empty counts as unset)", async () => {
+    for (const secret of [undefined, ""]) {
+      vi.stubEnv("DIRECTORY_WEBHOOK_SECRET", secret);
+      setup(completeProfile);
+      await expect(pushToDirectory(USER, "upserted")).resolves.toBe(false);
+      expect(syncLog()).toEqual([
+        expect.objectContaining({
+          status_code: 0,
+          attempt: 0,
+          response_body: "skipped: webhook secrets not configured",
+        }),
+      ]);
+    }
     expect(fetch).not.toHaveBeenCalled();
     expect(console.warn).toHaveBeenCalledWith(
-      "[directory] DIRECTORY_WEBHOOK_SECRET (or MARKETPLACE_WEBHOOK_SECRET) not configured — skipping push",
+      "[directory] DIRECTORY_WEBHOOK_SECRET not configured — skipping push",
     );
-    expect(syncLog()).toEqual([
-      expect.objectContaining({
-        status_code: 0,
-        attempt: 0,
-        response_body: "skipped: webhook secrets not configured",
-      }),
-    ]);
   });
 });
 
-describe("pushToDirectory: the web app route first, DIRECTORY_WEBHOOK_URL as fallback", () => {
-  function headers(call: number): Record<string, string> {
-    return (vi.mocked(fetch).mock.calls[call][1] as RequestInit).headers as Record<string, string>;
-  }
-
-  it("lists the web app route, then the configured edge function URL", () => {
+describe("pushToDirectory: the SokoSauti web app's listing route", () => {
+  it("is the listing route at SOKOSAUTI_SYNC_URL, by default sokosauti.com", () => {
     expect(WORKER_LISTING_PATH).toBe("/api/public/creators/directory-listing");
-    expect(listingUrls({ DIRECTORY_WEBHOOK_URL: WEBHOOK })).toEqual([WORKER, WEBHOOK]);
-    expect(listingUrls({})).toEqual([WORKER]);
-    // A URL set to the route itself is not called twice.
-    expect(listingUrls({ DIRECTORY_WEBHOOK_URL: WORKER })).toEqual([WORKER]);
+    expect(listingUrl()).toBe(WORKER);
     vi.stubEnv("SOKOSAUTI_SYNC_URL", undefined);
-    expect(listingUrls({})).toEqual([
-      "https://sokosauti.com/api/public/creators/directory-listing",
-    ]);
-    // An empty value counts as unset: the edge function stays reachable behind the route.
-    vi.stubEnv("SOKOSAUTI_SYNC_URL", "");
-    expect(listingUrls({ DIRECTORY_WEBHOOK_URL: WEBHOOK })).toEqual([
-      "https://sokosauti.com/api/public/creators/directory-listing",
-      WEBHOOK,
-    ]);
+    expect(listingUrl()).toBe("https://sokosauti.com/api/public/creators/directory-listing");
+    // An empty or blank value counts as unset, never a relative URL.
+    for (const blank of ["", "  "]) {
+      vi.stubEnv("SOKOSAUTI_SYNC_URL", blank);
+      expect(listingUrl()).toBe("https://sokosauti.com/api/public/creators/directory-listing");
+    }
   });
 
-  it("pushes to the web app route and stops there when it answers", async () => {
-    setup(completeProfile);
-    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
-    expect(fetchedUrls()).toEqual([WORKER]);
-  });
-
-  it("still pushes, to the web app route, with neither webhook URL set", async () => {
-    vi.stubEnv("DIRECTORY_WEBHOOK_URL", undefined);
+  it("pushes to the route once when it answers 2xx", async () => {
     setup(completeProfile);
     await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
     expect(fetchedUrls()).toEqual([WORKER]);
@@ -277,54 +220,46 @@ describe("pushToDirectory: the web app route first, DIRECTORY_WEBHOOK_URL as fal
     expect(syncLog()).toEqual([expect.objectContaining({ status_code: 200, attempt: 1 })]);
   });
 
-  it("falls back on the web app's HTML 404 with the same signed request, logging the answer that counted", async () => {
-    replies[WORKER] = [{ status: 404, body: WORKER_404 }];
-    replies[WEBHOOK] = [{ status: 200, body: OK }];
-    setup(completeProfile);
-    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
-    expect(fetchedUrls()).toEqual([WORKER, WEBHOOK]);
-    expect(sent[1]).toEqual(sent[0]);
-    expect(headers(1)).toEqual(headers(0));
-    expect(syncLog()).toEqual([expect.objectContaining({ status_code: 200, attempt: 1 })]);
-  });
-
-  it("does not fall back on an answer from the route, a 404 with a boolean ok included", async () => {
-    skipRetryWaits();
-    replies[WORKER] = Array.from({ length: 4 }, () => ({
-      status: 404,
-      body: JSON.stringify({ ok: false, error: "not_found" }),
-    }));
-    setup(completeProfile);
-    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(false);
-    expect(fetchedUrls()).toEqual([WORKER, WORKER, WORKER, WORKER]);
-    expect(syncLog().map((row) => row.status_code)).toEqual([404, 404, 404, 404]);
-  });
-
-  it("starts every retry at the route again", async () => {
+  it("retries at the route until it answers 2xx, logging every attempt", async () => {
     skipRetryWaits();
     replies[WORKER] = [
       { status: 500, body: "boom" },
       { status: 404, body: WORKER_404 },
       { status: 200, body: OK },
     ];
-    replies[WEBHOOK] = [{ status: 503, body: "unavailable" }];
     setup(completeProfile);
     await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
-    expect(fetchedUrls()).toEqual([WORKER, WORKER, WEBHOOK, WORKER]);
+    expect(fetchedUrls()).toEqual([WORKER, WORKER, WORKER]);
+    expect(sent[2]).toEqual(sent[0]);
     expect(syncLog()).toEqual([
-      expect.objectContaining({ attempt: 1, status_code: 500 }),
-      expect.objectContaining({ attempt: 2, status_code: 503 }),
-      expect.objectContaining({ attempt: 3, status_code: 200 }),
+      expect.objectContaining({ attempt: 1, status_code: 500, error: "HTTP 500" }),
+      expect.objectContaining({ attempt: 2, status_code: 404, response_body: WORKER_404 }),
+      expect.objectContaining({ attempt: 3, status_code: 200, error: null }),
     ]);
   });
 
-  it("with no fallback URL, the route's 404 is the answer", async () => {
+  it("logs a network error and retries", async () => {
     skipRetryWaits();
-    vi.stubEnv("DIRECTORY_WEBHOOK_URL", undefined);
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("fetch failed"));
+    setup(completeProfile);
+    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
+    expect(fetchedUrls()).toEqual([WORKER, WORKER]);
+    expect(syncLog()).toEqual([
+      expect.objectContaining({ attempt: 1, status_code: null, error: "fetch failed" }),
+      expect.objectContaining({ attempt: 2, status_code: 200 }),
+    ]);
+  });
+
+  it("gives up after four attempts; a 404 from the route is an answer like any other", async () => {
+    skipRetryWaits();
+    vi.spyOn(console, "error").mockImplementation(() => {});
     replies[WORKER] = Array.from({ length: 4 }, () => ({ status: 404, body: WORKER_404 }));
     setup(completeProfile);
     await expect(pushToDirectory(USER, "upserted")).resolves.toBe(false);
     expect(fetchedUrls()).toEqual([WORKER, WORKER, WORKER, WORKER]);
     expect(syncLog().map((row) => row.status_code)).toEqual([404, 404, 404, 404]);
+    expect(console.error).toHaveBeenCalledWith(
+      `[directory] push upserted for ${USER} failed after 4 attempts`,
+    );
   });
 });
