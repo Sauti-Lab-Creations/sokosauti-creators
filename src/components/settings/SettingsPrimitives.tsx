@@ -68,7 +68,7 @@ export function SectionCard({
 
 /**
  * Marks a listing field that still needs filling. A finished field shows nothing:
- * the marketplace meter at the top of the page is the one success signal.
+ * the directory profile meter at the top of the page is the one success signal.
  */
 export function CompletionMark({ done }: { done: boolean }) {
   if (done) return null;

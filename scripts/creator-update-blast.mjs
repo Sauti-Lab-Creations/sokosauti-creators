@@ -18,7 +18,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-const subject = "Get listed on the SokoSauti Brands Marketplace — first 50 creators are FREE";
+const subject = "Get listed in the SokoSauti Creator Directory — first 50 creators are FREE";
 
 function buildHtml(name) {
   const greeting = name ? `Hi ${name}` : "Hi creator";
@@ -29,11 +29,11 @@ function buildHtml(name) {
   <tr><td align="center" style="padding:40px 20px;">
     <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff;border-radius:12px;max-width:600px;width:100%;">
       <tr><td style="padding:40px 30px;">
-        <h1 style="font-size:22px;color:#0F172A;margin:0 0 16px 0;">You're invited to the Creators Marketplace</h1>
+        <h1 style="font-size:22px;color:#0F172A;margin:0 0 16px 0;">You're invited to the Creator Directory</h1>
         <p style="font-size:16px;line-height:1.6;color:#333;margin:0 0 16px 0;">${greeting},</p>
         <p style="font-size:16px;line-height:1.6;color:#333;margin:0 0 16px 0;">
           We just shipped a big update on <strong>creators.sokosauti.com</strong>: every Premium creator now
-          gets auto-listed on the <strong>SokoSauti Brands Marketplace</strong>, the verified blue tick,
+          gets auto-listed in the <strong>SokoSauti creator directory</strong>, the verified blue tick,
           and access to brand <strong>Collabs &amp; bookings</strong> — all synced automatically.
         </p>
         <h2 style="font-size:18px;color:#0F172A;margin:24px 0 8px 0;">🎉 First 50 creators get Premium FREE</h2>
@@ -45,7 +45,7 @@ function buildHtml(name) {
         <ol style="font-size:16px;line-height:1.7;color:#333;margin:0 0 16px 20px;padding:0;">
           <li>Sign in at <a href="https://creators.sokosauti.com" style="color:#1D4ED8;">creators.sokosauti.com</a></li>
           <li>Open <strong>Settings</strong> → fill in your niche, region, city, languages, bio, profile pic &amp; cover</li>
-          <li>Tap <strong>Upgrade to Premium</strong> → enter <strong>betacreator-50</strong> → done. You'll show up on the brands marketplace instantly.</li>
+          <li>Tap <strong>Upgrade to Premium</strong> → enter <strong>betacreator-50</strong> → done. You'll show up in the SokoSauti creator directory instantly.</li>
         </ol>
         <p style="font-size:16px;line-height:1.6;color:#333;margin:24px 0 8px 0;">
           Brands across Kenya and East Africa will start discovering and booking you through our automated collab flow — no DMs, no chasing invoices.

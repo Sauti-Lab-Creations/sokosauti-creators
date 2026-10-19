@@ -138,7 +138,7 @@ export function ProfileHero({
       <div className="rounded-3xl bg-surface p-4 shadow-card ring-1 ring-inset ring-border/60">
         <div className="flex items-baseline justify-between gap-3">
           <p className="text-sm font-semibold">
-            {gaps.length === 0 ? "Marketplace profile complete" : "Finish your marketplace profile"}
+            {gaps.length === 0 ? "Directory profile complete" : "Finish your directory profile"}
           </p>
           <p className="font-display text-sm font-bold tabular-nums text-muted-foreground">
             {ready} of {LISTING_ITEMS}
@@ -146,7 +146,7 @@ export function ProfileHero({
         </div>
         <div
           role="progressbar"
-          aria-label="Marketplace profile completeness"
+          aria-label="Directory profile completeness"
           aria-valuemin={0}
           aria-valuemax={LISTING_ITEMS}
           aria-valuenow={ready}
@@ -163,7 +163,7 @@ export function ProfileHero({
             <CircleCheck className="h-4 w-4 shrink-0 text-success" aria-hidden />
             {unsaved
               ? "Brands will see your full profile once you save."
-              : "Brands on the SokoSauti marketplace can see your full profile."}
+              : "Brands in the SokoSauti creator directory can see your full profile."}
           </p>
         ) : (
           <ul className="mt-3 flex flex-wrap gap-2">

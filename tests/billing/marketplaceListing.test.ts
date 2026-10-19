@@ -1,8 +1,8 @@
-// The listing-time half of the marketplace profile rule: pushToMarketplace
+// The listing-time half of the directory profile rule: pushToMarketplace
 // sends SokoSauti nothing for a profile the directory could not show in full,
 // whatever the Premium state, so a field cleared while a checkout was open,
 // a field cleared after upgrading, or a Premium bought before the start gate
-// never reaches the brands directory. Payments are not involved at all.
+// never reaches the creator directory. Payments are not involved at all.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeDb, premiumRow } from "./fakes";
 

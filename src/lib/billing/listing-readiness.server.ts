@@ -1,4 +1,4 @@
-// The marketplace-profile gate, server side. Both places a creator can start
+// The directory-profile gate, server side. Both places a creator can start
 // Premium before any money moves call it: Paystack's startPremiumCheckout
 // (before the transaction is opened) and Pi's approvePiPremium (before the
 // payment is approved, so nothing is signed on chain). It is never called
@@ -44,7 +44,7 @@ export async function premiumStartGapsFor(
   return premiumStartGaps(row, profile, now);
 }
 
-/** Throws "Complete your marketplace profile in Settings first: …" when the account may not start Premium. */
+/** Throws "Complete your directory profile in Settings first: …" when the account may not start Premium. */
 export async function assertCanStartPremium(
   admin: SupabaseClient,
   userId: string,

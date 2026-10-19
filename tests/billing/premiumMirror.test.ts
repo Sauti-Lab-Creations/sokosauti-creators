@@ -1,4 +1,4 @@
-// What the SokoSauti marketplace is told about a creator's Premium
+// What the SokoSauti creator directory is told about a creator's Premium
 // (loadCreatorPayload's is_premium / is_verified / premium_expires_at).
 import { describe, expect, it } from "vitest";
 import { premiumMirror } from "../../src/lib/marketplace.server";

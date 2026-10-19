@@ -1,5 +1,5 @@
 // What a creator's profile needs before Premium starts: Premium lists the
-// creator in the SokoSauti brands directory, and these are the fields that
+// creator in the SokoSauti creator directory, and these are the fields that
 // listing shows and filters on (photo on the card, niche and region in the
 // filters and search, bio on the profile page, city and languages on the
 // card and profile). One rule for the Paystack and Pi gates, the billing page
@@ -60,7 +60,7 @@ const GAPS: Record<ListingGapKey, ListingGap> = {
 const filled = (v: string | null | undefined): boolean =>
   typeof v === "string" && v.trim().length > 0;
 
-/** What the profile still lacks for a marketplace listing, in Settings order; empty when ready. */
+/** What the profile still lacks for a directory listing, in Settings order; empty when ready. */
 export function listingGaps(profile: ListingProfile | null | undefined): ListingGap[] {
   const p = profile ?? {};
   const missing: ListingGapKey[] = [];
@@ -92,9 +92,9 @@ export function listingGapsText(gaps: readonly ListingGap[]): string {
   return gaps.map((g) => g.label.charAt(0).toLowerCase() + g.label.slice(1)).join(", ");
 }
 
-/** "Complete your marketplace profile in Settings first: profile photo, city." */
+/** "Complete your directory profile in Settings first: profile photo, city." */
 export function listingGapsMessage(gaps: readonly ListingGap[]): string {
-  return `Complete your marketplace profile in Settings first: ${listingGapsText(gaps)}.`;
+  return `Complete your directory profile in Settings first: ${listingGapsText(gaps)}.`;
 }
 
 /**

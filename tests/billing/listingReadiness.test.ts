@@ -1,4 +1,4 @@
-// The marketplace-profile rule a new Premium must meet (listing-readiness.ts):
+// The directory-profile rule a new Premium must meet (listing-readiness.ts):
 // which fields count as missing, in what order, how the refusal reads, and
 // that a renewal is never held to it.
 import { describe, expect, it } from "vitest";
@@ -91,7 +91,7 @@ describe("listingGaps", () => {
 describe("listingGapsMessage", () => {
   it("keeps the existing refusal wording, with the labels in sentence case", () => {
     expect(listingGapsMessage(listingGaps({ ...complete, avatar_url: null, city: "" }))).toBe(
-      "Complete your marketplace profile in Settings first: profile photo, city.",
+      "Complete your directory profile in Settings first: profile photo, city.",
     );
     expect(listingGapsText(listingGaps({ ...complete, bio: "short", languages: [] }))).toBe(
       "bio (at least 30 characters), at least one language",

@@ -131,7 +131,7 @@ const DAY_MS = 86_400_000;
  * A payment that renews Premium rather than starting it: the row is on
  * Premium (running, in its renewal window or grace, or moving to Free), or
  * its Premium ended within the notice window. Only a start is held to the
- * marketplace profile rules (listing-readiness.ts); a renewal never is.
+ * directory profile rules (listing-readiness.ts); a renewal never is.
  */
 export function renewsPremium(
   row: {

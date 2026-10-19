@@ -136,7 +136,7 @@ async function grantPiPremium(args: {
  * current user, records it locally, then approves it server-to-server.
  *
  * This is the last step before any Pi moves (the pioneer signs only after
- * approval), so it is where a new Premium is held to the marketplace profile
+ * approval), so it is where a new Premium is held to the directory profile
  * rules, exactly as startPremiumCheckout does for Paystack. A refused payment
  * is cancelled at Pi. Completion and incomplete-payment recovery are never
  * gated: by then the Pi has been paid.
@@ -164,7 +164,7 @@ export const approvePiPremium = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // Gate: a new Premium needs the marketplace listing fields; a renewal
+    // Gate: a new Premium needs the directory profile fields; a renewal
     // (Premium now, or ended within the notice window) never does. Read from
     // the database, never from the payment's metadata. Refused payments are
     // cancelled at Pi; nothing is recorded or approved.

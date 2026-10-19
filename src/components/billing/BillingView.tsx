@@ -46,7 +46,7 @@ const PLAN_CARDS: PlanCard[] = [
       "Verified blue tick",
       "Brand collab briefs in your Collabs tab",
       "A booking link to share with brands",
-      "Listed on the SokoSauti brands marketplace",
+      "Listed in the SokoSauti creator directory",
     ],
   },
 ];
@@ -79,7 +79,7 @@ export interface BillingViewProps {
    */
   listingGaps?: readonly ListingGap[];
   /**
-   * What the profile lacks for the marketplace listing, renewals included
+   * What the profile lacks for the directory listing, renewals included
    * (myPremiumBilling). For a renewal it holds no button: the page shows the
    * checklist as "listing on hold", since SokoSauti is sent nothing until the
    * profile is complete.

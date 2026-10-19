@@ -1,5 +1,5 @@
 // Pure rules inside the billing server functions: which checkouts skip the
-// marketplace-profile gate, and what verify reports for a payment Paystack
+// directory-profile gate, and what verify reports for a payment Paystack
 // does not call 'success'.
 import { describe, expect, it, vi } from "vitest";
 

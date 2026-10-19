@@ -202,7 +202,7 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
 
     const admin = await adminClient();
 
-    // Gate: Premium lists the creator in the SokoSauti brands directory, so a
+    // Gate: Premium lists the creator in the SokoSauti creator directory, so a
     // new Premium needs the listing fields first (listing-readiness.ts). A
     // renewal (Premium now, or ended within the notice window) is never
     // blocked. Checked before the transaction exists, so no money has moved.
@@ -784,7 +784,7 @@ export interface PremiumBilling {
    */
   listingGaps: ListingGap[];
   /**
-   * What the profile lacks for the marketplace listing, Premium or not: while
+   * What the profile lacks for the directory listing, Premium or not: while
    * any is missing, pushToMarketplace sends SokoSauti nothing, so a renewing
    * creator's listing is not refreshed (it never blocks a payment).
    */

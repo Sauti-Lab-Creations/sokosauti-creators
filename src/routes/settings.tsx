@@ -69,13 +69,13 @@ export const Route = createFileRoute("/settings")({
       { title: "Account settings · SokoSauti Creators Hub" },
       {
         name: "description",
-        content: "Manage your profile, marketplace listing, alerts and password.",
+        content: "Manage your profile, directory listing, alerts and password.",
       },
       { name: "robots", content: "noindex, nofollow" },
       { property: "og:title", content: "Account settings · SokoSauti Creators Hub" },
       {
         property: "og:description",
-        content: "Manage your profile, marketplace listing, alerts and password.",
+        content: "Manage your profile, directory listing, alerts and password.",
       },
       { property: "og:url", content: "https://creators.sokosauti.com/settings" },
       { property: "og:type", content: "website" },
@@ -423,7 +423,7 @@ function SettingsPage() {
             id="profile"
             icon={UserRound}
             title="Profile"
-            description="What brands see on the SokoSauti marketplace. Changes sync automatically once you're premium, and only complete profiles are listed."
+            description="What brands see in the SokoSauti creator directory. Changes sync automatically once you're premium, and only complete profiles are listed."
           >
             <ProfileFields
               form={form}

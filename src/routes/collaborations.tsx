@@ -916,7 +916,9 @@ function CollabsPage() {
           <div className="rounded-2xl bg-surface p-4 text-sm">
             <p className="font-semibold">What you get</p>
             <ul className="mt-2 space-y-1.5 text-xs text-muted-foreground">
-              <li>• Listed on the SokoSauti Marketplace where brands discover creators</li>
+              <li>
+                • Listed in the SokoSauti creator directory, where brands can find and book you
+              </li>
               <li>• Brand briefs land directly in your Collabs inbox</li>
               <li>• Set your own rates · accept / decline · upload deliverables</li>
               <li>• Transparent, automated payouts when deliverables are approved</li>
@@ -951,7 +953,7 @@ function CollabsPage() {
       <div className="space-y-5 pt-1">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight">Your Collabs</h1>
-          <p className="text-sm text-muted-foreground">Briefs come in from brands on the SokoSauti marketplace. Accept, deliver, get paid.</p>
+          <p className="text-sm text-muted-foreground">Briefs come in from brands in the SokoSauti creator directory. Accept, deliver, get paid.</p>
         </div>
 
         <section className="rounded-2xl bg-gradient-primary p-4 text-primary-foreground shadow-glow">

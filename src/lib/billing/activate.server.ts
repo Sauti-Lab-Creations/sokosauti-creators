@@ -199,7 +199,7 @@ export async function activatePremium(
 }
 
 /**
- * Tells the SokoSauti marketplace about the new period (is_premium,
+ * Tells the SokoSauti creator directory about the new period (is_premium,
  * premium_expires_at). Best effort and bounded: waits at most `waitMs` for the
  * push (which retries for up to ~13 s) so a relayed webhook still answers
  * SokoSauti in time; never throws.

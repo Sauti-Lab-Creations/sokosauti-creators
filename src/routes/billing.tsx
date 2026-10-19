@@ -199,7 +199,8 @@ function BillingPage() {
       if (action?.kind === "upgrade" && listingGaps.length > 0) {
         // The checkout would be refused: the checklist above says what to add.
         toast("Complete your profile first", {
-          description: "Premium lists you on the brands marketplace, so it needs a full profile.",
+          description:
+            "Premium lists you in the SokoSauti creator directory, so it needs a full profile.",
         });
       } else if (action?.kind === "upgrade") {
         // One tap away: the card's button opens Paystack's checkout.
