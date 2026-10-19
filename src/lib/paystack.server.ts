@@ -1,8 +1,9 @@
 // Server-only Paystack REST helpers. Do NOT import from client code.
+// Reads the secret with a literal key: dynamic process.env[name] is empty on the worker.
 const PAYSTACK_BASE = "https://api.paystack.co";
 
 function secretKey(): string {
-  const k = process.env.PAYSTACK_SECRET_KEY;
+  const k = (process.env.PAYSTACK_SECRET_KEY ?? "").trim();
   if (!k) throw new Error("PAYSTACK_SECRET_KEY is not configured");
   return k;
 }
@@ -11,6 +12,55 @@ export function publicKey(): string {
   const k = process.env.PAYSTACK_PUBLIC_KEY;
   if (!k) throw new Error("PAYSTACK_PUBLIC_KEY is not configured");
   return k;
+}
+
+export type PaystackMode = "live" | "test";
+
+/** Which Paystack integration the secret key belongs to. */
+export function paystackMode(): PaystackMode {
+  return secretKey().startsWith("sk_test_") ? "test" : "live";
+}
+
+export interface PaystackResult<T> {
+  ok: boolean;
+  status: number;
+  data: T | null;
+  message: string;
+}
+
+/**
+ * One Paystack API call. HTTP and API failures come back as `ok: false` with
+ * Paystack's message; only a missing key or a network error throws.
+ */
+export async function paystackRequest<T = unknown>(
+  path: string,
+  init: { method?: "GET" | "POST" | "PUT"; body?: unknown } = {},
+): Promise<PaystackResult<T>> {
+  const request: RequestInit = {
+    method: init.method ?? "GET",
+    headers: {
+      Authorization: `Bearer ${secretKey()}`,
+      "Content-Type": "application/json",
+    },
+  };
+  if (init.body !== undefined) request.body = JSON.stringify(init.body);
+  const res = await fetch(`${PAYSTACK_BASE}${path}`, request);
+  const json = (await res.json().catch(() => ({}))) as {
+    status?: boolean;
+    message?: string;
+    data?: T;
+  };
+  return {
+    ok: res.ok && json.status !== false,
+    status: res.status,
+    data: (json.data ?? null) as T | null,
+    message: typeof json.message === "string" ? json.message : res.ok ? "" : `HTTP ${res.status}`,
+  };
+}
+
+/** Paystack wants ISO 8601 with an offset for start_date. */
+export function toPaystackDate(d: Date): string {
+  return d.toISOString().replace(/\.\d{3}Z$/, "+00:00");
 }
 
 type InitResponse = {
@@ -41,8 +91,8 @@ export async function initializeTransaction(args: {
       reference: args.reference,
       metadata: args.metadata,
       callback_url: args.callback_url,
-      // No default channel filtering — Paystack shows every payment method
-      // enabled on the account for the chosen currency.
+      // Without `channels` Paystack shows every payment method enabled on the
+      // account for the chosen currency.
       channels: args.channels,
     }),
   });
@@ -62,7 +112,13 @@ type VerifyResponse = {
     amount: number;
     currency: string;
     metadata: Record<string, unknown> | null;
-    customer: { email: string };
+    customer: { id?: number; email: string; customer_code?: string };
+    channel?: string;
+    paid_at?: string | null;
+    authorization?: Record<string, unknown> | null;
+    /** Verify returns the plan object here; `plan` is its code or null. */
+    plan_object?: Record<string, unknown> | null;
+    plan?: unknown;
   };
 };
 
@@ -77,7 +133,10 @@ export async function verifyTransaction(reference: string): Promise<VerifyRespon
   return json.data;
 }
 
-export async function verifyWebhookSignature(rawBody: string, signature: string | null): Promise<boolean> {
+export async function verifyWebhookSignature(
+  rawBody: string,
+  signature: string | null,
+): Promise<boolean> {
   if (!signature) return false;
   const key = secretKey();
   // HMAC-SHA512 of raw body using secret key, hex
@@ -96,6 +155,7 @@ export async function verifyWebhookSignature(rawBody: string, signature: string 
   // timing-safe compare
   if (expected.length !== signature.length) return false;
   let diff = 0;
-  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
+  for (let i = 0; i < expected.length; i++)
+    diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
   return diff === 0;
 }

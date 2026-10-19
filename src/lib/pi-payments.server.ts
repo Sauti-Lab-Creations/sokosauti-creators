@@ -31,6 +31,27 @@ export type PiPaymentDTO = {
   from_address?: string;
 };
 
+export type PiNetwork = "mainnet" | "testnet";
+
+/**
+ * The Pi Platform API names the network "Pi Network" (mainnet) or
+ * "Pi Testnet"; older rows and other callers say "mainnet" / "testnet".
+ * Anything that is not clearly mainnet is testnet, so it never grants Premium.
+ */
+export function piNetwork(raw: string | null | undefined): PiNetwork {
+  const net = (raw ?? "").trim().toLowerCase();
+  return net === "pi network" || net === "mainnet" ? "mainnet" : "testnet";
+}
+
+/**
+ * A mainnet completion must carry the payment's own on-chain transaction,
+ * already verified by the Pi Platform.
+ */
+export function piTransactionVerified(payment: PiPaymentDTO, txid: string): boolean {
+  const tx = payment.transaction;
+  return !!tx && tx.verified === true && !!tx.txid && tx.txid === txid;
+}
+
 /**
  * The app wallet that must receive premium subscription payments.
  * Configured as a secret so it can be rotated without a code change.

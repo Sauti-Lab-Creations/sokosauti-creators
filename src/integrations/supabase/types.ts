@@ -528,6 +528,45 @@ export type Database = {
           },
         ]
       }
+      payment_fulfillments: {
+        Row: {
+          amount_minor: number | null
+          created_at: string
+          currency: string | null
+          details: Json
+          event: string | null
+          provider: string
+          purpose: string
+          reference: string
+          source: string
+          user_id: string | null
+        }
+        Insert: {
+          amount_minor?: number | null
+          created_at?: string
+          currency?: string | null
+          details?: Json
+          event?: string | null
+          provider?: string
+          purpose: string
+          reference: string
+          source: string
+          user_id?: string | null
+        }
+        Update: {
+          amount_minor?: number | null
+          created_at?: string
+          currency?: string | null
+          details?: Json
+          event?: string | null
+          provider?: string
+          purpose?: string
+          reference?: string
+          source?: string
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       payout_email_sync: {
         Row: {
           creator_id: string
@@ -543,6 +582,78 @@ export type Database = {
           creator_id?: string
           email?: string
           synced_at?: string
+        }
+        Relationships: []
+      }
+      paystack_events: {
+        Row: {
+          customer_code: string | null
+          event: string
+          id: string
+          payload: Json
+          received_at: string
+          reference: string | null
+          source: string
+          subscription_code: string | null
+        }
+        Insert: {
+          customer_code?: string | null
+          event: string
+          id?: string
+          payload: Json
+          received_at?: string
+          reference?: string | null
+          source: string
+          subscription_code?: string | null
+        }
+        Update: {
+          customer_code?: string | null
+          event?: string
+          id?: string
+          payload?: Json
+          received_at?: string
+          reference?: string | null
+          source?: string
+          subscription_code?: string | null
+        }
+        Relationships: []
+      }
+      paystack_plans: {
+        Row: {
+          amount_minor: number
+          billing: string
+          created_at: string | null
+          currency: string
+          id: string
+          interval: string
+          mode: string
+          name: string
+          plan: string
+          plan_code: string
+        }
+        Insert: {
+          amount_minor: number
+          billing: string
+          created_at?: string | null
+          currency: string
+          id?: string
+          interval: string
+          mode: string
+          name: string
+          plan: string
+          plan_code: string
+        }
+        Update: {
+          amount_minor?: number
+          billing?: string
+          created_at?: string | null
+          currency?: string
+          id?: string
+          interval?: string
+          mode?: string
+          name?: string
+          plan?: string
+          plan_code?: string
         }
         Relationships: []
       }
@@ -768,6 +879,135 @@ export type Database = {
           is_active?: boolean
           paystack_reference?: string | null
           pi_payment_id?: string | null
+        }
+        Relationships: []
+      }
+      premium_subscription_secrets: {
+        Row: {
+          environment: string
+          paystack_authorization_code: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          environment?: string
+          paystack_authorization_code?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          environment?: string
+          paystack_authorization_code?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      premium_subscriptions: {
+        Row: {
+          amount_paid: number | null
+          auto_renew: boolean
+          billing_interval: string | null
+          cancel_at_period_end: boolean
+          created_at: string
+          currency: string | null
+          current_period_end: string | null
+          current_period_start: string | null
+          environment: string
+          expires_at: string | null
+          id: string
+          last_payment_reference: string | null
+          payment_channel: string | null
+          payment_failed_at: string | null
+          payment_method: string | null
+          paystack_card_brand: string | null
+          paystack_card_last4: string | null
+          paystack_customer_code: string | null
+          paystack_email_token: string | null
+          paystack_next_payment_date: string | null
+          paystack_plan_code: string | null
+          paystack_subscription_code: string | null
+          pending_billing: string | null
+          pending_effective_at: string | null
+          pending_plan: string | null
+          pending_requested_at: string | null
+          plan: string
+          previous_plan: string | null
+          previous_plan_ended_at: string | null
+          started_at: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          amount_paid?: number | null
+          auto_renew?: boolean
+          billing_interval?: string | null
+          cancel_at_period_end?: boolean
+          created_at?: string
+          currency?: string | null
+          current_period_end?: string | null
+          current_period_start?: string | null
+          environment?: string
+          expires_at?: string | null
+          id?: string
+          last_payment_reference?: string | null
+          payment_channel?: string | null
+          payment_failed_at?: string | null
+          payment_method?: string | null
+          paystack_card_brand?: string | null
+          paystack_card_last4?: string | null
+          paystack_customer_code?: string | null
+          paystack_email_token?: string | null
+          paystack_next_payment_date?: string | null
+          paystack_plan_code?: string | null
+          paystack_subscription_code?: string | null
+          pending_billing?: string | null
+          pending_effective_at?: string | null
+          pending_plan?: string | null
+          pending_requested_at?: string | null
+          plan?: string
+          previous_plan?: string | null
+          previous_plan_ended_at?: string | null
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount_paid?: number | null
+          auto_renew?: boolean
+          billing_interval?: string | null
+          cancel_at_period_end?: boolean
+          created_at?: string
+          currency?: string | null
+          current_period_end?: string | null
+          current_period_start?: string | null
+          environment?: string
+          expires_at?: string | null
+          id?: string
+          last_payment_reference?: string | null
+          payment_channel?: string | null
+          payment_failed_at?: string | null
+          payment_method?: string | null
+          paystack_card_brand?: string | null
+          paystack_card_last4?: string | null
+          paystack_customer_code?: string | null
+          paystack_email_token?: string | null
+          paystack_next_payment_date?: string | null
+          paystack_plan_code?: string | null
+          paystack_subscription_code?: string | null
+          pending_billing?: string | null
+          pending_effective_at?: string | null
+          pending_plan?: string | null
+          pending_requested_at?: string | null
+          plan?: string
+          previous_plan?: string | null
+          previous_plan_ended_at?: string | null
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
         }
         Relationships: []
       }
@@ -1135,13 +1375,19 @@ export type Database = {
       activate_pi_grant: {
         Args: {
           _amount: number
+          _expires_at?: string
           _pi_payment_id: string
           _txid: string
           _user_id: string
         }
         Returns: string
       }
+      apply_premium_to_profile: { Args: { _user_id: string }; Returns: boolean }
       approved_verified_count: { Args: never; Returns: number }
+      backfill_premium_subscriptions: {
+        Args: { _include_flag_holders?: boolean; _user_id?: string }
+        Returns: Json
+      }
       beta50_slots_remaining: { Args: never; Returns: number }
       cancel_premium: { Args: { _user_id: string }; Returns: boolean }
       claim_beta50_slot: { Args: { _user_id: string }; Returns: string }
@@ -1153,6 +1399,50 @@ export type Database = {
       enqueue_email: {
         Args: { payload: Json; queue_name: string }
         Returns: number
+      }
+      ensure_premium_row: {
+        Args: { _user_id: string }
+        Returns: {
+          amount_paid: number | null
+          auto_renew: boolean
+          billing_interval: string | null
+          cancel_at_period_end: boolean
+          created_at: string
+          currency: string | null
+          current_period_end: string | null
+          current_period_start: string | null
+          environment: string
+          expires_at: string | null
+          id: string
+          last_payment_reference: string | null
+          payment_channel: string | null
+          payment_failed_at: string | null
+          payment_method: string | null
+          paystack_card_brand: string | null
+          paystack_card_last4: string | null
+          paystack_customer_code: string | null
+          paystack_email_token: string | null
+          paystack_next_payment_date: string | null
+          paystack_plan_code: string | null
+          paystack_subscription_code: string | null
+          pending_billing: string | null
+          pending_effective_at: string | null
+          pending_plan: string | null
+          pending_requested_at: string | null
+          plan: string
+          previous_plan: string | null
+          previous_plan_ended_at: string | null
+          started_at: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "premium_subscriptions"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       has_follow_link: { Args: { _a: string; _b: string }; Returns: boolean }
       has_role: {
@@ -1201,6 +1491,11 @@ export type Database = {
         Returns: undefined
       }
       request_verification: { Args: { _user_id: string }; Returns: string }
+      settle_my_premium: { Args: never; Returns: Json }
+      settle_premium_periods: {
+        Args: { _user_id?: string }
+        Returns: Json
+      }
     }
     Enums: {
       app_role: "admin" | "moderator" | "user" | "brand"

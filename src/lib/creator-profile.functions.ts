@@ -229,20 +229,3 @@ export const foundingVerifiedCount = createServerFn({ method: "GET" }).handler(a
   return { count: (data as number) ?? 0, slots: 100 };
 });
 
-export const setPremium = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ premium: z.boolean() }).parse(d))
-  .handler(async ({ data, context }) => {
-    // Premium can only be self-cancelled. Granting premium requires a verified
-    // payment/entitlement and must be performed by trusted server code after
-    // a payment provider webhook confirms a paid subscription — never from a
-    // client-controlled boolean (that was a privilege-escalation vector).
-    if (data.premium === true) {
-      throw new Error("Premium upgrades require an active paid subscription. Payment is not yet available — please join the waitlist.");
-    }
-    const { userId } = context;
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.from("profiles").update({ is_premium: false }).eq("id", userId);
-    if (error) throw error;
-    return { ok: true, premium: false };
-  });

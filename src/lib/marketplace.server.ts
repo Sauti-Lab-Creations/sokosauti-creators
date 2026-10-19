@@ -1,6 +1,8 @@
 // Outbound push to the SokoSauti marketplace. Server-only.
 // No-ops (with a warning) if MARKETPLACE_WEBHOOK_URL / _SECRET aren't set yet.
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 type MarketplaceEvent = "upserted" | "deleted";
 
 async function hmacSha256Hex(secret: string, body: string): Promise<string> {
@@ -18,39 +20,68 @@ async function hmacSha256Hex(secret: string, body: string): Promise<string> {
     .join("");
 }
 
+type PremiumRowLike = {
+  plan: string | null;
+  current_period_end: string | null;
+} | null;
+
+/**
+ * What the marketplace is told about a creator's Premium, from the lifecycle
+ * row only: Premium until the period ends, a scheduled move to Free included
+ * (it still counts until then). premium_expires_at is the period end, so
+ * SokoSauti's influencers_public hides the creator exactly when it passes,
+ * with no push needed at expiry. Without a row the creator is not Premium:
+ * the profile flags are never trusted here, and SokoSauti never shortens a
+ * listing it was once told about.
+ */
+export function premiumMirror(
+  row: PremiumRowLike,
+  now: Date = new Date(),
+): { is_premium: boolean; is_verified: boolean; premium_expires_at: string | null } {
+  if (!row) return { is_premium: false, is_verified: false, premium_expires_at: null };
+  const end = row.current_period_end;
+  const endMs = end ? new Date(end).getTime() : NaN;
+  const active = row.plan === "premium" && Number.isFinite(endMs) && endMs > now.getTime();
+  return {
+    is_premium: active,
+    is_verified: active,
+    premium_expires_at: end,
+  };
+}
+
 async function loadCreatorPayload(creatorId: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: p } = await supabaseAdmin
     .from("profiles")
     .select(
-      "id,handle,display_name,bio,avatar_url,cover_url,verified,is_premium,premium_expires_at,instagram_handle,tiktok_handle,x_handle,instagram_followers,tiktok_followers,x_followers,niche,region,city,languages,availability_status",
+      "id,handle,display_name,bio,avatar_url,cover_url,instagram_handle,tiktok_handle,x_handle,instagram_followers,tiktok_followers,x_followers,niche,region,city,languages,availability_status",
     )
     .eq("id", creatorId)
     .maybeSingle();
   if (!p) return null;
 
-  const [{ count: followers }, { count: posts }, { data: activeGrant }] = await Promise.all([
-    supabaseAdmin
-      .from("follows")
-      .select("follower_id", { count: "exact", head: true })
-      .eq("following_id", creatorId),
-    supabaseAdmin
-      .from("posts")
-      .select("id", { count: "exact", head: true })
-      .eq("creator_id", creatorId),
-    supabaseAdmin
-      .from("premium_grants")
-      .select("expires_at,is_active,cancelled_at")
-      .eq("creator_id", creatorId)
-      .eq("is_active", true)
-      .is("cancelled_at", null)
-      .gt("expires_at", new Date().toISOString())
-      .order("granted_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-  ]);
-  const hasActivePremium = !!activeGrant;
-
+  // premium_subscriptions is newer than some generated types; read untyped.
+  const lifecycle = supabaseAdmin as unknown as SupabaseClient;
+  const [{ count: followers }, { count: posts }, { data: premiumRow, error: premiumErr }] =
+    await Promise.all([
+      supabaseAdmin
+        .from("follows")
+        .select("follower_id", { count: "exact", head: true })
+        .eq("following_id", creatorId),
+      supabaseAdmin
+        .from("posts")
+        .select("id", { count: "exact", head: true })
+        .eq("creator_id", creatorId),
+      lifecycle
+        .from("premium_subscriptions")
+        .select("plan,current_period_end")
+        .eq("user_id", creatorId)
+        .eq("environment", "live")
+        .maybeSingle(),
+    ]);
+  // A failed read must not delist anyone: push nothing rather than a false "not premium".
+  if (premiumErr) throw new Error(`premium_subscriptions read failed: ${premiumErr.message}`);
+  const premium = premiumMirror(premiumRow as PremiumRowLike);
 
   const platforms: Array<Record<string, unknown>> = [];
   if (p.instagram_handle) {
@@ -96,9 +127,9 @@ async function loadCreatorPayload(creatorId: string) {
     avatar_url: p.avatar_url ?? null,
     cover_url: p.cover_url ?? null,
     banner_url: p.cover_url ?? null,
-    is_verified: hasActivePremium,
-    is_premium: hasActivePremium,
-    premium_expires_at: activeGrant?.expires_at ?? p.premium_expires_at,
+    is_verified: premium.is_verified,
+    is_premium: premium.is_premium,
+    premium_expires_at: premium.premium_expires_at,
 
     niche: p.niche ?? null,
     region: p.region ?? null,
@@ -132,7 +163,13 @@ export async function pushToMarketplace(creatorId: string, event: MarketplaceEve
     return false;
   }
 
-  const creator = await loadCreatorPayload(creatorId);
+  let creator: Awaited<ReturnType<typeof loadCreatorPayload>>;
+  try {
+    creator = await loadCreatorPayload(creatorId);
+  } catch (e: unknown) {
+    console.error(`[marketplace] couldn't build the payload for ${creatorId} — skipping`, e);
+    return false;
+  }
   if (!creator && event !== "deleted") {
     console.warn(`[marketplace] creator ${creatorId} not found — skipping`);
     return false;

@@ -24,7 +24,7 @@ function TermsPage() {
         ← Back to home
       </Link>
       <h1 className="mt-6 font-display text-3xl font-bold">Terms & Conditions</h1>
-      <p className="mt-2 text-sm text-muted-foreground">Last updated: June 2026</p>
+      <p className="mt-2 text-sm text-muted-foreground">Last updated: October 2026</p>
 
       <section className="mt-8 space-y-6 text-sm leading-relaxed text-foreground/90">
         <div>
@@ -78,6 +78,15 @@ function TermsPage() {
           <h2 className="font-display text-lg font-semibold text-foreground">6. Collaborations and Subscriptions</h2>
           <p className="mt-2">
             The Platform facilitates brand collaborations and fan subscriptions. We are not a party to any agreement between creators and brands or subscribers. Creators are responsible for delivering agreed-upon content and complying with applicable advertising disclosure laws.
+          </p>
+          <p className="mt-2">
+            Premium is a paid plan. Card subscriptions renew automatically at the end of each
+            billing period until cancelled; mobile-money, bank and Pi payments are one-off and end
+            with the period you paid for. You can cancel or change your plan on the{" "}
+            <Link to="/billing" className="font-semibold text-primary hover:underline">
+              Premium &amp; Billing
+            </Link>{" "}
+            page. Payments are processed by Paystack, and Pi payments by Pi Network.
           </p>
         </div>
 

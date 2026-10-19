@@ -909,8 +909,8 @@ function CollabsPage() {
             <Crown className="h-10 w-10" />
             <h1 className="mt-3 font-display text-2xl font-bold leading-tight">Premium unlocks brand Collabs</h1>
             <p className="mt-2 text-sm opacity-90">Upgrade to Premium to publish your rate card and receive brand bookings directly here.</p>
-            <Link to="/settings" className="mt-4 inline-flex items-center gap-1 rounded-full bg-black/25 px-4 py-2 text-sm font-semibold">
-              <Sparkles className="h-4 w-4" />Go Premium in Settings
+            <Link to="/billing" className="mt-4 inline-flex items-center gap-1 rounded-full bg-black/25 px-4 py-2 text-sm font-semibold">
+              <Sparkles className="h-4 w-4" />Go Premium
             </Link>
           </section>
           <div className="rounded-2xl bg-surface p-4 text-sm">

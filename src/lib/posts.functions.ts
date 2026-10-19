@@ -536,17 +536,16 @@ export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
     // Access gate: only active premium members may participate in community
     // normalization. This prevents non-subscribers from using the claim flow
     // to download full-resolution originals of paywalled content, since
-    // premium members already have unrestricted access.
+    // premium members already have unrestricted access. profiles.is_premium is
+    // the lifecycle row's mirror (true while its plan is Premium, renewal
+    // window and grace included); premium_expires_at is the period end, which
+    // a card renewal may pass before the payment lands, so it is not read.
     const { data: me } = await supabase
       .from("profiles")
-      .select("is_premium, premium_expires_at")
+      .select("is_premium")
       .eq("id", userId)
       .maybeSingle();
-    const premiumActive =
-      !!me?.is_premium &&
-      (!me?.premium_expires_at ||
-        new Date((me as any).premium_expires_at as string).getTime() > Date.now());
-    if (!premiumActive) return { post: null as null };
+    if (!me?.is_premium) return { post: null as null };
 
     // Purge expired claims so their posts become claimable again.
     await supabaseAdmin
