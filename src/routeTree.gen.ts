@@ -29,6 +29,7 @@ import { Route as ChatIndexRouteImport } from './routes/chat.index'
 import { Route as ChatConversationIdRouteImport } from './routes/chat.$conversationId'
 import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
 import { Route as AuthenticatedAdminBeta50AuditRouteImport } from './routes/_authenticated/admin.beta50-audit'
+import { Route as ApiPublicDirectoryCollabRouteImport } from './routes/api/public/directory-collab'
 import { Route as ApiPublicMarketplaceCollabRouteImport } from './routes/api/public/marketplace-collab'
 import { Route as LovableEmailSuppressionRouteImport } from './routes/lovable/email/suppression'
 import { Route as ApiPublicCronBookingInvitesRouteImport } from './routes/api/public/cron/booking-invites'
@@ -141,6 +142,12 @@ const AuthenticatedAdminBeta50AuditRoute =
     path: '/admin/beta50-audit',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const ApiPublicDirectoryCollabRoute =
+  ApiPublicDirectoryCollabRouteImport.update({
+    id: '/api/public/directory-collab',
+    path: '/api/public/directory-collab',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicMarketplaceCollabRoute =
   ApiPublicMarketplaceCollabRouteImport.update({
     id: '/api/public/marketplace-collab',
@@ -225,6 +232,7 @@ export interface FileRoutesByFullPath {
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/chat/': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
+  '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
@@ -257,6 +265,7 @@ export interface FileRoutesByTo {
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/chat': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
+  '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
@@ -291,6 +300,7 @@ export interface FileRoutesById {
   '/email/unsubscribe': typeof EmailUnsubscribeRoute
   '/chat/': typeof ChatIndexRoute
   '/_authenticated/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
+  '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
   '/api/public/marketplace-collab': typeof ApiPublicMarketplaceCollabRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
@@ -325,6 +335,7 @@ export interface FileRouteTypes {
     | '/email/unsubscribe'
     | '/chat/'
     | '/admin/beta50-audit'
+    | '/api/public/directory-collab'
     | '/api/public/marketplace-collab'
     | '/lovable/email/suppression'
     | '/api/public/cron/booking-invites'
@@ -357,6 +368,7 @@ export interface FileRouteTypes {
     | '/email/unsubscribe'
     | '/chat'
     | '/admin/beta50-audit'
+    | '/api/public/directory-collab'
     | '/api/public/marketplace-collab'
     | '/lovable/email/suppression'
     | '/api/public/cron/booking-invites'
@@ -390,6 +402,7 @@ export interface FileRouteTypes {
     | '/email/unsubscribe'
     | '/chat/'
     | '/_authenticated/admin/beta50-audit'
+    | '/api/public/directory-collab'
     | '/api/public/marketplace-collab'
     | '/lovable/email/suppression'
     | '/api/public/cron/booking-invites'
@@ -423,6 +436,7 @@ export interface RootRouteChildren {
   ChatConversationIdRoute: typeof ChatConversationIdRoute
   EmailUnsubscribeRoute: typeof EmailUnsubscribeRoute
   ChatIndexRoute: typeof ChatIndexRoute
+  ApiPublicDirectoryCollabRoute: typeof ApiPublicDirectoryCollabRoute
   ApiPublicMarketplaceCollabRoute: typeof ApiPublicMarketplaceCollabRoute
   LovableEmailSuppressionRoute: typeof LovableEmailSuppressionRoute
   ApiPublicCronBookingInvitesRoute: typeof ApiPublicCronBookingInvitesRoute
@@ -578,6 +592,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminBeta50AuditRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/public/directory-collab': {
+      id: '/api/public/directory-collab'
+      path: '/api/public/directory-collab'
+      fullPath: '/api/public/directory-collab'
+      preLoaderRoute: typeof ApiPublicDirectoryCollabRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/marketplace-collab': {
       id: '/api/public/marketplace-collab'
       path: '/api/public/marketplace-collab'
@@ -689,6 +710,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatConversationIdRoute: ChatConversationIdRoute,
   EmailUnsubscribeRoute: EmailUnsubscribeRoute,
   ChatIndexRoute: ChatIndexRoute,
+  ApiPublicDirectoryCollabRoute: ApiPublicDirectoryCollabRoute,
   ApiPublicMarketplaceCollabRoute: ApiPublicMarketplaceCollabRoute,
   LovableEmailSuppressionRoute: LovableEmailSuppressionRoute,
   ApiPublicCronBookingInvitesRoute: ApiPublicCronBookingInvitesRoute,
