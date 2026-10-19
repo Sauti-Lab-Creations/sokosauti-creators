@@ -16,27 +16,23 @@ and creator collaborations in sync over three signed HTTP calls. Every call carr
 The identifiers are being renamed without ever breaking the live sync, in three stages.
 The secret rules live in one module per app; here `src/lib/directory-webhook.server.ts`.
 
-**Stage 1 (current).** `DIRECTORY_WEBHOOK_SECRET` is the same shared secret under its
-new name (same value as `MARKETPLACE_WEBHOOK_SECRET`). Nothing old is removed. The new
-build works with the old secret, the new one or both, whichever build the other app
-runs; the previous build keeps working while the old secret stays set:
+**Stage 1 (shipped).** Both names work. Inbound requests are accepted when the
+signature matches `DIRECTORY_WEBHOOK_SECRET` or `MARKETPLACE_WEBHOOK_SECRET` (whichever
+are set); with neither set, the lifecycle route answers 503 as before.
 
-- Inbound requests are accepted when the signature matches `DIRECTORY_WEBHOOK_SECRET`
-  or `MARKETPLACE_WEBHOOK_SECRET` (whichever are set). With neither set, the
-  lifecycle route answers 503 as before.
-- Outbound requests are signed with `MARKETPLACE_WEBHOOK_SECRET` when it is set,
-  otherwise `DIRECTORY_WEBHOOK_SECRET`.
+**Stage 2 (current).** Both apps hold `DIRECTORY_WEBHOOK_SECRET` and the old secrets are
+deleted, so the old names are only a fallback:
+
+- Outbound requests are signed with `DIRECTORY_WEBHOOK_SECRET`, otherwise
+  `MARKETPLACE_WEBHOOK_SECRET` (`signingSecret`).
 - The listing push goes to `DIRECTORY_WEBHOOK_URL`, otherwise `MARKETPLACE_WEBHOOK_URL`.
 - The relay is called as `directory-collab-relay`; only when the platform answers 404
   without a relay JSON body (no boolean `ok`: `{"code":"NOT_FOUND",…}` or plain text) is
   the same signed request sent once to `marketplace-collab-relay`. The relay's own 404s
   (`{"ok":false,"error":"booking_not_found"}` and the like) are returned as before.
 - `marketplace_sync_log` is a view over `directory_sync_log`
-  (`drizzle/migrations/0012_directory_sync_log.sql`), so the previous build's writes
+  (`drizzle/migrations/0012_directory_sync_log.sql`), so a previous build's writes
   still land. Apply 0012 before publishing the build that writes `directory_sync_log`.
-
-**Stage 2.** Once both apps hold `DIRECTORY_WEBHOOK_SECRET` (same value as the old
-secret), outbound requests prefer it (`signingSecret`).
 
 **Stage 3.** Remove the old names: `MARKETPLACE_WEBHOOK_SECRET`, `MARKETPLACE_WEBHOOK_URL`,
 the `/api/public/marketplace-collab` alias, the relay fallback, the

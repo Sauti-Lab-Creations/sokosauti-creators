@@ -65,19 +65,13 @@ const FieldsSchema = z.object({
   brand_company: z.string().max(200).nullish(),
 });
 
-
-const EventSchema = z
-  .object({ event: EventName, payload: FieldsSchema.nullish() })
-  .passthrough();
-
+const EventSchema = z.object({ event: EventName, payload: FieldsSchema.nullish() }).passthrough();
 
 /** One signed lifecycle delivery: verify it, store the escrow state, send the creator's emails. */
 export async function handleDirectoryCollabRequest(request: Request): Promise<Response> {
   const raw = await request.text();
   const header =
-    request.headers.get("x-soko-signature") ??
-    request.headers.get("x-sokosauti-signature") ??
-    "";
+    request.headers.get("x-soko-signature") ?? request.headers.get("x-sokosauti-signature") ?? "";
   const check = await verifyDirectorySignature(raw, header);
   if (check === "unconfigured") return new Response("not configured", { status: 503 });
   if (check !== "valid") {
@@ -86,8 +80,7 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
 
   // Replay window: accept deliveries sent within 5 minutes.
   const tsHeader =
-    request.headers.get("x-soko-timestamp") ??
-    request.headers.get("x-sokosauti-timestamp");
+    request.headers.get("x-soko-timestamp") ?? request.headers.get("x-sokosauti-timestamp");
   if (tsHeader) {
     const ts = Number(tsHeader);
     const ms = Number.isFinite(ts) ? (ts < 1e12 ? ts * 1000 : ts) : Date.parse(tsHeader);
@@ -107,7 +100,6 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
     // Signature is valid — ack so the brand app does not retry-loop.
     return Response.json({ ok: true, skipped: "unrecognised event shape" }, { status: 200 });
   }
-
 
   const flat = FieldsSchema.safeParse(body);
   const payload = {
@@ -132,7 +124,8 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
   // Scope the row to the creator so RLS hides it from other users.
   // influencer_id from the brand app is the creator's auth user id.
   const creatorId =
-    payload.influencer_id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.influencer_id)
+    payload.influencer_id &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.influencer_id)
       ? payload.influencer_id
       : null;
 
@@ -159,7 +152,13 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
       (payload.creator_payout_kes != null ? "KES" : null) ??
       prev.currency ??
       null,
-    rail: payload.rail ?? payload.funding_method ?? payload.payment_method ?? payload.network ?? prev.rail ?? null,
+    rail:
+      payload.rail ??
+      payload.funding_method ??
+      payload.payment_method ??
+      payload.network ??
+      prev.rail ??
+      null,
     token: payload.token ?? payload.network ?? prev.token ?? null,
     brand_name: payload.brand_name ?? prev.brand_name ?? null,
     brand_company: payload.brand_company ?? prev.brand_company ?? null,
@@ -168,7 +167,12 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
     payout_status: payload.payout_status ?? prev.payout_status ?? null,
     payout_receipt: payload.payout_receipt ?? prev.payout_receipt ?? null,
     payout_amount:
-      numeric(payload.payout_amount ?? payload.creator_payout_usd ?? payload.creator_payout_kes ?? payload.creator_payout_pi) ??
+      numeric(
+        payload.payout_amount ??
+          payload.creator_payout_usd ??
+          payload.creator_payout_kes ??
+          payload.creator_payout_pi,
+      ) ??
       (prev.payout_amount as number | null) ??
       null,
     payout_failure_reason: prev.payout_failure_reason ?? null,
@@ -177,7 +181,8 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
     funded_at: (prev.funded_at as string | null) ?? null,
     released_at: (prev.released_at as string | null) ?? null,
     refunded_at: (prev.refunded_at as string | null) ?? null,
-    escrow_status: (prev.escrow_status as string | null) ?? payload.escrow_status ?? "awaiting_funding",
+    escrow_status:
+      (prev.escrow_status as string | null) ?? payload.escrow_status ?? "awaiting_funding",
     can_upload_deliverables: prev.can_upload_deliverables === true,
   };
 
@@ -230,13 +235,22 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
       break;
     case "payout.updated": {
       // Idempotent by campaign_code: the latest status simply overwrites the row.
-      const allowed = ["awaiting_payout_account", "processing", "paid", "failed", "reversed", "otp_required"];
-      if (payload.payout_status && allowed.includes(payload.payout_status)) row.payout_status = payload.payout_status;
+      const allowed = [
+        "awaiting_payout_account",
+        "processing",
+        "paid",
+        "failed",
+        "reversed",
+        "otp_required",
+      ];
+      if (payload.payout_status && allowed.includes(payload.payout_status))
+        row.payout_status = payload.payout_status;
       if (payload.reference) row.payout_receipt = payload.reference;
       const minor = numeric(payload.amount_minor);
       if (minor != null) row.payout_amount = minor / 100;
       if (payload.currency && !row.currency) row.currency = payload.currency;
-      row.payout_failure_reason = payload.error ?? (row.payout_status === "paid" ? null : row.payout_failure_reason);
+      row.payout_failure_reason =
+        payload.error ?? (row.payout_status === "paid" ? null : row.payout_failure_reason);
       break;
     }
     case "payout.failed":
@@ -258,7 +272,6 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
     ownerId = owner?.id ?? null;
   }
   if (ownerId) row.creator_id = ownerId;
-
 
   const store = async (payloadRow: Record<string, unknown>) =>
     await supabaseAdmin
@@ -282,7 +295,9 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
     );
   }
 
-  console.log(`[directory-collab] ${event} booking=${bookingId} ref=${String(row.contract_ref ?? "-")}`);
+  console.log(
+    `[directory-collab] ${event} booking=${bookingId} ref=${String(row.contract_ref ?? "-")}`,
+  );
 
   // New booking request → email the creator (once per booking; queue dedupes by key).
   if (event === "booking.created" && ownerId && !existing) {
@@ -293,7 +308,10 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
       ]);
       const to = u?.user?.email;
       if (to && !to.endsWith(".internal") && !to.includes("@sokosauti.local")) {
-        const amt = row.amount != null ? `${row.currency ?? ""} ${Number(row.amount).toLocaleString()}`.trim() : undefined;
+        const amt =
+          row.amount != null
+            ? `${row.currency ?? ""} ${Number(row.amount).toLocaleString()}`.trim()
+            : undefined;
         const { enqueueAppEmail } = await import("@/lib/email/enqueue.server");
         const r = await enqueueAppEmail({
           templateName: "booking-request",
@@ -318,7 +336,11 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
   // Payout receipt — once per campaign. Claim receipt_sent_at atomically so
   // resent payout.updated deliveries never send a second email.
   const receiptOwner = ownerId ?? (prev.creator_id as string | null) ?? null;
-  if ((event === "payout.updated" || event === "payout.paid") && row.payout_status === "paid" && receiptOwner) {
+  if (
+    (event === "payout.updated" || event === "payout.paid") &&
+    row.payout_status === "paid" &&
+    receiptOwner
+  ) {
     try {
       const { data: claimed } = await supabaseAdmin
         .from("collab_escrow_state")
@@ -328,10 +350,17 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
         .select("booking_id");
       if (claimed && claimed.length > 0) {
         const release = () =>
-          supabaseAdmin.from("collab_escrow_state").update({ receipt_sent_at: null } as never).eq("booking_id", bookingId);
+          supabaseAdmin
+            .from("collab_escrow_state")
+            .update({ receipt_sent_at: null } as never)
+            .eq("booking_id", bookingId);
         const [{ data: u }, { data: prof }] = await Promise.all([
           supabaseAdmin.auth.admin.getUserById(receiptOwner),
-          supabaseAdmin.from("profiles").select("display_name").eq("id", receiptOwner).maybeSingle(),
+          supabaseAdmin
+            .from("profiles")
+            .select("display_name")
+            .eq("id", receiptOwner)
+            .maybeSingle(),
         ]);
         const to = u?.user?.email;
         if (!to || to.endsWith(".internal") || to.includes("@sokosauti.local")) {
@@ -340,13 +369,19 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
           let accountLabel: string | undefined;
           try {
             const { callPayout } = await import("@/lib/payout.server");
-            const res = await callPayout<{ account?: { type?: string; bank_name?: string; account_last4?: string } | null }>({
-              action: "get", creator_external_id: receiptOwner,
+            const res = await callPayout<{
+              account?: { type?: string; bank_name?: string; account_last4?: string } | null;
+            }>({
+              action: "get",
+              creator_external_id: receiptOwner,
             });
             const a = res.account;
             if (a) {
-              const last4 = String(a.account_last4 ?? "").replace(/\D/g, "").slice(-4);
-              const kind = a.bank_name || (a.type === "mobile_money" ? "Mobile money" : "Bank account");
+              const last4 = String(a.account_last4 ?? "")
+                .replace(/\D/g, "")
+                .slice(-4);
+              const kind =
+                a.bank_name || (a.type === "mobile_money" ? "Mobile money" : "Bank account");
               accountLabel = last4 ? `${kind} •••• ${last4}` : kind;
             }
           } catch {
@@ -367,10 +402,18 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
               name: prof?.display_name ?? undefined,
               campaignCode: code,
               brandName: (row.brand_company as string) || (row.brand_name as string) || undefined,
-              amount: amt != null ? `${cur} ${amt.toLocaleString("en-US", { maximumFractionDigits: 2 })}`.trim() : undefined,
+              amount:
+                amt != null
+                  ? `${cur} ${amt.toLocaleString("en-US", { maximumFractionDigits: 2 })}`.trim()
+                  : undefined,
               reference: (row.payout_receipt as string) || `ss-payout-${code}`,
               account: accountLabel,
-              paidDate: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Nairobi" }),
+              paidDate: new Date().toLocaleDateString("en-GB", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                timeZone: "Africa/Nairobi",
+              }),
             },
           });
           if (!r.ok) {
@@ -382,7 +425,10 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
         }
       }
     } catch (e) {
-      console.error("[directory-collab] payout receipt failed", e instanceof Error ? e.message : "unknown");
+      console.error(
+        "[directory-collab] payout receipt failed",
+        e instanceof Error ? e.message : "unknown",
+      );
     }
   }
 

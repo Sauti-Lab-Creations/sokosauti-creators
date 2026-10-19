@@ -3,9 +3,9 @@
 //
 // The rename from "marketplace" to "directory" runs in three stages so the live
 // sync never breaks while the two apps and their secrets change one at a time:
-//   1. (now) Both names work. Inbound requests verify against either secret;
-//      outbound requests sign with the old secret while it is set.
-//   2. Once both apps hold DIRECTORY_WEBHOOK_SECRET, sign with it first.
+//   1. Both names work. Inbound requests verify against either secret.
+//   2. (now) Both apps hold DIRECTORY_WEBHOOK_SECRET, so outbound requests sign
+//      with it first; the old name is only a fallback.
 //   3. Remove the MARKETPLACE_* names.
 // SokoSauti applies the same rules in its own module, for its server and edge functions.
 
@@ -41,12 +41,11 @@ export function verificationSecrets(env: DirectoryEnv = readDirectoryEnv()): str
 
 /**
  * The one secret outbound requests are signed with, or null when neither is set.
- * STAGE 1: the old MARKETPLACE_WEBHOOK_SECRET wins while it is set, because the
- * receiving app may not hold DIRECTORY_WEBHOOK_SECRET yet. Stage 2 flips this
- * preference (new first) once both apps hold the new secret.
+ * Stage 2: DIRECTORY_WEBHOOK_SECRET wins; MARKETPLACE_WEBHOOK_SECRET is used only
+ * when the new name is unset.
  */
 export function signingSecret(env: DirectoryEnv = readDirectoryEnv()): string | null {
-  return env.MARKETPLACE_WEBHOOK_SECRET || env.DIRECTORY_WEBHOOK_SECRET || null;
+  return env.DIRECTORY_WEBHOOK_SECRET || env.MARKETPLACE_WEBHOOK_SECRET || null;
 }
 
 /** Where listings are pushed (SokoSauti's sync-creator-listing): the new name wins. */

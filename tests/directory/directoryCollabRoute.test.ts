@@ -1,4 +1,4 @@
-// The inbound lifecycle webhook during stage 1 of the rename: served at
+// The inbound lifecycle webhook during the directory rename: served at
 // /api/public/directory-collab and at the old /api/public/marketplace-collab by one
 // handler, which accepts a signature made with either secret.
 import { createHmac } from "node:crypto";

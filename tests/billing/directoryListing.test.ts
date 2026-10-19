@@ -143,7 +143,7 @@ describe("pushToDirectory: only complete profiles are listed", () => {
   });
 });
 
-describe("pushToDirectory: env names during the directory rename (stage 1)", () => {
+describe("pushToDirectory: env names during the directory rename", () => {
   const OLD_WEBHOOK = "https://old.test/functions/v1/sync-creator-listing";
 
   function sentSignature(): string {
@@ -173,11 +173,11 @@ describe("pushToDirectory: env names during the directory rename (stage 1)", () 
     expect(String(vi.mocked(fetch).mock.calls[0][0])).toBe(WEBHOOK);
   });
 
-  it("signs with MARKETPLACE_WEBHOOK_SECRET while both secrets are set", async () => {
+  it("signs with DIRECTORY_WEBHOOK_SECRET while both secrets are set", async () => {
     vi.stubEnv("MARKETPLACE_WEBHOOK_SECRET", "old-secret");
     setup(completeProfile);
     await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
-    expect(sentSignature()).toBe(hmac("old-secret", sentBody()));
+    expect(sentSignature()).toBe(hmac("test-secret", sentBody()));
   });
 
   it("signs with DIRECTORY_WEBHOOK_SECRET when only it is set", async () => {

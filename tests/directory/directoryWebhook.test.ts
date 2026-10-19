@@ -1,6 +1,6 @@
-// Stage 1 of the marketplace -> directory rename: which secret and URL the sync uses.
-// Inbound requests verify against either secret; outbound requests sign with the old
-// secret while it is set (stage 2 flips that); the listing push prefers the new URL.
+// Stage 2 of the marketplace -> directory rename: which secret and URL the sync uses.
+// Inbound requests verify against either secret; outbound requests sign with the new
+// secret, falling back to the old one; the listing push prefers the new URL.
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -106,10 +106,10 @@ describe("verifyDirectorySignature: either secret is accepted", () => {
   });
 });
 
-describe("signingSecret: stage 1 prefers the old secret", () => {
-  it("signs with MARKETPLACE_WEBHOOK_SECRET when both are set", async () => {
-    expect(signingSecret(both)).toBe(OLD);
-    await expect(signDirectoryBody(BODY, both)).resolves.toBe(`sha256=${hex(OLD)}`);
+describe("signingSecret: the new secret wins", () => {
+  it("signs with DIRECTORY_WEBHOOK_SECRET when both are set", async () => {
+    expect(signingSecret(both)).toBe(NEW);
+    await expect(signDirectoryBody(BODY, both)).resolves.toBe(`sha256=${hex(NEW)}`);
   });
 
   it("signs with DIRECTORY_WEBHOOK_SECRET when only it is set", async () => {
@@ -121,9 +121,9 @@ describe("signingSecret: stage 1 prefers the old secret", () => {
     expect(signingSecret(oldOnly)).toBe(OLD);
   });
 
-  it("falls back to the new secret when the old one is empty", () => {
-    expect(signingSecret({ DIRECTORY_WEBHOOK_SECRET: NEW, MARKETPLACE_WEBHOOK_SECRET: "" })).toBe(
-      NEW,
+  it("falls back to the old secret when the new one is empty", () => {
+    expect(signingSecret({ DIRECTORY_WEBHOOK_SECRET: "", MARKETPLACE_WEBHOOK_SECRET: OLD })).toBe(
+      OLD,
     );
   });
 
@@ -177,7 +177,7 @@ describe("readDirectoryEnv and helpers", () => {
       DIRECTORY_WEBHOOK_URL: "https://new.test",
       MARKETPLACE_WEBHOOK_URL: "https://old.test",
     });
-    expect(signingSecret()).toBe(OLD);
+    expect(signingSecret()).toBe(NEW);
     expect(directoryWebhookUrl()).toBe("https://new.test");
   });
 

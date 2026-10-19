@@ -1,4 +1,4 @@
-// The collab relay call during stage 1 of the rename: directory-collab-relay first,
+// The collab relay call during the directory rename: directory-collab-relay first,
 // and the old marketplace-collab-relay once, only when the platform says the new
 // function does not exist. The relay's own 404s (business errors) are final.
 import { createHmac } from "node:crypto";
@@ -130,12 +130,12 @@ describe("callRelay: signing secret", () => {
   const hmac = (secret: string, body: string) =>
     `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
 
-  it("signs with MARKETPLACE_WEBHOOK_SECRET while both are set", async () => {
+  it("signs with DIRECTORY_WEBHOOK_SECRET while both are set", async () => {
     vi.stubEnv("MARKETPLACE_WEBHOOK_SECRET", "old-secret");
     replies[RELAY_URL] = [{ status: 200, body: JSON.stringify({ ok: true }) }];
     await getRateCardForUser(USER);
     const [call] = calls();
-    expect(call.signature).toBe(hmac("old-secret", call.body));
+    expect(call.signature).toBe(hmac("new-secret", call.body));
   });
 
   it("signs with DIRECTORY_WEBHOOK_SECRET when only it is set", async () => {
