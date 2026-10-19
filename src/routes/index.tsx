@@ -1,13 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
 import { AppShell } from "@/components/AppShell";
 import { FeedPost } from "@/components/FeedPost";
 import { CategoryChips } from "@/components/CategoryChips";
 import { SearchBar } from "@/components/SearchBar";
 import { listPosts } from "@/lib/posts.functions";
+import { spreadCreators } from "@/lib/feed-rank";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
-import { noteImpression, tastePayload } from "@/lib/feed-taste";
+import { noteImpression, noteTop, rollVisit, tastePayload } from "@/lib/feed-taste";
 import { usePersonalFeed } from "@/hooks/use-personal-feed";
 
 type HomePost = Awaited<ReturnType<typeof listPosts>>[number];
@@ -26,10 +27,10 @@ export const postsQuery = queryOptions({
     }
   },
   retry: false,
-  // Re-rank on every visit and every 5 minutes on the page. usePersonalFeed
-  // only reorders what the viewer hasn't scrolled to yet, so this never jumps.
+  // Ranked afresh on every visit (see the loader) and every 5 minutes on the
+  // page (keeping the visit's rotation). usePersonalFeed only reorders what
+  // the viewer hasn't scrolled to yet, so this never jumps.
   staleTime: 30_000,
-  refetchOnMount: "always",
   refetchInterval: 300_000,
 });
 
@@ -75,7 +76,16 @@ export const Route = createFileRoute("/")({
       },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(postsQuery),
+  loader: {
+    // Opening Home is a new feed load with its own rotation. Wait for its
+    // ranking, even when returning to Home, so the feed opens on it rather
+    // than on the last visit's cached one.
+    staleReloadMode: "blocking",
+    handler: ({ context }) => {
+      rollVisit();
+      return context.queryClient.fetchQuery({ ...postsQuery, staleTime: 0 });
+    },
+  },
   component: HomePage,
   errorComponent: () => (
     <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">
@@ -88,24 +98,54 @@ export const Route = createFileRoute("/")({
 
 function HomePage() {
   const [category, setCategory] = useState<string>("All");
-  const { data } = useSuspenseQuery(postsQuery);
+  const [reloads, setReloads] = useState(0);
+  // After a full page load the server's ranking is what's on screen: start
+  // from it (so the feed lands on that card) and re-rank for this viewer
+  // right away.
+  const { data, refetch } = useSuspenseQuery({
+    ...postsQuery,
+    initialData: Route.useLoaderData(),
+    initialDataUpdatedAt: 0,
+  });
   const posts = data.posts;
 
+  // A category view is a slice of the ranked feed; spread it again so one
+  // creator doesn't stack up there either.
   const filtered = useMemo(
-    () => (category === "All" ? posts : posts.filter((p) => p.category === category)),
+    () =>
+      category === "All" ? posts : spreadCreators(posts.filter((p) => p.category === category)),
     [category, posts],
   );
   // One card per row in rank order, so the top of the ranking is what the
   // viewer sees first and every post gets the full screen width.
   const { items: feed, markReached } = usePersonalFeed(filtered, {
     lookahead: 1,
-    resetKey: category,
+    resetKey: `${category}:${reloads}`,
     holdUntilInteraction: true,
+    spread: true,
   });
+
+  // Remember the card this load opened on once it has held the top for a
+  // moment, so the next load leads with something else.
+  const opening = category === "All" ? feed[0] : undefined;
+  useEffect(() => {
+    if (!opening) return;
+    const timer = setTimeout(() => noteTop(opening), 1000);
+    return () => clearTimeout(timer);
+  }, [opening]);
+
+  // Tapping Home while on Home starts a new feed load, like Instagram: back
+  // to the top, a fresh rotation, and the new ranking replaces the feed.
+  const reload = useCallback(async () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    rollVisit();
+    await refetch();
+    setReloads((n) => n + 1);
+  }, [refetch]);
 
   if (data.unavailable) {
     return (
-      <AppShell>
+      <AppShell onHomeReselect={reload}>
         <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">
           <h1 className="font-display text-xl font-bold text-foreground">Undergoing System Maintenance</h1>
           <p className="mt-2 text-sm text-muted-foreground">We will be back soon. Thank you for your patience.</p>
@@ -115,7 +155,7 @@ function HomePage() {
   }
 
   return (
-    <AppShell>
+    <AppShell onHomeReselect={reload}>
       <div className="space-y-4 pt-1">
         <h1 className="sr-only">SokoSauti Creators Hub — discover Africa&#39;s most creative voices</h1>
         <SearchBar />

@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { onTasteSignal, similarity, wasSeen, type TastePost } from "@/lib/feed-taste";
+import { spreadCreators } from "@/lib/feed-rank";
+import {
+  landingStays,
+  onTasteSignal,
+  recentTops,
+  similarity,
+  wasSeen,
+  type TastePost,
+} from "@/lib/feed-taste";
 
 /**
  * Keeps a ranked feed stable around where the viewer is, while letting
@@ -14,8 +22,14 @@ import { onTasteSignal, similarity, wasSeen, type TastePost } from "@/lib/feed-t
  * `holdUntilInteraction`, refreshes may replace the whole feed until the
  * viewer first scrolls or taps — so the personalised ranking that lands right
  * after page load also decides the top of the feed. The one exception is the
- * card the viewer landed on: if it is new to them it stays put, so the first
- * card doesn't swap under their eyes; one they have already seen gives way.
+ * card the viewer landed on (on a full page load, the server's): it stays put
+ * unless it opened one of their recent feed loads, its creator led the last
+ * one, or they had seen it and the ranking leads with something they haven't
+ * (see `landingStays`), so the first card only swaps under their eyes for
+ * something new.
+ *
+ * With `spread`, whatever follows the cards a refresh keeps is spread again
+ * around them (see `spreadCreators`), so no creator stacks up at the join.
  */
 export function usePersonalFeed<T extends TastePost>(
   posts: T[],
@@ -24,17 +38,26 @@ export function usePersonalFeed<T extends TastePost>(
     resetKey,
     pull = 4,
     holdUntilInteraction = false,
-  }: { lookahead: number; resetKey: string; pull?: number; holdUntilInteraction?: boolean },
+    spread = false,
+  }: {
+    lookahead: number;
+    resetKey: string;
+    pull?: number;
+    holdUntilInteraction?: boolean;
+    spread?: boolean;
+  },
 ) {
   const byId = useMemo(() => new Map(posts.map((p) => [p.id, p])), [posts]);
   const [order, setOrder] = useState<string[]>(() => posts.map((p) => p.id));
   const frontier = useRef(-1);
   const lastReset = useRef(resetKey);
   const interacted = useRef(!holdUntilInteraction);
-  const landing = useRef<{ id: string; fresh: boolean } | null>(null);
+  // Whether the landing card was already seen is read now, before this visit
+  // records it as seen.
+  const landing = useRef<{ id: string; seen: boolean } | null>(null);
   if (landing.current === null) {
     const first = posts[0];
-    landing.current = { id: first?.id ?? "", fresh: !!first && !wasSeen(first.id) };
+    landing.current = { id: first?.id ?? "", seen: !!first && wasSeen(first.id) };
   }
 
   useEffect(() => {
@@ -66,12 +89,22 @@ export function usePersonalFeed<T extends TastePost>(
         kept = prev.slice(0, Math.max(0, keep)).filter((id) => byId.has(id));
       } else {
         const l = landing.current;
-        kept = l?.fresh && prev[0] === l.id && byId.has(l.id) ? [l.id] : [];
+        const card = l && prev[0] === l.id ? byId.get(l.id) : undefined;
+        const lead = posts[0];
+        const seen = !!l?.seen && !!lead && !wasSeen(lead.id);
+        kept = card && landingStays(card, seen, recentTops()) ? [card.id] : [];
       }
       const keptSet = new Set(kept);
-      return [...kept, ...posts.map((p) => p.id).filter((id) => !keptSet.has(id))];
+      const rest = posts.filter((p) => !keptSet.has(p.id));
+      const after = spread
+        ? spreadCreators(
+            rest,
+            kept.map((id) => byId.get(id)).filter((p): p is T => !!p),
+          )
+        : rest;
+      return [...kept, ...after.map((p) => p.id)];
     });
-  }, [posts, byId, resetKey, lookahead]);
+  }, [posts, byId, resetKey, lookahead, spread]);
 
   const byIdRef = useRef(byId);
   byIdRef.current = byId;
