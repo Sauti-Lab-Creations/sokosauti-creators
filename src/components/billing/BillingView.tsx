@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ArrowRight, Check, Loader2 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import type { ListingGap } from "@/lib/billing/listing-readiness";
 import { cn } from "@/lib/utils";
 import {
   PRICING,
@@ -20,6 +21,7 @@ import {
   type PremiumRow,
   type StatusAction,
 } from "./premium-status";
+import { ListingReadinessCard } from "./ListingReadinessCard";
 
 export const PLAN_GRID_ID = "plan-grid";
 
@@ -70,6 +72,21 @@ export interface BillingViewProps {
   notice?: ReactNode;
   /** ISO timestamp standing in for "now", so previews are stable. */
   now?: string;
+  /**
+   * What the profile lacks before Premium can start (myPremiumBilling). When
+   * any are missing, the status section shows the checklist and every button
+   * that would open a checkout is disabled: the server would refuse it.
+   */
+  listingGaps?: readonly ListingGap[];
+  /**
+   * What the profile lacks for the marketplace listing, renewals included
+   * (myPremiumBilling). For a renewal it holds no button: the page shows the
+   * checklist as "listing on hold", since SokoSauti is sent nothing until the
+   * profile is complete.
+   */
+  profileGaps?: readonly ListingGap[];
+  /** The checklist's link to Settings (a router Link on the page). */
+  completeProfile?: ReactNode;
 }
 
 /**
@@ -86,6 +103,16 @@ export function BillingView(props: BillingViewProps) {
 
   const isPremium = subscription?.plan === "premium";
   const status = describeStatus(subscription, now, currency);
+  const gaps = props.listingGaps ?? [];
+  const blocked = gaps.length > 0;
+  /** A renewal with gaps: nothing is held, but the listing is not being sent. */
+  const heldGaps = blocked ? [] : (props.profileGaps ?? []);
+
+  /** Status actions that open a Paystack checkout, which a new Premium may only do with a complete profile. */
+  const opensCheckout = (action: StatusAction) =>
+    action.kind === "renew" ||
+    action.kind === "payPending" ||
+    (action.kind === "updateCard" && !subscription?.paystack_subscription_code);
 
   const runStatusAction = (action: StatusAction) => {
     switch (action.kind) {
@@ -179,7 +206,11 @@ export function BillingView(props: BillingViewProps) {
                     <button
                       key={`${action.kind}-${action.label}`}
                       type="button"
-                      disabled={busy.change || (busy.manage && opensManage)}
+                      disabled={
+                        busy.change ||
+                        (busy.manage && opensManage) ||
+                        (blocked && opensCheckout(action))
+                      }
                       onClick={() => runStatusAction(action)}
                       className={cn(
                         "rounded-full px-4 py-2 text-xs font-bold transition active:scale-[0.98] disabled:opacity-60",
@@ -199,6 +230,9 @@ export function BillingView(props: BillingViewProps) {
               </div>
             )}
           </section>
+
+          <ListingReadinessCard gaps={gaps} action={props.completeProfile} />
+          <ListingReadinessCard gaps={heldGaps} action={props.completeProfile} variant="held" />
         </>
       )}
 
@@ -250,6 +284,7 @@ export function BillingView(props: BillingViewProps) {
               const state = describeCard(card.key, subscription, billing, now);
               const minor = card.key === "premium" ? PRICING[currency].premium[billing] : 0;
               const isCurrent = state.badge?.label === "Current plan";
+              const held = blocked && state.cta?.action?.kind === "upgrade";
               return (
                 <article
                   key={card.key}
@@ -292,7 +327,7 @@ export function BillingView(props: BillingViewProps) {
                     {state.cta ? (
                       <button
                         type="button"
-                        disabled={state.cta.disabled || busy.change}
+                        disabled={state.cta.disabled || busy.change || held}
                         onClick={() => state.cta?.action && runCardAction(state.cta.action)}
                         className={cn(
                           "inline-flex w-full items-center justify-center gap-1 rounded-full py-3 text-sm font-bold transition active:scale-[0.98] disabled:opacity-60",
@@ -302,11 +337,18 @@ export function BillingView(props: BillingViewProps) {
                         )}
                       >
                         {state.cta.label}
-                        {!state.cta.disabled && <ArrowRight className="h-4 w-4" aria-hidden />}
+                        {!state.cta.disabled && !held && (
+                          <ArrowRight className="h-4 w-4" aria-hidden />
+                        )}
                       </button>
                     ) : state.note ? (
                       <p className="text-xs leading-snug text-muted-foreground">{state.note}</p>
                     ) : null}
+                    {held && (
+                      <p className="mt-2 text-center text-[11px] text-muted-foreground">
+                        Complete your profile above to upgrade.
+                      </p>
+                    )}
                   </div>
 
                   <ul className="mt-4 space-y-2">

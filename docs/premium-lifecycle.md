@@ -47,6 +47,38 @@ whole hour), mobile money / bank transfer / Pi count down, a declined renewal
 ends the plan at the period end, and each payment applies exactly once
 (`payment_fulfillments` claim) after an amount and currency check.
 
+## Marketplace profile gate
+
+Premium lists the creator in the SokoSauti brands directory, so a new Premium
+needs the fields that listing shows and filters on: profile photo, display
+name, a bio of at least 30 characters, niche, region, city and at least one
+language (`listingGaps` in `src/lib/billing/listing-readiness.ts`; cover image
+and social handles stay optional). It is checked only where Premium starts
+before any money moves: `startPremiumCheckout` (before the Paystack
+transaction exists) and `approvePiPremium` (before Pi approval, so nothing is
+signed; a refused Pi payment is cancelled at Pi). A renewal is never held to
+it (`renewsPremium`: Premium now, or ended within 14 days). Verify, webhooks,
+fulfilment, Pi completion and Pi incomplete-payment recovery never check it:
+money that has moved is always honoured. `myPremiumBilling` returns the same
+gaps so /billing shows a checklist and holds its pay buttons.
+
+The start gates alone cannot hold the listing: a creator can clear a field
+while a checkout is open (or keep Paystack's hosted page and pay later), clear
+one after upgrading, or have bought Premium before the gate existed. So the
+same rule is also enforced where every listing passes, `pushToMarketplace`
+(`src/lib/marketplace.server.ts`): an `upserted` push for a profile with any
+gap sends SokoSauti nothing and logs `skipped: listing profile incomplete
+(…)` in `marketplace_sync_log`. It does not send `is_premium=false` instead:
+SokoSauti's `sync-creator-listing` never unverifies or shortens a listing, so
+that would only copy the blanks onto a live listing. The last complete listing
+stays as it was and leaves `influencers_public` when its `premium_expires_at`
+passes (renewals are not forwarded meanwhile); the first push after the
+profile is complete again (any profile save, a photo upload) relists it with
+the current period. No payment is refused over it. `myPremiumBilling` returns
+these `profileGaps` too, so /billing shows a renewing creator "Your marketplace
+listing is on hold" with the same checklist (no button is held), and the
+Settings Premium card says the same.
+
 ## Shared merchant account: ownership markers
 
 One Paystack merchant serves both apps, and Paystack keys customers by email,
@@ -99,6 +131,8 @@ code, or names a subscription code held by a `premium_subscriptions` row.
 | `src/lib/billing/pricing.ts`                                      | Price table, currencies, plan names, metadata and reference markers. Pure.                                                                      |
 | `src/lib/billing/plan-lifecycle.ts`                               | Port of SokoSauti's `plan-lifecycle.ts` (upgrade / downgrade, periods, renewal). Pure.                                                          |
 | `src/lib/billing/payment-methods.ts`                              | Channels per currency and their labels. Pure.                                                                                                   |
+| `src/lib/billing/listing-readiness.ts`                            | The marketplace profile rule a new Premium must meet, and the start-or-renewal decision. Pure.                                                  |
+| `src/lib/billing/listing-readiness.server.ts`                     | The profile gate as the Paystack and Pi start paths run it.                                                                                     |
 | `src/lib/billing/fulfill-rules.ts`                                | Fulfilment rules (metadata fallback, expected amount, stale guard, renewal terms, notBefore, billing inference) and the ownership checks. Pure. |
 | `src/lib/paystack.server.ts`                                      | `paystackRequest`, `paystackMode`, `toPaystackDate`, checkout init / verify, webhook signature.                                                 |
 | `src/lib/billing/paystack-plans.server.ts`                        | Creators Paystack plans (create, cache, look up by code).                                                                                       |

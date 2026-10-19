@@ -15,12 +15,19 @@ import {
   type Currency,
   type PlanKey,
 } from "@/lib/billing/pricing";
-import { daysUntil, isDowngrade, isUpgrade, periodEnd } from "@/lib/billing/plan-lifecycle";
+import {
+  ENDED_NOTICE_DAYS,
+  daysUntil,
+  isDowngrade,
+  isUpgrade,
+  periodEnd,
+} from "@/lib/billing/plan-lifecycle";
 
 export type { PremiumRow };
 
 export const GRACE_DAYS = 7;
-export const ENDED_NOTICE_DAYS = 14;
+/** The same window renewsPremium uses, so the page offers Renew exactly when the gate is skipped. */
+export { ENDED_NOTICE_DAYS };
 export const RENEW_SOON_DAYS = 5;
 const DAY_MS = 86_400_000;
 

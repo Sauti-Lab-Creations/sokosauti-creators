@@ -6,6 +6,7 @@ import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { describeStatus, money, paidWithLabel } from "@/components/billing/premium-status";
 import { usePremiumBilling } from "@/hooks/usePremiumBilling";
 import { useBillingCurrency } from "@/lib/billing-currency";
+import { settingsGapsHint } from "@/lib/billing/listing-readiness";
 import { PRICING } from "@/lib/billing/pricing";
 import { myMarketplaceListingStatus } from "@/lib/paystack.functions";
 import { cn } from "@/lib/utils";
@@ -15,7 +16,7 @@ import { cn } from "@/lib/utils";
  * /billing, where plans, payments and changes live.
  */
 export function PaystackUpgradeCard() {
-  const { subscription, currencies, loading } = usePremiumBilling();
+  const { subscription, currencies, listingGaps, profileGaps, loading } = usePremiumBilling();
   const [currency] = useBillingCurrency(subscription, currencies);
   const listingFn = useServerFn(myMarketplaceListingStatus);
   const isPremium = subscription?.plan === "premium";
@@ -54,12 +55,19 @@ export function PaystackUpgradeCard() {
         >
           {status.line}
         </p>
-        {listing && (
-          <p className="text-xs opacity-90">
-            {listing.status === "listed"
-              ? "Live on the SokoSauti brands marketplace"
-              : "Marketplace listing: pending"}
+        {profileGaps.length > 0 ? (
+          // pushToMarketplace sends nothing for an incomplete profile.
+          <p className="rounded-xl bg-black/25 px-3 py-2 text-xs font-medium">
+            Your marketplace listing is on hold until you add: {settingsGapsHint(profileGaps)}
           </p>
+        ) : (
+          listing && (
+            <p className="text-xs opacity-90">
+              {listing.status === "listed"
+                ? "Live on the SokoSauti brands marketplace"
+                : "Marketplace listing: pending"}
+            </p>
+          )
         )}
         <Link
           to="/billing"
@@ -89,6 +97,12 @@ export function PaystackUpgradeCard() {
       >
         {status.line}
       </p>
+      {listingGaps.length > 0 && (
+        <p className="text-[11px] text-muted-foreground">
+          Premium needs a complete marketplace profile. Still missing:{" "}
+          {settingsGapsHint(listingGaps)}
+        </p>
+      )}
       <Link
         to="/billing"
         className="flex w-full items-center justify-center gap-1 rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground"

@@ -123,6 +123,31 @@ export function isRenewal(
   return !!end && end.getTime() > now.getTime();
 }
 
+/** How long after Premium ended the billing page still offers to renew it (premium-status.ts). */
+export const ENDED_NOTICE_DAYS = 14;
+const DAY_MS = 86_400_000;
+
+/**
+ * A payment that renews Premium rather than starting it: the row is on
+ * Premium (running, in its renewal window or grace, or moving to Free), or
+ * its Premium ended within the notice window. Only a start is held to the
+ * marketplace profile rules (listing-readiness.ts); a renewal never is.
+ */
+export function renewsPremium(
+  row: {
+    plan: string | null | undefined;
+    previous_plan: string | null | undefined;
+    previous_plan_ended_at: string | null | undefined;
+  } | null,
+  now: Date,
+): boolean {
+  if (!row) return false;
+  if (row.plan === "premium") return true;
+  if (row.previous_plan !== "premium" || !row.previous_plan_ended_at) return false;
+  const ended = new Date(row.previous_plan_ended_at).getTime();
+  return Number.isFinite(ended) && now.getTime() - ended <= ENDED_NOTICE_DAYS * DAY_MS;
+}
+
 /** Normalises Paystack's channel strings to the values stored in payment_channel. */
 export function channelFromPaystack(channel: string | null | undefined): PaymentChannel {
   switch ((channel ?? "").toLowerCase()) {

@@ -12,6 +12,8 @@ import { updateProfile, disableAccount, deleteAccount } from "@/lib/account.func
 import { updateNotifPrefs } from "@/lib/notifications.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
 import { isPiEmail } from "@/lib/pi-identity";
+import { BIO_MIN_CHARS, listingGaps, listingGapsText } from "@/lib/billing/listing-readiness";
+import { PREMIUM_BILLING_KEY } from "@/hooks/usePremiumBilling";
 
 import { PaystackUpgradeCard } from "@/components/PaystackUpgradeCard";
 
@@ -114,6 +116,10 @@ function SettingsPage() {
     onSuccess: () => {
       toast.success(hasSavedBefore ? "Profile updated" : "Profile saved");
       qc.invalidateQueries({ queryKey: ["my-profile"] });
+      // The billing page's "complete your profile" checklist reads these fields too,
+      // and a Premium save pushes the listing (held while the profile is incomplete).
+      qc.invalidateQueries({ queryKey: [PREMIUM_BILLING_KEY] });
+      qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
     },
     onError: (e: any) => toast.error(e?.message ?? "Couldn't save"),
   });
@@ -143,6 +149,14 @@ function SettingsPage() {
     if (!loading && !user) navigate({ to: "/auth" });
   }, [loading, user, navigate]);
 
+  // Links from /billing land on #photo or #profile; the sections only exist once the session has loaded.
+  const pageReady = !loading && !!user;
+  useEffect(() => {
+    if (!pageReady) return;
+    const id = window.location.hash.slice(1);
+    if (id) document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }, [pageReady]);
+
   if (loading || !user) return <div className="grid min-h-screen place-items-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
 
 
@@ -167,6 +181,8 @@ function SettingsPage() {
       await updFn({ data: kind === "avatar" ? { avatar_url: pub.publicUrl } : { cover_url: pub.publicUrl } });
       toast.success(kind === "avatar" ? "Profile picture updated" : "Cover image updated");
       qc.invalidateQueries({ queryKey: ["my-profile"] });
+      qc.invalidateQueries({ queryKey: [PREMIUM_BILLING_KEY] });
+      qc.invalidateQueries({ queryKey: ["marketplace-listing"] });
     } catch (e: any) {
       toast.error(e?.message ?? "Upload failed");
     } finally {
@@ -251,7 +267,7 @@ function SettingsPage() {
         </section>
 
         {/* Avatar */}
-        <section className="-mt-2 flex items-center gap-4">
+        <section id="photo" className="-mt-2 flex scroll-mt-20 items-center gap-4">
           <button
             onClick={() => fileRef.current?.click()}
             className="relative h-20 w-20 overflow-hidden rounded-2xl bg-surface-elevated"
@@ -278,16 +294,35 @@ function SettingsPage() {
           <div>
             <p className="font-display text-lg font-bold">{profile?.display_name ?? "Creator"}</p>
             <p className="text-sm text-muted-foreground">@{profile?.handle}</p>
+            {profile && !profile.avatar_url?.trim() && (
+              <p className="mt-1 text-xs font-medium text-primary">
+                No profile photo yet. Tap the tile to add one: your marketplace listing needs it.
+              </p>
+            )}
           </div>
         </section>
 
         {/* Profile + marketplace — single form, single save/update CTA */}
-        <section className="space-y-3 rounded-2xl bg-surface p-5">
+        <section id="profile" className="scroll-mt-20 space-y-3 rounded-2xl bg-surface p-5">
           <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Profile</h2>
           <p className="text-[11px] text-muted-foreground">
             Your full profile — name, bio, niche, region and languages — is what brands see on the SokoSauti
             marketplace. Changes sync automatically once you’re premium.
           </p>
+          {(() => {
+            const gaps = profile ? listingGaps(profile) : [];
+            if (gaps.length === 0) return null;
+            return (
+              <p
+                role="note"
+                className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground"
+              >
+                Your marketplace listing still needs: {listingGapsText(gaps)}.
+                {gaps.some((g) => g.anchor === "photo") && " Tap your photo above to add one."}{" "}
+                SokoSauti only lists complete profiles, so nothing is sent there until then.
+              </p>
+            );
+          })()}
           <Field label="Display name" value={displayName} onChange={setDisplayName} />
           {(() => {
             const isPiUser = isPiEmail(user?.email);
@@ -327,6 +362,11 @@ function SettingsPage() {
               maxLength={500}
               className="block min-h-24 w-full resize-y rounded-2xl bg-surface-elevated px-4 py-3 text-base text-foreground caret-primary outline-none transition focus:ring-2 focus:ring-primary placeholder:text-muted-foreground sm:text-sm"
             />
+            {bio.trim().length < BIO_MIN_CHARS && (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {bio.trim().length}/{BIO_MIN_CHARS} characters minimum for the marketplace
+              </p>
+            )}
           </div>
           <Field label="Niche (e.g. Fashion, Tech, Food, Beauty)" value={niche} onChange={setNiche} />
           <div className="flex items-center justify-between gap-2">

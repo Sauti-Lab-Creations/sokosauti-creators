@@ -2,6 +2,7 @@
 // No-ops (with a warning) if MARKETPLACE_WEBHOOK_URL / _SECRET aren't set yet.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { listingGaps, listingGapsText } from "@/lib/billing/listing-readiness";
 
 type MarketplaceEvent = "upserted" | "deleted";
 
@@ -172,6 +173,30 @@ export async function pushToMarketplace(creatorId: string, event: MarketplaceEve
   }
   if (!creator && event !== "deleted") {
     console.warn(`[marketplace] creator ${creatorId} not found — skipping`);
+    return false;
+  }
+  // SokoSauti lists only complete profiles: the listing-readiness rule the
+  // Premium start gates use (the payload carries the listing fields under the
+  // profile's own names). Every listing passes through here, so the rule holds
+  // whatever came before: a field cleared while a checkout was open or after
+  // upgrading, a Premium bought before the gate existed. Nothing is sent for
+  // an incomplete profile, not even is_premium=false: SokoSauti never
+  // unverifies or shortens a listing it has, so that would only copy the
+  // blanks onto a live listing. The last complete listing stays as it is and
+  // leaves the directory when its premium_expires_at passes; the first push
+  // once the profile is complete again (any profile save) relists it with the
+  // current period. No payment is ever refused over it.
+  const held = event === "upserted" && creator ? listingGaps(creator) : [];
+  if (held.length > 0) {
+    console.warn(`[marketplace] listing for ${creatorId} held: profile incomplete — skipping`);
+    await supabaseAdmin.from("marketplace_sync_log").insert({
+      creator_id: creatorId,
+      event,
+      status_code: 0,
+      response_body: `skipped: listing profile incomplete (${listingGapsText(held)})`,
+      attempt: 0,
+      error: null,
+    });
     return false;
   }
 
