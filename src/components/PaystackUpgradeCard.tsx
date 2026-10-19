@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronRight, Crown, Loader2 } from "lucide-react";
+import { Check, ChevronRight, Crown, Loader2 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { describeStatus, money, paidWithLabel } from "@/components/billing/premium-status";
 import { usePremiumBilling } from "@/hooks/usePremiumBilling";
@@ -11,12 +11,20 @@ import { PRICING } from "@/lib/billing/pricing";
 import { myMarketplaceListingStatus } from "@/lib/paystack.functions";
 import { cn } from "@/lib/utils";
 
+const BENEFITS = [
+  "Blue verified tick on your profile",
+  "Brand collaboration briefs",
+  "A booking link for brands",
+  "Listed in the SokoSauti brands marketplace",
+];
+
 /**
- * Premium at a glance for the settings page: one status line and a link to
- * /billing, where plans, payments and changes live.
+ * Premium at a glance on the settings page: what it includes, the price, and
+ * the one thing that matters right now (listing held, renewal due, and so on).
+ * Plans and payments live on /billing.
  */
 export function PaystackUpgradeCard() {
-  const { subscription, currencies, listingGaps, profileGaps, loading } = usePremiumBilling();
+  const { subscription, currencies, profileGaps, loading } = usePremiumBilling();
   const [currency] = useBillingCurrency(subscription, currencies);
   const listingFn = useServerFn(myMarketplaceListingStatus);
   const isPremium = subscription?.plan === "premium";
@@ -28,9 +36,12 @@ export function PaystackUpgradeCard() {
 
   if (loading) {
     return (
-      <section className="grid place-items-center rounded-2xl bg-surface p-5">
-        <Loader2 className="h-4 w-4 animate-spin text-primary" />
-      </section>
+      <div className="grid h-40 place-items-center rounded-3xl bg-surface ring-1 ring-inset ring-border/60">
+        <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden />
+        <span role="status" className="sr-only">
+          Loading Premium
+        </span>
+      </div>
     );
   }
 
@@ -39,76 +50,120 @@ export function PaystackUpgradeCard() {
 
   if (isPremium && subscription) {
     return (
-      <section className="space-y-3 rounded-2xl bg-gradient-primary p-5 text-primary-foreground shadow-glow">
-        <div>
-          <div className="flex items-center gap-2">
-            <VerifiedBadge className="h-6 w-6" />
-            <h2 className="font-display text-lg font-bold">Premium</h2>
+      <section
+        aria-labelledby="premium-title"
+        className="relative overflow-hidden rounded-3xl bg-gradient-primary p-5 text-primary-foreground shadow-glow"
+      >
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-white/20 blur-3xl"
+        />
+        <div className="relative space-y-4">
+          <div className="flex items-center gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-black/20">
+              <VerifiedBadge className="h-6 w-6" />
+            </span>
+            <div className="min-w-0">
+              <h2 id="premium-title" className="font-display text-lg font-bold leading-tight">
+                Premium
+              </h2>
+              <p className="text-xs font-semibold opacity-80">{paidWithLabel(subscription)}</p>
+            </div>
           </div>
-          <p className="mt-0.5 text-xs font-semibold opacity-80">{paidWithLabel(subscription)}</p>
-        </div>
-        <p
-          className={cn(
-            "text-sm leading-relaxed",
-            warning ? "rounded-xl bg-black/25 px-3 py-2 font-medium" : "opacity-90",
-          )}
-        >
-          {status.line}
-        </p>
-        {profileGaps.length > 0 ? (
-          // pushToMarketplace sends nothing for an incomplete profile.
-          <p className="rounded-xl bg-black/25 px-3 py-2 text-xs font-medium">
-            Your marketplace listing is on hold until you add: {settingsGapsHint(profileGaps)}
+
+          <p
+            className={cn(
+              "text-sm leading-relaxed",
+              warning
+                ? "rounded-2xl bg-black/40 px-3.5 py-2.5 font-medium text-white"
+                : "opacity-90",
+            )}
+          >
+            {status.line}
           </p>
-        ) : (
-          listing && (
-            <p className="text-xs opacity-90">
-              {listing.status === "listed"
-                ? "Live on the SokoSauti brands marketplace"
-                : "Marketplace listing: pending"}
+
+          {profileGaps.length > 0 ? (
+            // pushToMarketplace sends nothing for an incomplete profile.
+            <p className="rounded-2xl bg-black/40 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-white">
+              Your marketplace listing is on hold until you add: {settingsGapsHint(profileGaps)}
             </p>
-          )
-        )}
-        <Link
-          to="/billing"
-          className="inline-flex items-center gap-1 rounded-full bg-black/25 px-4 py-2 text-xs font-semibold"
-        >
-          Manage Premium <ChevronRight className="h-3.5 w-3.5" />
-        </Link>
+          ) : (
+            listing && (
+              <p className="flex items-center gap-2 text-xs font-semibold opacity-90">
+                <Check className="h-3.5 w-3.5" aria-hidden />
+                {listing.status === "listed"
+                  ? "Live on the SokoSauti brands marketplace"
+                  : "Marketplace listing: pending"}
+              </p>
+            )
+          )}
+
+          <Link
+            to="/billing"
+            className="inline-flex items-center gap-1 rounded-full bg-black/40 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-black/50"
+          >
+            Manage Premium <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+          </Link>
+        </div>
       </section>
     );
   }
 
+  // The free state is an invitation, not a second copy of the page: the benefits, the
+  // price and one action. The listing gaps are already in the meter at the top.
   return (
-    <section className="space-y-3 rounded-2xl bg-surface p-5">
-      <div className="flex items-center gap-2">
-        <Crown className="h-5 w-5 text-primary" />
-        <h2 className="font-display text-lg font-bold">
-          Go Premium · {money(currency, PRICING[currency].premium.monthly)}/month
-        </h2>
-      </div>
-      <p
-        className={cn(
-          "text-xs leading-relaxed",
-          warning
-            ? "rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-foreground"
-            : "text-muted-foreground",
-        )}
-      >
-        {status.line}
-      </p>
-      {listingGaps.length > 0 && (
-        <p className="text-[11px] text-muted-foreground">
-          Premium needs a complete marketplace profile. Still missing:{" "}
-          {settingsGapsHint(listingGaps)}
+    <section
+      aria-labelledby="premium-title"
+      className="relative overflow-hidden rounded-3xl bg-surface p-5 shadow-card ring-1 ring-inset ring-primary/25"
+    >
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -right-16 -top-16 h-52 w-52 rounded-full bg-primary/20 blur-3xl"
+      />
+      <div className="relative space-y-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary">
+              Premium
+            </p>
+            <h2 id="premium-title" className="mt-1 font-display text-xl font-bold leading-tight">
+              Be seen by brands
+            </h2>
+          </div>
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-primary text-primary-foreground shadow-glow">
+            <Crown className="h-5 w-5" aria-hidden />
+          </span>
+        </div>
+
+        <p className="font-display text-3xl font-bold tracking-tight">
+          {money(currency, PRICING[currency].premium.monthly)}
+          <span className="text-sm font-medium text-muted-foreground"> / month</span>
         </p>
-      )}
-      <Link
-        to="/billing"
-        className="flex w-full items-center justify-center gap-1 rounded-full bg-primary py-3 text-sm font-bold text-primary-foreground"
-      >
-        See Premium <ChevronRight className="h-4 w-4" />
-      </Link>
+
+        <ul className="space-y-2.5">
+          {BENEFITS.map((b) => (
+            <li key={b} className="flex items-start gap-2.5 text-sm">
+              <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary/15 text-primary">
+                <Check className="h-3 w-3" strokeWidth={3} aria-hidden />
+              </span>
+              {b}
+            </li>
+          ))}
+        </ul>
+
+        {warning && (
+          <p className="rounded-2xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs leading-relaxed text-foreground">
+            {status.line}
+          </p>
+        )}
+
+        <Link
+          to="/billing"
+          className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-gradient-primary py-3.5 text-sm font-bold text-primary-foreground shadow-glow transition active:scale-[0.99] motion-reduce:active:scale-100"
+        >
+          See plans and pay <ChevronRight className="h-4 w-4" aria-hidden />
+        </Link>
+      </div>
     </section>
   );
 }
