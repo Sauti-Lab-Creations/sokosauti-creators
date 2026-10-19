@@ -94,8 +94,7 @@ export const myPremiumStatus = createServerFn({ method: "GET" })
   });
 
 // Honest directory-listing status. Reads the most recent successful push for this user.
-// Until DIRECTORY_WEBHOOK_URL (or MARKETPLACE_WEBHOOK_URL) is configured and a sync returns 2xx,
-// this returns `pending`.
+// Until a sync returns 2xx, this returns `pending`.
 export const myDirectoryListingStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

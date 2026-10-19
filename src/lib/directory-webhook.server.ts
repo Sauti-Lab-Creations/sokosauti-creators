@@ -1,5 +1,5 @@
-// The shared HMAC secret and push URL for the cross-app SokoSauti directory sync
-// (listing push, collab relay, lifecycle events). Server-only.
+// The shared HMAC secret, push URL and endpoint fallback rule for the cross-app
+// SokoSauti directory sync (listing push, collab relay, lifecycle events). Server-only.
 //
 // The rename from "marketplace" to "directory" runs in three stages so the live
 // sync never breaks while the two apps and their secrets change one at a time:
@@ -18,7 +18,6 @@ export type DirectoryEnv = {
 };
 
 export const SECRET_ENV_NAMES = "DIRECTORY_WEBHOOK_SECRET (or MARKETPLACE_WEBHOOK_SECRET)";
-export const URL_ENV_NAMES = "DIRECTORY_WEBHOOK_URL (or MARKETPLACE_WEBHOOK_URL)";
 export const SECRET_NOT_CONFIGURED = `${SECRET_ENV_NAMES} not configured`;
 
 /** Reads the variables with literal keys: a dynamic process.env[name] is empty on the worker. */
@@ -48,9 +47,53 @@ export function signingSecret(env: DirectoryEnv = readDirectoryEnv()): string | 
   return env.DIRECTORY_WEBHOOK_SECRET || env.MARKETPLACE_WEBHOOK_SECRET || null;
 }
 
-/** Where listings are pushed (SokoSauti's sync-creator-listing): the new name wins. */
+/**
+ * The listing push's fallback (SokoSauti's sync-creator-listing edge function): the
+ * new name wins. The SokoSauti web app's route is tried first; see pushToDirectory.
+ */
 export function directoryWebhookUrl(env: DirectoryEnv = readDirectoryEnv()): string | null {
   return env.DIRECTORY_WEBHOOK_URL || env.MARKETPLACE_WEBHOOK_URL || null;
+}
+
+/**
+ * True when a 404 means nothing is served at that URL, rather than an answer from
+ * SokoSauti's code there: its own 404s always carry JSON with a boolean `ok`
+ * (the relay's booking_not_found and the like), and those are final. A missing
+ * Supabase function answers {"code":"NOT_FOUND",...} or plain text; the SokoSauti
+ * web app answers an unknown path with its HTML not-found page.
+ */
+export function isMissingEndpoint(status: number, text: string): boolean {
+  if (status !== 404) return false;
+  try {
+    const json: unknown = JSON.parse(text);
+    return !(
+      json &&
+      typeof json === "object" &&
+      !Array.isArray(json) &&
+      typeof (json as { ok?: unknown }).ok === "boolean"
+    );
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Sends the same request (same body, same signature headers) to each URL in order,
+ * moving on only while the answer is missing (isMissingEndpoint). Returns the first
+ * other answer, or the last URL's. A network error throws without trying the next.
+ */
+export async function fetchFirstServed(
+  urls: string[],
+  init: RequestInit,
+): Promise<{ response: Response; text: string }> {
+  let response = await fetch(urls[0], init);
+  let text = await response.text();
+  for (const url of urls.slice(1)) {
+    if (!isMissingEndpoint(response.status, text)) break;
+    response = await fetch(url, init);
+    text = await response.text();
+  }
+  return { response, text };
 }
 
 export async function hmacSha256Hex(secret: string, body: string): Promise<string> {
