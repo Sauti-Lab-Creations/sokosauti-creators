@@ -34,7 +34,7 @@ async function callRelayOnce(
   externalId: string,
   payload: Record<string, unknown>,
 ): Promise<Json> {
-  const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
+  const secret = process.env.DIRECTORY_WEBHOOK_SECRET || process.env.MARKETPLACE_WEBHOOK_SECRET;
   if (!secret) throw new Error("Directory relay secret not configured");
 
   // Sign the exact byte string that is sent — stringify once, sign that.

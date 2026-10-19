@@ -94,7 +94,7 @@ function safeEqual(a: string, b: string): boolean {
  * /api/public/marketplace-collab path.
  */
 export async function handleCollabWebhook(request: Request): Promise<Response> {
-        const secret = process.env["MARKETPLACE_WEBHOOK_SECRET"];
+        const secret = process.env["DIRECTORY_WEBHOOK_SECRET"] || process.env["MARKETPLACE_WEBHOOK_SECRET"];
         if (!secret) return new Response("not configured", { status: 503 });
 
         const raw = await request.text();

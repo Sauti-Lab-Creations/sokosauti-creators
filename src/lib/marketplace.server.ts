@@ -147,8 +147,8 @@ async function loadCreatorPayload(creatorId: string) {
 // Returns true when SokoSauti accepted the push. One initial try plus up to
 // 3 retries with increasing waits; every attempt is logged.
 export async function pushToMarketplace(creatorId: string, event: MarketplaceEvent): Promise<boolean> {
-  const url = process.env.MARKETPLACE_WEBHOOK_URL;
-  const secret = process.env.MARKETPLACE_WEBHOOK_SECRET;
+  const url = process.env.DIRECTORY_WEBHOOK_URL || process.env.MARKETPLACE_WEBHOOK_URL;
+  const secret = process.env.DIRECTORY_WEBHOOK_SECRET || process.env.MARKETPLACE_WEBHOOK_SECRET;
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
   if (!url || !secret) {
