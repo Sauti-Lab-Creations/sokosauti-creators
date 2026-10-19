@@ -89,16 +89,20 @@ async function callRelay(
 }
 
 
+// Premium while the lifecycle row's plan is Premium: a scheduled move to Free,
+// a card renewal in flight and a failed renewal's grace all still count. The
+// period settler moves the row to Free when the period really ends.
+// Reads the caller's own lifecycle row (owner SELECT under RLS).
 async function ensurePremium(supabase: SupabaseClient, userId: string): Promise<void> {
   const { data, error } = await supabase
-    .from("premium_grants")
-    .select("id")
-    .eq("creator_id", userId)
-    .eq("is_active", true)
-    .gt("expires_at", new Date().toISOString())
-    .limit(1);
+    .from("premium_subscriptions")
+    .select("plan")
+    .eq("user_id", userId)
+    .eq("environment", "live")
+    .maybeSingle();
   if (error) throw new Error(error.message);
-  if (!data || data.length === 0) throw new Error("Premium required");
+  const row = data as { plan?: string | null } | null;
+  if (row?.plan !== "premium") throw new Error("Premium required");
 }
 
 // Funding state pushed by the brand app's lifecycle webhook. Fresher than the

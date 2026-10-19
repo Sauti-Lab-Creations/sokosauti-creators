@@ -266,7 +266,7 @@ function VerifyAndPremium({ profile }: { profile: any }) {
   }
 
   return (
-    <Link to="/settings" className="grid h-12 w-full place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground active:scale-[0.98]">
+    <Link to="/billing" className="grid h-12 w-full place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground active:scale-[0.98]">
       Upgrade to Premium
     </Link>
   );

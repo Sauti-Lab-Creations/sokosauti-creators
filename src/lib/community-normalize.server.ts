@@ -15,14 +15,14 @@ export async function assertCommunityHelper(
   userId: string,
 ): Promise<void> {
   const client = supabase as ProfileReader;
+  // profiles.is_premium mirrors the lifecycle row (true while its plan is
+  // Premium, renewal window and grace included). premium_expires_at is the
+  // period end, which a card renewal may pass before the payment lands.
   const { data } = await client
     .from("profiles")
-    .select("is_premium, premium_expires_at")
+    .select("is_premium")
     .eq("id", userId)
     .maybeSingle();
-  const me = data as { is_premium?: boolean; premium_expires_at?: string | null } | null;
-  const active =
-    !!me?.is_premium &&
-    (!me.premium_expires_at || new Date(me.premium_expires_at).getTime() > Date.now());
-  if (!active) throw new Error("Community normalization is limited to premium members");
+  const me = data as { is_premium?: boolean } | null;
+  if (!me?.is_premium) throw new Error("Community normalization is limited to premium members");
 }

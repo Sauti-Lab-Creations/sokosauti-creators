@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as BillingRouteImport } from './routes/billing'
 import { Route as CollaborationsRouteImport } from './routes/collaborations'
 import { Route as EarningsRouteImport } from './routes/earnings'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -57,6 +58,11 @@ const AccountRoute = AccountRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BillingRoute = BillingRouteImport.update({
+  id: '/billing',
+  path: '/billing',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CollaborationsRoute = CollaborationsRouteImport.update({
@@ -203,6 +209,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/auth': typeof AuthRoute
+  '/billing': typeof BillingRoute
   '/collaborations': typeof CollaborationsRoute
   '/earnings': typeof EarningsRoute
   '/privacy': typeof PrivacyRoute
@@ -234,6 +241,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/auth': typeof AuthRoute
+  '/billing': typeof BillingRoute
   '/collaborations': typeof CollaborationsRoute
   '/earnings': typeof EarningsRoute
   '/privacy': typeof PrivacyRoute
@@ -267,6 +275,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/account': typeof AccountRoute
   '/auth': typeof AuthRoute
+  '/billing': typeof BillingRoute
   '/collaborations': typeof CollaborationsRoute
   '/earnings': typeof EarningsRoute
   '/privacy': typeof PrivacyRoute
@@ -300,6 +309,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/auth'
+    | '/billing'
     | '/collaborations'
     | '/earnings'
     | '/privacy'
@@ -331,6 +341,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/auth'
+    | '/billing'
     | '/collaborations'
     | '/earnings'
     | '/privacy'
@@ -363,6 +374,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/account'
     | '/auth'
+    | '/billing'
     | '/collaborations'
     | '/earnings'
     | '/privacy'
@@ -396,6 +408,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AccountRoute: typeof AccountRoute
   AuthRoute: typeof AuthRoute
+  BillingRoute: typeof BillingRoute
   CollaborationsRoute: typeof CollaborationsRoute
   EarningsRoute: typeof EarningsRoute
   PrivacyRoute: typeof PrivacyRoute
@@ -451,6 +464,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/billing': {
+      id: '/billing'
+      path: '/billing'
+      fullPath: '/billing'
+      preLoaderRoute: typeof BillingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/collaborations': {
@@ -654,6 +674,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AccountRoute: AccountRoute,
   AuthRoute: AuthRoute,
+  BillingRoute: BillingRoute,
   CollaborationsRoute: CollaborationsRoute,
   EarningsRoute: EarningsRoute,
   PrivacyRoute: PrivacyRoute,

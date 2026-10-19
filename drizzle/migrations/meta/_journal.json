@@ -71,6 +71,13 @@
       "when": 1791014028732,
       "tag": "0009_payout_email_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1792417069287,
+      "tag": "0010_premium_lifecycle",
+      "breakpoints": true
     }
   ]
 }

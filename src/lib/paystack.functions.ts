@@ -1,173 +1,95 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { isPiEmail } from "@/lib/pi-identity";
+import { changePremium, myPremiumBilling, verifyPremiumPayment } from "@/lib/billing.functions";
 
+// Premium checkout, verification and plan changes live in billing.functions.ts
+// (the /billing page). The functions below keep tabs opened before that
+// release working (or failing politely) for one release; remove them in the
+// next one.
 
-// Premium is USD 5 / month. Only USD and KES are enabled on this Paystack
-// account: Kenyan devices are charged KES 650, everyone else USD 5. No channel
-// filtering is sent to Paystack, so every payment method enabled on the account
-// (cards, M-Pesa, mobile money, etc.) is offered at checkout.
-const PRICE_BY_CURRENCY = {
-  USD: 500, // USD 5.00
-  KES: 65000, // KES 650.00
-} as const;
-export type PremiumCurrency = keyof typeof PRICE_BY_CURRENCY;
+const RELOAD = "Please reload the page.";
 
-// NOTE: The Paystack public key is intentionally NOT exposed to the client.
-// We use Paystack Inline v2's `resumeTransaction(access_code)` flow — the access code
-// is minted server-side with the secret key, so the browser never needs any Paystack key.
-
-
-
-export const beta50SlotsRemaining = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const { data, error } = await context.supabase.rpc("beta50_slots_remaining");
-    if (error) throw error;
-    return { remaining: (data as number) ?? 0 };
-  });
-
-// Pi Network sign-ins get a synthetic address that Paystack rejects.
-function isRealEmail(email: string | null | undefined): boolean {
-  if (!email) return false;
-  if (isPiEmail(email)) return false;
-  return z.string().email().safeParse(email).success;
-}
-
+/** @deprecated Use startPremiumCheckout. The old checkout can't start a lifecycle payment. */
 export const createPaystackUpgrade = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
-    z
-      .object({
-        billing_email: z.string().trim().max(255).optional().nullable(),
-        currency: z.enum(["USD", "KES"]).optional(),
-      })
-      .parse(d),
-  )
-  .handler(async ({ data, context }) => {
-    const { supabase, userId, claims } = context;
-
-    // Gate: marketplace requires niche/region/city/languages + bio + display_name
-    const { data: prof } = await supabase
-      .from("profiles")
-      .select("display_name,bio,niche,region,city,languages")
-      .eq("id", userId)
-      .maybeSingle();
-    const missing: string[] = [];
-    if (!prof?.display_name?.trim()) missing.push("display name");
-    if (!prof?.bio?.trim() || prof.bio.trim().length < 30) missing.push("bio (min 30 chars)");
-    if (!prof?.niche?.trim()) missing.push("niche");
-    if (!prof?.region?.trim()) missing.push("region");
-    if (!prof?.city?.trim()) missing.push("city");
-    if (!prof?.languages || (prof.languages as string[]).length === 0) missing.push("at least one language");
-    if (missing.length > 0) {
-      throw new Error(`Complete your marketplace profile before upgrading: ${missing.join(", ")}.`);
-    }
-
-
-    // Paid branch — resolve a Paystack-usable email.
-    const authEmail = (claims?.email as string | undefined) ?? null;
-    const supplied = data.billing_email?.trim() || null;
-    // billing_email is not readable by the authenticated role; read it server-side only.
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: billingRow } = await supabaseAdmin
-      .from("profiles")
-      .select("billing_email")
-      .eq("id", userId)
-      .maybeSingle();
-    const stored = (billingRow as { billing_email?: string | null } | null)?.billing_email ?? null;
-
-    let email: string | null = null;
-    if (isRealEmail(authEmail)) email = authEmail;
-    else if (supplied) {
-      if (!isRealEmail(supplied)) throw new Error("Enter a valid email address to continue.");
-      email = supplied;
-    } else if (isRealEmail(stored)) email = stored;
-
-    if (!email) {
-      return { kind: "need_email" as const };
-    }
-
-    // Persist a supplied billing email on the account for next time.
-    if (supplied && supplied !== stored) {
-      await supabaseAdmin.from("profiles").update({ billing_email: email } as never).eq("id", userId);
-    }
-
-    const currency: PremiumCurrency = data.currency ?? "USD";
-    const amount = PRICE_BY_CURRENCY[currency];
-
-    const reference = `ss_premium_${userId.replace(/-/g, "")}_${Date.now()}`;
-    const { initializeTransaction } = await import("@/lib/paystack.server");
-    const data2 = await initializeTransaction({
-      email,
-      amount_cents: amount,
-      currency,
-      reference,
-      metadata: { user_id: userId, purpose: "premium_subscription_1mo" },
-    });
-    return {
-      kind: "paid" as const,
-      access_code: data2.access_code,
-      reference: data2.reference,
-      amount_cents: amount,
-      currency,
-      email,
-    };
+  .inputValidator((d: unknown) => d)
+  .handler(async (): Promise<never> => {
+    throw new Error(RELOAD);
   });
 
+/** @deprecated Use verifyPremiumPayment. Same old answer shape: { ok, status }. */
 export const verifyPaystackUpgrade = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ reference: z.string().min(8).max(120) }).parse(d))
-  .handler(async ({ data, context }) => {
-    const { verifyTransaction } = await import("@/lib/paystack.server");
-    const result = await verifyTransaction(data.reference);
-    if (result.status !== "success") {
-      return { ok: false as const, status: result.status };
-    }
-    const metaUserId = (result.metadata as any)?.user_id;
-    if (metaUserId !== context.userId) {
-      throw new Error("Reference does not belong to the current user.");
-    }
-    // Service-role grant activation (idempotent on reference)
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.rpc("activate_paid_grant", {
-      _user_id: context.userId,
-      _ref: result.reference,
-      _cents: result.amount,
-      _currency: result.currency,
-    });
-    if (error) throw new Error(error.message);
-    try {
-      const { pushToMarketplace } = await import("@/lib/marketplace.server");
-      await pushToMarketplace(context.userId, "upserted");
-    } catch (e) {
-      console.error("[marketplace push failed]", e);
-    }
+  .handler(async ({ data }) => {
+    const result = await verifyPremiumPayment({ data: { reference: data.reference } });
+    if (!result.ok)
+      return { ok: false as const, status: result.status ?? result.reason ?? "pending" };
     return { ok: true as const, status: "success" };
   });
 
+/**
+ * @deprecated Use changePremium. Old "Cancel Premium": only a card
+ * subscription Paystack would charge again has anything to cancel (it moves to
+ * Free at the period end); every other Premium already ends then, so it is a
+ * no-op. Same old answer shape: { ok }.
+ */
 export const cancelPremium = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { error } = await context.supabase.rpc("cancel_premium", { _user_id: context.userId });
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // The lifecycle tables are newer than some generated types; read untyped.
+    const admin = supabaseAdmin as unknown as SupabaseClient;
+    const { data, error } = await admin
+      .from("premium_subscriptions")
+      .select("plan,auto_renew")
+      .eq("user_id", context.userId)
+      .eq("environment", "live")
+      .maybeSingle();
     if (error) throw new Error(error.message);
+    const row = data as { plan?: string | null; auto_renew?: boolean | null } | null;
+    if (row?.plan !== "premium" || !row.auto_renew) return { ok: true };
+    const result = await changePremium({ data: { action: "schedule_downgrade", plan: "free" } });
+    if (!result.ok) throw new Error(`Couldn't cancel your renewal. ${RELOAD}`);
     return { ok: true };
   });
 
+/** @deprecated Use myPremiumBilling. Same old answer shape: { is_premium, grant }. */
 export const myPremiumStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const { data } = await context.supabase
-      .from("premium_grants")
-      .select("grant_type,expires_at,cancelled_at,is_active,granted_at")
-      .eq("creator_id", context.userId)
-      .order("granted_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+  .handler(async () => {
+    const { subscription: row } = await myPremiumBilling();
+    const end = row?.current_period_end ?? row?.expires_at ?? null;
+    const isPremium = row?.plan === "premium" && !!end && new Date(end).getTime() > Date.now();
+    // The old page reads cancelled_at as "won't renew": a scheduled move to
+    // Free, and any Premium Paystack will not charge again (M-Pesa, bank, Pi,
+    // the launch gift), which ends at the period end unless paid again.
+    const cancelledAt = !row
+      ? null
+      : row.cancel_at_period_end || row.pending_plan === "free"
+        ? (row.pending_requested_at ?? end)
+        : !row.auto_renew
+          ? end
+          : null;
     return {
-      is_premium: !!data && data.is_active && new Date(data.expires_at) > new Date(),
-      grant: data ?? null,
+      is_premium: isPremium,
+      grant:
+        row && row.plan === "premium" && end
+          ? {
+              grant_type:
+                row.payment_method === "pi_network"
+                  ? "pi"
+                  : row.payment_method === "promo"
+                    ? "promo_beta50"
+                    : "paid",
+              expires_at: end,
+              cancelled_at: cancelledAt,
+              is_active: isPremium,
+              granted_at: row.started_at ?? row.current_period_start ?? end,
+            }
+          : null,
     };
   });
 

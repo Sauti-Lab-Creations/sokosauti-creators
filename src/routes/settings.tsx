@@ -185,10 +185,15 @@ function SettingsPage() {
 
   const onDisable = async () => {
     if (!confirm("Disable your account? You can re-enable by signing back in.")) return;
-    await disableFn();
-    await supabase.auth.signOut();
-    toast("Account disabled");
-    navigate({ to: "/" });
+    try {
+      await disableFn();
+      await supabase.auth.signOut();
+      qc.clear();
+      toast("Account disabled");
+      navigate({ to: "/" });
+    } catch (e: any) {
+      toast.error(e?.message ?? "Couldn't disable account");
+    }
   };
 
   const onDelete = async () => {
@@ -385,7 +390,7 @@ function SettingsPage() {
         </section>
 
 
-        {/* Premium subscription */}
+        {/* Premium summary; plans and payments live on /billing */}
         <PaystackUpgradeCard />
 
         {/* Social handles */}
