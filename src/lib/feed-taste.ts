@@ -7,10 +7,13 @@
 // The compact summary is sent to `listPosts`, which ranks matching work
 // higher and demotes posts this viewer has already seen. Next to it sits a
 // short history of the cards recent feed loads opened on, so the ranker can
-// lead each load with something else.
+// lead each load with something else; a cookie carries that history to
+// server renders, which can't read storage.
 
 const STORAGE_KEY = "ss_feed_taste_v1";
 const TOPS_KEY = "ss_feed_tops_v1";
+/** The top history again, as a cookie, for server renders. */
+export const TOPS_COOKIE = "ss_feed_tops";
 const EVENT = "ss:taste";
 const HALF_LIFE_MS = 7 * 24 * 3_600_000;
 const MAX_KEYS = 60;
@@ -189,13 +192,14 @@ export function wasSeen(postId: string) {
 const isTop = (t: unknown): t is Top =>
   Array.isArray(t) && t.length === 3 && t.every((v) => typeof v === "string");
 
+// Read storage every time: another tab, or the installed app, may have noted a
+// top since. The in-memory copy only stands in while storage is unreadable.
 function loadTops(): Top[] {
-  if (topsCache) return topsCache;
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(TOPS_KEY) ?? "[]");
     topsCache = Array.isArray(parsed) ? parsed.filter(isTop).slice(0, MAX_TOPS) : [];
   } catch {
-    topsCache = [];
+    topsCache ??= [];
   }
   return topsCache;
 }
@@ -214,21 +218,39 @@ export function noteTop(post: TastePost) {
   } catch {
     /* storage full or blocked — the next load just can't steer away from it */
   }
+  try {
+    const value = encodeURIComponent(JSON.stringify(tops));
+    document.cookie = `${TOPS_COOKIE}=${value}; path=/; max-age=2592000; samesite=lax`;
+  } catch {
+    /* cookies blocked — a server render just ranks without the history */
+  }
 }
+
+const wireTops = (tops: Top[]): [post: string, creator: string][] =>
+  tops.map(([, post, creator]) => [post.slice(0, 12), creator.slice(0, 60)]);
 
 /** Cards that opened this viewer's earlier feed loads (not this one), newest first. */
 export function recentTops(): [post: string, creator: string][] {
   if (typeof window === "undefined") return [];
-  return loadTops()
-    .filter(([v]) => v !== visit)
-    .map(([, post, creator]) => [post.slice(0, 12), creator.slice(0, 60)]);
+  return wireTops(loadTops().filter(([v]) => v !== visit));
+}
+
+/** The same for a server render (a new load), from the `TOPS_COOKIE` value. */
+export function cookieTops(value: string | undefined): [post: string, creator: string][] {
+  try {
+    const parsed: unknown = JSON.parse(value ?? "[]");
+    return Array.isArray(parsed) ? wireTops(parsed.filter(isTop).slice(0, MAX_TOPS)) : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
  * Whether the card a feed load landed on may stay first once the viewer's own
- * ranking arrives. The server render can't see their history, so a card they
- * have already seen, one that opened a recent load, or one by the creator who
- * led last time gives way to the ranked top.
+ * ranking arrives. The server render only knows their recent tops (from the
+ * cookie), so one that opened a recent load or is by the creator who led last
+ * time gives way to the ranked top, and so does one they have already seen
+ * (`seen`: seen while the ranking leads with something they haven't).
  */
 export function landingStays(post: TastePost, seen: boolean, tops: [string, string][]) {
   const key = seenKey(post.id);

@@ -163,6 +163,28 @@ describe("rankFeed: the top switches on every load", () => {
     }
   });
 
+  it("switches the top's creator every load in a small library while anyone else has a post", () => {
+    const libraries = [
+      ["a", "a", "b"],
+      ["sokosauti", "sokosauti", "sokosauti", "b", "c"],
+      ["sokosauti", "sokosauti", "sokosauti", "sokosauti", "b", "c"],
+      ["sokosauti", "sokosauti", "sokosauti", "sokosauti", "sokosauti", "b", "c", "d"],
+    ];
+    for (const owners of libraries) {
+      const posts = owners.map((creator, i) => post(i + 1, creator, { views: 100 - i * 10 }));
+      for (const impressions of [false, true]) {
+        for (const seed of ["viewer-1", "viewer-2", "viewer-3"]) {
+          const tops = simulate(posts, 60, { impressions, base: { seed } }).map((f) => f[0]);
+          tops.forEach((top, i) => {
+            if (i > 0) expect(top.creator.id).not.toBe(tops[i - 1].creator.id);
+          });
+          // And every post still gets to lead.
+          expect(new Set(tops.map((t) => t.id)).size).toBe(posts.length);
+        }
+      }
+    }
+  });
+
   it("rotates through a single creator's posts", () => {
     const posts = [1, 2, 3, 4, 5].map((n) => post(n, "solo", { views: 100 * n }));
     const tops = simulate(posts, 15).map((f) => f[0].id);
@@ -234,6 +256,35 @@ describe("spreadCreators: category views", () => {
       expect(spread[0]).toBe(slice[0]);
     }
     expect(spreadCreators(feed.filter((p) => p.category === "Nope"))).toEqual([]);
+  });
+
+  it("spreads what follows cards already on screen around them", () => {
+    const kept = [post(1, "a")];
+    const ranking = ["a", "b", "a", "c", "a", "b"].map((c, i) => post(i + 2, c));
+    expect(spreadCreators(ranking, kept).map((p) => `${p.creator.id}${num(p)}`)).toEqual([
+      "b3",
+      "c5",
+      "a2",
+      "b7",
+      "a4",
+      "a6",
+    ]);
+    // On its own the ranking opens on "a" again, right behind a1.
+    expect(spreadCreators(ranking)[0].creator.id).toBe("a");
+  });
+
+  it("keeps the feed spread where the browser's ranking replaces the server's", () => {
+    for (let i = 0; i < 200; i++) {
+      const server = rank(library(), { seed: "", visit: `ssr-${i}` });
+      const browser = rank(library(), { visit: `load-${i}` });
+      // As usePersonalFeed merges them: the landing card stays, or after a
+      // scroll the cards the viewer reached; the new ranking follows.
+      for (const kept of [server.slice(0, 1), server.slice(0, 4)]) {
+        const ids = new Set(kept.map((p) => p.id));
+        const rest = browser.filter((p) => !ids.has(p.id));
+        expectSpread([...kept, ...spreadCreators(rest, kept)]);
+      }
+    }
   });
 
   it("keeps rank order apart from the moves it needs", () => {
@@ -359,6 +410,55 @@ describe("top history in the browser", () => {
     junk.data.set("ss_feed_tops_v1", JSON.stringify([["v", "k"], 3, ["v", seenKey(uuid(2)), "b"]]));
     expect((await load(junk)).recentTops()).toEqual([[seenKey(uuid(2)), "b"]]);
     junk.data.set("ss_feed_tops_v1", "{not json");
-    expect((await load(junk)).recentTops()).toEqual([]);
+    const t = await load(junk);
+    expect(t.recentTops()).toEqual([]);
+
+    expect(t.cookieTops(undefined)).toEqual([]);
+    expect(t.cookieTops("{not json")).toEqual([]);
+    expect(t.cookieTops(JSON.stringify([["v", "k"], 3, ["v", seenKey(uuid(2)), "b"]]))).toEqual([
+      [seenKey(uuid(2)), "b"],
+    ]);
+  });
+
+  it("merges what another tab noted before writing", async () => {
+    const store = storage();
+    const tabA = await load(store);
+    tabA.noteTop(p(1, "amina"));
+    const tabB = await load(store);
+    tabB.noteTop(p(2, "baraka"));
+
+    tabA.rollVisit();
+    expect(tabA.recentTops()).toEqual([
+      [seenKey(uuid(2)), "baraka"],
+      [seenKey(uuid(1)), "amina"],
+    ]);
+    tabA.noteTop(p(3, "chebet"));
+    const stored = JSON.parse(store.data.get("ss_feed_tops_v1") ?? "[]") as string[][];
+    expect(stored.map(([, post]) => post)).toEqual([3, 2, 1].map((n) => seenKey(uuid(n))));
+  });
+
+  it("carries the history to server renders in a cookie", async () => {
+    let jar = "";
+    vi.stubGlobal("document", {
+      set cookie(value: string) {
+        jar = value.split(";")[0];
+      },
+    });
+    const t = await load(storage());
+    const tops: RankPost[] = [];
+    for (let i = 0; i < 50; i++) {
+      // What listPosts does for a server render: no profile, the cookie's tops.
+      const [name, value] = jar.split("=");
+      const cookie = name === t.TOPS_COOKIE ? decodeURIComponent(value) : undefined;
+      const feed = rank(library(), { seed: "", visit: `ssr-${i}`, tops: t.cookieTops(cookie) });
+      tops.push(feed[0]);
+      t.noteTop(feed[0]);
+      t.rollVisit();
+    }
+    tops.forEach((top, i) => {
+      expect(tops.slice(Math.max(0, i - 5), i).map((s) => s.id)).not.toContain(top.id);
+      if (i > 0) expect(top.creator.id).not.toBe(tops[i - 1].creator.id);
+    });
+    expect(jar.length).toBeLessThan(1000);
   });
 });

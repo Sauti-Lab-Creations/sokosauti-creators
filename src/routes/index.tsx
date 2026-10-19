@@ -27,11 +27,10 @@ export const postsQuery = queryOptions({
     }
   },
   retry: false,
-  // Re-rank on every visit and every 5 minutes on the page (keeping the
-  // visit's rotation). usePersonalFeed only reorders what the viewer hasn't
-  // scrolled to yet, so this never jumps.
+  // Ranked afresh on every visit (see the loader) and every 5 minutes on the
+  // page (keeping the visit's rotation). usePersonalFeed only reorders what
+  // the viewer hasn't scrolled to yet, so this never jumps.
   staleTime: 30_000,
-  refetchOnMount: "always",
   refetchInterval: 300_000,
 });
 
@@ -77,11 +76,15 @@ export const Route = createFileRoute("/")({
       },
     ],
   }),
-  loader: ({ context }) => {
-    // Opening Home is a new feed load with its own rotation; the refetch on
-    // mount ranks with it.
-    rollVisit();
-    return context.queryClient.ensureQueryData(postsQuery);
+  loader: {
+    // Opening Home is a new feed load with its own rotation. Wait for its
+    // ranking, even when returning to Home, so the feed opens on it rather
+    // than on the last visit's cached one.
+    staleReloadMode: "blocking",
+    handler: ({ context }) => {
+      rollVisit();
+      return context.queryClient.fetchQuery({ ...postsQuery, staleTime: 0 });
+    },
   },
   component: HomePage,
   errorComponent: () => (
@@ -96,7 +99,14 @@ export const Route = createFileRoute("/")({
 function HomePage() {
   const [category, setCategory] = useState<string>("All");
   const [reloads, setReloads] = useState(0);
-  const { data, refetch } = useSuspenseQuery(postsQuery);
+  // After a full page load the server's ranking is what's on screen: start
+  // from it (so the feed lands on that card) and re-rank for this viewer
+  // right away.
+  const { data, refetch } = useSuspenseQuery({
+    ...postsQuery,
+    initialData: Route.useLoaderData(),
+    initialDataUpdatedAt: 0,
+  });
   const posts = data.posts;
 
   // A category view is a slice of the ranked feed; spread it again so one
@@ -112,6 +122,7 @@ function HomePage() {
     lookahead: 1,
     resetKey: `${category}:${reloads}`,
     holdUntilInteraction: true,
+    spread: true,
   });
 
   // Remember the card this load opened on once it has held the top for a

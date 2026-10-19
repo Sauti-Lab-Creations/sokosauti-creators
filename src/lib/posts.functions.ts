@@ -1,8 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { moderateText, sanitizeText, containsLink } from "@/lib/moderation";
 import { rankFeed, type WatchStats } from "@/lib/feed-rank";
+import { cookieTops, TOPS_COOKIE } from "@/lib/feed-taste";
 
 export type FeedPost = {
   id: string;
@@ -135,9 +137,11 @@ export const listPosts = createServerFn({ method: "GET" })
   );
 
   // Ranking lives in src/lib/feed-rank.ts. A server render carries no
-  // profile, so it ranks for everyone; without a per-load token from the
-  // browser the rotation rolls fresh.
-  const taste = data.taste ?? TasteSchema.parse({});
+  // profile, so it ranks for everyone, but it does get the cards the viewer's
+  // recent loads opened on from the cookie the browser mirrors them into, so
+  // the first card a refresh paints switches too. Without a per-load token
+  // from the browser the rotation rolls fresh.
+  const taste = data.taste ?? TasteSchema.parse({ tops: cookieTops(getCookie(TOPS_COOKIE)) });
   const ranked = rankFeed({
     posts: mapped,
     stats: rawStats,

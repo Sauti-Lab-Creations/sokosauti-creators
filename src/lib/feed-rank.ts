@@ -141,18 +141,19 @@ export function rankFeed<P extends RankPost>({
   // creator, would lead every load for every viewer. Instead each of the
   // first LEAD slots is drawn per load from the top of what qualifies,
   // weighted by rank so better work still leads more often (weighted sampling
-  // without replacement: key = u^(1/w)). Wherever something else qualifies,
-  // the first card is never one that opened this viewer's recent loads (else
-  // the one that led longest ago) nor by the creator who led last time, and
-  // creators who led lately are drawn less; each next lead card brings a new
-  // creator. Unseen posts come first throughout.
+  // without replacement: key = u^(1/w)). The first card is never by the
+  // creator who led last time while anyone else has a post, and of what that
+  // leaves never one that opened this viewer's recent loads (else the one that
+  // led longest ago); creators who led lately are drawn less. Each next lead
+  // card brings a new creator. Unseen posts come first throughout.
   const tops = taste.tops;
   const topAge = (id: string) => {
     const i = tops.findIndex(([post]) => post === seenKey(id));
     return i < 0 ? Infinity : i;
   };
-  const oldestTop = Math.max(-1, ...scored.map((s) => topAge(s.p.id)));
   const lastTopCreator = tops[0]?.[1];
+  const byOther = (s: Scored<P>) => s.p.creator.id !== lastTopCreator;
+  const oldestTop = Math.max(-1, ...prefer(scored, [byOther]).map((s) => topAge(s.p.id)));
   const ledLately = (creator: string) => tops.filter(([, c]) => c === creator).length;
   const unseen = (s: Scored<P>) => seenOf(s.p.id) === 0;
 
@@ -161,10 +162,7 @@ export function rankFeed<P extends RankPost>({
     const first = lead.length === 0;
     const creators = new Set(lead.map((s) => s.p.creator.id));
     const rules = first
-      ? [
-          (s: Scored<P>) => topAge(s.p.id) === oldestTop,
-          (s: Scored<P>) => s.p.creator.id !== lastTopCreator,
-        ]
+      ? [byOther, (s: Scored<P>) => topAge(s.p.id) === oldestTop]
       : [(s: Scored<P>) => !creators.has(s.p.creator.id)];
     const pool = prefer(
       scored.filter((s) => !lead.includes(s)),
@@ -219,17 +217,24 @@ export function rankFeed<P extends RankPost>({
  * cards comes from a different creator while other creators are left, and
  * after that nobody follows themselves while someone else can go next.
  * Otherwise rank order is kept, so one prolific account can't hold the top.
+ * `placed` are cards already on screen ahead of `posts` (a feed keeping the
+ * cards the viewer has reached): they count towards the opening, and only
+ * `posts` are moved and returned.
  */
-export function spreadCreators<P extends { creator: { id: string } }>(posts: P[]): P[] {
+export function spreadCreators<P extends { creator: { id: string } }>(
+  posts: P[],
+  placed: { creator: { id: string } }[] = [],
+): P[] {
   const rest = [...posts];
   const out: P[] = [];
-  const opening = new Set<string>();
+  const opening = new Set(placed.slice(0, OPENING).map((p) => p.creator.id));
   while (rest.length) {
-    const prev = out[out.length - 1]?.creator.id;
-    let i = out.length < OPENING ? rest.findIndex((p) => !opening.has(p.creator.id)) : -1;
+    const at = placed.length + out.length;
+    const prev = (out[out.length - 1] ?? placed[placed.length - 1])?.creator.id;
+    let i = at < OPENING ? rest.findIndex((p) => !opening.has(p.creator.id)) : -1;
     if (i < 0) i = rest.findIndex((p) => p.creator.id !== prev);
     const [post] = rest.splice(Math.max(0, i), 1);
-    if (out.length < OPENING) opening.add(post.creator.id);
+    if (at < OPENING) opening.add(post.creator.id);
     out.push(post);
   }
   return out;
