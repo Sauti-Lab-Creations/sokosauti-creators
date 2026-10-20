@@ -1492,10 +1492,7 @@ export type Database = {
       }
       request_verification: { Args: { _user_id: string }; Returns: string }
       settle_my_premium: { Args: never; Returns: Json }
-      settle_premium_periods: {
-        Args: { _user_id?: string }
-        Returns: Json
-      }
+      settle_premium_periods: { Args: { _user_id?: string }; Returns: Json }
     }
     Enums: {
       app_role: "admin" | "moderator" | "user" | "brand"
