@@ -145,6 +145,9 @@ describe("describeStatus", () => {
       { kind: "renew", label: nb("Renew · KES 6,240 / year"), billing: "yearly" },
     ]);
     expect(paidWithLabel(launchRow({ payment_method: "pi_network" }))).toBe("Yearly · Pi");
+    expect(
+      paidWithLabel(launchRow({ payment_method: "paystack", payment_channel: "apple_pay" })),
+    ).toBe("Yearly · Apple Pay");
 
     // A month of Pi with 2 days left: Pi is the main action.
     const monthly = describeStatus(
@@ -435,13 +438,13 @@ describe("describeDowngrade", () => {
 describe("renewalNote", () => {
   it("names the one-off KES methods from the channel table", () => {
     expect(renewalNote("KES", "monthly")).toBe(
-      "Pay by card and Premium renews every month until you cancel. M-Pesa / Airtel Money and bank transfer payments are one-off and count down.",
+      "Pay by card and Premium renews every month until you cancel. M-Pesa / Airtel Money, Apple Pay and bank transfer payments are one-off and count down.",
     );
   });
 
-  it("USD is card only", () => {
+  it("USD offers card and Apple Pay; only the card renews", () => {
     expect(renewalNote("USD", "yearly")).toBe(
-      "Pay by card and Premium renews every year until you cancel.",
+      "Pay by card and Premium renews every year until you cancel. Apple Pay payments are one-off and count down.",
     );
   });
 });

@@ -106,6 +106,8 @@ export function paidWithLabel(row: PremiumRow): string {
     else if (row.payment_channel === "mobile_money")
       method = paymentMethodLabel("mobile_money", currency);
     else if (row.payment_channel === "bank_transfer") method = "Bank transfer";
+    else if (row.payment_channel === "apple_pay")
+      method = paymentMethodLabel("apple_pay", currency);
   }
   return method ? `${billing} · ${method}` : billing;
 }
