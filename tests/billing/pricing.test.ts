@@ -111,11 +111,12 @@ describe("enabled currencies", () => {
 });
 
 describe("payment methods", () => {
-  it("offers M-Pesa, card and bank transfer in KES, and cards in USD", () => {
+  it("offers M-Pesa, card, Apple Pay and bank transfer in KES, and cards and Apple Pay in USD", () => {
     expect(CURRENCY_CHANNELS).toEqual({
-      KES: ["mobile_money", "card", "bank_transfer"],
-      USD: ["card"],
+      KES: ["mobile_money", "card", "apple_pay", "bank_transfer"],
+      USD: ["card", "apple_pay"],
     });
+    expect(paymentMethodLabel("apple_pay", "USD")).toBe("Apple Pay");
     expect(paymentMethodLabel("mobile_money", "KES")).toBe("M-Pesa / Airtel Money");
     expect(paymentMethodLabel("card", "USD")).toBe("International card");
     expect(paymentMethodLabel("card", "KES")).toBe("Card");

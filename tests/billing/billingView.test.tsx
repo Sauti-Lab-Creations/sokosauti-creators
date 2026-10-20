@@ -119,7 +119,7 @@ describe("BillingView", () => {
     expect(text).toMatch(/KES\s+USD/);
     expect(text).toContain("Monthly Yearly · Save 20%");
     expect(text).toContain("Upgrade to Premium");
-    expect(text).toContain("M-Pesa / Airtel Money and bank transfer payments are one-off");
+    expect(text).toContain("M-Pesa / Airtel Money, Apple Pay and bank transfer payments are one-off");
     expect(text).not.toContain("Ad-free");
   });
 

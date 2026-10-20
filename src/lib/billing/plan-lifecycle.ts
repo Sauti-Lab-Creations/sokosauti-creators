@@ -8,7 +8,7 @@ import type { Billing, PlanKey } from "./pricing";
 
 export type { PlanKey } from "./pricing";
 export type PaymentChannel =
-  "card" | "mobile_money" | "bank_transfer" | "bank" | "ussd" | "pi" | "other";
+  "card" | "mobile_money" | "bank_transfer" | "bank" | "ussd" | "apple_pay" | "pi" | "other";
 
 export const PLAN_KEYS: PlanKey[] = ["free", "premium"];
 
@@ -161,6 +161,8 @@ export function channelFromPaystack(channel: string | null | undefined): Payment
       return "bank";
     case "ussd":
       return "ussd";
+    case "apple_pay":
+      return "apple_pay";
     default:
       return "other";
   }

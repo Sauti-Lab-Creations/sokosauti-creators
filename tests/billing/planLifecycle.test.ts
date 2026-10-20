@@ -172,6 +172,7 @@ describe("payment channels", () => {
     expect(channelFromPaystack("card")).toBe("card");
     expect(channelFromPaystack("Mobile_Money")).toBe("mobile_money");
     expect(channelFromPaystack("bank_transfer")).toBe("bank_transfer");
+    expect(channelFromPaystack("apple_pay")).toBe("apple_pay");
     expect(channelFromPaystack(undefined)).toBe("other");
     expect(channelFromPaystack("qr")).toBe("other");
   });
