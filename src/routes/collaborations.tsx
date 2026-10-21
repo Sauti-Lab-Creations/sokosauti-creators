@@ -1,102 +1,115 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, useMemo, useRef, useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-import { toast } from "sonner";
-import { Crown, Lock, Briefcase, Calendar, CheckCircle2, Clock, DollarSign, Upload, XCircle, Tag, Sparkles, X, Loader2, Pencil, Link2, Coins, Smartphone } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
-import { AppShell } from "@/components/AppShell";
-import { useSession } from "@/hooks/use-session";
-import { myProfile } from "@/lib/posts.functions";
+import { createFileRoute } from "@tanstack/react-router";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  getRateCard,
-  upsertRateCard,
-  listBookings,
-  updateBookingStatus,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import type { User } from "@supabase/supabase-js";
+import { toast } from "sonner";
+import { AppShell } from "@/components/AppShell";
+import { AVAILABILITY_OPTIONS, type AvailabilityStatus } from "@/components/AvailabilityBadge";
+import { CreatePostSheet } from "@/components/CreatePostSheet";
+import {
+  BookingPageCard,
+  type DirectoryView,
+  type LinkView,
+} from "@/components/collab/BookingPageCard";
+import { CollabCard, DeclineDialog, DoneList } from "@/components/collab/CollabCard";
+import { CollabDetailSheet } from "@/components/collab/CollabDetailSheet";
+import {
+  CollabTabs,
+  CollabsLoadError,
+  FirstInviteCard,
+  TabEmpty,
+  type RefreshBanner,
+} from "@/components/collab/CollabTabs";
+import { CollabsHeader } from "@/components/collab/CollabsHeader";
+import {
+  CollabsBodySkeleton,
+  CollabsNotPremium,
+  CollabsSignedOut,
+  CollabsSkeleton,
+  ProfileLoadError,
+} from "@/components/collab/CollabsStates";
+import { HowPayoutsSheet } from "@/components/collab/HowPayoutsSheet";
+import { LinksBoundary } from "@/components/collab/LinksBoundary";
+import { LinksWorkspace } from "@/components/collab/LinksWorkspace";
+import { MoneyCard, showsAccountAlert, type AccountView } from "@/components/collab/MoneyCard";
+import { usePayoutAccount } from "@/components/collab/PayoutAccount";
+import { PayoutAccountSheet } from "@/components/collab/PayoutAccountSheet";
+import { RateCardSheet } from "@/components/collab/RateCardSheet";
+import { RatesCard } from "@/components/collab/RatesCard";
+import { ReadyCard, SetupCard } from "@/components/collab/SetupCard";
+import { copyLink, shareOrCopy } from "@/components/collab/shareOrCopy";
+import { useBackToClose } from "@/components/collab/useBackToClose";
+import { useCollabLinks } from "@/components/collab/useCollabLinks";
+import { useNow } from "@/components/collab/use-now";
+import { useEscrowState } from "@/hooks/use-escrow-state";
+import { useSession } from "@/hooks/use-session";
+import { listingGaps, type ListingProfile } from "@/lib/billing/listing-readiness";
+import {
   getAvailability,
+  getRateCard,
+  listBookings,
   setAvailability,
+  updateBookingStatus,
+  upsertRateCard,
   type Json,
 } from "@/lib/collab.functions";
-import { PayoutAccountSection, usePayoutAccount } from "@/components/collab/PayoutAccount";
-import { AVAILABILITY_OPTIONS, type AvailabilityStatus } from "@/components/AvailabilityBadge";
-
-function AvailabilityControl() {
-  const qc = useQueryClient();
-  const getFn = useServerFn(getAvailability);
-  const setFn = useServerFn(setAvailability);
-  const { data } = useQuery({ queryKey: ["availability"], queryFn: () => getFn() });
-  const current = data?.status ?? "available";
-  const mut = useMutation({
-    mutationFn: (status: AvailabilityStatus) => setFn({ data: { status } }),
-    onMutate: async (status) => {
-      await qc.cancelQueries({ queryKey: ["availability"] });
-      const prev = qc.getQueryData(["availability"]);
-      qc.setQueryData(["availability"], { status });
-      return { prev };
-    },
-    onSuccess: (res) => {
-      qc.setQueryData(["availability"], { status: res.status });
-      qc.invalidateQueries({ queryKey: ["creator-preview"] });
-      const label = AVAILABILITY_OPTIONS.find((o) => o.value === res.status)?.label;
-      if (res.synced) toast.success(`Saved: ${label}`);
-      else toast.success(`Saved: ${label}. SokoSauti will update shortly.`);
-    },
-    onError: (e: Error, _v, ctx) => {
-      if (ctx?.prev) qc.setQueryData(["availability"], ctx.prev);
-      toast.error(e.message || "Couldn't save your availability");
-    },
-  });
-  return (
-    <section className="rounded-2xl bg-surface p-4">
-      <p className="text-sm font-semibold">Availability</p>
-      <p className="text-xs text-muted-foreground">Shown on your profile and on SokoSauti.</p>
-      <div className="mt-3 grid gap-2" role="group" aria-label="Availability">
-        {AVAILABILITY_OPTIONS.map((o) => {
-          const active = (mut.isPending ? mut.variables : current) === o.value;
-          return (
-            <div
-              key={o.value}
-              className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-sm font-medium ${active ? "border-primary bg-primary/10" : "border-border"}`}
-            >
-              <span className={`h-2.5 w-2.5 rounded-full ${o.dot}`} aria-hidden />
-              <span className="flex-1">{o.value === "busy" ? "Limited availability (busy)" : o.label}</span>
-              <Switch
-                checked={active}
-                aria-label={o.label}
-                onCheckedChange={(on) => {
-                  // One option is always on: turning one on switches the others off.
-                  if (on && o.value !== current) mut.mutate(o.value);
-                }}
-              />
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-import { CreatePostSheet, type CollabContext } from "@/components/CreatePostSheet";
-import { LinksWorkspace } from "@/components/collab/LinksWorkspace";
+import { accountLabel, formatMoney, relativeUpdated } from "@/lib/collab/format";
 import {
-  PhaseBadge,
-  PayoutPanel,
-  PayoutReceipt,
-  DeliverableList,
-  WalletWarning,
-  campaignCode,
-  derivePhase,
-  type Escrow,
-  type DeliverableItem,
-} from "@/components/collab/escrow";
-import { useEscrowState, type EscrowStateRow } from "@/hooks/use-escrow-state";
+  EMPTY_RATE_ROW,
+  asBookings,
+  asRateRow,
+  collabContextFor,
+  mergeEscrowState,
+  rawRateCurrency,
+  type Booking,
+  type DType,
+  type RateRow,
+} from "@/lib/collab/model";
+import { moneySummary, transferOf } from "@/lib/collab/money";
+import { pricedCount } from "@/lib/collab/rates";
+import { profileLinkFor } from "@/lib/collab/share";
+import {
+  brandName,
+  collabStage,
+  defaultTab,
+  escrowRowFor,
+  groupCollabs,
+  setupState,
+  summaryLine,
+  type AcctState,
+  type CollabItem,
+  type CollabTab,
+} from "@/lib/collab/stage";
+import {
+  cardView,
+  detailView,
+  withQuietAccount,
+  type CollabAction,
+  type ViewCtx,
+} from "@/lib/collab/view";
+import { myDirectoryListingStatus } from "@/lib/paystack.functions";
+import { myProfile } from "@/lib/posts.functions";
 
 export const Route = createFileRoute("/collaborations")({
   head: () => ({
     meta: [
-      { title: "Collaborations · SokoSauti Creators Hub" },
-      { name: "description", content: "Brand briefs, rates and deliverables for verified premium creators." },
-      { property: "og:title", content: "Collaborations · SokoSauti Creators Hub" },
-      { property: "og:description", content: "Brand briefs, rates and deliverables for verified creators." },
+      { title: "Your Collabs · SokoSauti Creators Hub" },
+      {
+        name: "description",
+        content: "Brand invites, deliveries and M-Pesa payouts for SokoSauti creators.",
+      },
+      { property: "og:title", content: "Your Collabs · SokoSauti Creators Hub" },
+      {
+        property: "og:description",
+        content: "Brand invites, deliveries and M-Pesa payouts for SokoSauti creators.",
+      },
       { property: "og:url", content: "https://creators.sokosauti.com/collaborations" },
     ],
     links: [{ rel: "canonical", href: "https://creators.sokosauti.com/collaborations" }],
@@ -104,736 +117,129 @@ export const Route = createFileRoute("/collaborations")({
   component: CollabsPage,
 });
 
-type Currency = "USD";
-type RateRow = {
-  photo_rate: number | null;
-  reel_rate: number | null;
-  video_rate: number | null;
-  story_rate: number | null;
-  post_rate: number | null;
-  currency: Currency;
-  pi_wallet_address: string | null;
-  pi_wallet_network: "testnet" | "mainnet";
-};
-type Payout = {
-  status: string;
-  receipt: string | null;
-  amount: number | null;
-  currency: string | null;
-  reason: string | null;
+type CreatorProfile = ListingProfile & {
+  handle?: string | null;
+  verified?: boolean | null;
+  is_premium?: boolean | null;
 };
 
-type Breakdown = Partial<Record<"photo" | "reel" | "video" | "story" | "post", { count: number; unit_rate: number; submitted?: number }>>;
-type Booking = {
-  id: string;
-  brand_user_id: string;
-  brand_name?: string | null;
-  brand_logo_url?: string | null;
-  brief: string;
-  deliverables_description?: string | null;
-  budget: number;
-  currency: Currency;
-  agreed_to_rate_card: boolean;
-  agreed_amount: number | null;
-  deliverables_breakdown: Breakdown | null;
-  start_date: string | null;
-  end_date: string | null;
-  status: "pending" | "accepted" | "declined" | "in_progress" | "completed" | "cancelled";
-  notes?: string | null;
-  created_at: string;
-  escrow?: Escrow | null;
-  payout?: Payout | null;
-  link_requirements?: Array<{ platform: string; required: number; submitted?: number }> | null;
-};
-
-const CURRENCY_SYMBOL: Record<Currency, string> = { USD: "$" };
-const DELIVERABLE_TYPES = ["photo", "reel", "video", "story", "post"] as const;
-type DType = (typeof DELIVERABLE_TYPES)[number];
-
-function asRateRow(j: Json): RateRow | null {
-  if (!j || typeof j !== "object" || Array.isArray(j)) return null;
-  const obj = j as Record<string, Json>;
-  const r = (obj.rates as Json) ?? obj;
-  if (!r || typeof r !== "object" || Array.isArray(r)) return null;
-  const o = r as Record<string, Json>;
-  const num = (v: Json): number | null => (typeof v === "number" ? v : v == null ? null : null);
-  return {
-    photo_rate: num(o.photo_rate ?? null),
-    reel_rate: num(o.reel_rate ?? null),
-    video_rate: num(o.video_rate ?? null),
-    story_rate: num(o.story_rate ?? null),
-    post_rate: num(o.post_rate ?? null),
-    currency: "USD",
-    pi_wallet_address: typeof o.pi_wallet_address === "string" ? o.pi_wallet_address : null,
-    pi_wallet_network: o.pi_wallet_network === "mainnet" ? "mainnet" : "testnet",
-  };
-}
-
-// The directory relay may return escrow data either as a nested `escrow`
-// object or as flat `escrow_*` columns on the booking. Accept both, and infer
-// "funded" from on-chain evidence when a status string is missing.
-function normaliseEscrow(b: Record<string, Json>): Escrow | null {
-  const nested = b.escrow;
-  const hasNested = !!nested && typeof nested === "object" && !Array.isArray(nested);
-  const src: Record<string, Json> = hasNested ? (nested as Record<string, Json>) : b;
-
-  const str = (v: Json): string | null => (typeof v === "string" && v ? v : null);
-  const num = (v: Json): number | null =>
-    typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
-  const bool = (v: Json): boolean => v === true;
-
-  // `src.status` is the escrow status only inside a nested escrow object — on a
-  // flat booking `status` is the BOOKING status and must never be read as escrow.
-  const rawStatus = (hasNested ? str(src.status) : null) ?? str(src.escrow_status) ?? str(b.escrow_status);
-  const fundedAt = str(src.funded_at) ?? str(b.escrow_funded_at) ?? str(b.funded_at);
-  const fundTx = str(src.chain_fund_tx) ?? str(b.chain_fund_tx) ?? str(b.escrow_fund_tx);
-  const settleTx = str(src.chain_settle_tx) ?? str(b.chain_settle_tx);
-  const payoutTxid = str(src.payout_txid) ?? str(b.payout_txid) ?? str(b.txid);
-  const releasedAt = str(src.released_at) ?? str(b.released_at);
-  const fundedFlag = bool(src.escrow_funded) || bool(b.escrow_funded);
-  const canUpload = bool(src.can_upload_deliverables) || bool(b.can_upload_deliverables);
-  const creatorState = str(src.creator_state) ?? str(b.creator_state);
-
-  const hasAny = rawStatus || fundedAt || fundTx || num(src.amount_pi) != null || num(b.escrow_amount_pi) != null || fundedFlag || canUpload || creatorState;
-  if (!hasAny) return null;
-
-  const known = [
-    "awaiting_funding",
-    "awaiting_contract",
-    "funded",
-    "release_pending",
-    "released",
-    "refunded",
-  ];
-  let status = rawStatus && known.includes(rawStatus) ? (rawStatus as Escrow["status"]) : null;
-  if (!status) status = releasedAt || settleTx ? "released" : fundedAt || fundTx || fundedFlag ? "funded" : "awaiting_funding";
-  // On-chain funding evidence wins over a stale "awaiting" status from the relay.
-  if (
-    (fundedAt || fundTx || fundedFlag || canUpload) &&
-    (status === "awaiting_funding" || status === "awaiting_contract")
-  ) {
-    status = "funded";
-  }
-
-  const rawItems = Array.isArray(b.deliverables)
-    ? b.deliverables
-    : Array.isArray(src.deliverables)
-      ? src.deliverables
-      : [];
-  const items: DeliverableItem[] = rawItems.flatMap((raw, index) => {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
-    const o = raw as Record<string, Json>;
-    const st = str(o.status) ?? "pending";
-    const itemStatus: DeliverableItem["status"] =
-      st === "approved" || st === "revision_requested" || st === "rejected" ? st : "pending";
-    return [{
-      id: str(o.id) ?? `${index}`,
-      title: str(o.title),
-      content_type: str(o.content_type),
-      status: itemStatus,
-      feedback: str(o.feedback) ?? str(o.review_notes) ?? str(o.brand_feedback),
-      media_url: str(o.media_url),
-    }];
-  });
-
-  // The brand workspace tells us which rail funded the campaign. Never assume Pi.
-  const rawRail = (
-    str(src.funding_method) ??
-    str(b.funding_method) ??
-    str(src.rail) ??
-    str(b.rail) ??
-    str(src.payment_rail) ??
-    str(b.payment_rail) ??
-    ""
-  ).toLowerCase();
-  const currency = str(src.currency) ?? str(b.escrow_currency) ?? str(b.currency);
-  const rail: Escrow["rail"] = rawRail === "pi"
-    ? "pi"
-    : rawRail
-      ? "fiat"
-      : currency && currency.toUpperCase() !== "PI"
-        ? "fiat"
-        : null;
-  const amount = rail === "fiat"
-    ? num(src.amount) ?? num(b.amount) ?? num(b.agreed_amount) ?? num(b.budget)
-    : num(src.amount_pi) ?? num(b.escrow_amount_pi) ?? num(src.amount) ?? num(b.amount);
-
-  return {
-    status,
-    rail,
-    currency,
-    amount_pi: amount,
-    creator_payout_pi: rail === "fiat"
-      ? num(src.creator_payout) ?? num(src.creator_payout_usd) ?? num(src.creator_payout_kes) ?? num(b.creator_payout)
-      : num(src.creator_payout_pi) ?? num(b.creator_payout_pi),
-    platform_fee_pi: rail === "fiat"
-      ? num(src.platform_fee) ?? num(src.platform_fee_usd) ?? num(src.platform_fee_kes) ?? num(b.platform_fee)
-      : num(src.platform_fee_pi) ?? num(b.platform_fee_pi),
-    total_deliverables: num(src.total_deliverables) ?? num(b.total_deliverables),
-    submitted_deliverables: num(src.submitted_deliverables) ?? num(b.submitted_deliverables),
-    approved_deliverables: num(src.approved_deliverables) ?? num(b.approved_deliverables),
-    network: src.network === "mainnet" ? "mainnet" : src.network === "testnet" ? "testnet" : null,
-    funded_at: fundedAt,
-    released_at: releasedAt,
-    chain_fund_tx: fundTx,
-    chain_settle_tx: settleTx,
-    payout_txid: payoutTxid,
-    creator_state: creatorState,
-    can_upload: canUpload || fundedFlag,
-    items,
-  };
-}
-
-
-function asBookings(j: Json): Booking[] {
-
-  if (!j || typeof j !== "object" || Array.isArray(j)) return [];
-  const list = (j as Record<string, Json>).bookings;
-  if (!Array.isArray(list)) return [];
-  return list
-    .filter((b): b is Record<string, Json> => !!b && typeof b === "object" && !Array.isArray(b))
-    .filter((b) => typeof b.id === "string")
-    .map((b) => {
-      const breakdownSource = b.deliverables_breakdown;
-      const breakdown: Breakdown = {};
-      if (breakdownSource && typeof breakdownSource === "object" && !Array.isArray(breakdownSource)) {
-        for (const type of DELIVERABLE_TYPES) {
-          const item = breakdownSource[type];
-          if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-          breakdown[type] = {
-            count: typeof item.count === "number" ? item.count : 0,
-            unit_rate: typeof item.unit_rate === "number" ? item.unit_rate : 0,
-            submitted: typeof item.submitted === "number" ? item.submitted : 0,
-          };
-        }
-      }
-
-      const linkRequirements = Array.isArray(b.link_requirements)
-        ? b.link_requirements.flatMap((item) => {
-            if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-            return [{
-              platform: typeof item.platform === "string" ? item.platform : "social",
-              required: typeof item.required === "number" ? item.required : 0,
-              submitted: typeof item.submitted === "number" ? item.submitted : 0,
-            }];
-          })
-        : [];
-
-      const escrow = normaliseEscrow(b);
-
-
-      return {
-        ...(b as unknown as Booking),
-        brief: typeof b.brief === "string" ? b.brief : "",
-        budget: typeof b.budget === "number" ? b.budget : 0,
-        agreed_amount: typeof b.agreed_amount === "number" ? b.agreed_amount : null,
-        currency: "USD" as Currency,
-        deliverables_breakdown: breakdown,
-        escrow,
-        link_requirements: linkRequirements,
-        status: (STATUS_LABEL as Record<string, string>)[String(b.status)] ? (b.status as Booking["status"]) : "pending",
-      };
-    });
-}
-
-// Pi vs money, as relayed by the brand workspace. Anything that isn't Pi is fiat.
-function railOf(rail: string | null | undefined, currency: string | null | undefined): Escrow["rail"] {
-  const r = (rail ?? "").toLowerCase();
-  if (r === "pi") return "pi";
-  if (r) return "fiat";
-  const c = (currency ?? "").toUpperCase();
-  if (!c) return null;
-  return c === "PI" ? "pi" : "fiat";
-}
-
-// Webhook state (escrow.funded / released / refunded) pushed by the brand app
-// always wins over the relay snapshot, which can lag behind on-chain funding.
-function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): Booking[] {
-  if (state.size === 0) return rows;
-  return rows.map((b) => {
-    const s = state.get(b.id) ?? state.get(campaignCode(b.id));
-    if (!s) return b;
-    const pushed = (["funded", "released", "refunded"] as const).includes(
-      s.escrow_status as "funded",
-    )
-      ? (s.escrow_status as Escrow["status"])
-      : b.escrow?.status ?? "awaiting_funding";
-    // An explicit upload unlock from the brand app always means funded.
-    const status: Escrow["status"] = s.can_upload_deliverables ? "funded" : pushed;
-    const extra = s.raw && typeof s.raw === "object" && !Array.isArray(s.raw)
-      ? (s.raw as Record<string, unknown>)
-      : {};
-    const numOf = (v: unknown): number | null => {
-      const n = Number(v);
-      return v != null && Number.isFinite(n) ? n : null;
-    };
-    const pushedFundingMethod =
-      typeof extra.funding_method === "string"
-        ? extra.funding_method
-        : typeof extra.payment_method === "string"
-          ? extra.payment_method
-          : typeof extra.rail === "string"
-            ? extra.rail
-            : null;
-    const pushedCurrency =
-      s.currency ??
-      (extra.creator_payout_usd != null ? "USD" : null) ??
-      (extra.creator_payout_kes != null ? "KES" : null) ??
-      b.escrow?.currency ??
-      b.currency;
-    const pushedRail = railOf(s.rail ?? pushedFundingMethod, pushedCurrency) ?? b.escrow?.rail ?? null;
-    const bookingAmount = b.agreed_amount ?? b.budget;
-    const pushedAmount = pushedRail === "fiat"
-      ? s.amount ?? numOf(extra.amount) ?? bookingAmount
-      : numOf(extra.amount_pi ?? extra.amount) ?? s.amount ?? b.escrow?.amount_pi ?? null;
-    const pushedPayout = pushedRail === "fiat"
-      ? s.payout_amount ??
-        numOf(extra.creator_payout ?? extra.creator_payout_usd ?? extra.creator_payout_kes ?? extra.payout_amount)
-      : numOf(extra.creator_payout_pi) ?? s.payout_amount;
-    const pushedFee = pushedRail === "fiat"
-      ? numOf(extra.platform_fee ?? extra.platform_fee_usd ?? extra.platform_fee_kes)
-      : numOf(extra.platform_fee_pi);
-    const escrow: Escrow = {
-      ...(b.escrow ?? {
-        amount_pi: null,
-        creator_payout_pi: null,
-        total_deliverables: null,
-        submitted_deliverables: null,
-        approved_deliverables: null,
-        network: null,
-        funded_at: null,
-        items: [],
-      }),
-      status,
-      creator_payout_pi: pushedPayout ?? (pushedRail === "fiat" ? null : b.escrow?.creator_payout_pi) ?? null,
-      platform_fee_pi: pushedFee ?? (pushedRail === "fiat" ? null : b.escrow?.platform_fee_pi) ?? null,
-      amount_pi: pushedAmount,
-      payout_txid: typeof extra.txid === "string" ? extra.txid : b.escrow?.payout_txid ?? null,
-      creator_state:
-        typeof extra.creator_state === "string" ? extra.creator_state : b.escrow?.creator_state ?? null,
-      can_upload: s.can_upload_deliverables || b.escrow?.can_upload === true,
-      funded_at: s.funded_at ?? b.escrow?.funded_at ?? null,
-      released_at: s.released_at ?? b.escrow?.released_at ?? null,
-      // The pushed rail/currency is the freshest truth about how this was funded.
-      rail: pushedRail,
-      currency: pushedCurrency,
-    };
-    const payout = s.payout_status
-      ? {
-          status: s.payout_status,
-          receipt: s.payout_receipt,
-          amount: s.payout_amount,
-          currency: s.currency,
-          reason: s.payout_failure_reason,
-        }
-      : b.payout ?? null;
-    return { ...b, escrow, payout };
-  });
-}
-
-
-function payoutLabel(p: Payout): string {
-  switch (p.status) {
-    case "paid": return `Paid ✓${p.receipt ? ` ref ${p.receipt}` : ""}`;
-    case "failed":
-    case "reversed": return "Payout delayed, we're retrying";
-    case "awaiting_payout_account": return "Add a payout account to get paid";
-    default: return "Payout on the way";
-  }
-}
-
-function fmtMoney(amount: number, currency: string | null): string {
-  const sym = currency === "KES" ? "KSh " : currency === "NGN" ? "₦" : currency === "GHS" ? "GH₵" : currency === "ZAR" ? "R" : currency === "USD" ? "$" : currency ? `${currency} ` : "";
-  return `${sym}${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
-}
-
-function summariseDeliverables(b: Breakdown | null): string {
-  if (!b) return "—";
-  const parts: string[] = [];
-  for (const t of DELIVERABLE_TYPES) {
-    const c = b[t]?.count ?? 0;
-    if (c > 0) parts.push(`${c} ${t.charAt(0).toUpperCase()}${t.slice(1)}`);
-  }
-  return parts.join(" · ") || "—";
-}
-
-const STATUS_PILL: Record<Booking["status"], string> = {
-  pending: "bg-primary/15 text-primary",
-  accepted: "bg-[oklch(0.55_0.22_295)]/15 text-[oklch(0.78_0.18_295)]",
-  in_progress: "bg-[oklch(0.82_0.17_95)]/15 text-[oklch(0.85_0.17_95)]",
-  completed: "bg-[oklch(0.7_0.18_150)]/20 text-[oklch(0.82_0.18_150)]",
-  declined: "bg-muted text-muted-foreground",
-  cancelled: "bg-muted text-muted-foreground",
-};
-const STATUS_LABEL: Record<Booking["status"], string> = {
-  pending: "INVITED",
-  accepted: "ACCEPTED",
-  in_progress: "IN PROGRESS",
-  completed: "COMPLETED",
-  declined: "DECLINED",
-  cancelled: "CANCELLED",
-};
-
-function RateChip({ label, value, currency }: { label: string; value: number | null; currency: Currency }) {
-  return (
-    <div className="min-w-[78px] rounded-xl bg-black/15 px-3 py-2 text-center">
-      <p className="text-[10px] uppercase opacity-80">{label}</p>
-      <p className="text-base font-bold">{value == null ? "—" : `${CURRENCY_SYMBOL[currency]}${value}`}</p>
-    </div>
-  );
-}
-
-function RateCardEditor({ initial, onClose, onSaved }: { initial: RateRow; onClose: () => void; onSaved: () => void }) {
-
-  const [row, setRow] = useState<RateRow>(initial);
-  const fn = useServerFn(upsertRateCard);
-  const m = useMutation({
-    mutationFn: async () => fn({ data: row }),
-    onSuccess: () => {
-      toast.success("Your rates are now live on SokoSauti.");
-      onSaved();
-      onClose();
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-  const fields: Array<[DType, string]> = [["photo", "Photo"], ["reel", "Reel"], ["video", "Video"], ["story", "Story"], ["post", "Post"]];
-  return (
-    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
-      <div className="flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-background sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex shrink-0 items-center justify-between px-5 pt-5 pb-3">
-          <h2 className="font-display text-lg font-bold">Edit your rate card</h2>
-          <button onClick={onClose} aria-label="Close"><X className="h-5 w-5" /></button>
-        </div>
-        <div className="flex-1 overflow-y-auto px-5 pb-4">
-        <p className="mb-4 text-xs text-muted-foreground">Leave a field blank if you don't offer that deliverable.</p>
-        <div className="space-y-3">
-          {fields.map(([key, label]) => (
-            <div key={key} className="flex items-center gap-3">
-              <label className="w-20 text-sm font-medium">{label}</label>
-              <input
-                type="number" min="0" inputMode="numeric"
-                value={(row[`${key}_rate` as keyof RateRow] as number | null) ?? ""}
-                onChange={(e) => setRow({ ...row, [`${key}_rate`]: e.target.value === "" ? null : Number(e.target.value) })}
-                className="flex-1 rounded-xl bg-surface px-3 py-2 text-sm"
-                placeholder="not offered"
-              />
-            </div>
-          ))}
-          <div className="flex items-center gap-3">
-            <label className="w-20 text-sm font-medium">Currency</label>
-            <div className="flex-1 rounded-xl bg-surface px-3 py-2 text-sm text-muted-foreground">USD — all rates are quoted in USD</div>
-          </div>
-        </div>
-
-        <PayoutAccountSection />
-        </div>
-
-        <div className="shrink-0 border-t border-border/60 px-5 pt-3" style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}>
-          <button
-            onClick={() => {
-              m.mutate();
-            }}
-            disabled={m.isPending} className="w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-            {m.isPending ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Save rates"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-
-// Everything BookingCard needs to classify a booking into a lifecycle bucket,
-// hoisted so the page can group + sort cards by the same live phase.
-function bookingSignals(b: Booking) {
-  const escrow = b.escrow ?? null;
-  const bd = b.deliverables_breakdown ?? {};
-  const itemsRequired = DELIVERABLE_TYPES.reduce((n, t) => n + (bd[t]?.count ?? 0), 0);
-  const linksRequired = (b.link_requirements ?? []).reduce((n, l) => n + (l.required ?? 0), 0);
-  const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
-  const items = escrow?.items ?? [];
-  const breakdownSubmitted = DELIVERABLE_TYPES.reduce(
-    (n, t) => n + Math.min(bd[t]?.submitted ?? 0, bd[t]?.count ?? 0),
-    0,
-  );
-  const submitted = Math.max(
-    escrow?.submitted_deliverables ?? 0,
-    escrow?.approved_deliverables ?? 0,
-    items.length,
-    breakdownSubmitted,
-  );
-  const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
-  const phase = derivePhase({ escrow, itemsRequired, itemsRemaining, endDate: b.end_date });
-  return { escrow, bd, itemsRequired, linksRequired, linksSubmitted, items, submitted, itemsRemaining, phase };
-}
-
-type CollabTab = "invites" | "ongoing" | "processed";
-
-// invites  — new collaboration invitations not yet accepted
-// ongoing  — accepted work in flight: funded campaigns first (upload now),
-//            waiting-for-funding below
-// processed — completed / paid / refunded / declined / cancelled campaigns
-function collabBucket(b: Booking): CollabTab {
-  if (b.status === "pending") return "invites";
-  if (b.status === "completed" || b.status === "declined" || b.status === "cancelled") return "processed";
-  const { phase } = bookingSignals(b);
-  if (phase === "paid" || phase === "refunded" || phase === "ended_unfunded") return "processed";
-  return "ongoing";
-}
-
-// Funded & deliverable campaigns bubble to the top of "ongoing"; campaigns
-// still waiting on the brand's budget sink to the bottom.
-function ongoingRank(b: Booking): number {
-  const { phase } = bookingSignals(b);
-  if (phase === "action_needed") return 0;
-  if (phase === "ready") return 1;
-  if (phase === "awaiting_review" || phase === "payment_processing") return 2;
-  if (phase === "awaiting_funding" || phase === "unknown") return 3;
-  return 4;
-}
-
-function BookingCard({
-  b,
-  hasWallet,
-  onPublish,
-  onLinks,
-}: {
-  b: Booking;
-  hasWallet: boolean;
-  onPublish: (b: Booking) => void;
-  onLinks: (b: Booking) => void;
-}) {
-  const qc = useQueryClient();
-  const statusFn = useServerFn(updateBookingStatus);
-  const m = useMutation({
-    mutationFn: async (status: "accepted" | "declined") => statusFn({ data: { booking_id: b.id, status } }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["collab", "bookings"] }); toast.success("Updated."); },
-    onError: (e: Error) => toast.error(e.message),
-  });
-  const amount = b.agreed_amount ?? b.budget;
-  const escrow = b.escrow ?? null;
-  const bd = b.deliverables_breakdown ?? {};
-  const itemsRequired = DELIVERABLE_TYPES.reduce((n, t) => n + (bd[t]?.count ?? 0), 0);
-  const linksRequired = (b.link_requirements ?? []).reduce((n, l) => n + (l.required ?? 0), 0);
-  const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
-  const items = escrow?.items ?? [];
-  // The relay's per-type `submitted` counters lag behind; take the strongest
-  // evidence we have — relay counters, actual relayed items, or a settled escrow.
-  const breakdownSubmitted = DELIVERABLE_TYPES.reduce(
-    (n, t) => n + Math.min(bd[t]?.submitted ?? 0, bd[t]?.count ?? 0),
-    0,
-  );
-  const submitted = Math.max(
-    escrow?.submitted_deliverables ?? 0,
-    escrow?.approved_deliverables ?? 0,
-    items.length,
-    breakdownSubmitted,
-  );
-  const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
-  const phase = derivePhase({ escrow, itemsRequired, itemsRemaining, endDate: b.end_date });
-  const canUpload = phase === "ready" || phase === "action_needed";
-  const storyRequired = (bd.story?.count ?? 0) > 0;
-  // A campaign that is under review, processing or already paid can only have
-  // reached that state with every required item delivered.
-  const allDelivered = phase === "awaiting_review" || phase === "payment_processing" || phase === "paid";
-  const submittedFor = (t: (typeof DELIVERABLE_TYPES)[number]) => {
-    const required = bd[t]?.count ?? 0;
-    if (allDelivered) return required;
-    const fromItems = items.filter((i) => (i.content_type ?? "").toLowerCase() === t).length;
-    let n = Math.max(bd[t]?.submitted ?? 0, fromItems);
-    if (n === 0 && submitted > 0 && itemsRequired > 0) {
-      n = Math.min(required, Math.round((submitted * required) / itemsRequired));
-    }
-    return Math.min(n, required);
-  };
-
-
-  return (
-    <article className="rounded-2xl bg-surface p-4 shadow-card">
-      <div className="flex items-start gap-3">
-        {b.brand_logo_url
-          ? <img src={b.brand_logo_url} alt={b.brand_name ?? "Brand"} className="h-12 w-12 shrink-0 rounded-xl object-cover" />
-          : <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary"><Briefcase className="h-5 w-5" /></div>}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <p className="truncate text-sm font-semibold text-foreground">{b.brand_name ?? "Brand"}</p>
-            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${STATUS_PILL[b.status]}`}>{STATUS_LABEL[b.status]}</span>
-          </div>
-          <h3 className="mt-0.5 line-clamp-1 text-base font-semibold text-foreground">{(b.brief ?? "").split("\n")[0] || "Brand brief"}</h3>
-          {b.deliverables_description && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{b.deliverables_description}</p>}
-          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1"><DollarSign className="h-3.5 w-3.5 text-primary" />{CURRENCY_SYMBOL[b.currency] ?? "$"}{amount}</span>
-            {b.start_date && <span className="flex items-center gap-1"><Calendar className="h-3.5 w-3.5" />{new Date(b.start_date).toLocaleDateString()}</span>}
-            <span className="flex items-center gap-1"><Tag className="h-3.5 w-3.5" />{summariseDeliverables(b.deliverables_breakdown)}</span>
-          </div>
-          <p className="mt-2 font-mono text-[10px] text-muted-foreground">{campaignCode(b.id)}</p>
-
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <PhaseBadge phase={phase} escrow={escrow} />
-            {b.payout && (
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                  b.payout.status === "paid"
-                    ? "bg-[oklch(0.7_0.18_150)]/20 text-[oklch(0.82_0.18_150)]"
-                    : b.payout.status === "failed" || b.payout.status === "reversed"
-                      ? "bg-destructive/15 text-destructive"
-                      : "bg-primary/15 text-primary"
-                }`}
-              >
-                <Smartphone className="h-3 w-3" />
-                {payoutLabel(b.payout)}
-              </span>
-            )}
-          </div>
-          {b.payout?.status === "reversed" && (
-            <p className="mt-2 text-xs text-destructive">Your payout was returned. Please check your payout details in your rate card.</p>
-          )}
-
-          {!hasWallet && <WalletWarning />}
-
-          {itemsRequired > 0 && (
-            <div className="mt-2 space-y-0.5">
-              {DELIVERABLE_TYPES.filter((t) => (bd[t]?.count ?? 0) > 0).map((t) => (
-                <p key={t} className="text-[11px] text-muted-foreground">
-                  {submittedFor(t)} of {bd[t]?.count ?? 0} {t}s submitted
-                </p>
-              ))}
-            </div>
-          )}
-
-          {storyRequired && (
-            <p className="mt-1 text-[11px] font-medium text-primary">
-              Story deliverables also need the live post link submitted under “Post links”.
-            </p>
-          )}
-
-          <DeliverableList items={items} onReupload={() => onPublish(b)} />
-
-          {phase === "paid" && escrow && <PayoutReceipt escrow={escrow} />}
-
-          {escrow && (phase === "ready" || phase === "awaiting_review" || phase === "action_needed") && (
-            <PayoutPanel
-              escrow={escrow}
-              endDate={b.end_date}
-              itemsRemaining={itemsRemaining}
-              linksRequired={linksRequired}
-              itemsRequired={itemsRequired}
-            />
-          )}
-
-          <div className="mt-3 flex gap-2">
-            {b.status === "pending" && (
-              <>
-                <button onClick={() => m.mutate("accepted")} disabled={m.isPending} className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">
-                  <span className="inline-flex items-center justify-center gap-1"><CheckCircle2 className="h-3.5 w-3.5" />Accept</span>
-                </button>
-                <button onClick={() => m.mutate("declined")} disabled={m.isPending} className="flex-1 rounded-full bg-surface-elevated py-2 text-xs font-semibold text-foreground disabled:opacity-50">
-                  <span className="inline-flex items-center justify-center gap-1"><XCircle className="h-3.5 w-3.5" />Decline</span>
-                </button>
-              </>
-            )}
-            {b.status !== "pending" && b.status !== "declined" && b.status !== "cancelled" && (
-              <>
-                {phase === "unknown" && (
-                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                    Checking campaign status…
-                  </span>
-                )}
-                {phase === "awaiting_funding" && (
-                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-                    <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[oklch(0.82_0.17_95)]" />
-                    <Clock className="h-3.5 w-3.5 shrink-0" />
-                    Waiting for the campaign budget to be funded
-                  </span>
-                )}
-                {phase === "ended_unfunded" && (
-                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-                    <XCircle className="h-3.5 w-3.5 shrink-0" />
-                    Ended without funding — no payment was locked; no deliverables required.
-                  </span>
-                )}
-                {phase === "refunded" && (
-                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-                    <XCircle className="h-3.5 w-3.5 shrink-0" />
-                    Refunded to the brand — uploads are closed.
-                  </span>
-                )}
-                {phase === "awaiting_review" && (
-                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                    All items uploaded — awaiting brand review
-                  </span>
-                )}
-                {phase === "payment_processing" && (
-                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-primary">
-                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                    Payment processing — payout in flight
-                  </span>
-                )}
-                {phase === "paid" && (
-                  <span className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-surface-elevated px-3 py-2 text-center text-xs font-medium text-muted-foreground">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                    Payment processed
-                  </span>
-                )}
-                {canUpload && (
-                  <>
-                    <button
-                      onClick={() => onPublish(b)}
-                      className="flex-1 rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground"
-                    >
-                      <span className="inline-flex items-center justify-center gap-1">
-                        <Upload className="h-3.5 w-3.5" />
-                        {phase === "action_needed" ? "Upload revision" : "Deliver now"}
-                      </span>
-                    </button>
-
-                    {(linksRequired > 0 || storyRequired) && (
-                      <button
-                        onClick={() => onLinks(b)}
-                        className="flex-1 rounded-full bg-surface-elevated py-2 text-xs font-semibold text-foreground"
-                      >
-                        <span className="inline-flex items-center justify-center gap-1"><Link2 className="h-3.5 w-3.5" />Post links</span>
-                      </button>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-            {b.status === "declined" && (
-              <span className="flex flex-1 items-center justify-center gap-1 rounded-full bg-surface-elevated py-2 text-xs font-medium text-muted-foreground">
-                <Clock className="h-3.5 w-3.5" />Declined
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-    </article>
-  );
-}
+type Sheet =
+  | { kind: "detail"; id: string }
+  | { kind: "rates"; focus?: DType }
+  | { kind: "payout" }
+  | { kind: "how" }
+  | null;
 
 function CollabsPage() {
   const { user, loading } = useSession();
   const profileFn = useServerFn(myProfile);
+  const profileQuery = useQuery({
+    queryKey: ["my-profile", user?.id],
+    queryFn: () => profileFn(),
+    enabled: !!user,
+  });
+  const prof = profileQuery.data;
+  const isPremium = !!(prof?.profile as { is_premium?: boolean } | undefined)?.is_premium;
+
+  // One AppShell for every state, so the shell (and its background video worker)
+  // never remounts when the profile arrives. No "Collaborations" title next to
+  // the logo in any state: "Your Collabs" is the page's title.
+  return (
+    <AppShell backgroundTask="inline">
+      {user && prof && isPremium ? (
+        <PremiumCollabs
+          user={user}
+          profile={prof.profile as CreatorProfile}
+          isPremium={isPremium}
+        />
+      ) : loading || (user && profileQuery.isPending) ? (
+        <CollabsSkeleton />
+      ) : !user ? (
+        <CollabsSignedOut />
+      ) : !prof ? (
+        <ProfileLoadError onRetry={() => void profileQuery.refetch()} />
+      ) : (
+        <CollabsNotPremium />
+      )}
+    </AppShell>
+  );
+}
+
+/**
+ * A query's settle state, read from the cache and kept live, without adding an
+ * observer (so its fetch options are untouched). `first` is true once the first
+ * attempt has finished, failed or not; `final` once it has succeeded or given up.
+ */
+function useQuerySettled(qc: QueryClient, key: QueryKey): { first: boolean; final: boolean } {
+  const read = () => {
+    const st = qc.getQueryState(key);
+    const final = st?.status === "success" || st?.status === "error";
+    return final ? 2 : (st?.fetchFailureCount ?? 0) > 0 ? 1 : 0;
+  };
+  const subscribe = useCallback((cb: () => void) => qc.getQueryCache().subscribe(cb), [qc]);
+  const level = useSyncExternalStore(subscribe, read, read);
+  return { first: level > 0, final: level === 2 };
+}
+
+/** True once `ms` have passed since `start` turned true. */
+function useElapsed(start: boolean, ms: number): boolean {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!start || done) return;
+    const t = window.setTimeout(() => setDone(true), ms);
+    return () => window.clearTimeout(t);
+  }, [start, done, ms]);
+  return done;
+}
+
+/** The money card shows once there is an account or money in play, and never over a load error. */
+function showMoneyFor(
+  acct: AcctState | "loading",
+  money: ReturnType<typeof moneySummary>,
+  bookingsFailed: boolean,
+): boolean {
+  return !bookingsFailed && (acct === "present" || money.anyMoneyStage || money.piPaid > 0);
+}
+
+function PremiumCollabs({
+  user,
+  profile,
+  isPremium,
+}: {
+  user: User;
+  profile: CreatorProfile;
+  isPremium: boolean;
+}) {
+  const qc = useQueryClient();
   const rateFn = useServerFn(getRateCard);
   const bookingsFn = useServerFn(listBookings);
-  const [editOpen, setEditOpen] = useState(false);
+  const upsertFn = useServerFn(upsertRateCard);
+  const statusFn = useServerFn(updateBookingStatus);
+  const getAvailabilityFn = useServerFn(getAvailability);
+  const setAvailabilityFn = useServerFn(setAvailability);
+  const listingFn = useServerFn(myDirectoryListingStatus);
+  const now = useNow(60_000);
+
+  const [sheet, setSheet] = useState<Sheet>(null);
   const [publishFor, setPublishFor] = useState<Booking | null>(null);
   const [linksFor, setLinksFor] = useState<Booking | null>(null);
   const [tab, setTab] = useState<CollabTab | null>(null);
+  const [declineFor, setDeclineFor] = useState<Booking | null>(null);
+  const [online, setOnline] = useState(true);
+  const lastDetailId = useRef<string | null>(null);
+  const startedEmpty = useRef<boolean | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
-  const { data: prof } = useQuery({ queryKey: ["my-profile", user?.id], queryFn: () => profileFn(), enabled: !!user });
-  const isPremium = !!(prof?.profile as { is_premium?: boolean } | undefined)?.is_premium;
-
-  const { data: rateJson, refetch: refetchRate } = useQuery({
+  // ---- Data (keys and options unchanged) ----
+  const rateQuery = useQuery({
     queryKey: ["collab", "rates", user?.id],
     queryFn: () => rateFn(),
     enabled: !!user && isPremium,
   });
-  const rate: RateRow = asRateRow(rateJson as Json) ?? { photo_rate: null, reel_rate: null, video_rate: null, story_rate: null, post_rate: null, currency: "USD", pi_wallet_address: null, pi_wallet_network: "testnet" };
+  const { data: rateJson, refetch: refetchRate } = rateQuery;
+  const rate: RateRow = asRateRow(rateJson as Json) ?? EMPTY_RATE_ROW;
 
-  const { data: bookingsJson, error: bookingsError } = useQuery({
+  const bookingsQuery = useQuery({
     queryKey: ["collab", "bookings", user?.id],
     queryFn: () => bookingsFn(),
     enabled: !!user && isPremium,
@@ -857,15 +263,155 @@ function CollabsPage() {
     refetchOnReconnect: true,
     staleTime: 0,
   });
+  const bookingsJson = bookingsQuery.data;
   // Webhook-pushed funding state from the brand app is the freshest signal;
   // it overrides whatever the relay snapshot said.
   const escrowState = useEscrowState(!!user && isPremium);
   const payoutAcct = usePayoutAccount(!!user && isPremium);
   const bookings = mergeEscrowState(asBookings(bookingsJson as Json), escrowState);
 
+  // Availability: moved verbatim from the old AvailabilityControl.
+  const availabilityQuery = useQuery({
+    queryKey: ["availability"],
+    queryFn: () => getAvailabilityFn(),
+  });
+  const availabilityMut = useMutation({
+    mutationFn: (status: AvailabilityStatus) => setAvailabilityFn({ data: { status } }),
+    onMutate: async (status) => {
+      await qc.cancelQueries({ queryKey: ["availability"] });
+      const prev = qc.getQueryData(["availability"]);
+      qc.setQueryData(["availability"], { status });
+      return { prev };
+    },
+    onSuccess: (res) => {
+      qc.setQueryData(["availability"], { status: res.status });
+      qc.invalidateQueries({ queryKey: ["creator-preview"] });
+      const label = AVAILABILITY_OPTIONS.find((o) => o.value === res.status)?.label;
+      if (res.synced) toast.success(`Saved: ${label}`);
+      else toast.success(`Saved: ${label}. SokoSauti will update shortly.`);
+    },
+    onError: (e: Error, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["availability"], ctx.prev);
+      toast.error(e.message || "Couldn't save your availability");
+    },
+  });
+
+  // Directory listing: the same key and function PaystackUpgradeCard uses.
+  const listingQuery = useQuery({
+    queryKey: ["directory-listing"],
+    queryFn: () => listingFn(),
+    enabled: isPremium,
+  });
+
+  // Rate card save: moved from the old RateCardEditor (same server call and payload).
+  const rateMut = useMutation({
+    mutationFn: async (row: RateRow) => upsertFn({ data: row }),
+    onSuccess: () => {
+      toast.success("Your rates are now live on SokoSauti.");
+      refetchRate();
+      setSheet(null);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  // ---- What the screen knows ----
+  const acctView: AcctState | "loading" = payoutAcct.data
+    ? payoutAcct.data.account
+      ? "present"
+      : "absent"
+    : !payoutAcct.isFetched
+      ? payoutAcct.failureCount > 0
+        ? "error"
+        : "loading"
+      : payoutAcct.isError
+        ? "error"
+        : "absent";
+  const acct: AcctState = acctView === "loading" ? "error" : acctView;
+  const account = payoutAcct.data?.account ?? null;
+
+  // Accept / decline: moved from the old BookingCard (same server call and invalidation).
+  const statusMut = useMutation({
+    mutationFn: async (v: { booking: Booking; status: "accepted" | "declined" }) =>
+      statusFn({ data: { booking_id: v.booking.id, status: v.status } }),
+    onSuccess: (_r, v) => {
+      qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
+      const name = brandName(v.booking, escrowRowFor(v.booking, escrowState)) ?? "the brand";
+      if (v.status === "declined") toast.success("Invite declined.");
+      else if (acctView === "absent") {
+        toast.success(`Invite accepted. Add M-Pesa or bank so ${name} can pay you in.`, {
+          action: { label: "Add", onClick: () => setSheet({ kind: "payout" }) },
+        });
+      } else toast.success(`Invite accepted. Uploads open once ${name} pays in.`);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  // The list waits for the bookings, one attempt at the pushed escrow state (it
+  // changes stages), and the payout account for at most a few seconds: a retry
+  // or a slow SokoSauti call never holds invites behind a skeleton.
+  const escrowSettle = useQuerySettled(qc, ["collab", "escrow-state"]);
+  const bookingsLoading = bookingsJson === undefined && !bookingsQuery.isError;
+  const bookingsFailed = bookingsJson === undefined && bookingsQuery.isError;
+  const acctWaitOver = useElapsed(bookingsJson !== undefined, 4_000);
+  const dataPending =
+    bookingsLoading ||
+    (acctView === "loading" && !acctWaitOver) ||
+    (!escrowSettle.first && !bookingsFailed);
+  // Toasts seed only from fully settled data, so a page load never announces old news.
+  const dataReady = bookingsJson !== undefined && escrowSettle.final;
+
+  const detailOpenId = sheet?.kind === "detail" ? sheet.id : null;
+  if (detailOpenId) lastDetailId.current = detailOpenId;
+  const linkStates = useCollabLinks(bookings, detailOpenId);
+
+  const items: CollabItem[] = bookings.map((b) => {
+    const s = escrowRowFor(b, escrowState);
+    const ls = linkStates.get(b.id);
+    return {
+      b,
+      s,
+      stage: collabStage(b, { s, acct, links: ls?.status === "ready" ? ls.progress : null, now }),
+    };
+  });
+  const groups = groupCollabs(items);
+  const money = moneySummary(items);
+  const activeTab = tab ?? defaultTab(groups);
+  const ctxFor = (id: string): ViewCtx => ({
+    now,
+    acct,
+    account,
+    links: linkStates.get(id) ?? null,
+  });
+
+  // The default tab is chosen once, on the first load; after that it is the creator's choice.
+  useEffect(() => {
+    if (tab === null && dataReady && !dataPending) setTab(defaultTab(groups));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataReady, dataPending]);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine !== false);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  // A collab that disappears from the list closes its sheet.
+  const detailGone = !!detailOpenId && dataReady && !items.some((i) => i.b.id === detailOpenId);
+  useEffect(() => {
+    if (detailGone) setSheet(null);
+  }, [detailGone]);
+
   // Announce the moment a campaign becomes funded so the creator knows uploads opened.
+  // Seeded only once the bookings and the pushed escrow state have loaded, so a
+  // page load never announces campaigns that were already funded.
   const fundedSeen = useRef<Set<string> | null>(null);
   useEffect(() => {
+    if (!dataReady) return;
     const funded = new Set(bookings.filter((b) => b.escrow?.status === "funded").map((b) => b.id));
     if (fundedSeen.current === null) {
       fundedSeen.current = funded;
@@ -873,204 +419,396 @@ function CollabsPage() {
     }
     for (const id of funded) {
       if (!fundedSeen.current.has(id)) {
-        toast.success("Campaign budget funded — you can upload deliverables now.");
+        const b = bookings.find((x) => x.id === id);
+        if (b) {
+          const name = brandName(b, escrowRowFor(b, escrowState)) ?? "The brand";
+          toast.success(`${name} paid in. You can upload now.`, {
+            action: { label: "Upload", onClick: () => setPublishFor(b) },
+          });
+        }
         break;
       }
     }
     fundedSeen.current = funded;
-  }, [bookings]);
+  }, [bookings, dataReady, escrowState]);
 
+  // The same pattern for a payout landing while the creator is on the page.
+  const paidSeen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!dataReady || dataPending) return;
+    const paidItems = items.filter((i) => i.stage === "paid");
+    const paid = new Set(paidItems.map((i) => i.b.id));
+    if (paidSeen.current === null) {
+      paidSeen.current = paid;
+      return;
+    }
+    const fresh = paidItems.find((i) => !paidSeen.current!.has(i.b.id));
+    if (fresh) {
+      const name = brandName(fresh.b, fresh.s);
+      const t = transferOf(fresh.b);
+      const amount = t ? formatMoney(t.amount, t.currency) : null;
+      toast.success(
+        amount
+          ? `Paid: ${amount} for ${name ? `your ${name} collab` : "a collab"}.`
+          : name
+            ? `${name} payout sent to your account.`
+            : "A collab payout was sent to your account.",
+      );
+    }
+    paidSeen.current = paid;
+  });
 
+  // ---- Actions ----
+  const onAction = (b: Booking, action: CollabAction) => {
+    switch (action) {
+      case "accept":
+        if (!statusMut.isPending) statusMut.mutate({ booking: b, status: "accepted" });
+        break;
+      case "decline":
+        if (!statusMut.isPending) setDeclineFor(b);
+        break;
+      case "upload":
+      case "upload_changes":
+        setSheet(null);
+        setPublishFor(b);
+        break;
+      case "links":
+        setSheet(null);
+        setLinksFor(b);
+        break;
+      case "add_account":
+      case "check_account":
+        setSheet({ kind: "payout" });
+        break;
+    }
+  };
+  const pendingFor = (b: Booking): CollabAction | null =>
+    statusMut.isPending && statusMut.variables?.booking.id === b.id
+      ? statusMut.variables.status === "accepted"
+        ? "accept"
+        : "decline"
+      : null;
 
-  if (loading) return <AppShell title="Collaborations"><div className="pt-10 text-center text-sm text-muted-foreground">Loading…</div></AppShell>;
+  const goToTab = (t: CollabTab) => {
+    setTab(t);
+    requestAnimationFrame(() => {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      document
+        .getElementById("collabs")
+        ?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+      panelRef.current?.focus({ preventScroll: true });
+    });
+  };
 
-  if (!user) {
-    return (
-      <AppShell title="Collaborations">
-        <div className="space-y-5 pt-8 text-center">
-          <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-gradient-primary text-primary-foreground shadow-glow">
-            <Lock className="h-7 w-7" />
-          </span>
-          <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight">Sign in for Collabs</h1>
-            <p className="mt-2 px-6 text-sm text-muted-foreground">Collaborations between brands and creators are available to signed-up creators only.</p>
-          </div>
-          <Link to="/auth" className="inline-block rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">Sign in / Sign up</Link>
-        </div>
-      </AppShell>
-    );
+  const copyText = async (text: string, what: "Campaign ID" | "Reference") => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${what} copied`);
+    } catch {
+      toast.error("Couldn't copy. Press and hold to copy it.");
+    }
+  };
+
+  // Android Back closes an open sheet instead of leaving Collabs.
+  useBackToClose(sheet !== null, () => setSheet(null));
+
+  // ---- Booking page, link and rates ----
+  const gaps = listingGaps(profile);
+  const listingStatus = listingQuery.data?.status ?? null;
+  const linkKnown = !(profile.verified && profile.is_premium && listingQuery.isPending);
+  const link = linkKnown ? profileLinkFor(profile, listingStatus) : null;
+  const ratesState: "loading" | "error" | "ready" =
+    rateJson !== undefined ? "ready" : rateQuery.isError ? "error" : "loading";
+  const priced = pricedCount(asRateRow(rateJson as Json));
+  const noRates = ratesState === "ready" && priced === 0;
+  const shareable = link && !noRates ? link : null;
+  const shareLabel = shareable
+    ? shareable.kind === "booking"
+      ? "Share booking link"
+      : "Share profile link"
+    : null;
+  const share = () => {
+    if (shareable)
+      void shareOrCopy(shareable, (profile as { display_name?: string | null }).display_name);
+  };
+  const availability = availabilityQuery.data?.status ?? null;
+  // A link whose page says "Unavailable" isn't pushed from the header; the
+  // booking page card offers to switch back first.
+  const unavailable = availability === "unavailable";
+  const switchToAvailable = () => {
+    if (availability !== "available" && !availabilityMut.isPending)
+      availabilityMut.mutate("available");
+  };
+
+  const directory: DirectoryView =
+    gaps.length > 0
+      ? { state: "gaps", gaps }
+      : listingQuery.isError
+        ? { state: "hidden" }
+        : listingQuery.isPending
+          ? { state: "loading" }
+          : listingStatus === "listed"
+            ? { state: "live" }
+            : { state: "pending" };
+  const linkView: LinkView = !String(profile.handle ?? "")
+    .replace(/^@/, "")
+    .trim()
+    ? { state: "no_handle" }
+    : noRates
+      ? { state: "no_rates", kind: link?.kind ?? "booking" }
+      : link
+        ? { state: "ok", link }
+        : { state: "loading" };
+
+  const setup = setupState({ rates: ratesState, priced, acct: acctView, gaps });
+  const setupOpen = setup.open.length > 0;
+  const noBookings = !bookingsFailed && bookings.length === 0;
+  const setupCard = setupOpen ? (
+    <SetupCard
+      steps={setup.steps}
+      done={setup.done}
+      pricedCount={priced}
+      accountText={account ? accountLabel(account) : null}
+      gaps={gaps}
+      hasCollabs={bookings.length > 0}
+      onStep={(key) => setSheet(key === "rates" ? { kind: "rates" } : { kind: "payout" })}
+    />
+  ) : null;
+  const setupOnTop = !dataPending && noBookings;
+
+  const accountView: AccountView =
+    acctView === "present" && account
+      ? { status: "present", account }
+      : acctView === "loading"
+        ? { status: "loading" }
+        : acctView === "error"
+          ? { status: "error" }
+          : { status: "absent" };
+  const showMoney = showMoneyFor(acctView, money, bookingsFailed);
+  const accountAlert = showMoney && showsAccountAlert(money, accountView);
+  // Next action first: with something to do, the tabs lead, unless the money card
+  // carries the one alert that unblocks payouts (or there is nothing to do). The
+  // order is set on the first load, so accepting the last invite doesn't reshuffle the page.
+  if (startedEmpty.current === null && !dataPending && !bookingsFailed) {
+    startedEmpty.current = groups.todo.length === 0;
   }
+  const moneyFirst = accountAlert || (startedEmpty.current ?? groups.todo.length === 0);
+  // One orange "Add M-Pesa or bank" per screen: the money card's alert, or else
+  // the first card that asks for it. Every other card gets a quiet link.
+  const firstAccountCard = accountAlert
+    ? null
+    : (groups.todo.find((i) => cardView(i, ctxFor(i.b.id)).primary === "add_account")?.b.id ??
+      null);
+  // Below the collabs, the checklist adds nothing when its only open step is the
+  // payout account and the money card or a collab card already offers it.
+  const setupBelow =
+    !!setupCard &&
+    !((showMoney || firstAccountCard) && setup.open.every((s) => s.key === "payout"));
 
-  if (!isPremium) {
-    return (
-      <AppShell title="Collaborations">
-        <div className="space-y-5 pt-6">
-          <section className="relative overflow-hidden rounded-3xl bg-gradient-primary p-6 text-primary-foreground shadow-glow">
-            <Crown className="h-10 w-10" />
-            <h1 className="mt-3 font-display text-2xl font-bold leading-tight">Premium unlocks brand Collabs</h1>
-            <p className="mt-2 text-sm opacity-90">Upgrade to Premium to publish your rate card and receive brand bookings directly here.</p>
-            <Link to="/billing" className="mt-4 inline-flex items-center gap-1 rounded-full bg-black/25 px-4 py-2 text-sm font-semibold">
-              <Sparkles className="h-4 w-4" />Go Premium
-            </Link>
-          </section>
-          <div className="rounded-2xl bg-surface p-4 text-sm">
-            <p className="font-semibold">What you get</p>
-            <ul className="mt-2 space-y-1.5 text-xs text-muted-foreground">
-              <li>
-                • Listed in the SokoSauti creator directory, where brands can find and book you
-              </li>
-              <li>• Brand briefs land directly in your Collabs inbox</li>
-              <li>• Set your own rates · accept / decline · upload deliverables</li>
-              <li>• Transparent, automated payouts when deliverables are approved</li>
-            </ul>
-          </div>
-        </div>
-      </AppShell>
-    );
-  }
+  const banner: RefreshBanner =
+    bookingsJson === undefined
+      ? null
+      : !online
+        ? { kind: "offline" }
+        : bookingsQuery.isError
+          ? {
+              kind: "cached",
+              updated: relativeUpdated(bookingsQuery.dataUpdatedAt, now),
+              onRetry: () => void bookingsQuery.refetch(),
+            }
+          : null;
 
-  const buckets: Record<CollabTab, Booking[]> = { invites: [], ongoing: [], processed: [] };
-  for (const b of bookings) buckets[collabBucket(b)].push(b);
-  buckets.ongoing.sort((a, b) => ongoingRank(a) - ongoingRank(b));
+  const detailId = detailOpenId ?? lastDetailId.current;
+  const detailItem = detailId ? (items.find((i) => i.b.id === detailId) ?? null) : null;
+  const shown = groups[activeTab];
 
-  const TABS: Array<{ key: CollabTab; label: string; hint: string; empty: string }> = [
-    { key: "invites", label: "New invites", hint: "New collaboration invitations waiting on your response.", empty: "No new invitations right now. New brand briefs will land here." },
-    { key: "ongoing", label: "Ongoing", hint: "Accepted campaigns. Funded ones are on top — upload deliverables there first.", empty: "Nothing in progress. Accept an invite to get started." },
-    { key: "processed", label: "Processed", hint: "Completed, paid, refunded or closed campaigns.", empty: "No completed or processed campaigns yet." },
-  ];
-  const activeTab: CollabTab =
-    tab !== null && bookings.some((b) => collabBucket(b) === tab)
-      ? tab
-      : buckets.invites.length > 0
-        ? "invites"
-        : buckets.ongoing.length > 0
-          ? "ongoing"
-          : "processed";
-  const shown = buckets[activeTab];
+  const moneyCard = showMoney ? (
+    <MoneyCard
+      summary={money}
+      account={accountView}
+      updated={relativeUpdated(bookingsQuery.dataUpdatedAt, now)}
+      firstNeedsAccountBrand={
+        money.blocked.needsAccount[0]
+          ? brandName(money.blocked.needsAccount[0].b, money.blocked.needsAccount[0].s)
+          : null
+      }
+      onTile={goToTab}
+      onManageAccount={() => setSheet({ kind: "payout" })}
+      onRetryAccount={() => void payoutAcct.refetch()}
+      onHowPayouts={() => setSheet({ kind: "how" })}
+    />
+  ) : null;
 
   return (
-    <AppShell title="Collaborations">
-      <div className="space-y-5 pt-1">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Your Collabs</h1>
-          <p className="text-sm text-muted-foreground">Briefs come in from brands in the SokoSauti creator directory. Accept, deliver, get paid.</p>
-        </div>
+    <>
+      <div className="space-y-6 pb-6 pt-1">
+        <CollabsHeader
+          summary={
+            dataPending ? null : !bookingsFailed && bookings.length === 0 ? summaryLine(groups) : ""
+          }
+          shareKind={shareable && !unavailable ? shareable.kind : null}
+          onShare={share}
+        />
 
-        <section className="rounded-2xl bg-gradient-primary p-4 text-primary-foreground shadow-glow">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider opacity-80">Your rates</p>
-              <p className="font-display text-xl font-bold">Bookable on SokoSauti</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-black/25 px-2 py-1 text-[10px] font-bold">USD</span>
-              <Briefcase className="h-7 w-7 opacity-90" />
-            </div>
-          </div>
-          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-            <RateChip label="Photo" value={rate.photo_rate} currency={rate.currency} />
-            <RateChip label="Reel" value={rate.reel_rate} currency={rate.currency} />
-            <RateChip label="Video" value={rate.video_rate} currency={rate.currency} />
-            <RateChip label="Story" value={rate.story_rate} currency={rate.currency} />
-            <RateChip label="Post" value={rate.post_rate} currency={rate.currency} />
-          </div>
-          {(() => {
-            const hasRates = [rate.photo_rate, rate.reel_rate, rate.video_rate, rate.story_rate, rate.post_rate].some((v) => v != null && v > 0);
-            return (
-              <button onClick={() => setEditOpen(true)} className="mt-3 inline-flex w-full items-center justify-center gap-1 rounded-full bg-black/25 py-2 text-xs font-semibold">
-                <Pencil className="h-3.5 w-3.5" />{hasRates ? "Update rate card" : "Set your rate card"}
-              </button>
-            );
-          })()}
-        </section>
+        {setupOnTop &&
+          (setupCard ??
+            (setup.allDone ? (
+              <ReadyCard
+                shareLabel={shareLabel}
+                shareKind={shareable?.kind ?? null}
+                onShare={share}
+                unavailable={unavailable}
+                onSwitchAvailable={switchToAvailable}
+              />
+            ) : null))}
 
-        {(() => {
-          const waiting = bookings.filter((b) => b.payout?.status === "awaiting_payout_account");
-          if (waiting.length === 0 || payoutAcct.isLoading || payoutAcct.data?.account) return null;
-          const total = waiting.reduce((n, b) => n + (b.payout?.amount ?? 0), 0);
-          const cur = waiting[0]?.payout?.currency ?? "KES";
-          return (
-            <button type="button" onClick={() => setEditOpen(true)} className="w-full rounded-2xl border border-primary bg-primary/10 p-4 text-left text-sm">
-              <p className="font-semibold">A brand approved your work. Add a payout account to receive {fmtMoney(total, cur)}.</p>
-              <p className="mt-1 text-xs text-muted-foreground">Tap to add a bank account or mobile money. Waiting campaigns are paid automatically once it's saved.</p>
-            </button>
-          );
-        })()}
-
-        <AvailabilityControl />
-
-        {bookingsError ? (
-          <div className="rounded-2xl bg-surface p-6 text-center text-sm text-muted-foreground">
-            We couldn't load your bookings right now. Pull down to refresh or try again shortly.
-          </div>
-        ) : bookings.length === 0 ? (
-          <div className="rounded-2xl bg-surface p-6 text-center text-sm text-muted-foreground">
-            No bookings yet. Brands will reach you once your rates are live.
-          </div>
-
+        {dataPending ? (
+          <>
+            <CollabsBodySkeleton />
+            <span role="status" className="sr-only">
+              Loading your collabs
+            </span>
+          </>
+        ) : bookingsFailed ? (
+          <CollabsLoadError onRetry={() => void bookingsQuery.refetch()} />
         ) : (
-          <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-surface p-1" role="tablist" aria-label="Collaboration stage">
-              {TABS.map((t) => {
-                const count = buckets[t.key].length;
-                const active = t.key === activeTab;
-                return (
-                  <button
-                    key={t.key}
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setTab(t.key)}
-                    className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
-                      active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {t.label}
-                    {count > 0 && (
-                      <span className={`rounded-full px-1.5 text-[10px] font-bold ${active ? "bg-black/25" : "bg-surface-elevated"}`}>
-                        {count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-[11px] text-muted-foreground">{TABS.find((t) => t.key === activeTab)?.hint}</p>
-            {shown.length === 0 ? (
-              <div className="rounded-2xl bg-surface p-6 text-center text-sm text-muted-foreground">
-                {TABS.find((t) => t.key === activeTab)?.empty}
-              </div>
+          <>
+            {moneyFirst && moneyCard}
+            {noBookings ? (
+              <FirstInviteCard />
             ) : (
-              shown.map((b) => (
-                <BookingCard key={b.id} b={b} hasWallet={!!rate.pi_wallet_address} onPublish={setPublishFor} onLinks={setLinksFor} />
-              ))
+              <CollabTabs
+                tab={activeTab}
+                counts={{
+                  todo: groups.todo.length,
+                  waiting: groups.waiting.length,
+                  done: groups.done.length,
+                }}
+                onTab={setTab}
+                banner={banner}
+                panelRef={panelRef}
+              >
+                {shown.length === 0 ? (
+                  <TabEmpty
+                    tab={activeTab}
+                    waiting={groups.waiting.length}
+                    onSeeWaiting={() => setTab("waiting")}
+                    shareLabel={bookings.length === 0 ? shareLabel : null}
+                    onShare={share}
+                  />
+                ) : activeTab === "done" ? (
+                  <DoneList
+                    views={shown.map((i) => cardView(i, ctxFor(i.b.id)))}
+                    onOpen={(id) => setSheet({ kind: "detail", id })}
+                  />
+                ) : (
+                  shown.map((i) => {
+                    const view = cardView(i, ctxFor(i.b.id));
+                    return (
+                      <CollabCard
+                        key={i.b.id}
+                        view={i.b.id === firstAccountCard ? view : withQuietAccount(view)}
+                        onOpen={() => setSheet({ kind: "detail", id: i.b.id })}
+                        onAction={(a) => onAction(i.b, a)}
+                        pending={pendingFor(i.b)}
+                      />
+                    );
+                  })
+                )}
+              </CollabTabs>
             )}
-          </div>
+            {!moneyFirst && moneyCard}
+          </>
         )}
 
-        <Link to="/earnings" className="flex items-center justify-center gap-1.5 rounded-2xl bg-surface py-3 text-sm font-semibold text-foreground">
-          <Coins className="h-4 w-4 text-primary" />View earnings & on-chain settlement
-        </Link>
-        <p className="pt-2 text-center text-xs text-muted-foreground">Approved deliverables flow back to the brand on SokoSauti — payouts auto-release on completion.</p>
+        {!setupOnTop && setupBelow && setupCard}
+
+        <BookingPageCard
+          directory={directory}
+          availability={
+            availabilityQuery.data
+              ? {
+                  state: "ready",
+                  value: availabilityMut.isPending
+                    ? (availabilityMut.variables ?? availabilityQuery.data.status)
+                    : availabilityQuery.data.status,
+                  saving: availabilityMut.isPending,
+                }
+              : {
+                  state: availabilityQuery.isError ? "error" : "loading",
+                  value: null,
+                  saving: false,
+                }
+          }
+          onAvailability={(value) => {
+            // One option is always on: choosing one switches the others off.
+            if (value !== availabilityQuery.data?.status) availabilityMut.mutate(value);
+          }}
+          onRetryAvailability={() => void availabilityQuery.refetch()}
+          link={linkView}
+          onShare={share}
+          onCopy={() => {
+            if (link) void copyLink(link);
+          }}
+        />
+
+        <RatesCard
+          rate={asRateRow(rateJson as Json)}
+          currency={rawRateCurrency(rateJson as Json) ?? "USD"}
+          state={ratesState}
+          onEdit={(focus) => setSheet({ kind: "rates", focus })}
+          onRetry={() => void refetchRate()}
+        />
       </div>
 
-      {linksFor && <LinksWorkspace bookingId={linksFor.id} onClose={() => setLinksFor(null)} />}
-      {editOpen && <RateCardEditor initial={rate} onClose={() => setEditOpen(false)} onSaved={() => refetchRate()} />}
-      {publishFor && (() => {
-        const remaining = (Object.keys(publishFor.deliverables_breakdown ?? {}) as DType[])
-          .filter((t) => (publishFor.deliverables_breakdown?.[t]?.count ?? 0) > 0);
-        const firstType: DType = (remaining[0] ?? "photo");
-        const toPost = (t: DType): "Video" | "Reel" | "Photo" | "Post" =>
-          t === "reel" ? "Reel" : t === "video" || t === "story" ? "Video" : t === "post" ? "Post" : "Photo";
-        const allowed = Array.from(new Set(remaining.map(toPost)));
-        const collab: CollabContext = {
-          bookingId: publishFor.id,
-          campaignCode: `SS-${publishFor.id.slice(0, 8).toUpperCase()}`,
-          brandName: publishFor.brand_name ?? "Brand",
-          contentType: firstType,
-          allowedTypes: allowed.length ? allowed : undefined,
-        };
-        return <CreatePostSheet open onClose={() => setPublishFor(null)} collab={collab} />;
-      })()}
-    </AppShell>
+      <CollabDetailSheet
+        open={sheet?.kind === "detail" && !!detailItem}
+        view={detailItem ? detailView(detailItem, ctxFor(detailItem.b.id)) : null}
+        onOpenChange={(o) => !o && setSheet(null)}
+        onAction={(a) => detailItem && onAction(detailItem.b, a)}
+        pending={detailItem ? pendingFor(detailItem.b) : null}
+        onCopy={copyText}
+      />
+      <RateCardSheet
+        open={sheet?.kind === "rates"}
+        onOpenChange={(o) => !o && setSheet(null)}
+        initial={rate}
+        savedCurrency={rawRateCurrency(rateJson as Json) ?? "USD"}
+        focus={sheet?.kind === "rates" ? sheet.focus : undefined}
+        saving={rateMut.isPending}
+        onSave={(row) => rateMut.mutate(row)}
+      />
+      <PayoutAccountSheet
+        open={sheet?.kind === "payout"}
+        onOpenChange={(o) => !o && setSheet(null)}
+      />
+      <HowPayoutsSheet open={sheet?.kind === "how"} onOpenChange={(o) => !o && setSheet(null)} />
+      <DeclineDialog
+        open={!!declineFor}
+        brand={
+          declineFor
+            ? (brandName(declineFor, escrowRowFor(declineFor, escrowState)) ?? "The brand")
+            : "The brand"
+        }
+        onCancel={() => setDeclineFor(null)}
+        onConfirm={() => {
+          if (declineFor) statusMut.mutate({ booking: declineFor, status: "declined" });
+          setDeclineFor(null);
+        }}
+      />
+
+      {linksFor && (
+        <LinksBoundary key={linksFor.id} onClose={() => setLinksFor(null)}>
+          <LinksWorkspace bookingId={linksFor.id} onClose={() => setLinksFor(null)} />
+        </LinksBoundary>
+      )}
+      {publishFor && (
+        <CreatePostSheet
+          open
+          onClose={() => setPublishFor(null)}
+          collab={collabContextFor(publishFor)}
+        />
+      )}
+    </>
   );
 }
