@@ -9,7 +9,14 @@ import { listLinks, submitLink, type Json } from "@/lib/collab.functions";
 import { campaignCode } from "@/components/collab/escrow";
 
 type Platform = "instagram" | "tiktok" | "story";
-type LinkRow = { platform: Platform; required: number; submitted: number; urls: string[]; remaining: number };
+// The relay sends each submitted link as { id, url, status, submitted_at }.
+type SubmittedLink = { id?: string; url: string; status?: string; submitted_at?: string };
+type LinkRow = { platform: Platform; required: number; submitted: number; urls: Array<SubmittedLink | string>; remaining: number };
+
+/** A submitted link as a plain URL string, whichever shape it arrived in. */
+export function linkUrl(u: SubmittedLink | string): string {
+  return typeof u === "string" ? u : String(u?.url ?? "");
+}
 
 function asLinks(j: Json): LinkRow[] {
   if (Array.isArray(j)) return j as unknown as LinkRow[];
@@ -73,10 +80,10 @@ export function LinksWorkspace({ bookingId, onClose }: { bookingId: string; onCl
                 </div>
                 {r.urls?.length > 0 && (
                   <ul className="mt-2 space-y-1">
-                    {r.urls.map((u) => (
-                      <li key={u} className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
+                    {r.urls.map((u, i) => (
+                      <li key={(typeof u === "string" ? u : u.id) ?? `${linkUrl(u)}:${i}`} className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
                         <CheckCircle2 className="h-3 w-3 shrink-0 text-[oklch(0.82_0.18_150)]" />
-                        <span className="truncate">{u}</span>
+                        <span className="truncate">{linkUrl(u)}</span>
                       </li>
                     ))}
                   </ul>

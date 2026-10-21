@@ -16,7 +16,20 @@ const COLLABS_NAV: NavItemDef = { to: "/collaborations", label: "Collabs", icon:
 const CHAT_NAV: NavItemDef = { to: "/chat", label: "Chat", icon: MessageCircle };
 const ACCOUNT_NAV: NavItemDef = { to: "/account", label: "Account", icon: User };
 
-export function AppShell({ children, title, showHeader = true, onHomeReselect }: { children: ReactNode; title?: string; showHeader?: boolean; onHomeReselect?: () => void }) {
+export function AppShell({
+  children,
+  title,
+  showHeader = true,
+  onHomeReselect,
+  backgroundTask = "floating",
+}: {
+  children: ReactNode;
+  title?: string;
+  showHeader?: boolean;
+  onHomeReselect?: () => void;
+  /** Where the background video worker shows its progress: a floating pill, or a card at the end of the page. */
+  backgroundTask?: "floating" | "inline";
+}) {
   const [createOpen, setCreateOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const { pathname } = useLocation();
@@ -81,11 +94,14 @@ export function AppShell({ children, title, showHeader = true, onHomeReselect }:
         </header>
       )}
 
-      <main className="px-5">{children}</main>
+      <main className="px-5">
+        {children}
+        {backgroundTask === "inline" && <VideoNormalizerWorker />}
+      </main>
 
       <CreatePostSheet open={createOpen} onClose={() => setCreateOpen(false)} />
       <NotificationsSheet open={notifOpen} onClose={() => setNotifOpen(false)} />
-      <VideoNormalizerWorker compact />
+      {backgroundTask === "floating" && <VideoNormalizerWorker compact />}
 
 
       {/* Bottom dock — flat icon row with a floating compose button */}

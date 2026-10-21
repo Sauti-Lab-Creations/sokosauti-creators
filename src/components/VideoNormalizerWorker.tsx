@@ -210,9 +210,9 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
   }
 
   return (
-    <div className="flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-3 text-xs text-foreground/90">
-      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
-      <div className="flex-1">
+    <div className="mt-6 flex items-start gap-3 rounded-2xl bg-surface p-4 text-[13px] leading-[18px] text-foreground/90 ring-1 ring-inset ring-primary/30">
+      <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden />
+      <div className="min-w-0 flex-1">
         <p className="font-semibold">{label}…</p>
         <p className="text-muted-foreground">
           {detail}

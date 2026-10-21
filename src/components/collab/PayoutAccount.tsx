@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, BadgeCheck, Building2, Loader2, Search, Smartphone, Wallet } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Building2, ChevronRight, Loader2, Search, Smartphone, Wallet } from "lucide-react";
+import { FIELD_INPUT, FIELD_WELL } from "@/components/settings/SettingsPrimitives";
 import {
   payoutGet,
   payoutProviders,
@@ -48,7 +49,13 @@ export function usePayoutAccount(enabled = true) {
   return useQuery({ queryKey: PAYOUT_ACCOUNT_KEY, queryFn: () => getFn(), enabled, retry: 1 });
 }
 
-export function PayoutAccountSection() {
+// Shared looks for the add flow. Presentational only.
+const BTN = "flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl text-[15px] font-semibold active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100";
+const BTN_MAIN = `${BTN} bg-primary font-bold text-primary-foreground`;
+const BTN_SOFT = `${BTN} bg-surface-elevated text-foreground`;
+
+/** `bare` drops the card chrome and heading, for use inside the Get paid sheet. */
+export function PayoutAccountSection({ bare = false }: { bare?: boolean } = {}) {
   const qc = useQueryClient();
   const { data, isLoading, error } = usePayoutAccount();
   const removeFn = useServerFn(payoutRemove);
@@ -66,15 +73,21 @@ export function PayoutAccountSection() {
 
   const addButtons: Array<{ key: string; label: string; Icon: typeof Wallet; onClick?: () => void; disabled?: boolean; hint?: string }> = [];
   if (!account && !isLoading && !error) {
-    addButtons.push({ key: "bank", label: "Bank account", Icon: Building2, onClick: () => setFlow("bank") });
-    addButtons.push({ key: "mobile", label: "Mobile money", Icon: Smartphone, onClick: () => setFlow("mobile") });
+    addButtons.push({ key: "mobile", label: "M-Pesa or mobile money", Icon: Smartphone, onClick: () => setFlow("mobile"), hint: "Kenya, Ghana" });
+    addButtons.push({ key: "bank", label: "Bank account", Icon: Building2, onClick: () => setFlow("bank"), hint: "Kenya, Nigeria, Ghana, South Africa" });
   }
-  addButtons.push({ key: "pi", label: "Pi wallet", Icon: Wallet, disabled: true, hint: "Coming soon" });
+  // With an account saved, the Pi wallet row would be the only "add" option and it is
+  // disabled, so it shows as a footnote instead.
+  if (!account && !isLoading && !error) addButtons.push({ key: "pi", label: "Pi wallet", Icon: Wallet, disabled: true, hint: "Coming soon" });
 
   return (
-    <div className="mt-5 rounded-2xl bg-surface p-3">
-      <p className="text-sm font-semibold">Payout methods</p>
-      <p className="mt-0.5 text-[11px] text-muted-foreground">Where brands' payments reach you.</p>
+    <div className={bare ? "" : "mt-5 rounded-2xl bg-surface p-3"}>
+      {!bare && (
+        <>
+          <p className="text-sm font-semibold">Payout methods</p>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">Where brands' payments reach you.</p>
+        </>
+      )}
 
       {flow ? (
         <AddFlow
@@ -87,9 +100,9 @@ export function PayoutAccountSection() {
           }}
         />
       ) : isLoading ? (
-        <Loader2 className="mx-auto my-4 h-5 w-5 animate-spin text-primary" />
+        <Loader2 className="mx-auto my-4 h-5 w-5 animate-spin text-primary motion-reduce:animate-none" />
       ) : error ? (
-        <p className="mt-2 text-xs text-destructive">{(error as Error).message}</p>
+        <p className="mt-2 text-[13px] text-destructive">{(error as Error).message}</p>
       ) : account ? (
         <SavedCard
           account={account}
@@ -101,21 +114,34 @@ export function PayoutAccountSection() {
         />
       ) : null}
       {!flow && account && data?.receipt_email ? (
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          Payout receipts are emailed to <span className="font-semibold text-foreground">{data.receipt_email}</span> by Paystack.{" "}
-          <Link to="/settings" className="font-semibold text-primary underline-offset-2 hover:underline">Change email</Link>
-        </p>
+        <div className="mt-3">
+          <p className="text-[13px] leading-[18px] text-muted-foreground">
+            Payout receipts are emailed to <span className="font-semibold text-foreground">{data.receipt_email}</span> by Paystack.
+          </p>
+          <Link to="/settings" className="-ml-1 inline-flex min-h-11 items-center gap-0.5 rounded-xl px-1 text-[15px] font-semibold text-primary">
+            Change email<ChevronRight className="h-4 w-4" aria-hidden />
+          </Link>
+        </div>
+      ) : null}
+      {!flow && account ? (
+        <p className="mt-3 text-[13px] leading-[18px] text-muted-foreground">Pi wallet payouts are coming soon.</p>
       ) : null}
 
       {!flow && addButtons.length > 0 && (
         <>
-          <p className="mt-3 text-xs font-medium text-muted-foreground">Add payout method</p>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {addButtons.map(({ key, label, Icon, onClick, disabled, hint }) => (
-              <button key={key} type="button" onClick={onClick} disabled={disabled} className="flex min-w-0 flex-col items-center gap-1 rounded-xl bg-surface-elevated px-1 py-3 text-xs font-semibold active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45">
-                <Icon className="h-5 w-5 text-primary" /><span>{label}</span>{hint && <span className="text-[9px] font-medium text-muted-foreground">{hint}</span>}
-              </button>
-            ))}
+          <p className={`${bare && !account ? "mt-1" : "mt-4"} text-[13px] font-semibold text-muted-foreground`}>Add payout method</p>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {addButtons.map(({ key, label, Icon, onClick, disabled, hint }) =>
+              key === "pi" ? (
+                <button key={key} type="button" onClick={onClick} disabled={disabled} className="col-span-2 flex min-h-14 items-center gap-3 rounded-2xl bg-surface-elevated px-4 text-left text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-45">
+                  <Icon className="h-5 w-5 shrink-0 text-primary" /><span className="flex-1">{label}</span>{hint && <span className="text-[13px] font-medium text-muted-foreground">{hint}</span>}
+                </button>
+              ) : (
+                <button key={key} type="button" onClick={onClick} disabled={disabled} className="flex min-h-[88px] min-w-0 flex-col items-start gap-1 rounded-2xl bg-surface-elevated p-3.5 text-left text-[15px] font-semibold leading-5 ring-1 ring-inset ring-border/60 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:active:scale-100">
+                  <Icon className="h-5 w-5 text-primary" /><span>{label}</span>{hint && <span className="text-[13px] font-medium leading-[18px] text-muted-foreground">{hint}</span>}
+                </button>
+              ),
+            )}
           </div>
         </>
       )}
@@ -126,21 +152,25 @@ export function PayoutAccountSection() {
 function SavedCard({ account, onChange, onRemove, removing }: { account: PayoutAccount; onChange: () => void; onRemove: () => void; removing: boolean }) {
   const Icon = account.type === "mobile_money" ? Smartphone : Building2;
   return (
-    <div className="mt-2 rounded-xl bg-surface-elevated p-3">
+    <div className="mt-2 rounded-2xl bg-surface-elevated p-3.5">
       <div className="flex items-center gap-3">
         <span className="grid h-10 w-10 place-items-center rounded-full bg-primary/15 text-primary"><Icon className="h-5 w-5" /></span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{account.bank_name ?? "Payout account"} · •••• {account.account_last4 ?? "----"}</p>
-          <p className="truncate text-xs text-muted-foreground">{account.account_name} · {account.currency}</p>
+          <p className="truncate text-[15px] font-semibold">{account.bank_name ?? "Payout account"} · •••• {account.account_last4 ?? "----"}</p>
+          <p className="truncate text-[13px] text-muted-foreground">{account.account_name} · {account.currency}</p>
         </div>
-        <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">
-          <BadgeCheck className="h-3 w-3" />{account.status && account.status !== "verified" && account.status !== "active" ? account.status : "Verified"}
-        </span>
+        {account.status && account.status !== "verified" && account.status !== "active" ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[13px] font-bold text-warning">{account.status}</span>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-[13px] font-bold text-success">
+            <BadgeCheck className="h-3.5 w-3.5" aria-hidden />Verified
+          </span>
+        )}
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <button type="button" onClick={onChange} className="rounded-full bg-surface py-2 text-xs font-semibold">Change</button>
-        <button type="button" onClick={onRemove} disabled={removing} className="rounded-full bg-surface py-2 text-xs font-semibold text-destructive disabled:opacity-50">
-          {removing ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Remove"}
+        <button type="button" onClick={onChange} className="min-h-11 rounded-2xl bg-surface text-[15px] font-semibold">Change</button>
+        <button type="button" onClick={onRemove} disabled={removing} className="min-h-11 rounded-2xl bg-surface text-[15px] font-semibold text-destructive disabled:opacity-50">
+          {removing ? <Loader2 className="mx-auto h-4 w-4 animate-spin motion-reduce:animate-none" /> : "Remove"}
         </button>
       </div>
     </div>
@@ -204,6 +234,7 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
   });
 
   const back = () => { setErr(null); if (step === 0) onCancel(); else setStep(step - 1); };
+  const ids = { number: useId(), name: useId() };
   const useLookup = kind === "bank" && !!country?.resolvable;
 
   const goToNumberNext = () => {
@@ -221,22 +252,22 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
 
   return (
     <div className="mt-2">
-      <button type="button" onClick={back} className="mb-2 inline-flex items-center gap-1 text-xs text-muted-foreground">
-        <ArrowLeft className="h-3.5 w-3.5" />{step === 0 ? "Cancel" : "Back"}
+      <button type="button" onClick={back} className="mb-1 -ml-1 inline-flex min-h-11 items-center gap-1 px-1 text-[15px] font-semibold text-muted-foreground">
+        <ArrowLeft className="h-4 w-4" />{step === 0 ? "Cancel" : "Back"}
       </button>
-      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
-        {kind === "mobile" ? "Add mobile money" : "Add bank account"} · step {step + 1} of 5
+      <p className="text-[13px] text-muted-foreground">
+        {kind === "mobile" ? "Add mobile money" : "Add bank account"} · Step {step + 1} of 5
       </p>
 
       {step === 0 && (
         <div className="mt-2 grid gap-2">
-          <p className="text-xs font-medium">Choose your country</p>
+          <p className="text-[15px] font-semibold">Choose your country</p>
           {countries.map((c) => (
             <button key={c.currency} type="button" onClick={() => { setCountry(c); setProvider(null); setSearch(""); setStep(1); }}
-              className="flex items-center gap-3 rounded-xl bg-surface-elevated px-3 py-2.5 text-left text-sm active:scale-[0.99]">
+              className="flex min-h-12 items-center gap-3 rounded-2xl bg-surface-elevated px-4 text-left text-[15px] active:scale-[0.99] motion-reduce:active:scale-100">
               <span className="text-lg" aria-hidden>{c.flag}</span>
               <span className="flex-1">{c.label}</span>
-              <span className="text-xs text-muted-foreground">{c.currency}</span>
+              <span className="text-[13px] text-muted-foreground">{c.currency}</span>
             </button>
           ))}
         </div>
@@ -244,19 +275,19 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
 
       {step === 1 && (
         <div className="mt-2">
-          <p className="text-xs font-medium">{kind === "mobile" ? "Choose your provider" : "Choose your bank"}</p>
-          <div className="mt-2 flex items-center gap-2 rounded-xl bg-surface-elevated px-3">
+          <p className="text-[15px] font-semibold">{kind === "mobile" ? "Choose your provider" : "Choose your bank"}</p>
+          <div className={`mt-2 ${FIELD_WELL}`}>
             <Search className="h-4 w-4 text-muted-foreground" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className="w-full bg-transparent py-2 text-sm outline-none" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" aria-label={kind === "mobile" ? "Search providers" : "Search banks"} className={FIELD_INPUT} />
           </div>
           <div className="mt-2 max-h-64 space-y-1 overflow-y-auto">
-            {providers.isLoading && <Loader2 className="mx-auto my-4 h-5 w-5 animate-spin text-primary" />}
-            {providers.error && <p className="text-xs text-destructive">{(providers.error as Error).message}</p>}
-            {!providers.isLoading && !providers.error && filtered.length === 0 && <p className="py-3 text-center text-xs text-muted-foreground">No matches</p>}
+            {providers.isLoading && <Loader2 className="mx-auto my-4 h-5 w-5 animate-spin text-primary motion-reduce:animate-none" />}
+            {providers.error && <p className="text-[13px] text-destructive">{(providers.error as Error).message}</p>}
+            {!providers.isLoading && !providers.error && filtered.length === 0 && <p className="py-3 text-center text-[13px] text-muted-foreground">No matches</p>}
             {filtered.map((p) => (
               <button key={p.code} type="button" onClick={() => { setProvider(p); setNumber(""); setStep(2); }}
-                className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left text-sm hover:bg-surface-elevated">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">{initials(p.name)}</span>
+                className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-2 text-left text-[15px] hover:bg-surface-elevated">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary/15 text-[12px] font-bold text-primary">{initials(p.name)}</span>
                 <span className="flex-1 truncate">{p.name}</span>
               </button>
             ))}
@@ -266,16 +297,17 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
 
       {step === 2 && country && (
         <div className="mt-2">
-          <p className="text-xs font-medium">{kind === "mobile" ? `${provider?.name} phone number` : "Account number"}</p>
-          <div className="mt-2 flex items-center gap-2 rounded-xl bg-surface-elevated px-3 focus-within:ring-2 focus-within:ring-primary">
-            {kind === "mobile" && <span className="text-sm text-muted-foreground">{country.prefix}</span>}
+          <label htmlFor={ids.number} className="block text-[15px] font-semibold">{kind === "mobile" ? `${provider?.name} phone number` : "Account number"}</label>
+          <div className={`mt-2 ${FIELD_WELL}`}>
+            {kind === "mobile" && <span className="text-base text-muted-foreground">{country.prefix}</span>}
             <input
+              id={ids.number}
               value={number}
               onChange={(e) => { setNumber(e.target.value.replace(kind === "mobile" ? /[^\d+\s]/g : /\D/g, "")); setErr(null); }}
               inputMode="numeric"
               autoComplete="off"
               placeholder={kind === "mobile" ? (country.currency === "KES" ? "0712345678" : "0241234567") : "Digits only"}
-              className="w-full bg-transparent py-2 text-sm outline-none"
+              className={FIELD_INPUT}
             />
           </div>
           <Next onClick={goToNumberNext} disabled={!number.trim()} />
@@ -286,21 +318,23 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
         <div className="mt-2">
           {useLookup ? (
             resolve.isPending ? (
-              <p className="flex items-center gap-2 py-3 text-xs text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Looking up this account…</p>
+              <p className="flex items-center gap-2 py-3 text-[13px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />Looking up this account…</p>
             ) : resolvedName ? (
               <>
-                <p className="rounded-xl bg-surface-elevated p-3 text-sm">This account belongs to <span className="font-semibold">{resolvedName}</span>. Is this you?</p>
+                <p className="rounded-2xl bg-surface-elevated p-3.5 text-[15px]">This account belongs to <span className="font-semibold">{resolvedName}</span>. Is this you?</p>
                 <div className="mt-2 grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => setStep(2)} className="rounded-full bg-surface-elevated py-2 text-xs font-semibold">No, go back</button>
-                  <button type="button" onClick={() => { setConfirmed(false); setStep(4); }} className="rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground">Yes, that's me</button>
+                  <button type="button" onClick={() => setStep(2)} className={BTN_SOFT}>No, go back</button>
+                  <button type="button" onClick={() => { setConfirmed(false); setStep(4); }} className={BTN_MAIN}>Yes, that's me</button>
                 </div>
               </>
             ) : null
           ) : (
             <>
-              <p className="text-xs font-medium">{kind === "mobile" ? "Enter the name registered on this wallet." : "Enter the exact account holder name."}</p>
-              <input value={name} onChange={(e) => { setName(e.target.value); setErr(null); }} placeholder="Full name" autoComplete="name"
-                className="mt-2 w-full rounded-xl bg-surface-elevated px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary" />
+              <label htmlFor={ids.name} className="block text-[15px] font-semibold">{kind === "mobile" ? "Enter the name registered on this wallet." : "Enter the exact account holder name."}</label>
+              <div className={`mt-2 ${FIELD_WELL}`}>
+                <input id={ids.name} value={name} onChange={(e) => { setName(e.target.value); setErr(null); }} placeholder="Full name" autoComplete="name"
+                  className={FIELD_INPUT} />
+              </div>
               <Next onClick={() => { if (name.trim().length < 2) { setErr("Enter the exact name on the account."); return; } setConfirmed(false); setStep(4); }} disabled={!name.trim()} />
             </>
           )}
@@ -309,32 +343,32 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
 
       {step === 4 && country && provider && accountNumber && (
         <div className="mt-2">
-          <p className="text-xs font-medium">Review your details</p>
-          <dl className="mt-2 space-y-1 rounded-xl bg-surface-elevated p-3 text-xs">
+          <p className="text-[15px] font-semibold">Review your details</p>
+          <dl className="mt-2 space-y-1.5 rounded-2xl bg-surface-elevated p-3.5 text-[13px]">
             <Row k="Country" v={`${country.label} · ${country.currency}`} />
             <Row k={kind === "mobile" ? "Provider" : "Bank"} v={provider.name} />
             <Row k={kind === "mobile" ? "Phone" : "Account"} v={`•••• ${last4(accountNumber)}`} />
             <Row k="Name" v={name.trim()} />
           </dl>
-          <label className="mt-3 flex items-start gap-2 text-xs">
-            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
+          <label className="mt-3 flex min-h-11 items-center gap-3 text-[13px]">
+            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="h-5 w-5 shrink-0 accent-[var(--primary)]" style={{ appearance: "auto", WebkitAppearance: "checkbox" }} />
             I confirm these details are mine and correct.
           </label>
           <button type="button" onClick={() => { setErr(null); save.mutate(); }} disabled={!confirmed || save.isPending}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-primary py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">
-            {save.isPending ? (<><Loader2 className="h-4 w-4 animate-spin" />Verifying…</>) : "Save payout account"}
+            className={`mt-3 ${BTN_MAIN}`}>
+            {save.isPending ? (<><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />Verifying…</>) : "Save payout account"}
           </button>
         </div>
       )}
 
-      {err && <p className="mt-2 text-[11px] text-destructive">{err}</p>}
+      {err && <p className="mt-2 text-[13px] text-destructive">{err}</p>}
     </div>
   );
 }
 
 function Next({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className="mt-3 w-full rounded-full bg-primary py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">
+    <button type="button" onClick={onClick} disabled={disabled} className={`mt-3 ${BTN_MAIN}`}>
       Continue
     </button>
   );
