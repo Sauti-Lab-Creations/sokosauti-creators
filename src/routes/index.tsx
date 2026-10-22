@@ -37,14 +37,14 @@ export const postsQuery = queryOptions({
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "SokoSauti Creators Hub — Discover & Collaborate" },
-      { name: "description", content: "A digital library of Africa's most creative voices. Discover photo, video and reel work from verified creators." },
-      { property: "og:title", content: "SokoSauti Creators Hub — Discover & Collaborate" },
-      { property: "og:description", content: "A digital library of Africa's most creative voices. Discover photo, video and reel work from verified creators." },
+      { title: "SokoSauti Creators Hub — Where African Creators Publish" },
+      { name: "description", content: "A social app where African creators publish photos, reels and videos. Brand collaborations come from the SokoSauti business platform at sokosauti.com." },
+      { property: "og:title", content: "SokoSauti Creators Hub — Where African Creators Publish" },
+      { property: "og:description", content: "A social app where African creators publish photos, reels and videos. Brand collaborations come from the SokoSauti business platform at sokosauti.com." },
       { property: "og:url", content: "https://creators.sokosauti.com/" },
       { property: "og:type", content: "website" },
       { name: "twitter:title", content: "SokoSauti Creators Hub" },
-      { name: "twitter:description", content: "A digital library of Africa's most creative voices." },
+      { name: "twitter:description", content: "A social app where African creators publish photos, reels and videos. Brand collaborations come from the SokoSauti business platform." },
     ],
     links: [
       { rel: "canonical", href: "https://creators.sokosauti.com/" },
