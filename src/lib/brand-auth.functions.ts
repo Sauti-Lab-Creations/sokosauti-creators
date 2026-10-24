@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
@@ -68,9 +69,14 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     const { signedSokoSautiPost, brandInternalEmail } = await import("@/lib/sokosauti-sync.server");
     let response: Response;
     try {
+      // The visitor's address rides inside the signed body so SokoSauti can
+      // throttle password guessing per address across both sign-in routes
+      // (an empty value lands in its shared "unknown" bucket).
+      const clientIp = getRequest()?.headers.get("cf-connecting-ip")?.trim() ?? "";
       response = await signedSokoSautiPost("/api/public/creators/brand-auth", {
         username: identifier,
         password: data.password,
+        client_ip: clientIp,
       });
     } catch (error) {
       console.error("[unifiedSignIn brand auth]", error);
