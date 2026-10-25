@@ -26,32 +26,25 @@ import {
   transferOf,
   type Amount,
 } from "./money";
-import { DELIVERABLE_TYPES, linkTargetsTotal, type Booking } from "./model";
+import { DELIVERABLE_TYPES, type Booking } from "./model";
 import {
   STAGES,
   brandName,
-  canAddLinks,
   collabTitle,
   type AcctState,
   type CollabItem,
   type CollabTab,
-  type LinkProgress,
   type Stage,
   type Tone,
 } from "./stage";
 
 export type CollabAction =
-  "accept" | "decline" | "upload" | "upload_changes" | "links" | "add_account" | "check_account";
-
-export type LinksState =
-  { status: "loading" } | { status: "error" } | { status: "ready"; progress: LinkProgress };
+  "accept" | "decline" | "upload" | "upload_changes" | "add_account" | "check_account";
 
 export type ViewCtx = {
   now: number;
   acct: AcctState;
   account: PayoutAccount | null;
-  /** links.list for this booking, when it was asked for. */
-  links?: LinksState | null;
 };
 
 export type CardView = {
@@ -128,7 +121,6 @@ function amountFor(item: CollabItem): { text: string; label: string } | null {
     case "ready":
     case "changes":
     case "in_review":
-    case "links_missing":
     case "approved_releasing": {
       const share = money(shareOf(b, s, stage));
       if (share) return { text: share, label: "Your share" };
@@ -187,8 +179,6 @@ export function brandApproved(item: CollabItem): boolean {
   return eventOf(item.s) === "escrow.released" && body(item.s)?.auto === false;
 }
 
-const linkWord = (n: number) => (n === 1 ? "post link" : "post links");
-
 export function cardView(item: CollabItem, ctx: ViewCtx): CardView {
   const { b, stage } = item;
   const info = STAGES[stage];
@@ -197,9 +187,6 @@ export function cardView(item: CollabItem, ctx: ViewCtx): CardView {
   const end = formatDay(b.end_date, ctx.now);
   const acctText =
     ctx.acct === "present" && ctx.account ? accountLabel(ctx.account) : "your payout account";
-  const links = ctx.links?.status === "ready" ? ctx.links.progress : null;
-  const targets = linkTargetsTotal(b);
-  const linksAction: CollabAction | null = canAddLinks(b) ? "links" : null;
   const released = brandApproved(item) ? "Approved" : "Payment released";
 
   let status = "";
@@ -231,7 +218,6 @@ export function cardView(item: CollabItem, ctx: ViewCtx): CardView {
       quote = firstFeedback(b.escrow?.items);
       if (!quote) details.push(`${n.start} asked for changes.`);
       primary = "upload_changes";
-      secondary = linksAction;
       break;
     case "ready":
       if (due?.overdue) {
@@ -242,19 +228,7 @@ export function cardView(item: CollabItem, ctx: ViewCtx): CardView {
         status = due ? `Ready to deliver · ${due.text}` : "Ready to deliver";
         if (end) details.push(`Upload everything by ${end}.`);
       }
-      if (targets > 0) {
-        details.push(
-          links
-            ? `Post links: ${links.submitted} of ${links.required} added`
-            : `Post links: ${targets} needed`,
-        );
-      }
       primary = b.status === "completed" ? null : "upload";
-      secondary = linksAction;
-      if (!primary && secondary) {
-        primary = secondary;
-        secondary = null;
-      }
       break;
     case "blocked_no_account":
       status = `Add M-Pesa or bank so ${n.mid} can pay you`;
@@ -272,14 +246,6 @@ export function cardView(item: CollabItem, ctx: ViewCtx): CardView {
       );
       primary = "accept";
       secondary = "decline";
-      break;
-    }
-    case "links_missing": {
-      const missing = links ? links.remaining : targets;
-      status = `${missing} ${linkWord(missing)} missing`;
-      details.push(
-        `Your uploads are in, but ${missing === 1 ? "this link" : "these links"} can no longer be added.${end ? ` SokoSauti may refund ${n.mid} after ${end}.` : ""}`,
-      );
       break;
     }
     case "sending":
@@ -348,7 +314,7 @@ export function cardView(item: CollabItem, ctx: ViewCtx): CardView {
     initials: n.known ? initials(n.title) : null,
     title: collabTitle(b, item.s),
     amount,
-    deliverables: deliverablesLine(b.deliverables_breakdown, targets),
+    deliverables: deliverablesLine(b.deliverables_breakdown),
     dates: stage === "invite" ? formatRange(b.start_date, b.end_date, ctx.now) : null,
     period: formatRange(b.start_date, b.end_date, ctx.now),
     rail: info.step == null ? null : { step: Math.min(info.step, 5), paid: info.step === 6 },
@@ -398,11 +364,6 @@ export type DetailView = {
     notesLabel: string;
   };
   deliver: DetailRow[];
-  links:
-    | { status: "none" }
-    | { status: "loading" }
-    | { status: "error" }
-    | { status: "rows"; rows: DetailRow[] };
   uploads: DeliverableItem[];
   notes: string[];
   rail: "pi" | "fiat";
@@ -410,14 +371,6 @@ export type DetailView = {
   brandStart: string;
   piTx: string | null;
 };
-
-const PLATFORM_NAMES: Record<string, string> = {
-  instagram: "Instagram",
-  tiktok: "TikTok",
-  story: "Story",
-};
-const platformName = (p: string) =>
-  PLATFORM_NAMES[p] ?? (p ? p.charAt(0).toUpperCase() + p.slice(1) : "Post");
 
 function payoutWord(status: string, acct: AcctState): string {
   switch (status) {
@@ -448,13 +401,7 @@ export function cancelReasonCopy(reason: string | null | undefined, brand: strin
   return `Reason from ${brand}: “${r}”`;
 }
 
-const HELD_STAGES: Stage[] = [
-  "ready",
-  "changes",
-  "in_review",
-  "links_missing",
-  "approved_releasing",
-];
+const HELD_STAGES: Stage[] = ["ready", "changes", "in_review", "approved_releasing"];
 const OFFER_STAGES: Stage[] = ["invite", "invite_expired", "declined"];
 
 export function detailView(item: CollabItem, ctx: ViewCtx): DetailView {
@@ -524,29 +471,6 @@ export function detailView(item: CollabItem, ctx: ViewCtx): DetailView {
     deliver.push({ label: typeName(t), value: unit ? `${count} · ${unit} each` : String(count) });
   }
 
-  let links: DetailView["links"] = { status: "none" };
-  if (b.link_targets.length > 0) {
-    if (ctx.links?.status === "loading") links = { status: "loading" };
-    else if (ctx.links?.status === "error") links = { status: "error" };
-    else if (ctx.links?.status === "ready" && ctx.links.progress.platforms.length > 0) {
-      links = {
-        status: "rows",
-        rows: ctx.links.progress.platforms.map((p) => ({
-          label: `Post links · ${platformName(p.platform)}`,
-          value: `${p.submitted} of ${p.required} added`,
-        })),
-      };
-    } else {
-      links = {
-        status: "rows",
-        rows: b.link_targets.map((t) => ({
-          label: `Post links · ${platformName(t.platform)}`,
-          value: `${t.required} needed`,
-        })),
-      };
-    }
-  }
-
   const notes: string[] = [];
   const network = piNetwork(b, s);
   switch (stage) {
@@ -589,7 +513,6 @@ export function detailView(item: CollabItem, ctx: ViewCtx): DetailView {
       notesLabel: `Notes from ${n.mid}`,
     },
     deliver,
-    links,
     uploads: b.escrow?.items ?? [],
     notes,
     rail: displayRail(b, s),

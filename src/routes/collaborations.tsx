@@ -36,8 +36,6 @@ import {
   ProfileLoadError,
 } from "@/components/collab/CollabsStates";
 import { HowPayoutsSheet } from "@/components/collab/HowPayoutsSheet";
-import { LinksBoundary } from "@/components/collab/LinksBoundary";
-import { LinksWorkspace } from "@/components/collab/LinksWorkspace";
 import { MoneyCard, showsAccountAlert, type AccountView } from "@/components/collab/MoneyCard";
 import { usePayoutAccount } from "@/components/collab/PayoutAccount";
 import { PayoutAccountSheet } from "@/components/collab/PayoutAccountSheet";
@@ -46,7 +44,6 @@ import { RatesCard } from "@/components/collab/RatesCard";
 import { ReadyCard, SetupCard } from "@/components/collab/SetupCard";
 import { copyLink, shareOrCopy } from "@/components/collab/shareOrCopy";
 import { useBackToClose } from "@/components/collab/useBackToClose";
-import { useCollabLinks } from "@/components/collab/useCollabLinks";
 import { useNow } from "@/components/collab/use-now";
 import { useEscrowState } from "@/hooks/use-escrow-state";
 import { useSession } from "@/hooks/use-session";
@@ -222,7 +219,6 @@ function PremiumCollabs({
 
   const [sheet, setSheet] = useState<Sheet>(null);
   const [publishFor, setPublishFor] = useState<Booking | null>(null);
-  const [linksFor, setLinksFor] = useState<Booking | null>(null);
   const [tab, setTab] = useState<CollabTab | null>(null);
   const [declineFor, setDeclineFor] = useState<Booking | null>(null);
   const [online, setOnline] = useState(true);
@@ -362,26 +358,15 @@ function PremiumCollabs({
 
   const detailOpenId = sheet?.kind === "detail" ? sheet.id : null;
   if (detailOpenId) lastDetailId.current = detailOpenId;
-  const linkStates = useCollabLinks(bookings, detailOpenId);
 
   const items: CollabItem[] = bookings.map((b) => {
     const s = escrowRowFor(b, escrowState);
-    const ls = linkStates.get(b.id);
-    return {
-      b,
-      s,
-      stage: collabStage(b, { s, acct, links: ls?.status === "ready" ? ls.progress : null, now }),
-    };
+    return { b, s, stage: collabStage(b, { s, acct, now }) };
   });
   const groups = groupCollabs(items);
   const money = moneySummary(items);
   const activeTab = tab ?? defaultTab(groups);
-  const ctxFor = (id: string): ViewCtx => ({
-    now,
-    acct,
-    account,
-    links: linkStates.get(id) ?? null,
-  });
+  const viewCtx: ViewCtx = { now, acct, account };
 
   // The default tab is chosen once, on the first load; after that it is the creator's choice.
   useEffect(() => {
@@ -471,10 +456,6 @@ function PremiumCollabs({
       case "upload_changes":
         setSheet(null);
         setPublishFor(b);
-        break;
-      case "links":
-        setSheet(null);
-        setLinksFor(b);
         break;
       case "add_account":
       case "check_account":
@@ -597,8 +578,7 @@ function PremiumCollabs({
   // the first card that asks for it. Every other card gets a quiet link.
   const firstAccountCard = accountAlert
     ? null
-    : (groups.todo.find((i) => cardView(i, ctxFor(i.b.id)).primary === "add_account")?.b.id ??
-      null);
+    : (groups.todo.find((i) => cardView(i, viewCtx).primary === "add_account")?.b.id ?? null);
   // Below the collabs, the checklist adds nothing when its only open step is the
   // payout account and the money card or a collab card already offers it.
   const setupBelow =
@@ -698,12 +678,12 @@ function PremiumCollabs({
                   />
                 ) : activeTab === "done" ? (
                   <DoneList
-                    views={shown.map((i) => cardView(i, ctxFor(i.b.id)))}
+                    views={shown.map((i) => cardView(i, viewCtx))}
                     onOpen={(id) => setSheet({ kind: "detail", id })}
                   />
                 ) : (
                   shown.map((i) => {
-                    const view = cardView(i, ctxFor(i.b.id));
+                    const view = cardView(i, viewCtx);
                     return (
                       <CollabCard
                         key={i.b.id}
@@ -763,7 +743,7 @@ function PremiumCollabs({
 
       <CollabDetailSheet
         open={sheet?.kind === "detail" && !!detailItem}
-        view={detailItem ? detailView(detailItem, ctxFor(detailItem.b.id)) : null}
+        view={detailItem ? detailView(detailItem, viewCtx) : null}
         onOpenChange={(o) => !o && setSheet(null)}
         onAction={(a) => detailItem && onAction(detailItem.b, a)}
         pending={detailItem ? pendingFor(detailItem.b) : null}
@@ -797,11 +777,6 @@ function PremiumCollabs({
         }}
       />
 
-      {linksFor && (
-        <LinksBoundary key={linksFor.id} onClose={() => setLinksFor(null)}>
-          <LinksWorkspace bookingId={linksFor.id} onClose={() => setLinksFor(null)} />
-        </LinksBoundary>
-      )}
       {publishFor && (
         <CreatePostSheet
           open

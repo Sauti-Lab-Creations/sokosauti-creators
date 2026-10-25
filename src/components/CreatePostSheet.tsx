@@ -30,7 +30,7 @@ export type CollabContext = {
   bookingId: string;
   campaignCode: string;
   brandName: string;
-  contentType: "video" | "reel" | "photo" | "post" | "story";
+  contentType: "video" | "reel" | "photo" | "post";
   allowedTypes?: Array<"Video" | "Reel" | "Photo" | "Post">;
 };
 
@@ -65,7 +65,7 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
 
   const collabDefaultType: PostType = collab
     ? (collab.contentType === "reel" ? "Reel"
-      : collab.contentType === "video" || collab.contentType === "story" ? "Video"
+      : collab.contentType === "video" ? "Video"
       : collab.contentType === "post" ? "Post"
       : "Photo")
     : "Video";

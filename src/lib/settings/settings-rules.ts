@@ -48,13 +48,9 @@ export interface ProfileForm {
   languages: string[];
 }
 
-/** The social handles and their follower counts, as typed (follower counts are digits only). */
+/** The X handle and its follower count, as typed (the follower count is digits only). */
 export interface SocialForm {
-  instagram: string;
-  tiktok: string;
   x: string;
-  instagramFollowers: string;
-  tiktokFollowers: string;
   xFollowers: string;
 }
 
@@ -69,11 +65,7 @@ export interface SettingsProfile {
   languages?: string[] | null;
   avatar_url?: string | null;
   cover_url?: string | null;
-  instagram_handle?: string | null;
-  tiktok_handle?: string | null;
   x_handle?: string | null;
-  instagram_followers?: number | null;
-  tiktok_followers?: number | null;
   x_followers?: number | null;
   notif_likes?: boolean | null;
   notif_comments?: boolean | null;
@@ -96,11 +88,7 @@ export function profileForm(p: SettingsProfile): ProfileForm {
 
 export function socialForm(p: SettingsProfile): SocialForm {
   return {
-    instagram: p.instagram_handle ?? "",
-    tiktok: p.tiktok_handle ?? "",
     x: p.x_handle ?? "",
-    instagramFollowers: p.instagram_followers?.toString() ?? "",
-    tiktokFollowers: p.tiktok_followers?.toString() ?? "",
     xFollowers: p.x_followers?.toString() ?? "",
   };
 }
@@ -121,11 +109,7 @@ export function profileSavePayload(f: ProfileForm) {
 /** The payload the social save sends. */
 export function socialSavePayload(s: SocialForm) {
   return {
-    instagram_handle: s.instagram.trim() || null,
-    tiktok_handle: s.tiktok.trim() || null,
     x_handle: s.x.trim() || null,
-    instagram_followers: s.instagramFollowers ? Number(s.instagramFollowers) : null,
-    tiktok_followers: s.tiktokFollowers ? Number(s.tiktokFollowers) : null,
     x_followers: s.xFollowers ? Number(s.xFollowers) : null,
   };
 }

@@ -1028,8 +1028,6 @@ export type Database = {
           handle: string
           handle_updated_at: string | null
           id: string
-          instagram_followers: number | null
-          instagram_handle: string | null
           is_premium: boolean
           languages: string[] | null
           niche: string | null
@@ -1042,8 +1040,6 @@ export type Database = {
           rate_video: number | null
           region: string | null
           tier: string
-          tiktok_followers: number | null
-          tiktok_handle: string | null
           updated_at: string
           verification_requested_at: string | null
           verification_status: string
@@ -1068,8 +1064,6 @@ export type Database = {
           handle: string
           handle_updated_at?: string | null
           id: string
-          instagram_followers?: number | null
-          instagram_handle?: string | null
           is_premium?: boolean
           languages?: string[] | null
           niche?: string | null
@@ -1082,8 +1076,6 @@ export type Database = {
           rate_video?: number | null
           region?: string | null
           tier?: string
-          tiktok_followers?: number | null
-          tiktok_handle?: string | null
           updated_at?: string
           verification_requested_at?: string | null
           verification_status?: string
@@ -1108,8 +1100,6 @@ export type Database = {
           handle?: string
           handle_updated_at?: string | null
           id?: string
-          instagram_followers?: number | null
-          instagram_handle?: string | null
           is_premium?: boolean
           languages?: string[] | null
           niche?: string | null
@@ -1122,8 +1112,6 @@ export type Database = {
           rate_video?: number | null
           region?: string | null
           tier?: string
-          tiktok_followers?: number | null
-          tiktok_handle?: string | null
           updated_at?: string
           verification_requested_at?: string | null
           verification_status?: string

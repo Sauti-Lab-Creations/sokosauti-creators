@@ -98,12 +98,6 @@ import { InviteEmail } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22
 import { KiteShareIcon } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b16bb2a9fc"
 ```
 
-### LinksWorkspace
-
-```ts
-import { LinksWorkspace } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b16bb2a9fc"
-```
-
 ### MagicLinkEmail
 
 ```ts

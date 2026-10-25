@@ -134,8 +134,8 @@ function HomePage() {
     return () => clearTimeout(timer);
   }, [opening]);
 
-  // Tapping Home while on Home starts a new feed load, like Instagram: back
-  // to the top, a fresh rotation, and the new ranking replaces the feed.
+  // Tapping Home while on Home starts a new feed load: back to the top,
+  // a fresh rotation, and the new ranking replaces the feed.
   const reload = useCallback(async () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
     rollVisit();

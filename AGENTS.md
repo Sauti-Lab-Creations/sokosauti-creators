@@ -6,3 +6,9 @@
 - Creator payout accounts are managed only by SokoSauti (`POST /api/public/creators/payout`, X-Sync HMAC signing) via `src/lib/payout.server.ts`; this app never calls Paystack for payouts, never stores account numbers, and only displays the masked account SokoSauti returns.
 - `payout.updated` webhooks overwrite payout fields on `collab_escrow_state` keyed by booking/campaign code, so repeated deliveries are idempotent.
 - Creator emails for Paystack receipts go to SokoSauti via signed save/set_email; payout_email_sync stores the last accepted email so re-syncs happen only on change.
+
+## Collabs and social handles
+
+- Collabs are SokoSauti-feed only (owner decision, 25 Oct 2026): the rate card has four formats (photo, reel, video, post), there is no Story deliverable and no post-links step, and Instagram/TikTok are gone from the app. The model ignores an old `story` breakdown key or `link_requirements`; the SokoSauti relay answers `links.list` with an empty list and `link.submit` with 410.
+- Profiles keep only the X handle and follower count. Drizzle `0014` drops the Instagram/TikTok profile columns; it is applied by hand only after the build that no longer reads them is published.
+- `src/lib/moderation.ts` (blocks moving deals off-platform) and `usePaystackCheckout` (in-app browser detection) name Instagram/TikTok on purpose. Chat Stories (`StoryRail`, `stories`) are a separate feature and stay.

@@ -70,10 +70,10 @@ export function RatesCard({
       ) : (
         <>
           {state === "ready" &&
-            (priced === 5 ? (
+            (priced === RATE_FIELDS.length ? (
               <p className="mt-3 flex min-h-11 items-center gap-2 text-[13px] font-semibold leading-[18px] text-success">
                 <Check className="h-4 w-4 shrink-0" strokeWidth={3} aria-hidden />
-                All 5 formats priced. Brands can book any of them.
+                All {RATE_FIELDS.length} formats priced. Brands can book any of them.
               </p>
             ) : (
               <button
@@ -81,7 +81,7 @@ export function RatesCard({
                 onClick={() => onEdit(firstUnset?.[0])}
                 className={cn(LINK_QUIET, "mt-1 text-[13px]")}
               >
-                {priced} of 5 priced · Add {firstUnset?.[1]} rate
+                {priced} of {RATE_FIELDS.length} priced · Add {firstUnset?.[1]} rate
                 <ChevronRight className="h-4 w-4" aria-hidden />
               </button>
             ))}
@@ -90,12 +90,12 @@ export function RatesCard({
               const v = rate ? rateOf(rate, t) : null;
               const text = formatRate(v, currency);
               const set = text !== "Not set";
-              const last = i === RATE_FIELDS.length - 1;
+              const wide = i === RATE_FIELDS.length - 1 && RATE_FIELDS.length % 2 === 1;
               return (
                 <button
                   key={t}
                   type="button"
-                  className={cn(tile, last && "col-span-2")}
+                  className={cn(tile, wide && "col-span-2")}
                   disabled={state !== "ready"}
                   onClick={() => onEdit(t)}
                   aria-label={`${label}: ${state === "ready" ? text : "loading"}. Edit`}

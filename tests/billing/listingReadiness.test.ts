@@ -70,7 +70,7 @@ describe("listingGaps", () => {
   });
 
   it("does not require cover image or social handles", () => {
-    const extra = { cover_url: null, instagram_handle: null, x_handle: null };
+    const extra = { cover_url: null, x_handle: null };
     expect(listingGaps({ ...complete, ...extra } as ListingProfile)).toEqual([]);
   });
 

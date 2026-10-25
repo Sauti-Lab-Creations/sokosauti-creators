@@ -14,7 +14,7 @@ export async function copyLink(link: ShareLink): Promise<boolean> {
 }
 
 /**
- * Opens the phone's share sheet (WhatsApp, Instagram, SMS…). Where sharing is
+ * Opens the phone's share sheet (WhatsApp, SMS…). Where sharing is
  * not supported, or fails, the link is copied instead. A cancelled share does nothing.
  */
 export async function shareOrCopy(link: ShareLink, displayName?: string | null): Promise<void> {

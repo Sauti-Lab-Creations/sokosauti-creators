@@ -18,7 +18,6 @@ export const RateCardSchema = z.object({
   photo_rate: z.number().nonnegative().nullable().optional(),
   reel_rate: z.number().nonnegative().nullable().optional(),
   video_rate: z.number().nonnegative().nullable().optional(),
-  story_rate: z.number().nonnegative().nullable().optional(),
   post_rate: z.number().nonnegative().nullable().optional(),
   currency: z.literal("USD").optional(),
   pi_wallet_address: WalletSchema.nullable().optional(),
@@ -33,7 +32,7 @@ export const StatusSchema = z.object({
 
 export const PublishSchema = z.object({
   booking_id: z.string().uuid(),
-  content_type: z.enum(["video", "reel", "photo", "post", "story"]),
+  content_type: z.enum(["video", "reel", "photo", "post"]),
   media_url: z.string().url(),
   caption: z.string().max(2200).optional(),
   thumbnail_url: z.string().url().optional(),
@@ -41,29 +40,3 @@ export const PublishSchema = z.object({
   creator_handle: z.string().optional(),
   title: z.string().max(140).optional(),
 });
-
-export const LinksListSchema = z.object({ booking_id: z.string().uuid() });
-
-export const LinkSubmitSchema = z
-  .object({
-    booking_id: z.string().uuid(),
-    platform: z.enum(["instagram", "tiktok", "story"]),
-    url: z.string().url(),
-  })
-  .refine((value) => value.url.startsWith("https://"), {
-    message: "Only https links are accepted",
-  })
-  .refine(
-    (value) => {
-      let host: string;
-      try {
-        host = new URL(value.url).hostname.replace(/^www\./, "");
-      } catch {
-        return false;
-      }
-      return value.platform === "tiktok"
-        ? host === "tiktok.com" || host.endsWith(".tiktok.com")
-        : host === "instagram.com" || host.endsWith(".instagram.com");
-    },
-    { message: "Link host does not match the selected platform" },
-  );

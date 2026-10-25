@@ -2,18 +2,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   STAGES,
   brandName,
-  canAddLinks,
   collabTitle,
   defaultTab,
   groupCollabs,
-  linkSummary,
   setupState,
   summaryLine,
 } from "../../src/lib/collab/stage";
 import { listingGaps } from "../../src/lib/billing/listing-readiness";
 import { NOW, day, daysAgo, hoursAgo, push, relayBooking } from "./fixtures/collab";
-import { itemFor, progress } from "./fixtures/items";
-import type { Json } from "../../src/lib/collab.shared";
+import { itemFor } from "./fixtures/items";
 
 // derivePhase reads Date.now() for "ended"; pin it to the fixtures' clock.
 beforeAll(() => {
@@ -61,15 +58,13 @@ describe("collabStage: one stage per booking, first match wins", () => {
     );
   });
 
-  it("post links missing after the last upload, and only while links are known", () => {
+  it("goes to review after the last upload, even if an old booking lists post links", () => {
     const row = relayBooking(
       { status: "completed", link_requirements: { story: 1 } },
       { status: "funded" },
     );
-    expect(itemFor(row, [], { links: progress(1, 0) }).stage).toBe("links_missing");
-    expect(itemFor(row, [], { links: progress(1, 1) }).stage).toBe("in_review");
-    // Loading or failed links.list never raises a false alarm.
-    expect(itemFor(row, [], { links: null }).stage).toBe("in_review");
+    expect(itemFor(row).stage).toBe("in_review");
+    expect(STAGES.in_review.tab).toBe("waiting");
   });
 
   it("approved and releasing (escrow release_pending)", () => {
@@ -161,44 +156,6 @@ describe("tabs", () => {
   });
 });
 
-describe("post links", () => {
-  it("offers Add post links only while link.submit is accepted", () => {
-    const accepted = itemFor(funded({ link_requirements: { story: 1 } }));
-    const completed = itemFor(
-      relayBooking({ status: "completed", link_requirements: { story: 1 } }, { status: "funded" }),
-    );
-    expect(canAddLinks(accepted.b)).toBe(true);
-    expect(canAddLinks(completed.b)).toBe(false);
-    expect(canAddLinks(itemFor(funded()).b)).toBe(false);
-  });
-
-  it("reads links.list rows, ignoring urls", () => {
-    const j = {
-      ok: true,
-      links: [
-        {
-          platform: "instagram",
-          required: 2,
-          submitted: 1,
-          remaining: 1,
-          urls: [{ id: "x", url: "https://instagram.com/p/x" }],
-        },
-        { platform: "story", required: 1, submitted: 0, remaining: 1, urls: [] },
-      ],
-    } as Json;
-    expect(linkSummary(j)).toEqual({
-      required: 3,
-      submitted: 1,
-      remaining: 2,
-      platforms: [
-        { platform: "instagram", required: 2, submitted: 1 },
-        { platform: "story", required: 1, submitted: 0 },
-      ],
-    });
-    expect(linkSummary(null)).toBeNull();
-  });
-});
-
 describe("names and titles", () => {
   it("treats the relay's literal 'Brand' as missing and falls back to pushed names", () => {
     const anon = itemFor(relayBooking({ status: "pending" }, null, { business_name: null }));
@@ -243,7 +200,7 @@ describe("setupState", () => {
   it("lists the open steps in order", () => {
     const s = setupState({ rates: "ready", priced: 0, acct: "absent", gaps: listingGaps({}) });
     expect(s.open.map((x) => x.key)).toEqual(["rates", "payout", "directory"]);
-    expect(setupState({ rates: "ready", priced: 5, acct: "present", gaps: [] }).allDone).toBe(true);
+    expect(setupState({ rates: "ready", priced: 4, acct: "present", gaps: [] }).allDone).toBe(true);
   });
 });
 

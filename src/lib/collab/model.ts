@@ -1,8 +1,9 @@
 // The collab data model: the relay's bookings and rate card, parsed and merged
-// with the webhook-pushed escrow state. Moved verbatim from the /collaborations
-// route; the only additions are the display-only fields `deal_currency` and
-// `link_targets` on a booking and `rawRateCurrency`. Nothing that feeds
-// `bookingSignals` / `derivePhase` changed, so the SokoSauti app stays in sync.
+// with the webhook-pushed escrow state. Moved from the /collaborations route,
+// with the display-only `deal_currency` and `rawRateCurrency` added. Collabs
+// are SokoSauti-feed only: the retired post links (`link_requirements`) and
+// the retired Story type (an old `story` breakdown key or `story_rate`) are
+// dropped on purpose, as SokoSauti no longer counts them.
 import type { CollabContext } from "@/components/CreatePostSheet";
 import {
   campaignCode,
@@ -18,7 +19,6 @@ export type RateRow = {
   photo_rate: number | null;
   reel_rate: number | null;
   video_rate: number | null;
-  story_rate: number | null;
   post_rate: number | null;
   currency: Currency;
   pi_wallet_address: string | null;
@@ -34,7 +34,7 @@ export type Payout = {
 
 export type Breakdown = Partial<
   Record<
-    "photo" | "reel" | "video" | "story" | "post",
+    "photo" | "reel" | "video" | "post",
     { count: number; unit_rate: number; submitted?: number }
   >
 >;
@@ -57,17 +57,14 @@ export type Booking = {
   created_at: string;
   escrow?: Escrow | null;
   payout?: Payout | null;
-  link_requirements?: Array<{ platform: string; required: number; submitted?: number }> | null;
   /** The booking's own currency as the relay sent it (uppercased), or null. Display only. */
   deal_currency: string | null;
-  /** Post links the brand asked for, parsed from either relay shape. Display only. */
-  link_targets: LinkTarget[];
   updated_at?: string | null;
   cancel_reason?: string | null;
   cancelled_by?: string | null;
 };
 
-export const DELIVERABLE_TYPES = ["photo", "reel", "video", "story", "post"] as const;
+export const DELIVERABLE_TYPES = ["photo", "reel", "video", "post"] as const;
 export type DType = (typeof DELIVERABLE_TYPES)[number];
 
 export const STATUS_LABEL: Record<Booking["status"], string> = {
@@ -90,7 +87,6 @@ export function asRateRow(j: Json): RateRow | null {
     photo_rate: num(o.photo_rate ?? null),
     reel_rate: num(o.reel_rate ?? null),
     video_rate: num(o.video_rate ?? null),
-    story_rate: num(o.story_rate ?? null),
     post_rate: num(o.post_rate ?? null),
     currency: "USD",
     pi_wallet_address: typeof o.pi_wallet_address === "string" ? o.pi_wallet_address : null,
@@ -270,35 +266,21 @@ export function asBookings(j: Json): Booking[] {
         }
       }
 
-      const linkRequirements = Array.isArray(b.link_requirements)
-        ? b.link_requirements.flatMap((item) => {
-            if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-            return [
-              {
-                platform: typeof item.platform === "string" ? item.platform : "social",
-                required: typeof item.required === "number" ? item.required : 0,
-                submitted: typeof item.submitted === "number" ? item.submitted : 0,
-              },
-            ];
-          })
-        : [];
-
       const escrow = normaliseEscrow(b);
 
+      const { link_requirements: _retired, ...rest } = b;
       return {
-        ...(b as unknown as Booking),
+        ...(rest as unknown as Booking),
         brief: typeof b.brief === "string" ? b.brief : "",
         budget: typeof b.budget === "number" ? b.budget : 0,
         agreed_amount: typeof b.agreed_amount === "number" ? b.agreed_amount : null,
         currency: "USD" as Currency,
         deliverables_breakdown: breakdown,
         escrow,
-        link_requirements: linkRequirements,
         deal_currency:
           typeof b.currency === "string" && /^[A-Za-z]{3}$/.test(b.currency.trim())
             ? b.currency.trim().toUpperCase()
             : null,
-        link_targets: parseLinkTargets(b.link_requirements),
         status: (STATUS_LABEL as Record<string, string>)[String(b.status)]
           ? (b.status as Booking["status"])
           : "pending",
@@ -425,8 +407,6 @@ export function bookingSignals(b: Booking) {
   const escrow = b.escrow ?? null;
   const bd = b.deliverables_breakdown ?? {};
   const itemsRequired = DELIVERABLE_TYPES.reduce((n, t) => n + (bd[t]?.count ?? 0), 0);
-  const linksRequired = (b.link_requirements ?? []).reduce((n, l) => n + (l.required ?? 0), 0);
-  const linksSubmitted = (b.link_requirements ?? []).reduce((n, l) => n + (l.submitted ?? 0), 0);
   const items = escrow?.items ?? [];
   const breakdownSubmitted = DELIVERABLE_TYPES.reduce(
     (n, t) => n + Math.min(bd[t]?.submitted ?? 0, bd[t]?.count ?? 0),
@@ -438,14 +418,12 @@ export function bookingSignals(b: Booking) {
     items.length,
     breakdownSubmitted,
   );
-  const itemsRemaining = Math.max(0, itemsRequired + linksRequired - submitted - linksSubmitted);
+  const itemsRemaining = Math.max(0, itemsRequired - submitted);
   const phase = derivePhase({ escrow, itemsRequired, itemsRemaining, endDate: b.end_date });
   return {
     escrow,
     bd,
     itemsRequired,
-    linksRequired,
-    linksSubmitted,
     items,
     submitted,
     itemsRemaining,
@@ -460,13 +438,7 @@ export function collabContextFor(publishFor: Booking): CollabContext {
   );
   const firstType: DType = remaining[0] ?? "photo";
   const toPost = (t: DType): "Video" | "Reel" | "Photo" | "Post" =>
-    t === "reel"
-      ? "Reel"
-      : t === "video" || t === "story"
-        ? "Video"
-        : t === "post"
-          ? "Post"
-          : "Photo";
+    t === "reel" ? "Reel" : t === "video" ? "Video" : t === "post" ? "Post" : "Photo";
   const allowed = Array.from(new Set(remaining.map(toPost)));
   const collab: CollabContext = {
     bookingId: publishFor.id,
@@ -476,42 +448,6 @@ export function collabContextFor(publishFor: Booking): CollabContext {
     allowedTypes: allowed.length ? allowed : undefined,
   };
   return collab;
-}
-
-export type LinkTarget = { platform: string; required: number };
-
-/**
- * The post links a booking asks for. SokoSauti stores `link_requirements` as an
- * object (`{ instagram: 2, story: 1 }`); older relays sent an array of
- * `{ platform, required }`. Accept both. Display only: `bookingSignals` still
- * reads `link_requirements` exactly as before.
- */
-export function parseLinkTargets(v: Json | undefined): LinkTarget[] {
-  const count = (n: Json | undefined): number => {
-    const x =
-      typeof n === "number" ? n : typeof n === "string" && n.trim() !== "" ? Number(n) : NaN;
-    return Number.isFinite(x) && x > 0 ? Math.floor(x) : 0;
-  };
-  if (Array.isArray(v)) {
-    return v.flatMap((item) => {
-      if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-      const platform = typeof item.platform === "string" ? item.platform : null;
-      const required = count(item.required);
-      return platform && required > 0 ? [{ platform, required }] : [];
-    });
-  }
-  if (v && typeof v === "object") {
-    return Object.entries(v).flatMap(([platform, n]) => {
-      const required = count(n);
-      return required > 0 ? [{ platform, required }] : [];
-    });
-  }
-  return [];
-}
-
-/** Total post links a booking asks for. */
-export function linkTargetsTotal(b: Pick<Booking, "link_targets">): number {
-  return (b.link_targets ?? []).reduce((n, t) => n + t.required, 0);
 }
 
 /** The rate card's own currency exactly as SokoSauti stored it (`rates.currency`), or null. */
@@ -529,7 +465,6 @@ export const EMPTY_RATE_ROW: RateRow = {
   photo_rate: null,
   reel_rate: null,
   video_rate: null,
-  story_rate: null,
   post_rate: null,
   currency: "USD",
   pi_wallet_address: null,

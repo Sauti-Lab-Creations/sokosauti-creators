@@ -1,32 +1,22 @@
 // The single source of truth for what each collab card says: one stage per
-// booking, derived from the unchanged `derivePhase` plus the payout status,
-// the payout account and post-link progress. Pure.
+// booking, derived from the unchanged `derivePhase` plus the payout status
+// and the payout account. Pure.
 
 import { campaignCode } from "@/components/collab/escrow";
 import type { EscrowStateRow } from "@/hooks/use-escrow-state";
 import type { ListingGap } from "@/lib/billing/listing-readiness";
-import type { Json } from "@/lib/collab.shared";
 import { campaignEndMs, campaignEnded, deliverablesLine } from "./format";
 import { body, displayRail } from "./money";
-import { bookingSignals, linkTargetsTotal, type Booking } from "./model";
+import { bookingSignals, type Booking } from "./model";
 
-export { linkTargetsTotal, parseLinkTargets } from "./model";
 export { campaignEnded } from "./format";
 
 /** The payout account as the screen knows it once the query has settled. */
 export type AcctState = "present" | "absent" | "error";
 
-export type LinkProgress = {
-  required: number;
-  submitted: number;
-  remaining: number;
-  platforms: Array<{ platform: string; required: number; submitted: number }>;
-};
-
 export type StageCtx = {
   s: EscrowStateRow | null;
   acct: AcctState;
-  links: LinkProgress | null;
   now: number;
 };
 
@@ -38,7 +28,6 @@ export type Stage =
   | "ready"
   | "blocked_no_account"
   | "invite"
-  | "links_missing"
   | "sending"
   | "queued"
   | "payout_preparing"
@@ -78,7 +67,6 @@ export const STAGES: Record<Stage, StageInfo> = {
   ready: { tab: "todo", rank: 4, tone: "success", step: 3 },
   blocked_no_account: { tab: "todo", rank: 5, tone: "warning", step: 2 },
   invite: { tab: "todo", rank: 6, tone: "accent", step: 1 },
-  links_missing: { tab: "waiting", rank: 0, tone: "warning", step: 4 },
   sending: { tab: "waiting", rank: 1, tone: "success", step: 5 },
   queued: { tab: "waiting", rank: 2, tone: "success", step: 5 },
   payout_preparing: { tab: "waiting", rank: 2, tone: "success", step: 5 },
@@ -109,11 +97,6 @@ export function escrowRowFor(
   return state.get(b.id) ?? state.get(campaignCode(b.id)) ?? null;
 }
 
-/** `link.submit` is accepted only while the booking is accepted or in progress. */
-export function canAddLinks(b: Booking): boolean {
-  return linkTargetsTotal(b) > 0 && (b.status === "accepted" || b.status === "in_progress");
-}
-
 /** The relay's own escrow status snapshot (flat `escrow_status`), before any webhook merge. */
 function relayEscrowStatus(b: Booking): string | null {
   const v = (b as Booking & { escrow_status?: unknown }).escrow_status;
@@ -127,7 +110,7 @@ function releasedWithin(iso: string | null | undefined, now: number, ms: number)
 
 /** One stage per booking. The first match wins. */
 export function collabStage(b: Booking, ctx: StageCtx): Stage {
-  const { s, acct, links, now } = ctx;
+  const { s, acct, now } = ctx;
   const phase = bookingSignals(b).phase; // unchanged derivePhase
   const p = b.payout?.status ?? null; // webhook payout_status
   const rail = displayRail(b, s);
@@ -165,10 +148,7 @@ export function collabStage(b: Booking, ctx: StageCtx): Stage {
     return "approved_releasing";
   }
   if (phase === "action_needed") return "changes";
-  if (delivered) {
-    if (links && links.remaining > 0) return canAddLinks(b) ? "ready" : "links_missing";
-    return "in_review";
-  }
+  if (delivered) return "in_review";
   if (phase === "ready") return "ready";
   // derivePhase ends a date-only end date at UTC midnight; SokoSauti accepts
   // funding until 23:59:59 UTC that day, so the collab stays in Waiting until then.
@@ -247,31 +227,7 @@ export function collabTitle(b: Booking, s: EscrowStateRow | null | undefined): s
     .map((l) => l.trim())
     .find(Boolean);
   if (firstLine) return firstLine;
-  return deliverablesLine(b.deliverables_breakdown, linkTargetsTotal(b)) ?? "Brand collab";
-}
-
-/** Post-link progress from a `links.list` response; null when it has no usable rows. */
-export function linkSummary(j: Json | undefined): LinkProgress | null {
-  const list = Array.isArray(j)
-    ? j
-    : j && typeof j === "object" && Array.isArray((j as Record<string, Json>).links)
-      ? ((j as Record<string, Json>).links as Json[])
-      : null;
-  if (!list) return null;
-  const num = (v: Json | undefined) => {
-    const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
-    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
-  };
-  const platforms = list.flatMap((row) => {
-    if (!row || typeof row !== "object" || Array.isArray(row)) return [];
-    const platform = typeof row.platform === "string" ? row.platform : null;
-    const required = num(row.required);
-    if (!platform || required <= 0) return [];
-    return [{ platform, required, submitted: Math.min(required, num(row.submitted)) }];
-  });
-  const required = platforms.reduce((n, p) => n + p.required, 0);
-  const submitted = platforms.reduce((n, p) => n + p.submitted, 0);
-  return { required, submitted, remaining: Math.max(0, required - submitted), platforms };
+  return deliverablesLine(b.deliverables_breakdown) ?? "Brand collab";
 }
 
 export type SetupKey = "rates" | "payout" | "directory";

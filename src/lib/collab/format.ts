@@ -253,23 +253,21 @@ const TYPE_NAMES = {
   photo: ["Photo", "Photos"],
   reel: ["Reel", "Reels"],
   video: ["Video", "Videos"],
-  story: ["Story", "Stories"],
   post: ["Post", "Posts"],
 } as const;
-const TYPE_ORDER = ["photo", "reel", "video", "story", "post"] as const;
+const TYPE_ORDER = ["photo", "reel", "video", "post"] as const;
 
-/** "1 Reel · 2 Stories · 1 post link"; null when the booking lists nothing. */
-export function deliverablesLine(bd: Breakdown | null | undefined, linkTotal = 0): string | null {
+/** "1 Reel · 2 Photos"; null when the booking lists nothing. */
+export function deliverablesLine(bd: Breakdown | null | undefined): string | null {
   const parts: string[] = [];
   for (const t of TYPE_ORDER) {
     const c = bd?.[t]?.count ?? 0;
     if (c > 0) parts.push(`${c} ${TYPE_NAMES[t][c === 1 ? 0 : 1]}`);
   }
-  if (linkTotal > 0) parts.push(`${linkTotal} post ${linkTotal === 1 ? "link" : "links"}`);
   return parts.length ? parts.join(" · ") : null;
 }
 
-/** The singular display name of a deliverable type ("Story"). */
+/** The singular display name of a deliverable type ("Reel"). */
 export function typeName(t: (typeof TYPE_ORDER)[number]): string {
   return TYPE_NAMES[t][0];
 }

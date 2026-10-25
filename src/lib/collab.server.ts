@@ -12,9 +12,7 @@ type RelayAction =
   | "rate_card.upsert"
   | "bookings.list"
   | "booking.update_status"
-  | "deliverable.publish"
-  | "links.list"
-  | "link.submit";
+  | "deliverable.publish";
 
 /** Where the relay is called: the SokoSauti web app's relay route. */
 export function relayUrl(): string {
@@ -186,36 +184,5 @@ export async function publishDeliverableForUser(
   data: Record<string, unknown> & { booking_id: string },
 ): Promise<Json> {
   await assertFunded(userId, data.booking_id);
-  // A Story deliverable is only complete with the live social post link.
-  if (data.content_type === "story") {
-    const links = await callRelay("links.list", userId, { booking_id: data.booking_id });
-    const rows = links && typeof links === "object" && !Array.isArray(links)
-      ? (links as Record<string, Json>).links
-      : links;
-    const hasStoryLink = Array.isArray(rows)
-      && rows.some((r) =>
-        !!r && typeof r === "object" && !Array.isArray(r)
-        && Array.isArray((r as Record<string, Json>).urls)
-        && ((r as Record<string, Json>).urls as Json[]).length > 0,
-      );
-    if (!hasStoryLink) {
-      throw new Error("Add the live post link for this Story under “Post links” before uploading the file.");
-    }
-  }
   return await callRelay("deliverable.publish", userId, data);
-}
-
-export async function listLinksForUser(
-  userId: string,
-  data: Record<string, unknown>,
-): Promise<Json> {
-  return await callRelay("links.list", userId, data);
-}
-
-export async function submitLinkForUser(
-  userId: string,
-  data: Record<string, unknown> & { booking_id: string },
-): Promise<Json> {
-  await assertFunded(userId, data.booking_id);
-  return await callRelay("link.submit", userId, data);
 }

@@ -129,13 +129,7 @@ export function transferOf(b: Booking): Amount | null {
     : null;
 }
 
-const SHARE_STAGES: Stage[] = [
-  "ready",
-  "changes",
-  "in_review",
-  "links_missing",
-  "approved_releasing",
-];
+const SHARE_STAGES: Stage[] = ["ready", "changes", "in_review", "approved_releasing"];
 
 /**
  * A Pi collab's share for the creator, in Pi: the merged escrow's
@@ -185,7 +179,6 @@ export const BUCKET_OF: Record<Stage, Bucket | null> = {
   ready: "held",
   changes: "held",
   in_review: "held",
-  links_missing: "held",
   approved_releasing: "held",
   queued: "on_the_way",
   sending: "on_the_way",

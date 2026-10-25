@@ -5,7 +5,7 @@ import type { CollabAction, DetailView } from "@/lib/collab/view";
 import { BrandLogo, CardActions, JourneyRail, StageLine } from "./CollabCard";
 import { CollabSheet, SheetRow, SheetSection } from "./CollabSheet";
 import { HowPayoutsBody } from "./HowPayoutsSheet";
-import { FOCUS, SKELETON } from "./ui";
+import { FOCUS } from "./ui";
 
 const ITEM_STATUS: Record<string, string> = {
   pending: "With the brand",
@@ -138,26 +138,13 @@ export function CollabDetailSheet({
         </SheetSection>
       )}
 
-      {(view.deliver.length > 0 || view.links.status !== "none") && (
+      {view.deliver.length > 0 && (
         <SheetSection title="What to deliver">
           <dl>
             {view.deliver.map((r) => (
               <SheetRow key={r.label} label={r.label} value={r.value} />
             ))}
-            {view.links.status === "rows" &&
-              view.links.rows.map((r) => (
-                <SheetRow key={r.label} label={r.label} value={r.value} />
-              ))}
           </dl>
-          {view.links.status === "loading" && (
-            <div className="space-y-3 py-2" aria-hidden>
-              <span className={cn(SKELETON, "block h-4 w-3/4")} />
-              <span className={cn(SKELETON, "block h-4 w-1/2")} />
-            </div>
-          )}
-          {view.links.status === "error" && (
-            <p className="py-2 text-[13px] text-muted-foreground">Couldn't load post links.</p>
-          )}
         </SheetSection>
       )}
 

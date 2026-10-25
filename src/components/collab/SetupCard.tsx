@@ -3,6 +3,7 @@ import { Check, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ListingGap } from "@/lib/billing/listing-readiness";
 import type { SetupKey, SetupStep } from "@/lib/collab/stage";
+import { RATE_FIELDS } from "@/lib/collab/rates";
 import { BTN_GRADIENT, FOCUS, PRESS } from "./ui";
 
 type StepCopy = { title: string; body: string; cta: string };
@@ -133,7 +134,7 @@ export function SetupCard({
   const first = open[0];
   if (!first) return null;
   const doneText: Record<SetupKey, string> = {
-    rates: `Rates set · ${pricedCount} of 5 formats`,
+    rates: `Rates set · ${pricedCount} of ${RATE_FIELDS.length} formats`,
     payout: accountText ?? "Payout account added",
     directory: "Directory profile complete",
   };
