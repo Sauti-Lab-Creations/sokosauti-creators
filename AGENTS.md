@@ -12,3 +12,7 @@
 - Collabs are SokoSauti-feed only (owner decision, 25 Oct 2026): the rate card has four formats (photo, reel, video, post), there is no Story deliverable and no post-links step, and Instagram/TikTok are gone from the app. The model ignores an old `story` breakdown key or `link_requirements`; the SokoSauti relay answers `links.list` with an empty list and `link.submit` with 410.
 - Profiles keep only the X handle and follower count. Drizzle `0014` drops the Instagram/TikTok profile columns; it is applied by hand only after the build that no longer reads them is published.
 - `src/lib/moderation.ts` (blocks moving deals off-platform) and `usePaystackCheckout` (in-app browser detection) name Instagram/TikTok on purpose. Chat Stories (`StoryRail`, `stories`) are a separate feature and stay.
+
+## Publishing
+
+- Lovable publishes its own copy of `main`, not GitHub directly. Before publishing a merged change, ask the Lovable agent for `git log -1` and confirm it shows the merge commit. The project moved to another Lovable workspace on 22 Oct 2026, and GitHub merges stopped arriving after that, so publishing without this check can ship an older build.
