@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
-import { CircleDashed, Clapperboard, Image, LayoutGrid, Loader2, Video, X } from "lucide-react";
+import { Clapperboard, Image, LayoutGrid, Loader2, Video, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FIELD_INPUT, FIELD_WELL } from "@/components/settings/SettingsPrimitives";
 import { formatMoney, parseRateInput } from "@/lib/collab/format";
@@ -13,7 +13,6 @@ const ICONS: Record<DType, typeof Image> = {
   photo: Image,
   reel: Clapperboard,
   video: Video,
-  story: CircleDashed,
   post: LayoutGrid,
 };
 

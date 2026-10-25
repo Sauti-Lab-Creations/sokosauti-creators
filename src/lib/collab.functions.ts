@@ -2,13 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import {
-  LinkSubmitSchema,
-  LinksListSchema,
-  PublishSchema,
-  RateCardSchema,
-  StatusSchema,
-} from "@/lib/collab.shared";
+import { PublishSchema, RateCardSchema, StatusSchema } from "@/lib/collab.shared";
 
 
 export { PI_WALLET_RE, type Json } from "@/lib/collab.shared";
@@ -94,20 +88,4 @@ export const publishDeliverable = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { publishDeliverableForUser } = await import("@/lib/collab.server");
     return await publishDeliverableForUser(context.userId, data);
-  });
-
-export const listLinks = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => LinksListSchema.parse(d))
-  .handler(async ({ data, context }) => {
-    const { listLinksForUser } = await import("@/lib/collab.server");
-    return await listLinksForUser(context.userId, data);
-  });
-
-export const submitLink = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => LinkSubmitSchema.parse(d))
-  .handler(async ({ data, context }) => {
-    const { submitLinkForUser } = await import("@/lib/collab.server");
-    return await submitLinkForUser(context.userId, data);
   });

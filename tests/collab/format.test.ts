@@ -165,11 +165,11 @@ describe("relative times", () => {
 });
 
 describe("labels", () => {
-  it("lists what to deliver with plurals and post links", () => {
-    expect(deliverablesLine({ story: { count: 2, unit_rate: 5 } })).toContain("2 Stories");
+  it("lists what to deliver with plurals", () => {
+    expect(deliverablesLine({ photo: { count: 2, unit_rate: 5 } })).toBe("2 Photos");
     expect(
-      deliverablesLine({ reel: { count: 1, unit_rate: 5 }, story: { count: 1, unit_rate: 5 } }, 1),
-    ).toBe("1 Reel · 1 Story · 1 post link");
+      deliverablesLine({ post: { count: 1, unit_rate: 5 }, reel: { count: 1, unit_rate: 5 } }),
+    ).toBe("1 Reel · 1 Post");
     expect(deliverablesLine({ photo: { count: 0, unit_rate: 5 } })).toBeNull();
     expect(deliverablesLine(null)).toBeNull();
   });
@@ -209,13 +209,14 @@ describe("parseRateInput", () => {
 
 describe("rates", () => {
   it("counts priced formats, ignoring 0 and null", async () => {
-    const { pricedCount, ratesCurrencyLine } = await import("../../src/lib/collab/rates");
+    const { RATE_FIELDS, pricedCount, ratesCurrencyLine } =
+      await import("../../src/lib/collab/rates");
+    expect(RATE_FIELDS.map(([t]) => t)).toEqual(["photo", "reel", "video", "post"]);
     const base = {
       photo_rate: 1000,
       reel_rate: 0,
       video_rate: null,
-      story_rate: 50,
-      post_rate: null,
+      post_rate: 50,
       currency: "USD" as const,
       pi_wallet_address: null,
       pi_wallet_network: "testnet" as const,

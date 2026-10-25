@@ -99,6 +99,13 @@
       "when": 1792417072287,
       "tag": "0013_drop_marketplace_sync_log_view",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1792417073287,
+      "tag": "0014_drop_instagram_tiktok_profile_columns",
+      "breakpoints": true
     }
   ]
 }

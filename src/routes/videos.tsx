@@ -287,7 +287,7 @@ function VideoSlide({
 
   return (
     <section ref={ref} className="relative flex h-[100dvh] w-full snap-start snap-always flex-col overflow-hidden bg-black">
-      {/* Video stage — shrinks to top 45dvh when comments open (Instagram Reels style) */}
+      {/* Video stage — shrinks to top 45dvh when comments open */}
       <div
         className={`relative w-full overflow-hidden bg-black transition-[height] duration-300 ${
           commentsOpen ? "h-[45dvh]" : "h-[100dvh]"

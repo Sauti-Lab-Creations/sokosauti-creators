@@ -83,7 +83,7 @@ export function ContentCard({
   // The card takes the media's native aspect ratio, so anything within the
   // caps renders whole with no bars. Grid cards allow 1:2 to 2:1 and
   // letterbox extremes over a blurred copy. Full-width feed cards use
-  // Instagram's 4:5 to 1.91:1 so a post never exceeds the phone screen, and
+  // a 4:5 to 1.91:1 range so a post never exceeds the phone screen, and
   // media beyond those caps fills the card (object-cover) rather than
   // showing side bars — a 9:16 phone photo loses a little top and bottom.
   const MIN_RATIO = isFeed ? 4 / 5 : 1 / 2;

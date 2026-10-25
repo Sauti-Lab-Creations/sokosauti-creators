@@ -2,11 +2,7 @@ import type { SocialForm } from "@/lib/settings/settings-rules";
 import { FIELD_INPUT, FIELD_WELL } from "./SettingsPrimitives";
 import { cn } from "@/lib/utils";
 
-const PLATFORMS = [
-  { id: "instagram", name: "Instagram", mark: "IG" },
-  { id: "tiktok", name: "TikTok", mark: "TT" },
-  { id: "x", name: "X", mark: "X" },
-] as const;
+const PLATFORMS = [{ id: "x", name: "X", mark: "X" }] as const;
 
 type PlatformId = (typeof PLATFORMS)[number]["id"];
 
@@ -71,8 +67,8 @@ export function SocialFields({
         </div>
       ))}
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Optional. Your SokoSauti follower count is the main number brands see; these show your reach
-        elsewhere.
+        Optional. Your SokoSauti follower count is the main number brands see; this shows your reach
+        on X.
       </p>
     </div>
   );

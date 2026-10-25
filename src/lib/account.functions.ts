@@ -40,11 +40,7 @@ const UpdateSchema = z.object({
   avatar_url: mediaUrl.optional().nullable(),
   cover_url: mediaUrl.optional().nullable(),
 
-  instagram_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
-  tiktok_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
   x_handle: z.string().regex(handleRe, "Invalid handle").max(40).optional().nullable(),
-  instagram_followers: z.number().int().min(0).max(10_000_000_000).optional().nullable(),
-  tiktok_followers: z.number().int().min(0).max(10_000_000_000).optional().nullable(),
   x_followers: z.number().int().min(0).max(10_000_000_000).optional().nullable(),
   // Directory profile fields (required to upgrade)
   niche: z.string().min(2).max(60).optional().nullable(),

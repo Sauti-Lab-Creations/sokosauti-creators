@@ -98,7 +98,7 @@ describe("form shapes and payloads", () => {
     region: null,
     city: "Nairobi",
     languages: ["English"],
-    instagram_followers: 1200,
+    x_followers: 1200,
   };
 
   it("reads the profile into the form, with empty strings for missing values", () => {
@@ -112,7 +112,7 @@ describe("form shapes and payloads", () => {
       city: "Nairobi",
       languages: ["English"],
     });
-    expect(socialForm(profile).instagramFollowers).toBe("1200");
+    expect(socialForm(profile).xFollowers).toBe("1200");
   });
 
   it("sends blank optional fields as null and cleans the languages", () => {
@@ -129,12 +129,16 @@ describe("form shapes and payloads", () => {
   it("sends empty social handles and follower counts as null", () => {
     const payload = socialSavePayload({
       ...socialForm(profile),
-      instagram: "  ",
-      instagramFollowers: "",
+      x: "  ",
+      xFollowers: "",
     });
-    expect(payload.instagram_handle).toBeNull();
-    expect(payload.instagram_followers).toBeNull();
-    expect(payload.tiktok_handle).toBeNull();
+    expect(payload).toEqual({ x_handle: null, x_followers: null });
+  });
+
+  it("saves only the X handle and follower count", () => {
+    const payload = socialSavePayload({ x: " ian_x ", xFollowers: "300" });
+    expect(payload).toEqual({ x_handle: "ian_x", x_followers: 300 });
+    expect(Object.keys(payload).filter((k) => /instagram|tiktok/.test(k))).toEqual([]);
   });
 
   it("detects unsaved changes by comparing values", () => {

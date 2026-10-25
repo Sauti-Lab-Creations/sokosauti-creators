@@ -11,7 +11,7 @@ import {
 } from "../../src/lib/collab/view";
 import { displayUrl, profileLinkFor } from "../../src/lib/collab/share";
 import { MPESA, NOW, day, daysAgo, hoursAgo, push, relayBooking } from "./fixtures/collab";
-import { itemFor, progress } from "./fixtures/items";
+import { itemFor } from "./fixtures/items";
 
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -54,29 +54,24 @@ describe("card copy", () => {
     expect(v.details).toEqual(["Safari Sips is waiting for your reply."]);
   });
 
-  it("ready: the creator's share, time left, post-link progress, upload and links", () => {
+  it("ready: the creator's share, time left and upload", () => {
     const i = itemFor(
       relayBooking(
         {
           status: "in_progress",
-          link_requirements: { story: 1 },
           end_date: day(4),
-          deliverables_breakdown: {
-            reel: { count: 1, unit_rate: 500 },
-            story: { count: 1, unit_rate: 500 },
-          },
+          deliverables_breakdown: { reel: { count: 1, unit_rate: 500 } },
         },
         { status: "funded" },
       ),
       [push.fiatFunded(950, 122550)],
-      { links: progress(1, 0) },
     );
-    const v = cardView(i, { ...ctx, links: { status: "ready", progress: progress(1, 0) } });
+    const v = cardView(i, ctx);
     expect(v.amount).toEqual({ text: "$950", label: "Your share" });
-    expect(v.deliverables).toBe("1 Reel · 1 Story · 1 post link");
+    expect(v.deliverables).toBe("1 Reel");
     expect(v.status).toMatch(/^Ready to deliver · (4|5) days left$/);
-    expect(v.details).toContain("Post links: 0 of 1 added");
-    expect([v.primary, v.secondary]).toEqual(["upload", "links"]);
+    expect(v.details).toHaveLength(1);
+    expect([v.primary, v.secondary]).toEqual(["upload", null]);
   });
 
   it("overdue: warns with the real refund rule", () => {
@@ -193,27 +188,25 @@ describe("detail sheet", () => {
       relayBooking(
         {
           status: "in_progress",
-          link_requirements: { story: 1 },
           deliverables_breakdown: {
             reel: { count: 1, unit_rate: 1000 },
-            story: { count: 1, unit_rate: 0 },
+            photo: { count: 2, unit_rate: 0 },
           },
         },
         { status: "funded", funded_at: daysAgo(2) },
       ),
       [push.fiatFunded(950, 122550, at(daysAgo(2)))],
     );
-    const d = detailView(i, { ...ctx, links: { status: "loading" } });
+    const d = detailView(i, ctx);
     expect(d.money).toEqual([
       { label: "Deal value", value: "$1,000" },
       { label: "Your share, after the 5% fee", value: "$950" },
       { label: "Held by SokoSauti since", value: expect.stringMatching(/18 Oct|Oct 18/) },
     ]);
     expect(d.deliver).toEqual([
+      { label: "Photo", value: "2" },
       { label: "Reel", value: "1 · $1,000 each" },
-      { label: "Story", value: "1" },
     ]);
-    expect(d.links).toEqual({ status: "loading" });
     expect(d.campaignId).toMatch(/^SS-[0-9A-F]{8}$/);
   });
 
@@ -328,35 +321,27 @@ describe("copy matches what the data shows", () => {
     expect(v.details).toEqual(["Safari Sips can't pay in until you add where you get paid."]);
   });
 
-  it("missing post links: counted, singular, and without alarm", () => {
+  it("an old booking's post links and Story line are not shown", () => {
     const i = itemFor(
       relayBooking(
-        { status: "completed", link_requirements: { story: 1 }, end_date: "2026-10-30" },
-        { status: "funded" },
-      ),
-      [],
-      { links: progress(1, 0) },
-    );
-    const v = cardView(i, { ...ctx, links: { status: "ready", progress: progress(1, 0) } });
-    expect(v.status).toBe("1 post link missing");
-    expect(v.tone).toBe("warning");
-    expect(v.details[0]).toMatch(
-      /^Your uploads are in, but this link can no longer be added\. SokoSauti may refund Safari Sips after (30 Oct|Oct 30)\.$/,
-    );
-  });
-
-  it("names post links the same way on the card and in the sheet", () => {
-    const i = itemFor(
-      relayBooking(
-        { status: "in_progress", link_requirements: { story: 1 } },
+        {
+          status: "completed",
+          link_requirements: { story: 1 },
+          end_date: "2026-10-30",
+          deliverables_breakdown: {
+            reel: { count: 1, unit_rate: 500 },
+            story: { count: 1, unit_rate: 500 },
+          },
+        },
         { status: "funded" },
       ),
     );
-    const d = detailView(i, { ...ctx, links: { status: "ready", progress: progress(1, 0) } });
-    expect(d.links).toEqual({
-      status: "rows",
-      rows: [{ label: "Post links · Story", value: "0 of 1 added" }],
-    });
+    const d = detailView(i, ctx);
+    expect(d.card.stage).toBe("in_review");
+    expect(d.card.status).toBe("With Safari Sips for review");
+    expect(d.card.deliverables).toBe("1 Reel");
+    expect(d.deliver).toEqual([{ label: "Reel", value: "1 · $500 each" }]);
+    expect(JSON.stringify(d)).not.toMatch(/post link|story/i);
   });
 
   it("an expired invite can be declined from its sheet", () => {

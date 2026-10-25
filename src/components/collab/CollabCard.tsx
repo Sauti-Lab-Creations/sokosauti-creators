@@ -20,7 +20,6 @@ const ACTION_LABEL: Record<CollabAction, string> = {
   decline: "Decline",
   upload: "Upload content",
   upload_changes: "Upload changes",
-  links: "Add post links",
   add_account: "Add M-Pesa or bank",
   check_account: "Check payout account",
 };

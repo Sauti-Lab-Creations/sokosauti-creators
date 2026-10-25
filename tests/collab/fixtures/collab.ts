@@ -46,7 +46,6 @@ export function relayBooking(
     agreed_to_rate_card: true,
     deliverables_breakdown: { reel: { count: 1, unit_rate: 1000 } },
     agreed_amount: 1000,
-    link_requirements: {},
     cancelled_at: null,
     cancelled_by: null,
     cancel_reason: null,

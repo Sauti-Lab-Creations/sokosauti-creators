@@ -2,7 +2,7 @@
 //
 // Edited videos with speed-ramped / forwarded sections often arrive as VFR
 // (variable frame rate) MP4s. Browsers can stutter on those files, especially
-// in a TikTok-style feed, so every normal-sized upload is rebuilt as a web-safe
+// in a full-screen vertical video feed, so every normal-sized upload is rebuilt as a web-safe
 // H.264 + AAC MP4 at a constant 30fps with the moov atom at the front.
 
 let ffmpegInstance: import("@ffmpeg/ffmpeg").FFmpeg | null = null;

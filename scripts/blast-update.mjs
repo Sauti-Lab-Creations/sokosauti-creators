@@ -121,7 +121,7 @@ function buildHtml(name, handle) {
 
         <h2 style="font-size:18px;color:#111;margin:24px 0 8px;">2. Booking links for verified premium creators</h2>
         <p style="font-size:15px;line-height:1.6;color:#333;margin:0 0 12px;">
-          Creators with beta premium accounts can now share a personal <strong>booking link</strong>. Go to <em>Account</em>, copy your link, and share it with brands or add it to your Instagram / TikTok / any bio — so brands and collaborators know exactly how to book you.
+          Creators with beta premium accounts can now share a personal <strong>booking link</strong>. Go to <em>Account</em>, copy your link, and share it with brands or add it to your bio — so brands and collaborators know exactly how to book you.
         </p>
         <p style="font-size:15px;line-height:1.6;color:#333;margin:0 0 12px;">Your link will look like this:</p>
         <p style="margin:0 0 16px;">

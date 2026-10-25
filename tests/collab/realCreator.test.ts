@@ -17,7 +17,7 @@ function screenAt(iso: string, acct: AcctState = "present") {
   const items = bookings.map((b) => ({
     b,
     s: null,
-    stage: collabStage(b, { s: null, acct, links: null, now }),
+    stage: collabStage(b, { s: null, acct, now }),
   }));
   const g = groupCollabs(items);
   const short = (list: typeof items) => list.map((i) => i.b.id.slice(0, 8));
@@ -76,6 +76,16 @@ describe("the creator in the screenshot (real relay rows)", () => {
     const s = screenAt("2026-10-21T09:00:00Z", "absent");
     expect(s.stageOf("efdd6c20")).toBe("blocked_no_account");
     expect(s.stageOf("7b17a040")).toBe("blocked_no_account");
+  });
+
+  it("lists only feed deliverables, at the lowered price, once Story is dropped", () => {
+    const s = screenAt("2026-10-21T09:00:00Z");
+    const v = cardView(s.item("5e3c915a"), { now: s.now, acct: "present", account: MPESA });
+    expect(v.deliverables).toBe("1 Photo · 3 Reels · 2 Videos · 2 Posts");
+    expect(v.amount?.text).toMatch(/^KSh\s?8,000$/);
+    const w = cardView(s.item("abbb5428"), { now: s.now, acct: "present", account: MPESA });
+    expect(w.deliverables).toBe("1 Photo · 1 Reel · 1 Video · 1 Post");
+    expect(w.amount?.text).toMatch(/^KSh\s?4,000$/);
   });
 
   it("never shows a rate or deal of $0 for her $1 test bookings and never reads a Pi quote as money", () => {

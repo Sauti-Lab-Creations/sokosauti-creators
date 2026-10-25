@@ -245,13 +245,11 @@ export function PayoutPanel({
   escrow,
   endDate,
   itemsRemaining,
-  linksRequired,
   itemsRequired,
 }: {
   escrow: Escrow;
   endDate: string | null;
   itemsRemaining: number;
-  linksRequired: number;
   itemsRequired: number;
 }) {
   const countdown = useCountdown(endDate);
@@ -272,7 +270,7 @@ export function PayoutPanel({
         <li>• Not all items submitted at the end date — 100% refund to the brand, you are paid nothing and no fee is taken.</li>
       </ul>
       <p className="mt-2 text-[11px] font-medium text-foreground">
-        Payout unlocks when all {itemsRequired} items{linksRequired > 0 ? ` + ${linksRequired} post links` : ""} are submitted.
+        Payout unlocks when all {itemsRequired} items are submitted.
       </p>
       <p className="mt-1 text-[11px] font-semibold text-primary">Items remaining for payout: {itemsRemaining}</p>
       {isPiRail(escrow) && escrow.network === "testnet" && (

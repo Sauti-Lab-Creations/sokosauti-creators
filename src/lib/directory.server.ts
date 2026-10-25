@@ -55,7 +55,7 @@ async function loadCreatorPayload(creatorId: string) {
   const { data: p } = await supabaseAdmin
     .from("profiles")
     .select(
-      "id,handle,display_name,bio,avatar_url,cover_url,instagram_handle,tiktok_handle,x_handle,instagram_followers,tiktok_followers,x_followers,niche,region,city,languages,availability_status",
+      "id,handle,display_name,bio,avatar_url,cover_url,x_handle,x_followers,niche,region,city,languages,availability_status",
     )
     .eq("id", creatorId)
     .maybeSingle();
@@ -85,24 +85,6 @@ async function loadCreatorPayload(creatorId: string) {
   const premium = premiumMirror(premiumRow as PremiumRowLike);
 
   const platforms: Array<Record<string, unknown>> = [];
-  if (p.instagram_handle) {
-    platforms.push({
-      platform: "instagram",
-      handle: p.instagram_handle,
-      followers: p.instagram_followers ?? null,
-      profile_url: `https://instagram.com/${String(p.instagram_handle).replace(/^@/, "")}`,
-      is_primary: false,
-    });
-  }
-  if (p.tiktok_handle) {
-    platforms.push({
-      platform: "tiktok",
-      handle: p.tiktok_handle,
-      followers: p.tiktok_followers ?? null,
-      profile_url: `https://www.tiktok.com/@${String(p.tiktok_handle).replace(/^@/, "")}`,
-      is_primary: false,
-    });
-  }
   if (p.x_handle) {
     platforms.push({
       platform: "x",
