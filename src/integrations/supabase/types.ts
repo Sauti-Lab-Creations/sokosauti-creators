@@ -1379,15 +1379,6 @@ export type Database = {
       beta50_slots_remaining: { Args: never; Returns: number }
       cancel_premium: { Args: { _user_id: string }; Returns: boolean }
       claim_beta50_slot: { Args: { _user_id: string }; Returns: string }
-      delete_email: {
-        Args: { message_id: number; queue_name: string }
-        Returns: boolean
-      }
-      email_queue_dispatch: { Args: never; Returns: undefined }
-      enqueue_email: {
-        Args: { payload: Json; queue_name: string }
-        Returns: number
-      }
       ensure_premium_row: {
         Args: { _user_id: string }
         Returns: {
@@ -1448,23 +1439,6 @@ export type Database = {
         Returns: boolean
       }
       is_handle_available: { Args: { _handle: string }; Returns: boolean }
-      move_to_dlq: {
-        Args: {
-          dlq_name: string
-          message_id: number
-          payload: Json
-          source_queue: string
-        }
-        Returns: number
-      }
-      read_email_batch: {
-        Args: { batch_size: number; queue_name: string; vt: number }
-        Returns: {
-          message: Json
-          msg_id: number
-          read_ct: number
-        }[]
-      }
       record_post_view: {
         Args: { _anon_key?: string; _post_id: string; _viewer_id?: string }
         Returns: number
