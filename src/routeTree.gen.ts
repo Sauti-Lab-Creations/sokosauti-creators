@@ -30,6 +30,7 @@ import { Route as ChatConversationIdRouteImport } from './routes/chat.$conversat
 import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
 import { Route as AuthenticatedAdminBeta50AuditRouteImport } from './routes/_authenticated/admin.beta50-audit'
 import { Route as ApiPublicDirectoryCollabRouteImport } from './routes/api/public/directory-collab'
+import { Route as LovableEmailEventsRouteImport } from './routes/lovable/email/events'
 import { Route as LovableEmailSuppressionRouteImport } from './routes/lovable/email/suppression'
 import { Route as ApiPublicCronBookingInvitesRouteImport } from './routes/api/public/cron/booking-invites'
 import { Route as ApiPublicSokosautiMessagesRouteImport } from './routes/api/public/sokosauti/messages'
@@ -147,6 +148,11 @@ const ApiPublicDirectoryCollabRoute =
     path: '/api/public/directory-collab',
     getParentRoute: () => rootRouteImport,
   } as any)
+const LovableEmailEventsRoute = LovableEmailEventsRouteImport.update({
+  id: '/lovable/email/events',
+  path: '/lovable/email/events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LovableEmailSuppressionRoute = LovableEmailSuppressionRouteImport.update({
   id: '/lovable/email/suppression',
   path: '/lovable/email/suppression',
@@ -226,6 +232,7 @@ export interface FileRoutesByFullPath {
   '/chat/': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
+  '/lovable/email/events': typeof LovableEmailEventsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
@@ -258,6 +265,7 @@ export interface FileRoutesByTo {
   '/chat': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
+  '/lovable/email/events': typeof LovableEmailEventsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
@@ -292,6 +300,7 @@ export interface FileRoutesById {
   '/chat/': typeof ChatIndexRoute
   '/_authenticated/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
+  '/lovable/email/events': typeof LovableEmailEventsRoute
   '/lovable/email/suppression': typeof LovableEmailSuppressionRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
@@ -326,6 +335,7 @@ export interface FileRouteTypes {
     | '/chat/'
     | '/admin/beta50-audit'
     | '/api/public/directory-collab'
+    | '/lovable/email/events'
     | '/lovable/email/suppression'
     | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/messages'
@@ -358,6 +368,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/admin/beta50-audit'
     | '/api/public/directory-collab'
+    | '/lovable/email/events'
     | '/lovable/email/suppression'
     | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/messages'
@@ -391,6 +402,7 @@ export interface FileRouteTypes {
     | '/chat/'
     | '/_authenticated/admin/beta50-audit'
     | '/api/public/directory-collab'
+    | '/lovable/email/events'
     | '/lovable/email/suppression'
     | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/messages'
@@ -424,6 +436,7 @@ export interface RootRouteChildren {
   EmailUnsubscribeRoute: typeof EmailUnsubscribeRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ApiPublicDirectoryCollabRoute: typeof ApiPublicDirectoryCollabRoute
+  LovableEmailEventsRoute: typeof LovableEmailEventsRoute
   LovableEmailSuppressionRoute: typeof LovableEmailSuppressionRoute
   ApiPublicCronBookingInvitesRoute: typeof ApiPublicCronBookingInvitesRoute
   ApiPublicSokosautiMessagesRoute: typeof ApiPublicSokosautiMessagesRoute
@@ -585,6 +598,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicDirectoryCollabRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lovable/email/events': {
+      id: '/lovable/email/events'
+      path: '/lovable/email/events'
+      fullPath: '/lovable/email/events'
+      preLoaderRoute: typeof LovableEmailEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lovable/email/suppression': {
       id: '/lovable/email/suppression'
       path: '/lovable/email/suppression'
@@ -690,6 +710,7 @@ const rootRouteChildren: RootRouteChildren = {
   EmailUnsubscribeRoute: EmailUnsubscribeRoute,
   ChatIndexRoute: ChatIndexRoute,
   ApiPublicDirectoryCollabRoute: ApiPublicDirectoryCollabRoute,
+  LovableEmailEventsRoute: LovableEmailEventsRoute,
   LovableEmailSuppressionRoute: LovableEmailSuppressionRoute,
   ApiPublicCronBookingInvitesRoute: ApiPublicCronBookingInvitesRoute,
   ApiPublicSokosautiMessagesRoute: ApiPublicSokosautiMessagesRoute,
