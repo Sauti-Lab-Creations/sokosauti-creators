@@ -5,6 +5,7 @@
 - Synced message IDs live in `messages.external_id` with a unique partial index; this makes incoming retries idempotent while preserving local UUID message IDs.
 - Creator payout accounts are managed only by SokoSauti (`POST /api/public/creators/payout`, X-Sync HMAC signing) via `src/lib/payout.server.ts`; this app never calls Paystack for payouts, never stores account numbers, and only displays the masked account SokoSauti returns.
 - `payout.updated` webhooks overwrite payout fields on `collab_escrow_state` keyed by booking/campaign code, so repeated deliveries are idempotent.
+- SokoSauti lifecycle pushes (`/api/public/directory-collab`) carry `influencer_id` = this app's user id (SokoSauti `influencers.external_id`); an id that matches no profile is stored unscoped and emails nobody. The booking-request email goes out once per booking, from whichever of the push handler (`src/lib/directory-collab.server.ts`) or the booking-invites poller first inserts the `booking_invite_emails` row, so change both paths together (a send without the claim, or a claim released on failure in one path only, breaks exactly-once).
 - Creator emails for Paystack receipts go to SokoSauti via signed save/set_email; payout_email_sync stores the last accepted email so re-syncs happen only on change.
 
 ## Collabs and social handles
