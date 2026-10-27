@@ -9,7 +9,7 @@ import { EmailChangeEmail } from '@/lib/email-templates/email-change'
 import { ReauthenticationEmail } from '@/lib/email-templates/reauthentication'
 
 // Configuration
-const SITE_NAME = "Creator Hub Connect"
+const SITE_NAME = "sokocreators"
 const SENDER_DOMAIN = "notification.creators.sokosauti.com"
 const ROOT_DOMAIN = "creators.sokosauti.com"
 const FROM_DOMAIN = "creators.sokosauti.com"
