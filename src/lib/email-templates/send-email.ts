@@ -6,7 +6,7 @@ import { TEMPLATES } from './registry'
 // Server-only: reads LOVABLE_API_KEY. Never import from client components.
 
 // Configuration baked in at scaffold time
-const SITE_NAME = "Creator Hub Connect"
+const SITE_NAME = "SokoSauti Creators"
 // SENDER_DOMAIN is the verified sender subdomain FQDN (e.g., "notify.example.com").
 // It MUST match the subdomain delegated to Lovable's nameservers. NEVER use the root domain.
 const SENDER_DOMAIN = "notification.creators.sokosauti.com"
@@ -23,6 +23,8 @@ export interface SendTemplateEmailOptions {
   /** Dedupes retries of the same logical send; defaults to a random UUID (no dedupe). */
   idempotencyKey?: string
   replyTo?: string
+  /** Existing feature-specific sender identity, never provided by the browser. */
+  from?: { name: string; localPart: string }
 }
 
 /**
@@ -69,7 +71,10 @@ export async function sendTemplateEmail(
     await sendLovableEmail(
       {
         to: recipient,
-        from: { name: SITE_NAME, address: `noreply@${FROM_DOMAIN}` },
+        from: {
+          name: options.from?.name ?? SITE_NAME,
+          address: `${options.from?.localPart ?? 'noreply'}@${FROM_DOMAIN}`,
+        },
         sender_domain: SENDER_DOMAIN,
         subject,
         html,

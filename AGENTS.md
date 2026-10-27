@@ -15,4 +15,6 @@
 
 ## Publishing
 
+- Authentication emails use the scaffolded Lovable SDK handler; app emails use the managed template helper through a compatibility adapter preserving feature sender identities and dedupe keys. Retained email tables are audit-only, never send gates, and event IDs deterministically dedupe outcome logs.
+
 - Lovable publishes its own copy of `main`, not GitHub directly. Before publishing a merged change, ask the Lovable agent for `git log -1` and confirm it shows the merge commit. The project moved to another Lovable workspace on 22 Oct 2026, and GitHub merges stopped arriving after that, so publishing without this check can ship an older build.
