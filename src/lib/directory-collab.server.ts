@@ -121,7 +121,9 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
   };
 
   // Scope the row to the creator so RLS hides it from other users.
-  // influencer_id from the brand app is the creator's auth user id.
+  // influencer_id is this app's user id (SokoSauti influencers.external_id).
+  // Older deliveries carried SokoSauti's own influencers.id, which matches no
+  // profile here, so those rows stay unscoped as before.
   const creatorId =
     payload.influencer_id &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.influencer_id)
@@ -298,15 +300,32 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
     `[directory-collab] ${event} booking=${bookingId} ref=${String(row.contract_ref ?? "-")}`,
   );
 
-  // New booking request → email the creator (once per booking; queue dedupes by key).
-  if (event === "booking.created" && ownerId && !existing) {
+  // New booking request → email the creator once. The claim row in
+  // booking_invite_emails is shared with the booking-invites poller: whichever
+  // path inserts it sends, the other skips.
+  const inviteId = payload.booking_id;
+  if (event === "booking.created" && ownerId && inviteId && row.booking_status === "pending") {
     try {
-      const [{ data: u }, { data: prof }] = await Promise.all([
+      const [{ data: u, error: userErr }, { data: prof }] = await Promise.all([
         supabaseAdmin.auth.admin.getUserById(ownerId),
-        supabaseAdmin.from("profiles").select("display_name").eq("id", ownerId).maybeSingle(),
+        supabaseAdmin
+          .from("profiles")
+          .select("display_name, disabled")
+          .eq("id", ownerId)
+          .maybeSingle(),
       ]);
       const to = u?.user?.email;
-      if (to && !to.endsWith(".internal") && !to.includes("@sokosauti.local")) {
+      const usable = !!to && !to.endsWith(".internal") && !to.includes("@sokosauti.local");
+      // A failed lookup leaves the claim to the poller. Like the poller, skip disabled accounts.
+      const claimed =
+        !userErr &&
+        !prof?.disabled &&
+        !(
+          await supabaseAdmin
+            .from("booking_invite_emails")
+            .insert({ booking_id: inviteId, creator_id: ownerId })
+        ).error;
+      if (claimed && usable) {
         const amt =
           row.amount != null
             ? `${row.currency ?? ""} ${Number(row.amount).toLocaleString()}`.trim()
@@ -315,7 +334,7 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
         const r = await enqueueAppEmail({
           templateName: "booking-request",
           recipientEmail: to,
-          idempotencyKey: `booking-request-${bookingId}`,
+          idempotencyKey: `booking-request-${inviteId}`,
           fromName: "SokoSauti Bookings",
           fromLocalPart: "bookings",
           templateData: {

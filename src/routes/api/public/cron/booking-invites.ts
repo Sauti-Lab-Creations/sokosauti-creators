@@ -1,7 +1,8 @@
 // Scheduled check (every 5 min) for new booking invites on the brand relay.
-// The brand app does not push booking.created, so we poll and email each
-// creator once per pending booking. Requires the BOOKING_CRON_SECRET bearer
-// token; also throttled and once-per-booking.
+// Backstop for the brand app's booking.created push (/api/public/directory-collab):
+// both claim the booking in booking_invite_emails before sending, so each creator
+// is emailed once per pending booking. Requires the BOOKING_CRON_SECRET bearer
+// token; also throttled.
 import { createFileRoute } from "@tanstack/react-router";
 
 type Obj = Record<string, unknown>;

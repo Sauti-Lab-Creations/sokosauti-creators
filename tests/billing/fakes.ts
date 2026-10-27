@@ -16,6 +16,7 @@ const UNIQUES: Record<string, string[][]> = {
   paystack_plans: [["plan_code"]],
   payment_fulfillments: [["reference"]],
   premium_grants: [["paystack_reference"]],
+  booking_invite_emails: [["booking_id"]],
 };
 
 function asTime(v: unknown): number | null {
