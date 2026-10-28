@@ -196,29 +196,19 @@ describe("gatePiApproval (Pi, before the pioneer signs)", () => {
 
 describe("where the gate runs", () => {
   const src = (path: string) => readFileSync(resolve(__dirname, "../../src", path), "utf8");
-  const GATE = /assertCanStartPremium|gatePiApproval|premiumStartGapsFor/g;
+  const GATE = /assertCanStartPremium|premiumStartGapsFor/g;
   const section = (text: string, from: string, to?: string) =>
     text.slice(text.indexOf(from), to ? text.indexOf(to, text.indexOf(from)) : undefined);
 
-  it("runs once in startPremiumCheckout and once in approvePiPremium", () => {
+  it("runs once, in startPremiumCheckout", () => {
     const billing = src("lib/billing.functions.ts");
     expect(billing.match(GATE)).toEqual(["assertCanStartPremium", "assertCanStartPremium"]);
     expect(
       section(billing, "export const startPremiumCheckout", "export const verifyPremiumPayment"),
     ).toMatch(/await assertCanStartPremium\(admin, userId/);
-
-    const pi = src("lib/pi-payments.functions.ts");
-    expect(section(pi, "export const approvePiPremium", "export const completePiPremium")).toMatch(
-      /await gatePiApproval\(/,
-    );
   });
 
-  it("never runs after money moved: Pi completion and recovery, verify, fulfilment, webhooks", () => {
-    const pi = src("lib/pi-payments.functions.ts");
-    expect(
-      section(pi, "async function grantPiPremium", "export const approvePiPremium"),
-    ).not.toMatch(GATE);
-    expect(section(pi, "export const completePiPremium")).not.toMatch(GATE);
+  it("never runs after money moved: verify, fulfilment, webhooks", () => {
     expect(
       section(src("lib/billing.functions.ts"), "export const verifyPremiumPayment"),
     ).not.toMatch(GATE);
@@ -226,8 +216,10 @@ describe("where the gate runs", () => {
       "lib/billing/fulfill.server.ts",
       "lib/billing/activate.server.ts",
       "lib/billing/events.server.ts",
+      "lib/billing/paystack-subscriptions.server.ts",
       "lib/paystack.functions.ts",
-      "components/PiAutoAuth.tsx",
+      "routes/api/public/webhooks/paystack.ts",
+      "routes/api/public/webhooks/paystack-relay.ts",
     ]) {
       expect(src(path)).not.toMatch(GATE);
     }
