@@ -195,7 +195,7 @@ function showMoneyFor(
   money: ReturnType<typeof moneySummary>,
   bookingsFailed: boolean,
 ): boolean {
-  return !bookingsFailed && (acct === "present" || money.anyMoneyStage || money.piPaid > 0);
+  return !bookingsFailed && (acct === "present" || money.anyMoneyStage);
 }
 
 function PremiumCollabs({
@@ -240,7 +240,7 @@ function PremiumCollabs({
     queryFn: () => bookingsFn(),
     enabled: !!user && isPremium,
     retry: 1,
-    // Escrow funding happens on-chain in the brand workspace, so there is no
+    // Escrow funding happens in the brand workspace, so there is no
     // postgres channel to subscribe to — poll fast while any live campaign is
     // still waiting for its budget, and slow down once everything is funded.
     refetchInterval: (query) => {

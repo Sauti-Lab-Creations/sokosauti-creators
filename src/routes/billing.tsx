@@ -2,11 +2,10 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowRight, CreditCard, Loader2, Lock, Mail } from "lucide-react";
+import { ArrowRight, Loader2, Lock, Mail } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { BillingView, PLAN_GRID_ID, type BillingViewProps } from "@/components/billing/BillingView";
 import { DowngradeDialog } from "@/components/billing/DowngradeDialog";
-import { PiPremiumPanel } from "@/components/billing/PiPremiumPanel";
 import {
   describeCard,
   formatPlanDate,
@@ -24,7 +23,6 @@ import {
 } from "@/lib/billing.functions";
 import { periodEnd } from "@/lib/billing/plan-lifecycle";
 import { YEARLY_ENABLED, type Billing } from "@/lib/billing/pricing";
-import { cn } from "@/lib/utils";
 
 type BillingSearch = {
   reference?: string;
@@ -142,7 +140,6 @@ function BillingPage() {
   } = usePremiumBilling();
   const [currency, setCurrency, currencyOptions] = useBillingCurrency(subscription, enabled);
   const [billing, setBilling] = useState<Billing>("monthly");
-  const [payTab, setPayTab] = useState<"paystack" | "pi">("paystack");
   const [downgrade, setDowngrade] = useState<DowngradeTarget | null>(null);
   const [changing, setChanging] = useState(false);
   const [portalLoading, setPortalLoading] = useState(false);
@@ -154,12 +151,11 @@ function BillingPage() {
   const manageFn = useServerFn(premiumManageLink);
   const verifyFn = useServerFn(verifyPremiumPayment);
 
-  const showTab = (tab: "paystack" | "pi") => {
-    setPayTab(tab);
+  const scrollToPlans = () => {
     window.setTimeout(
       () =>
         document
-          .getElementById(tab === "pi" ? "pi-panel" : PLAN_GRID_ID)
+          .getElementById(PLAN_GRID_ID)
           ?.scrollIntoView({ behavior: "smooth", block: "start" }),
       50,
     );
@@ -189,13 +185,13 @@ function BillingPage() {
       search.billing === "yearly" || search.billing === "monthly" ? search.billing : null;
     if (wanted && (wanted === "monthly" || YEARLY_ENABLED)) setBilling(wanted);
     if (search.plan === "free") {
-      showTab("paystack");
+      scrollToPlans();
     } else if (search.plan === "premium") {
       const target =
         wanted ?? (subscription?.plan === "premium" ? rowBilling(subscription) : "monthly");
       const state = describeCard("premium", subscription, target);
       const action = state.cta?.action;
-      showTab("paystack");
+      scrollToPlans();
       if (action?.kind === "upgrade" && listingGaps.length > 0) {
         // The checkout would be refused: the checklist above says what to add.
         toast("Complete your profile first", {
@@ -309,7 +305,7 @@ function BillingPage() {
     });
     if (res?.kind === "need_email") {
       setNeedEmail(true);
-      showTab("paystack");
+      scrollToPlans();
       toast.message("Add an email for your Paystack receipt, then tap again.");
     } else if (res?.kind === "opened") {
       setNeedEmail(false);
@@ -468,7 +464,6 @@ function BillingPage() {
     onCancelPending: handleCancelPending,
     onRenew: handleRenew,
     onManageCard: () => void handleManageCard(),
-    onPayWithPi: () => showTab("pi"),
     busy: { change: changing || checkoutLoading, manage: portalLoading, confirming },
     listingGaps,
     profileGaps,
@@ -490,60 +485,13 @@ function BillingPage() {
       <div className="space-y-5 pt-1">
         <BillingView {...viewProps} section="status" />
 
-        <div
-          className="grid grid-cols-2 gap-1 rounded-2xl bg-surface p-1"
-          role="tablist"
-          aria-label="Payment method"
-        >
-          {(
-            [
-              ["paystack", "Card / M-Pesa"],
-              ["pi", "Pi Network"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={payTab === key}
-              onClick={() => setPayTab(key)}
-              className={cn(
-                "flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition",
-                payTab === key
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {key === "paystack" ? (
-                <CreditCard className="h-3.5 w-3.5" />
-              ) : (
-                <span aria-hidden>π</span>
-              )}
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {payTab === "paystack" ? (
-          <BillingView
-            {...viewProps}
-            section="plans"
-            notice={
-              needEmail ? (
-                <ReceiptEmailField value={billingEmail} onChange={setBillingEmail} />
-              ) : null
-            }
-          />
-        ) : (
-          <div id="pi-panel" className="scroll-mt-24">
-            <PiPremiumPanel
-              onPaid={refresh}
-              onUseCard={() => showTab("paystack")}
-              cardRenews={subscription?.plan === "premium" && !!subscription.auto_renew}
-              blocked={listingGaps.length > 0}
-            />
-          </div>
-        )}
+        <BillingView
+          {...viewProps}
+          section="plans"
+          notice={
+            needEmail ? <ReceiptEmailField value={billingEmail} onChange={setBillingEmail} /> : null
+          }
+        />
 
         <p className="pb-2 text-center text-[11px] text-muted-foreground">
           Payments are processed by Paystack. See our{" "}
@@ -586,7 +534,7 @@ function ReceiptEmailField({ value, onChange }: { value: string; onChange: (v: s
         />
       </div>
       <p className="text-[11px] text-muted-foreground">
-        Pi accounts have no email, so Paystack needs one. We'll save it to your account.
+        Your account has no email Paystack can use. We'll save this one to your account.
       </p>
     </div>
   );

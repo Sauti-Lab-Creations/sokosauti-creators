@@ -8,7 +8,7 @@ import type { Billing, PlanKey } from "./pricing";
 
 export type { PlanKey } from "./pricing";
 export type PaymentChannel =
-  "card" | "mobile_money" | "bank_transfer" | "bank" | "ussd" | "apple_pay" | "pi" | "other";
+  "card" | "mobile_money" | "bank_transfer" | "bank" | "ussd" | "apple_pay" | "other";
 
 export const PLAN_KEYS: PlanKey[] = ["free", "premium"];
 

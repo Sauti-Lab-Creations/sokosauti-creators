@@ -2,16 +2,8 @@ import { howPayoutsWork } from "@/lib/collab/view";
 import { CollabSheet } from "./CollabSheet";
 
 /** The rules of getting paid as a numbered list. `only` picks steps (1-based). */
-export function HowPayoutsBody({
-  brand = "the brand",
-  rail = "fiat",
-  only,
-}: {
-  brand?: string;
-  rail?: "pi" | "fiat";
-  only?: number[];
-}) {
-  const steps = howPayoutsWork(brand, rail)
+export function HowPayoutsBody({ brand = "the brand", only }: { brand?: string; only?: number[] }) {
+  const steps = howPayoutsWork(brand)
     .map((text, i) => ({ n: i + 1, text }))
     .filter((s) => !only || only.includes(s.n));
   return (

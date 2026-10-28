@@ -1,9 +1,9 @@
 // What a verified Premium payment does to the account. Used by Paystack
-// fulfilment (webhook relay and the browser verify) and by Pi completion, so
-// every payment unlocks Premium the same way. A port of SokoSauti's
-// activatePaidPlan without credits: the creators entitlement is the
-// premium_subscriptions row itself, which a database trigger mirrors into
-// profiles (is_premium, verified, premium_expires_at). See docs/premium-lifecycle.md.
+// fulfilment (webhook relay and the browser verify), so every payment unlocks
+// Premium the same way. A port of SokoSauti's activatePaidPlan without
+// credits: the creators entitlement is the premium_subscriptions row itself,
+// which a database trigger mirrors into profiles (is_premium, verified,
+// premium_expires_at). See docs/premium-lifecycle.md.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isRenewal, nextPeriodEnd, periodEnd } from "./plan-lifecycle";
@@ -28,17 +28,17 @@ export interface ActivateOptions {
   plan?: Plan;
   billing: Billing;
   currency: string;
-  paymentMethod: "paystack" | "pi_network";
+  paymentMethod: "paystack";
   /** Major units (KES 650 → 650), as stored in amount_paid. */
   amountPaid: number;
   /** Minor units for the premium_grants ledger; defaults to amountPaid × 100. */
   amountMinor?: number;
-  /** Paystack reference or 'PI-{paymentId}'; a retry with the same one never extends twice. */
+  /** Paystack reference; a retry with the same one never extends twice. */
   reference?: string | null;
   customerCode?: string | null;
   subscriptionCode?: string | null;
   emailToken?: string | null;
-  /** Normalised Paystack channel, or `pi`. */
+  /** Normalised Paystack channel. */
   channel?: string | null;
   /** The charge's authorization; card details are stored only when reusable. */
   authorization?: ActivateAuthorization | null;
@@ -70,8 +70,7 @@ export interface ActivateResult {
 /**
  * Activates or renews Premium. A renewal of a running period extends it from
  * its end; anything else starts now (or at `notBefore`). Then records the
- * payment in the premium_grants ledger (Paystack payments only; Pi writes its
- * own through activate_pi_grant).
+ * payment in the premium_grants ledger.
  */
 export async function activatePremium(
   admin: SupabaseClient,

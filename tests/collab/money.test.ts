@@ -1,13 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  BUCKET_OF,
-  dealOf,
-  displayRail,
-  moneySummary,
-  piPaidOf,
-  shareOf,
-  transferOf,
-} from "../../src/lib/collab/money";
+import { BUCKET_OF, dealOf, moneySummary, shareOf, transferOf } from "../../src/lib/collab/money";
 import { STAGES, type Stage } from "../../src/lib/collab/stage";
 import { NOW, daysAgo, hoursAgo, push, relayBooking } from "./fixtures/collab";
 import { itemFor } from "./fixtures/items";
@@ -28,13 +20,13 @@ const paidKes = (minor: number, deal = 1000) =>
     ),
     [
       push.fiatFunded(950, 122550, at(daysAgo(20))),
-      push.released(0, at(daysAgo(10))),
+      push.released(950, 122550, at(daysAgo(10))),
       push.payout("paid", at(daysAgo(10)), minor),
     ],
   );
 
 describe("transferOf: the payout pair SokoSauti actually sent", () => {
-  it("takes amount and currency from payout.updated, after a fiat release pushed creator_payout_pi: 0", () => {
+  it("takes amount and currency from payout.updated, over the release's USD figure", () => {
     const i = paidKes(12255000);
     expect(i.stage).toBe("paid");
     expect(transferOf(i.b)).toEqual({ amount: 122550, currency: "KES" });
@@ -43,11 +35,11 @@ describe("transferOf: the payout pair SokoSauti actually sent", () => {
   it("has nothing for awaiting_payout_account (the push carries no amount)", () => {
     const i = itemFor(relayBooking({ status: "completed" }, { status: "released" }), [
       push.fiatFunded(950, 122550),
-      push.released(0),
+      push.released(950, 122550),
       push.payout("awaiting_payout_account"),
     ]);
-    // The stale numbers left on the row (USD 0 from the release) must not be shown.
-    expect(i.b.payout?.amount).toBe(0);
+    // The release's payout figure stays on the row, but no transfer is under way yet.
+    expect(i.b.payout).toMatchObject({ amount: 950, currency: "USD" });
     expect(transferOf(i.b)).toBeNull();
   });
 
@@ -65,15 +57,6 @@ describe("shareOf: the creator's share, only where SokoSauti sent it", () => {
     expect(shareOf(i.b, i.s, i.stage)).toEqual({ amount: 950, currency: "USD" });
   });
 
-  it("is gone after the brand-side escrow sync re-pushes Pi numbers", () => {
-    const i = itemFor(relayBooking({ status: "in_progress" }, { status: "funded" }), [
-      push.fiatFunded(950, 122550),
-      // A fiat escrow has no Pi amount, so the sync sends amount_pi: 0 and creator_payout_pi: 0.
-      push.escrowSync(0, 0),
-    ]);
-    expect(shareOf(i.b, i.s, i.stage)).toBeNull();
-  });
-
   it("is never computed for a KES deal or outside the held stages", () => {
     const k = itemFor(
       relayBooking(
@@ -88,18 +71,6 @@ describe("shareOf: the creator's share, only where SokoSauti sent it", () => {
     ]);
     expect(shareOf(i.b, i.s, "invite")).toBeNull();
   });
-
-  it("reads the Pi share on the Pi rail", () => {
-    const i = itemFor(
-      relayBooking(
-        { status: "in_progress" },
-        { status: "funded", amount_pi: 11.5, creator_payout_pi: 10.9 },
-      ),
-      [push.piFunded(11.5, 10.9)],
-    );
-    expect(displayRail(i.b, i.s)).toBe("pi");
-    expect(shareOf(i.b, i.s, i.stage)).toEqual({ amount: 10.9, currency: "PI" });
-  });
 });
 
 describe("dealOf", () => {
@@ -112,31 +83,6 @@ describe("dealOf", () => {
   it("is missing without an amount", () => {
     const i = itemFor(relayBooking({ status: "accepted", budget: null, agreed_amount: null }));
     expect(dealOf(i.b)).toBeNull();
-  });
-});
-
-describe("Pi rail detection", () => {
-  it("reads a webhook rail of testnet/mainnet as Pi (railOf reads it as fiat)", () => {
-    const i = itemFor(relayBooking({ status: "completed" }, { status: "released" }), [
-      push.piFunded(11.5447, 10.9675, at(daysAgo(30))),
-      push.released(10.9675, at(daysAgo(20))),
-    ]);
-    expect(i.b.escrow?.rail).toBe("fiat");
-    expect(displayRail(i.b, i.s)).toBe("pi");
-    expect(i.stage).toBe("paid_pi");
-  });
-});
-
-describe("a fiat escrow stays fiat after the brand-side sync", () => {
-  it("does not read the sync's network as a Pi rail without a Pi amount", () => {
-    // collab-escrow-sync re-pushes funded / release_pending escrows only.
-    const i = itemFor(relayBooking({ status: "in_progress" }, { status: "funded" }), [
-      push.fiatFunded(950, 122550, at(daysAgo(3))),
-      push.escrowSync(0, 0, at(daysAgo(1))),
-    ]);
-    expect(i.s?.rail).toBe("testnet");
-    expect(displayRail(i.b, i.s)).toBe("fiat");
-    expect(i.stage).toBe("ready");
   });
 });
 
@@ -159,12 +105,12 @@ describe("moneySummary", () => {
     // On the way: one known transfer, one queued with no amount
     itemFor(relayBooking({ status: "completed" }, { status: "released" }), [
       push.fiatFunded(1900, 245100),
-      push.released(0, at(hoursAgo(6))),
+      push.released(1900, 245100, at(hoursAgo(6))),
       push.payout("processing", at(hoursAgo(5)), 24510000),
     ]),
     itemFor(relayBooking({ status: "completed" }, { status: "released" }), [
       push.fiatFunded(950, 122550),
-      push.released(0, at(hoursAgo(2))),
+      push.released(950, 122550, at(hoursAgo(2))),
       push.payout("awaiting_payout_account", at(hoursAgo(2))),
     ]),
     // Not money: an invite and a refunded collab
@@ -195,7 +141,6 @@ describe("moneySummary", () => {
     const counted =
       m.paid.known +
       m.paid.unknown +
-      m.piPaid +
       m.held.count +
       m.onTheWay.count +
       m.blocked.needsAccount.length +
@@ -215,91 +160,69 @@ describe("moneySummary", () => {
     expect(empty.anyMoneyStage).toBe(false);
     expect(empty.paid.lines).toEqual([]);
   });
+});
 
-  it("keeps Pi out of the hero", () => {
-    const pi = itemFor(relayBooking({ status: "completed" }, { status: "released" }), [
-      push.piFunded(11.5447, 10.9675, NOW - 30 * 86_400_000),
-      push.released(10.9675, NOW - 20 * 86_400_000),
+describe("fields an older sender still carries", () => {
+  // Until SokoSauti ships its new wire format, relay rows and pushes carry
+  // fields this app no longer reads. They change no stage and no amount.
+  const stray = { legacy_amount: 11.5, legacy_payout: 10.9, network: "legacy" };
+
+  it("a relay row with stray amounts is still a fiat deal, held at its deal value", () => {
+    const i = itemFor(relayBooking({ status: "completed", ...stray }, { status: "funded" }), [
+      push.fiatFunded(950, 122550),
     ]);
-    const s = moneySummary([pi]);
-    expect(s.piPaid).toBe(1);
-    expect(s.paid.lines).toEqual([]);
-    expect(s.piCollabs).toBe(1);
+    expect(i.stage).toBe("in_review");
+    expect(i.b.escrow).toMatchObject({ rail: "fiat", amount: 1000, creator_payout: 950 });
+    expect(moneySummary([i]).held.lines).toEqual([{ currency: "USD", sum: 1000, count: 1 }]);
+  });
+
+  it("an old release push with no fiat figures keeps the funded payout and releases the collab", () => {
+    const old = {
+      event: "escrow.released",
+      at: at(daysAgo(3)),
+      body: {
+        escrow_status: "released",
+        escrow_funded: true,
+        can_upload_deliverables: false,
+        creator_state: "paid",
+        auto: false,
+        ...stray,
+      },
+    };
+    const i = itemFor(relayBooking({ status: "completed" }, { status: "released" }), [
+      push.fiatFunded(950, 122550, at(daysAgo(9))),
+      old,
+    ]);
+    expect(i.stage).toBe("released");
+    expect(i.s).toMatchObject({ rail: "paystack", currency: "USD", payout_amount: 950 });
+    expect(i.b.escrow).toMatchObject({ amount: 1000, creator_payout: 950 });
+  });
+
+  it("an unfunded escrow still needs a payout account: only Paystack can fund", () => {
+    const quoted = relayBooking({ status: "accepted", ...stray }, { status: "awaiting_funding" });
+    expect(itemFor(quoted, [], { acct: "absent" }).stage).toBe("blocked_no_account");
   });
 });
 
-describe("Pi collabs the relay knows about but the webhook missed", () => {
-  // SokoSauti's real shape: a Pi testnet escrow released and paid, whose
-  // escrow.funded push was never stored, so the state row has rail null and
-  // raw = the escrow.released body. The relay row still carries the Pi numbers.
-  const piRelease = () =>
-    relayBooking(
-      { status: "completed", budget: 1, agreed_amount: 1, end_date: "2026-10-01" },
-      { status: "released", amount_pi: 10.9493, creator_payout_pi: 10.4018 },
-    );
-  const releasedPush = {
-    event: "escrow.released",
-    at: at(daysAgo(10)),
-    body: {
-      escrow_status: "released",
-      escrow_funded: true,
-      can_upload_deliverables: false,
-      creator_state: "paid",
-      creator_payout_pi: 10.4018,
-      platform_fee_pi: 0.5475,
-      auto: false,
-    },
-  };
-
-  it("reads as paid in Pi, with the Pi payout, from the state row's escrow.released body", () => {
-    const i = itemFor(piRelease(), [releasedPush]);
-    expect(i.s?.rail).toBeNull();
-    expect(i.b.escrow?.rail).toBe("fiat");
-    expect(displayRail(i.b, i.s)).toBe("pi");
-    expect(i.stage).toBe("paid_pi");
-    expect(piPaidOf(i.b, i.s)).toEqual({ amount: 10.4018, currency: "PI" });
-    const m = moneySummary([i]);
-    expect([m.piPaid, m.paid.lines.length, m.piCollabs]).toEqual([1, 0, 1]);
-  });
-
-  it("reads as paid in Pi from the relay row alone, with no state row at all", () => {
-    const i = itemFor(piRelease());
-    expect(i.s).toBeNull();
-    expect(i.stage).toBe("paid_pi");
-    expect(piPaidOf(i.b, i.s)).toEqual({ amount: 10.4018, currency: "PI" });
-  });
-
-  it("never reads an unfunded Pi quote as Pi: only Paystack can fund, so the account is needed", () => {
-    const quoted = relayBooking(
-      { status: "accepted" },
-      { status: "awaiting_funding", amount_pi: 46.1521, creator_payout_pi: 43.8445 },
-    );
-    const i = itemFor(quoted, [], { acct: "absent" });
-    expect(displayRail(i.b, i.s)).toBe("fiat");
-    expect(i.stage).toBe("blocked_no_account");
-  });
-
-  it("a Paystack escrow (relay sends escrow_amount_pi 0) stays fiat", () => {
-    const i = itemFor(relayBooking({ status: "completed" }, { status: "released" }), [
-      push.released(0, at(daysAgo(3))),
-    ]);
-    expect(displayRail(i.b, i.s)).toBe("fiat");
-    expect(i.stage).toBe("released");
-  });
-
-  it("keeps a Pi collab's escrow out of the held money total", () => {
-    const inReview = itemFor(
+describe("the release push", () => {
+  it("stores the payout in the deal's currency, never the other one", () => {
+    const kes = itemFor(
       relayBooking(
-        { status: "completed", budget: 1, agreed_amount: 1 },
-        { status: "funded", amount_pi: 10.9, creator_payout_pi: 10.4 },
+        { status: "completed", currency: "KES", budget: 12900, agreed_amount: 12900 },
+        { status: "released" },
       ),
-      [push.piFunded(10.9, 10.4)],
+      [push.fiatFunded(95, 12255, at(daysAgo(9))), push.released(95, 12255, at(daysAgo(3)), "KES")],
     );
-    expect(inReview.stage).toBe("in_review");
-    const m = moneySummary([inReview, paidKes(12255000)]);
-    expect(m.held.lines).toEqual([]);
-    expect(m.held.count).toBe(0);
-    expect(m.piHeld).toBe(1);
-    expect(m.anyMoneyStage).toBe(true);
+    expect(kes.s).toMatchObject({ currency: "KES", payout_amount: 12255 });
+    expect(kes.b.escrow).toMatchObject({
+      currency: "KES",
+      creator_payout: 12255,
+      platform_fee: null,
+    });
+    const usd = itemFor(relayBooking({ status: "completed" }, { status: "released" }), [
+      push.fiatFunded(950, 122550, at(daysAgo(9))),
+      push.released(950, 122550, at(daysAgo(3))),
+    ]);
+    expect(usd.b.escrow).toMatchObject({ currency: "USD", creator_payout: 950, platform_fee: 50 });
   });
 });

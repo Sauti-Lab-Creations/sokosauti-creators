@@ -1,11 +1,10 @@
 // Renders the billing page's pure view with mocked rows, one per status
 // branch, and checks what a creator would read. No backend, no router.
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { BillingView, type BillingViewProps } from "../../src/components/billing/BillingView";
 import { DowngradeDialog } from "../../src/components/billing/DowngradeDialog";
 import { ListingReadinessCard } from "../../src/components/billing/ListingReadinessCard";
-import { PiPremiumPanel } from "../../src/components/billing/PiPremiumPanel";
 import type { PremiumRow } from "../../src/components/billing/premium-status";
 import { listingGaps } from "../../src/lib/billing/listing-readiness";
 
@@ -86,7 +85,6 @@ function props(
     onCancelPending: noop,
     onRenew: noop,
     onManageCard: noop,
-    onPayWithPi: noop,
     busy: { change: false, manage: false, confirming: false },
     now: NOW,
     ...over,
@@ -178,15 +176,6 @@ describe("BillingView", () => {
     expect(text).toContain("KES 6,240");
   });
 
-  it("Pi: renew with Pi, or by card / M-Pesa", () => {
-    const text = render(
-      row({ payment_method: "pi_network", payment_channel: "pi", currency: "PI" }),
-    );
-    expect(text).toContain("Monthly · Pi");
-    expect(text).toContain("Renew with Pi · 50 π / month");
-    expect(text).toContain("Renew · KES 650 / month");
-  });
-
   it("plan cards: one column, and a long badge wraps instead of overlapping the name", () => {
     const html = renderToStaticMarkup(
       <BillingView
@@ -256,8 +245,8 @@ describe("DowngradeDialog", () => {
 });
 
 describe("BillingView: a new Premium with an incomplete directory profile", () => {
-  // Like the Pi creator that paid without a profile: a name and a short bio.
-  const gaps = listingGaps({ display_name: "Test Creator", bio: "Pi pioneer" });
+  // Like the creator that paid without a profile: a name and a short bio.
+  const gaps = listingGaps({ display_name: "Test Creator", bio: "Content creator" });
   const link = <a href="/settings#photo">Complete profile</a>;
 
   it("lists what is missing, links to Settings and holds Upgrade", () => {
@@ -347,26 +336,5 @@ describe("BillingView: a renewal whose directory listing is on hold", () => {
     const text = render(null, { listingGaps: profileGaps, profileGaps });
     expect(text).toContain("Complete your profile to go Premium");
     expect(text).not.toContain("Your directory listing is on hold");
-  });
-});
-
-describe("PiPremiumPanel", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
-  it("holds the Pi button, with the reason, when the profile is incomplete", () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.stubGlobal("window", {});
-    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 PiBrowser/1.0" });
-    const blocked = renderToStaticMarkup(<PiPremiumPanel onPaid={noop} onUseCard={noop} blocked />);
-    expect(buttonTag(blocked, "Pay 50 π")).toContain('disabled=""');
-    expect(toText(blocked)).toContain("Complete your profile above to pay with Pi.");
-
-    const open = renderToStaticMarkup(<PiPremiumPanel onPaid={noop} onUseCard={noop} />);
-    expect(buttonTag(open, "Pay 50 π")).toMatch(/^<button/);
-    expect(buttonTag(open, "Pay 50 π")).not.toContain('disabled=""');
-    expect(toText(open)).not.toContain("Complete your profile");
   });
 });

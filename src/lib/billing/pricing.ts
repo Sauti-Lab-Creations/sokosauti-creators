@@ -23,9 +23,6 @@ export const PRICING: Record<Currency, Record<Plan, Record<Billing, number>>> = 
 /** Whether the page offers the Billing period toggle. */
 export const YEARLY_ENABLED = true;
 
-/** Pi Network price (mainnet only), one month at a time. */
-export const PI_PREMIUM_MONTHLY = 50;
-
 /**
  * Every creators Paystack plan name starts with this. SokoSauti routes events
  * for plans named this way to this app and never claims them, so nobody may

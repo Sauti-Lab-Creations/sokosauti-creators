@@ -2,7 +2,6 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { isPiEmail } from "@/lib/pi-identity";
 
 
 const handleRe = /^@?[a-zA-Z0-9_.]{1,40}$/;
@@ -55,7 +54,7 @@ export const updateProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => UpdateSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { supabase, userId, claims } = context as any;
+    const { supabase, userId } = context as any;
     const patch: Record<string, unknown> = { ...data };
     if (typeof patch.handle === "string") patch.handle = (patch.handle as string).toLowerCase();
 
@@ -78,15 +77,8 @@ export const updateProfile = createServerFn({ method: "POST" })
       if (nextHandle === currentHandle) {
         delete patch.handle;
       } else {
-        const email = (claims as any)?.email as string | undefined;
-        const isPiUser = isPiEmail(email);
-
         if (brandIdentity) {
           throw new Error("Your brand username is managed on SokoSauti.com and can't be changed here.");
-        }
-
-        if (isPiUser) {
-          throw new Error("Your username is linked to your Pi Network username and can't be changed here.");
         }
 
         const last = (current as any)?.handle_updated_at as string | null | undefined;

@@ -6,7 +6,7 @@ import { campaignCode } from "@/components/collab/escrow";
 import type { EscrowStateRow } from "@/hooks/use-escrow-state";
 import type { ListingGap } from "@/lib/billing/listing-readiness";
 import { campaignEndMs, campaignEnded, deliverablesLine } from "./format";
-import { body, displayRail } from "./money";
+import { body } from "./money";
 import { bookingSignals, type Booking } from "./model";
 
 export { campaignEnded } from "./format";
@@ -38,7 +38,6 @@ export type Stage =
   | "awaiting_funding"
   | "checking"
   | "paid"
-  | "paid_pi"
   | "released"
   | "declined"
   | "refunded"
@@ -77,7 +76,6 @@ export const STAGES: Record<Stage, StageInfo> = {
   awaiting_funding: { tab: "waiting", rank: 6, tone: "neutral", step: 2 },
   checking: { tab: "waiting", rank: 7, tone: "neutral", step: null },
   paid: { tab: "done", rank: 0, tone: "success", step: 6 },
-  paid_pi: { tab: "done", rank: 0, tone: "success", step: 6 },
   released: { tab: "done", rank: 0, tone: "muted", step: null },
   declined: { tab: "done", rank: 0, tone: "muted", step: null },
   refunded: { tab: "done", rank: 0, tone: "muted", step: null },
@@ -113,7 +111,6 @@ export function collabStage(b: Booking, ctx: StageCtx): Stage {
   const { s, acct, now } = ctx;
   const phase = bookingSignals(b).phase; // unchanged derivePhase
   const p = b.payout?.status ?? null; // webhook payout_status
-  const rail = displayRail(b, s);
   // Uploads close once the upload count is reached (SokoSauti sets the booking
   // to completed); derivePhase still says "ready" there.
   const delivered = phase === "awaiting_review" || (phase === "ready" && b.status === "completed");
@@ -135,7 +132,6 @@ export function collabStage(b: Booking, ctx: StageCtx): Stage {
   if (p === "failed") return "delayed";
   if (p) return "payout_other";
   if (phase === "paid") {
-    if (rail === "pi") return "paid_pi";
     return releasedWithin(b.escrow?.released_at ?? s?.released_at, now, 86_400_000)
       ? "payout_preparing"
       : "released";
@@ -154,8 +150,8 @@ export function collabStage(b: Booking, ctx: StageCtx): Stage {
   // funding until 23:59:59 UTC that day, so the collab stays in Waiting until then.
   if (phase === "ended_unfunded" && campaignEnded(b.end_date, now)) return "ended_unfunded";
   if (phase === "awaiting_funding" || phase === "ended_unfunded") {
-    // Only Paystack can fund a campaign (SokoSauti's Pi funding is "coming
-    // soon"), and Paystack refuses until the creator has a payout account.
+    // Only Paystack can fund a campaign, and Paystack refuses until the
+    // creator has a payout account.
     return acct === "absent" ? "blocked_no_account" : "awaiting_funding";
   }
   return b.status === "completed" ? "completed_legacy" : "checking";

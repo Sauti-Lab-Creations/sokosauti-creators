@@ -104,7 +104,7 @@ async function send(raw) {
   return res.json();
 }
 
-const isPiAddress = (email) => /@pi\.sokosauti\.(com|local)$/i.test(email) || /^pi_/i.test(email);
+const isPlaceholderAddress = (email) => /@brand\.sokosauti\.com$|\.(local|internal)$/i.test(email);
 
 async function recipients() {
   const all = [];
@@ -117,7 +117,7 @@ async function recipients() {
     page++;
   }
   const users = all
-    .filter((u) => !!u.email && !isPiAddress(u.email))
+    .filter((u) => !!u.email && !isPlaceholderAddress(u.email))
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     .slice(0, LIMIT);
 
@@ -134,7 +134,7 @@ async function main() {
     return;
   }
   const users = await recipients();
-  console.log(`Recipients: ${users.length} (Pi addresses excluded) | mode=${DRY_RUN ? "dry" : "send"}`);
+  console.log(`Recipients: ${users.length} (placeholder addresses excluded) | mode=${DRY_RUN ? "dry" : "send"}`);
   let ok = 0, fail = 0;
   for (const u of users) {
     if (DRY_RUN) { console.log(`(dry) ${u.email}`); ok++; continue; }

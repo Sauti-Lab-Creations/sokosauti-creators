@@ -31,7 +31,7 @@ function grouped(amount: number, maxFraction = 2): string {
 }
 
 /**
- * "$1,000", "KSh 122,550", "KSh 12,255.50", "XOF 5,000", "12.5 π".
+ * "$1,000", "KSh 122,550", "KSh 12,255.50", "XOF 5,000".
  * Null for a missing, non-finite, zero or negative amount, or a missing currency.
  */
 export function formatMoney(
@@ -41,9 +41,6 @@ export function formatMoney(
   if (amount == null || !Number.isFinite(amount) || amount <= 0) return null;
   const code = currencyCode(currency);
   if (!code) return null;
-  if (code === "PI") {
-    return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 }).format(amount)} π`;
-  }
   return `${SYMBOL[code] ?? `${code} `}${grouped(amount)}`;
 }
 
@@ -55,7 +52,6 @@ export function moneyParts(
   const text = formatMoney(amount, currency);
   const code = currencyCode(currency);
   if (!text || !code || amount == null) return null;
-  if (code === "PI") return { symbol: "π", number: text.replace(/ π$/, "") };
   return { symbol: (SYMBOL[code] ?? code).trim(), number: grouped(amount) };
 }
 
@@ -78,8 +74,8 @@ export function parseRateInput(text: string): { ok: true; value: number | null }
   return Number.isFinite(n) && n > 0 ? { ok: true, value: n } : { ok: false };
 }
 
-/** Minor units per currency, so sums never pick up float drift. */
-const minorFactor = (code: string) => (code === "PI" ? 1e7 : 100);
+/** Minor units, so sums never pick up float drift. */
+const MINOR = 100;
 
 /**
  * Sums per currency, never across currencies. Items without a positive amount
@@ -95,13 +91,12 @@ export function sumByCurrency(
     if (!code) continue;
     const prev = minor.get(code) ?? { minor: 0, count: 0 };
     minor.set(code, {
-      minor: prev.minor + Math.round(item.amount * minorFactor(code)),
+      minor: prev.minor + Math.round(item.amount * MINOR),
       count: prev.count + 1,
     });
   }
   const out = new Map<string, { sum: number; count: number }>();
-  for (const [code, v] of minor)
-    out.set(code, { sum: v.minor / minorFactor(code), count: v.count });
+  for (const [code, v] of minor) out.set(code, { sum: v.minor / MINOR, count: v.count });
   return out;
 }
 

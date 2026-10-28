@@ -15,17 +15,7 @@ import {
   sentAgo,
   typeName,
 } from "./format";
-import {
-  body,
-  dealOf,
-  displayRail,
-  eventOf,
-  piNetwork,
-  piPaidOf,
-  shareOf,
-  transferOf,
-  type Amount,
-} from "./money";
+import { body, dealOf, eventOf, shareOf, transferOf, type Amount } from "./money";
 import { DELIVERABLE_TYPES, type Booking } from "./model";
 import {
   STAGES,
@@ -136,10 +126,6 @@ function amountFor(item: CollabItem): { text: string; label: string } | null {
       const t = money(transferOf(b));
       return t ? { text: t, label: "Paid" } : null;
     }
-    case "paid_pi": {
-      const t = money(piPaidOf(b, s));
-      return t ? { text: t, label: "Paid" } : null;
-    }
     default:
       return deal ? { text: deal, label: "Deal value" } : null;
   }
@@ -149,8 +135,6 @@ function doneStatusFor(item: CollabItem, n: ReturnType<typeof names>): string {
   switch (item.stage) {
     case "paid":
       return "Paid";
-    case "paid_pi":
-      return "Paid in Pi";
     case "released":
       return "Payment released";
     case "declined":
@@ -298,7 +282,7 @@ export function cardView(item: CollabItem, ctx: ViewCtx): CardView {
       status = doneStatusFor(item, n);
   }
 
-  const paid = stage === "paid" || stage === "paid_pi";
+  const paid = stage === "paid";
   const amount = amountFor(item);
   return {
     id: b.id,
@@ -366,10 +350,8 @@ export type DetailView = {
   deliver: DetailRow[];
   uploads: DeliverableItem[];
   notes: string[];
-  rail: "pi" | "fiat";
   brandMid: string;
   brandStart: string;
-  piTx: string | null;
 };
 
 function payoutWord(status: string, acct: AcctState): string {
@@ -443,9 +425,6 @@ export function detailView(item: CollabItem, ctx: ViewCtx): DetailView {
         mono: true,
       });
     }
-  } else if (stage === "paid_pi") {
-    const pi = money(piPaidOf(b, s));
-    moneyRows.push({ label: "Payout", value: `Paid · ${pi ?? "Amount not on record"}` });
   }
 
   const dates: DetailRow[] = [];
@@ -472,11 +451,7 @@ export function detailView(item: CollabItem, ctx: ViewCtx): DetailView {
   }
 
   const notes: string[] = [];
-  const network = piNetwork(b, s);
   switch (stage) {
-    case "paid_pi":
-      if (network === "testnet") notes.push("Pi testnet · no cash value");
-      break;
     case "released":
       notes.push("No payout update has reached this app.");
       break;
@@ -515,21 +490,18 @@ export function detailView(item: CollabItem, ctx: ViewCtx): DetailView {
     deliver,
     uploads: b.escrow?.items ?? [],
     notes,
-    rail: displayRail(b, s),
     brandMid: n.mid,
     brandStart: n.start,
-    piTx: stage === "paid_pi" ? (b.escrow?.payout_txid ?? b.escrow?.chain_settle_tx ?? null) : null,
   };
 }
 
 /** The five rules of getting paid, for the sheet and the detail disclosure. */
-export function howPayoutsWork(brand: string, rail: "pi" | "fiat" = "fiat"): string[] {
-  const where = rail === "pi" ? "your Pi wallet" : "your M-Pesa or bank";
+export function howPayoutsWork(brand: string): string[] {
   const Brand = brand.charAt(0).toUpperCase() + brand.slice(1);
   return [
     `${Brand} pays the full deal into escrow before you start. SokoSauti holds it.`,
     "Upload everything before the end date.",
-    `When ${brand} approves, you get 95% to ${where}. SokoSauti keeps 5%.`,
+    `When ${brand} approves, you get 95% to your M-Pesa or bank. SokoSauti keeps 5%.`,
     `If you delivered everything and ${brand} doesn't reply, you're paid automatically after the end date.`,
     `If anything is missing at the end date, ${brand} gets a full refund and you aren't paid.`,
   ];

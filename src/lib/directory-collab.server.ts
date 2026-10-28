@@ -53,12 +53,9 @@ const FieldsSchema = z.object({
   payment_method: z.string().max(40).nullish(),
   payout_rail: z.string().max(40).nullish(),
   amount: z.union([z.number(), z.string()]).nullish(),
-  amount_pi: z.union([z.number(), z.string()]).nullish(),
-  creator_payout_pi: z.union([z.number(), z.string()]).nullish(),
+  amount_usd: z.union([z.number(), z.string()]).nullish(),
   creator_payout_usd: z.union([z.number(), z.string()]).nullish(),
   creator_payout_kes: z.union([z.number(), z.string()]).nullish(),
-  network: z.string().max(40).nullish(),
-  token: z.string().max(40).nullish(),
   funded_at: z.union([z.string(), z.number()]).nullish(),
   brand_name: z.string().max(200).nullish(),
   brand_company: z.string().max(200).nullish(),
@@ -141,41 +138,41 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
     .maybeSingle();
   const prev = (existing ?? {}) as Record<string, unknown>;
 
+  // The delivery's currency, else the one its payout is in. The payout is stored
+  // only in that currency: escrow pushes carry the USD and KES payouts side by
+  // side, and a payout already on the row is kept only while the currency stays.
+  const pushedCurrency =
+    payload.currency ??
+    (payload.creator_payout_usd != null ? "USD" : null) ??
+    (payload.creator_payout_kes != null ? "KES" : null);
+  const code = pushedCurrency?.trim().toUpperCase();
+  const pushedPayout =
+    code === "USD"
+      ? payload.creator_payout_usd
+      : code === "KES"
+        ? payload.creator_payout_kes
+        : null;
+  const prevCode = typeof prev.currency === "string" ? prev.currency.trim().toUpperCase() : null;
+  const keptPayout = !code || code === prevCode ? (prev.payout_amount as number | null) : null;
+
   const row: Record<string, unknown> = {
     booking_id: bookingId,
     escrow_id: payload.escrow_id ?? prev.escrow_id ?? null,
     contract_ref: payload.campaign_code ?? payload.contract_ref ?? prev.contract_ref ?? null,
     campaign_title: payload.campaign_title ?? prev.campaign_title ?? null,
-    amount: numeric(payload.amount ?? payload.amount_pi) ?? (prev.amount as number | null) ?? null,
-    currency:
-      payload.currency ??
-      (payload.creator_payout_usd != null ? "USD" : null) ??
-      (payload.creator_payout_kes != null ? "KES" : null) ??
-      prev.currency ??
+    amount:
+      numeric(payload.amount ?? (code === "USD" ? payload.amount_usd : null)) ??
+      (prev.amount as number | null) ??
       null,
-    rail:
-      payload.rail ??
-      payload.funding_method ??
-      payload.payment_method ??
-      payload.network ??
-      prev.rail ??
-      null,
-    token: payload.token ?? payload.network ?? prev.token ?? null,
+    currency: pushedCurrency ?? prev.currency ?? null,
+    rail: payload.rail ?? payload.funding_method ?? payload.payment_method ?? prev.rail ?? null,
     brand_name: payload.brand_name ?? prev.brand_name ?? null,
     brand_company: payload.brand_company ?? prev.brand_company ?? null,
     booking_status: payload.booking_status ?? prev.booking_status ?? null,
     deliverable_state: payload.deliverable_status ?? prev.deliverable_state ?? null,
     payout_status: payload.payout_status ?? prev.payout_status ?? null,
     payout_receipt: payload.payout_receipt ?? prev.payout_receipt ?? null,
-    payout_amount:
-      numeric(
-        payload.payout_amount ??
-          payload.creator_payout_usd ??
-          payload.creator_payout_kes ??
-          payload.creator_payout_pi,
-      ) ??
-      (prev.payout_amount as number | null) ??
-      null,
+    payout_amount: numeric(payload.payout_amount ?? pushedPayout) ?? keptPayout ?? null,
     payout_failure_reason: prev.payout_failure_reason ?? null,
     raw: body as never,
     updated_at: now,

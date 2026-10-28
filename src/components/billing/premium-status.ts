@@ -9,7 +9,6 @@ import type { PremiumRow } from "@/lib/billing.functions";
 import { CURRENCY_CHANNELS, paymentMethodLabel } from "@/lib/billing/payment-methods";
 import {
   CURRENCIES,
-  PI_PREMIUM_MONTHLY,
   PRICING,
   type Billing,
   type Currency,
@@ -76,7 +75,7 @@ export function cardLabel(
   return `${brand} •••• ${row.paystack_card_last4}`;
 }
 
-/** The currency the row was paid in, when Paystack charges in it (a Pi row reads 'PI'). */
+/** The currency the row was paid in, when Paystack charges in it. */
 export function rowCurrency(row: Pick<PremiumRow, "currency"> | null | undefined): Currency | null {
   const c = row?.currency?.toUpperCase();
   return c && (CURRENCIES as string[]).includes(c) ? (c as Currency) : null;
@@ -98,7 +97,6 @@ export function paidWithLabel(row: PremiumRow): string {
   const billing = rowBilling(row) === "yearly" ? "Yearly" : "Monthly";
   let method: string | null = null;
   if (row.payment_method === "promo") method = "Launch gift";
-  else if (row.payment_method === "pi_network") method = "Pi";
   else if (row.payment_method === "paystack") {
     const currency = rowCurrency(row) ?? "KES";
     if (row.payment_channel === "card")
@@ -182,7 +180,7 @@ export function canUndoPending(row: PremiumRow, now: Date): boolean {
 
 export type StatusAction =
   | {
-      kind: "manage" | "updateCard" | "cancelPending" | "pi";
+      kind: "manage" | "updateCard" | "cancelPending";
       label: string;
       primary?: boolean;
     }
@@ -346,18 +344,7 @@ export function describeStatus(row: PremiumRow | null, now: Date, fallback: Curr
       line: ended
         ? `Ended on ${fmt(end)}`
         : `Active until ${fmt(end)} · ${endsToday ? "ends today" : `${plural(days, "day")} left`}`,
-      // A Pi payer renews in the Pi tab first, and can switch to card or M-Pesa.
-      actions:
-        row.payment_method === "pi_network"
-          ? [
-              {
-                kind: "pi",
-                label: `Renew with Pi · ${PI_PREMIUM_MONTHLY} π / month`,
-                primary: soon,
-              },
-              renewAction(row, fallback),
-            ]
-          : [renewAction(row, fallback, soon)],
+      actions: [renewAction(row, fallback, soon)],
     };
   }
   return { tone: "neutral", line: "Premium · active", actions: [] };
@@ -510,8 +497,7 @@ export function describeDowngrade(
   const date = end ? formatPlanDate(end) : "the end of your period";
   const immediate = !!end && end.getTime() <= now.getTime();
   // Mirrors the server: it subscribes the card only when the row's currency is
-  // one Paystack charges in and a customer exists (a Pi activation keeps the
-  // old card's digits but sets currency 'PI').
+  // one Paystack charges in and a customer exists.
   const paidCurrency = rowCurrency(row);
   const cardOnFile =
     !!row.paystack_card_last4 && !!row.paystack_customer_code && paidCurrency !== null;

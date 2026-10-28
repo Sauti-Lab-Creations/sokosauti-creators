@@ -64,9 +64,8 @@ export interface BillingViewProps {
   /** Paystack checkout for the period the status card's Renew names. */
   onRenew: (billing: Billing) => void;
   onManageCard: () => void;
-  onPayWithPi: () => void;
   busy: { change: boolean; manage: boolean; confirming: boolean };
-  /** The page renders the status above its payment tabs and the plans inside them; a preview renders both. */
+  /** The page renders the status and the plans as two sections; a preview renders both. */
   section?: "all" | "status" | "plans";
   /** Shown between the controls and the plan cards (the page's receipt-email field). */
   notice?: ReactNode;
@@ -127,8 +126,6 @@ export function BillingView(props: BillingViewProps) {
         return props.onRenew(action.billing);
       case "cancelPending":
         return props.onCancelPending();
-      case "pi":
-        return props.onPayWithPi();
       case "payPending":
         return props.onUpgrade(action.billing);
     }

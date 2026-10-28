@@ -25,7 +25,6 @@
       "package.json": "b6908b991eb258d8e57b77b69ff2ba74",
       "public/llms.txt": "c8f73769d2b8da6a199ead9ea6c17b60",
       "public/robots.txt": "9f7eed3330f61835ed31bb4b1e239601",
-      "public/validation-key.txt": "132203d8b8e54d500bb69a42bbf9f88a",
       "scripts/blast-update.mjs": "6f30f107eaa8096e613e86a81d0dc1b3",
       "scripts/collab-payout-update-blast.mjs": "0e8d8431d802327bdf42ef4848b04f4a",
       "scripts/creator-ratecard-blast.mjs": "829b8fc3280fe6004b26ab0530ba06d7",
@@ -41,13 +40,12 @@
       "src/components/KiteShareIcon.tsx": "ac041a3b6313cd6e2724c6b70ad05fb9",
       "src/components/NotificationsSheet.tsx": "264e43ceaf91aa3e73902f2fdf26df13",
       "src/components/PaystackUpgradeCard.tsx": "0186906d85eb04aa40433e16055e90f0",
-      "src/components/PiAutoAuth.tsx": "2a0a7c801c73c07b29cf05d6463223db",
       "src/components/PostDetailSheet.tsx": "7ef4710e23eab687dcc8f837f0bb2919",
       "src/components/SearchBar.tsx": "eabb3c9bb931e80c5e38af047ee9861f",
       "src/components/VerifiedBadge.tsx": "d6687f36ffd5b434f78d225663b71d6a",
       "src/components/VideoNormalizerWorker.tsx": "a3a8dfccaa197e65215b54b2a7e4111b",
       "src/components/chat/StoryRail.tsx": "6f01ab818e18b3603d931e921afe10fc",
-      "src/components/collab/escrow.tsx": "4affc722a0cf630c2993bb2febd9a54f",
+      "src/components/collab/escrow.tsx": "93b84df5d5d9412d56a4521c54e0ab29",
       "src/components/ui/accordion.tsx": "55f9dda62b4e3913c9b23e5015a86aef",
       "src/components/ui/alert-dialog.tsx": "96350e949e9b7b674545430a410ab89c",
       "src/components/ui/alert.tsx": "f993d7e96b1e25ce50e68ed97e11d2a8",
@@ -139,11 +137,6 @@
       "src/lib/notifications.functions.ts": "e96c529495ca1f6b5e69328b985addf1",
       "src/lib/paystack.functions.ts": "f7010eb1fa2e2969882da552c574a144",
       "src/lib/paystack.server.ts": "4086ee73cdbd5e0289fd8cec5c1b8448",
-      "src/lib/pi-auth.functions.ts": "132386de4ae3a0b3936d49feb084994e",
-      "src/lib/pi-client.ts": "fae7978d750a9a69b375e71d96512c72",
-      "src/lib/pi-identity.ts": "eefeeb413a67414f37fd0f9475b066a9",
-      "src/lib/pi-payments.functions.ts": "b6befb7b4d9d0809b73257946eb00bfb",
-      "src/lib/pi-payments.server.ts": "3d367576cbea6d170345bc0baf1a5b50",
       "src/lib/postViews.functions.ts": "8d54c8137cdfea31d76e45fb57111fd3",
       "src/lib/posts.functions.ts": "0467ae374a7605dae8ab9e9045f0724a",
       "src/lib/sign-media.server.ts": "64405b14919bdea0fca871d5358993fc",
@@ -164,7 +157,6 @@
       "src/routes/chat.$conversationId.tsx": "fd46d96a69a990eb491311526e771ca4",
       "src/routes/chat.index.tsx": "9d99ed1b200ce026e4a85cc0cd1aa159",
       "src/routes/collaborations.tsx": "723a2e53e46fde3a9afae280ae7e034e",
-      "src/routes/earnings.tsx": "90adec8c7f3b205af0d605263b29ce1a",
       "src/routes/index.tsx": "7cd20272ebc1c166de597e048a87593f",
       "src/routes/lovable/email/auth/preview.ts": "dc9d37d1610be19fc5fe67fdc5950bfe",
       "src/routes/lovable/email/auth/webhook.ts": "f29f49809391ec426bdb29a6c8a42ee0",
@@ -483,11 +475,6 @@
       "import_path": ""
     },
     {
-      "name": "PiAutoAuth",
-      "file": "src/components/PiAutoAuth",
-      "import_path": ""
-    },
-    {
       "name": "PostDetailSheet",
       "file": "src/components/PostDetailSheet",
       "import_path": ""
@@ -544,22 +531,7 @@
       "import_path": ""
     },
     {
-      "name": "WalletWarning",
-      "file": "src/components/collab/escrow",
-      "import_path": ""
-    },
-    {
       "name": "PayoutPanel",
-      "file": "src/components/collab/escrow",
-      "import_path": ""
-    },
-    {
-      "name": "ChainTxLink",
-      "file": "src/components/collab/escrow",
-      "import_path": ""
-    },
-    {
-      "name": "WalletPill",
       "file": "src/components/collab/escrow",
       "import_path": ""
     },

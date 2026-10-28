@@ -5,7 +5,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { PublishSchema, RateCardSchema, StatusSchema } from "@/lib/collab.shared";
 
 
-export { PI_WALLET_RE, type Json } from "@/lib/collab.shared";
+export { type Json } from "@/lib/collab.shared";
 
 // ---------- Rate card ----------
 export const getRateCard = createServerFn({ method: "GET" })

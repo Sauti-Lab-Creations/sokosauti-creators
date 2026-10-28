@@ -92,7 +92,7 @@ function shouldUseHostedCheckout(): boolean {
   const ua = navigator.userAgent || "";
   return (
     window.innerWidth < 768 ||
-    /Android|iPhone|iPad|iPod|Mobile|Instagram|FBAN|FBAV|TikTok|PiBrowser/i.test(ua)
+    /Android|iPhone|iPad|iPod|Mobile|Instagram|FBAN|FBAV|TikTok/i.test(ua)
   );
 }
 
@@ -129,7 +129,7 @@ export function usePaystackCheckout() {
     async (opts: {
       billing: Billing;
       currency: Currency;
-      /** Needed when the account has no email Paystack accepts (Pi sign-ins). */
+      /** Needed when the account has no email Paystack accepts. */
       billingEmail?: string | null;
       /** `verified` is null when the verify call failed; `error` then says why. */
       onSuccess?: (

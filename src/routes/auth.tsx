@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Check, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -7,9 +7,7 @@ import { lovable } from "@/integrations/lovable/index";
 import { useSession } from "@/hooks/use-session";
 import { recordLegalConsent } from "@/lib/auth.functions";
 import { checkHandleAvailable } from "@/lib/posts.functions";
-import { piSignIn } from "@/lib/pi-auth.functions";
 import { unifiedSignIn } from "@/lib/brand-auth.functions";
-import { authenticateWithPi, isPiBrowser } from "@/lib/pi-client";
 import { useServerFn } from "@tanstack/react-start";
 import { Checkbox } from "@/components/ui/checkbox";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
@@ -44,16 +42,11 @@ function AuthPage() {
   const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [piBusy, setPiBusy] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [handleStatus, setHandleStatus] = useState<"idle" | "checking" | "available" | "taken" | "invalid">("idle");
-  const [inPiBrowser, setInPiBrowser] = useState<boolean | null>(null);
   const checkFn = useServerFn(checkHandleAvailable);
-  const piSignInFn = useServerFn(piSignIn);
   const unifiedSignInFn = useServerFn(unifiedSignIn);
-  const piAutoTried = useRef(false);
 
-  useEffect(() => { setInPiBrowser(isPiBrowser()); }, []);
   useEffect(() => { if (!loading && user) navigate({ to: "/account" }); }, [user, loading, navigate]);
 
   const normalizeHandle = (v: string) =>
@@ -74,46 +67,6 @@ function AuthPage() {
     }, 400);
     return () => clearTimeout(t);
   }, [handle, mode, checkFn]);
-
-  const runPiSignIn = async () => {
-    if (piBusy) return;
-    setPiBusy(true);
-    try {
-      const auth = await authenticateWithPi();
-      const { email: _piEmail, token_hash } = await piSignInFn({
-        data: { accessToken: auth.accessToken },
-      });
-      const { error } = await supabase.auth.verifyOtp({
-        type: "magiclink",
-        token_hash,
-      });
-      if (error) throw error;
-      toast.success(`Welcome, @${auth.user.username}!`);
-      navigate({ to: "/account" });
-    } catch (e: any) {
-      toast.error(e?.message ?? "Pi sign-in failed");
-    } finally {
-      setPiBusy(false);
-    }
-  };
-
-  // Auto-trigger Pi authentication when the app loads inside the Pi Browser.
-  useEffect(() => {
-    if (piAutoTried.current) return;
-    if (inPiBrowser !== true) return;
-    if (loading || user) return;
-    piAutoTried.current = true;
-    void runPiSignIn();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inPiBrowser, loading, user]);
-
-  const handlePiClick = () => {
-    if (inPiBrowser === false) {
-      toast.error("Please head over to Pi Browser to sign in or sign up using Pi Network.");
-      return;
-    }
-    void runPiSignIn();
-  };
 
   const submit = async () => {
     setBusy(true);
@@ -236,25 +189,9 @@ function AuthPage() {
       {mode !== "forgot" && (
         <>
           <button
-            onClick={handlePiClick}
-            disabled={piBusy || busy}
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-[#7D2AE8] py-3 text-sm font-semibold text-white disabled:opacity-60"
-          >
-            {piBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <PiIcon />}
-            Continue with Pi Network
-          </button>
-          {inPiBrowser === false && (
-            <p className="mt-2 px-1 text-[11px] leading-relaxed text-muted-foreground">
-              Pi Network sign-in only works inside the{" "}
-              <span className="font-semibold text-foreground">Pi Browser</span>. Please head over to
-              Pi Browser to sign in or sign up using Pi Network.
-            </p>
-          )}
-
-          <button
             onClick={google}
-            disabled={busy || piBusy}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-white py-3 text-sm font-semibold text-black disabled:opacity-60"
+            disabled={busy}
+            className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-white py-3 text-sm font-semibold text-black disabled:opacity-60"
           >
             <GoogleIcon /> Continue with Google
           </button>
@@ -384,13 +321,5 @@ function AuthPage() {
 function GoogleIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.84 14.1c-.22-.66-.35-1.36-.35-2.1s.13-1.44.35-2.1V7.07H2.18A11 11 0 0 0 1 12c0 1.77.42 3.45 1.18 4.93l3.66-2.83z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z"/></svg>
-  );
-}
-
-function PiIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <text x="12" y="17" textAnchor="middle" fontSize="16" fontWeight="800" fill="white" fontFamily="serif">π</text>
-    </svg>
   );
 }

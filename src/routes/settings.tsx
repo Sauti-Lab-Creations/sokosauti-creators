@@ -10,7 +10,6 @@ import { myProfile } from "@/lib/posts.functions";
 import { updateProfile, disableAccount, deleteAccount } from "@/lib/account.functions";
 import { updateNotifPrefs } from "@/lib/notifications.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
-import { isPiEmail } from "@/lib/pi-identity";
 import { listingGaps, type ListingGap, type ListingGapKey } from "@/lib/billing/listing-readiness";
 import { PREMIUM_BILLING_KEY } from "@/hooks/usePremiumBilling";
 import {
@@ -254,7 +253,6 @@ function SettingsPage() {
   const missing = new Set<ListingGapKey>(gaps.map((g) => g.key));
   const lock = handleLock({
     isBrand: !!profile?.is_brand,
-    isPi: isPiEmail(user.email),
     handleUpdatedAt: profile?.handle_updated_at,
     now: new Date(),
   });

@@ -303,7 +303,7 @@ export function CollabCard({
 
 /** A finished collab as one compact row: who, which brief and when, and how it ended. */
 export function DoneRow({ view, onOpen }: { view: CardView; onOpen: () => void }) {
-  const paid = view.stage === "paid" || view.stage === "paid_pi";
+  const paid = view.stage === "paid";
   // Dates first: they tell repeat collabs with one brand apart even when the brief is cut short.
   const brief = [view.period, view.title].filter(Boolean).join(" · ");
   const status =

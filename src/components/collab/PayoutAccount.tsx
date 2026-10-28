@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, BadgeCheck, Building2, ChevronRight, Loader2, Search, Smartphone, Wallet } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Building2, ChevronRight, Loader2, Search, Smartphone } from "lucide-react";
 import { FIELD_INPUT, FIELD_WELL } from "@/components/settings/SettingsPrimitives";
 import {
   payoutGet,
@@ -71,14 +71,11 @@ export function PayoutAccountSection({ bare = false }: { bare?: boolean } = {}) 
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const addButtons: Array<{ key: string; label: string; Icon: typeof Wallet; onClick?: () => void; disabled?: boolean; hint?: string }> = [];
+  const addButtons: Array<{ key: string; label: string; Icon: typeof Smartphone; onClick?: () => void; disabled?: boolean; hint?: string }> = [];
   if (!account && !isLoading && !error) {
     addButtons.push({ key: "mobile", label: "M-Pesa or mobile money", Icon: Smartphone, onClick: () => setFlow("mobile"), hint: "Kenya, Ghana" });
     addButtons.push({ key: "bank", label: "Bank account", Icon: Building2, onClick: () => setFlow("bank"), hint: "Kenya, Nigeria, Ghana, South Africa" });
   }
-  // With an account saved, the Pi wallet row would be the only "add" option and it is
-  // disabled, so it shows as a footnote instead.
-  if (!account && !isLoading && !error) addButtons.push({ key: "pi", label: "Pi wallet", Icon: Wallet, disabled: true, hint: "Coming soon" });
 
   return (
     <div className={bare ? "" : "mt-5 rounded-2xl bg-surface p-3"}>
@@ -123,25 +120,16 @@ export function PayoutAccountSection({ bare = false }: { bare?: boolean } = {}) 
           </Link>
         </div>
       ) : null}
-      {!flow && account ? (
-        <p className="mt-3 text-[13px] leading-[18px] text-muted-foreground">Pi wallet payouts are coming soon.</p>
-      ) : null}
 
       {!flow && addButtons.length > 0 && (
         <>
           <p className={`${bare && !account ? "mt-1" : "mt-4"} text-[13px] font-semibold text-muted-foreground`}>Add payout method</p>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            {addButtons.map(({ key, label, Icon, onClick, disabled, hint }) =>
-              key === "pi" ? (
-                <button key={key} type="button" onClick={onClick} disabled={disabled} className="col-span-2 flex min-h-14 items-center gap-3 rounded-2xl bg-surface-elevated px-4 text-left text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-45">
-                  <Icon className="h-5 w-5 shrink-0 text-primary" /><span className="flex-1">{label}</span>{hint && <span className="text-[13px] font-medium text-muted-foreground">{hint}</span>}
-                </button>
-              ) : (
-                <button key={key} type="button" onClick={onClick} disabled={disabled} className="flex min-h-[88px] min-w-0 flex-col items-start gap-1 rounded-2xl bg-surface-elevated p-3.5 text-left text-[15px] font-semibold leading-5 ring-1 ring-inset ring-border/60 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:active:scale-100">
-                  <Icon className="h-5 w-5 text-primary" /><span>{label}</span>{hint && <span className="text-[13px] font-medium leading-[18px] text-muted-foreground">{hint}</span>}
-                </button>
-              ),
-            )}
+            {addButtons.map(({ key, label, Icon, onClick, disabled, hint }) => (
+              <button key={key} type="button" onClick={onClick} disabled={disabled} className="flex min-h-[88px] min-w-0 flex-col items-start gap-1 rounded-2xl bg-surface-elevated p-3.5 text-left text-[15px] font-semibold leading-5 ring-1 ring-inset ring-border/60 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:active:scale-100">
+                <Icon className="h-5 w-5 text-primary" /><span>{label}</span>{hint && <span className="text-[13px] font-medium leading-[18px] text-muted-foreground">{hint}</span>}
+              </button>
+            ))}
           </div>
         </>
       )}

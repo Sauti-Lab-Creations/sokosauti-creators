@@ -134,36 +134,25 @@ describe("describeStatus", () => {
     expect(pendingChangeOf(r)).toBeNull();
   });
 
-  it("a Pi payer renews in the Pi tab, or by card / M-Pesa on the row's period", () => {
-    const s = describeStatus(
-      launchRow({ payment_method: "pi_network", payment_channel: "pi", currency: "PI" }),
-      NOW,
-      "KES",
-    );
+  it("a row paid any other way gets only the Paystack Renew, on the row's period", () => {
+    const other = { payment_method: "manual", payment_channel: "other", currency: "EUR" };
+    const s = describeStatus(launchRow(other), NOW, "KES");
     expect(s.actions).toEqual([
-      { kind: "pi", label: "Renew with Pi · 50 π / month", primary: false },
-      { kind: "renew", label: nb("Renew · KES 6,240 / year"), billing: "yearly" },
+      { kind: "renew", label: nb("Renew · KES 6,240 / year"), billing: "yearly", primary: false },
     ]);
-    expect(paidWithLabel(launchRow({ payment_method: "pi_network" }))).toBe("Yearly · Pi");
+    expect(paidWithLabel(launchRow(other))).toBe("Yearly");
     expect(
       paidWithLabel(launchRow({ payment_method: "paystack", payment_channel: "apple_pay" })),
     ).toBe("Yearly · Apple Pay");
 
-    // A month of Pi with 2 days left: Pi is the main action.
+    // A month with 2 days left: Renew is the main action.
     const monthly = describeStatus(
-      row({
-        payment_method: "pi_network",
-        payment_channel: "pi",
-        currency: "PI",
-        current_period_end: day(2),
-        expires_at: day(2),
-      }),
+      row({ ...other, current_period_end: day(2), expires_at: day(2) }),
       NOW,
       "KES",
     );
-    expect(monthly.actions.map((a) => [a.kind, a.primary ?? false])).toEqual([
-      ["pi", true],
-      ["renew", false],
+    expect(monthly.actions).toEqual([
+      { kind: "renew", label: nb("Renew · KES 650 / month"), billing: "monthly", primary: true },
     ]);
   });
 

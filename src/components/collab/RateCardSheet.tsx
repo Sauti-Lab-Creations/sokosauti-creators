@@ -51,7 +51,7 @@ export function RateCardSheet({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The full rate card row as loaded (pi_wallet_* pass through untouched). */
+  /** The full rate card row as loaded. */
   initial: RateRow;
   /** The currency SokoSauti has the rates stored in. */
   savedCurrency: string;

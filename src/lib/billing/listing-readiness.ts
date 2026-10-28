@@ -2,9 +2,9 @@
 // creator in the SokoSauti creator directory, and these are the fields that
 // listing shows and filters on (photo on the card, niche and region in the
 // filters and search, bio on the profile page, city and languages on the
-// card and profile). One rule for the Paystack and Pi gates, the billing page
-// and Settings. Pure data only (no React, no server imports), so both runtimes
-// and the unit tests read it.
+// card and profile). One rule for the Paystack gate, the billing page and
+// Settings. Pure data only (no React, no server imports), so both runtimes and
+// the unit tests read it.
 
 import { renewsPremium } from "./plan-lifecycle";
 

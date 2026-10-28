@@ -1,6 +1,5 @@
-import { ChevronDown, Copy, ExternalLink } from "lucide-react";
+import { ChevronDown, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PI_EXPLORER } from "@/components/collab/escrow";
 import type { CollabAction, DetailView } from "@/lib/collab/view";
 import { BrandLogo, CardActions, JourneyRail, StageLine } from "./CollabCard";
 import { CollabSheet, SheetRow, SheetSection } from "./CollabSheet";
@@ -87,20 +86,6 @@ export function CollabDetailSheet({
             />
           ))}
         </dl>
-        {view.piTx && (
-          <a
-            href={`${PI_EXPLORER}/${view.piTx}`}
-            target="_blank"
-            rel="noreferrer"
-            className={cn(
-              "mt-1 inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold text-primary",
-              FOCUS,
-            )}
-          >
-            View the Pi payout on the block explorer
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-          </a>
-        )}
         {view.notes.map((n) => (
           <p key={n} className="mt-2 line-clamp-3 text-[13px] leading-[18px] text-muted-foreground">
             {n}
@@ -202,7 +187,7 @@ export function CollabDetailSheet({
           />
         </summary>
         <div className="pb-2 pt-2">
-          <HowPayoutsBody brand={view.brandMid} rail={view.rail} />
+          <HowPayoutsBody brand={view.brandMid} />
         </div>
       </details>
     </CollabSheet>
