@@ -6,7 +6,6 @@ vi.mock("@/lib/directory.server", () => ({
 
 import { pushToDirectory } from "@/lib/directory.server";
 import { fulfillPremiumPayment, type PaystackTx } from "../../src/lib/billing/fulfill.server";
-import { activatePremium } from "../../src/lib/billing/activate.server";
 import { FakeDb, ok, on, premiumRow, stubPaystack, type PaystackRoute } from "./fakes";
 
 const NOW = new Date("2026-10-19T10:00:00.000Z");
@@ -525,29 +524,5 @@ describe("how the next period is paid", () => {
       // Paying early extends from the current end.
       current_period_end: "2026-11-29T10:00:00.000Z",
     });
-  });
-});
-
-describe("activatePremium (Pi)", () => {
-  it("writes no Paystack ledger row and keeps Pi's reference for the retry check", async () => {
-    const { db, admin } = setup([premiumRow({ user_id: "u1" })]);
-    const result = await activatePremium(admin, {
-      userId: "u1",
-      billing: "monthly",
-      currency: "PI",
-      paymentMethod: "pi_network",
-      amountPaid: 50,
-      reference: "PI-abc",
-      channel: "pi",
-      autoRenew: false,
-    });
-    expect(result.periodEnd.toISOString()).toBe("2026-11-19T10:00:00.000Z");
-    expect(row(db)).toMatchObject({
-      plan: "premium",
-      payment_method: "pi_network",
-      payment_channel: "pi",
-      last_payment_reference: "PI-abc",
-    });
-    expect(db.rows("premium_grants")).toHaveLength(0);
   });
 });

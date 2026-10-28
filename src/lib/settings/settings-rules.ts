@@ -147,7 +147,6 @@ export function cleanLanguages(list: readonly string[]): string[] {
 
 export interface HandleLockInput {
   isBrand: boolean;
-  isPi: boolean;
   handleUpdatedAt: string | null | undefined;
   now: Date;
 }
@@ -158,10 +157,8 @@ export interface HandleLock {
 }
 
 /** Whether the username can be edited here, and the line that says why not or when it opens. */
-export function handleLock({ isBrand, isPi, handleUpdatedAt, now }: HandleLockInput): HandleLock {
+export function handleLock({ isBrand, handleUpdatedAt, now }: HandleLockInput): HandleLock {
   if (isBrand) return { locked: true, hint: "Managed on SokoSauti.com. It can't be changed here." };
-  if (isPi)
-    return { locked: true, hint: "Linked to your Pi Network username. It can't be changed here." };
   const open = { locked: false, hint: "You can change your username once a month." };
   if (!handleUpdatedAt) return open;
   const sinceChange = now.getTime() - new Date(handleUpdatedAt).getTime();

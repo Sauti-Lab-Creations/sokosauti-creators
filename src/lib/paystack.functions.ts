@@ -64,8 +64,8 @@ export const myPremiumStatus = createServerFn({ method: "GET" })
     const end = row?.current_period_end ?? row?.expires_at ?? null;
     const isPremium = row?.plan === "premium" && !!end && new Date(end).getTime() > Date.now();
     // The old page reads cancelled_at as "won't renew": a scheduled move to
-    // Free, and any Premium Paystack will not charge again (M-Pesa, bank, Pi,
-    // the launch gift), which ends at the period end unless paid again.
+    // Free, and any Premium Paystack will not charge again (M-Pesa, bank, the
+    // launch gift), which ends at the period end unless paid again.
     const cancelledAt = !row
       ? null
       : row.cancel_at_period_end || row.pending_plan === "free"
@@ -78,12 +78,7 @@ export const myPremiumStatus = createServerFn({ method: "GET" })
       grant:
         row && row.plan === "premium" && end
           ? {
-              grant_type:
-                row.payment_method === "pi_network"
-                  ? "pi"
-                  : row.payment_method === "promo"
-                    ? "promo_beta50"
-                    : "paid",
+              grant_type: row.payment_method === "promo" ? "promo_beta50" : "paid",
               expires_at: end,
               cancelled_at: cancelledAt,
               is_active: isPremium,

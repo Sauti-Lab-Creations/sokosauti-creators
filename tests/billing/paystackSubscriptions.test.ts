@@ -307,7 +307,7 @@ describe("superseded subscriptions", () => {
       ),
     ).toBe(false);
   });
-  it("retires any card subscription when the payment has no Paystack plan (mobile money, Pi)", () => {
+  it("retires any card subscription when the payment has no Paystack plan (mobile money)", () => {
     expect(
       isSupersededSubscription(
         { paystack_subscription_code: "SUB_a", paystack_plan_code: "PLN_m" },

@@ -81,12 +81,12 @@ function TermsPage() {
           </p>
           <p className="mt-2">
             Premium is a paid plan. Card subscriptions renew automatically at the end of each
-            billing period until cancelled; mobile-money, bank and Pi payments are one-off and end
-            with the period you paid for. You can cancel or change your plan on the{" "}
+            billing period until cancelled; mobile-money and bank payments are one-off and end with
+            the period you paid for. You can cancel or change your plan on the{" "}
             <Link to="/billing" className="font-semibold text-primary hover:underline">
               Premium &amp; Billing
             </Link>{" "}
-            page. Payments are processed by Paystack, and Pi payments by Pi Network.
+            page. Payments are processed by Paystack.
           </p>
         </div>
 

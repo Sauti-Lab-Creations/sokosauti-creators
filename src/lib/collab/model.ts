@@ -21,8 +21,6 @@ export type RateRow = {
   video_rate: number | null;
   post_rate: number | null;
   currency: Currency;
-  pi_wallet_address: string | null;
-  pi_wallet_network: "testnet" | "mainnet";
 };
 export type Payout = {
   status: string;
@@ -89,14 +87,25 @@ export function asRateRow(j: Json): RateRow | null {
     video_rate: num(o.video_rate ?? null),
     post_rate: num(o.post_rate ?? null),
     currency: "USD",
-    pi_wallet_address: typeof o.pi_wallet_address === "string" ? o.pi_wallet_address : null,
-    pi_wallet_network: o.pi_wallet_network === "mainnet" ? "mainnet" : "testnet",
   };
+}
+
+/**
+ * A money field in the escrow's own currency: `base` itself, else its `_usd` or
+ * `_kes` twin when that is the currency. Never a figure in another currency.
+ */
+function inCurrency<T>(
+  o: Record<string, T>,
+  base: string,
+  currency: string | null | undefined,
+): T | undefined {
+  const code = (currency ?? "").trim().toLowerCase();
+  return o[base] ?? (code === "usd" || code === "kes" ? o[`${base}_${code}`] : undefined);
 }
 
 // The directory relay may return escrow data either as a nested `escrow`
 // object or as flat `escrow_*` columns on the booking. Accept both, and infer
-// "funded" from on-chain evidence when a status string is missing.
+// "funded" from the funding date or flag when a status string is missing.
 export function normaliseEscrow(b: Record<string, Json>): Escrow | null {
   const nested = b.escrow;
   const hasNested = !!nested && typeof nested === "object" && !Array.isArray(nested);
@@ -116,23 +125,12 @@ export function normaliseEscrow(b: Record<string, Json>): Escrow | null {
   const rawStatus =
     (hasNested ? str(src.status) : null) ?? str(src.escrow_status) ?? str(b.escrow_status);
   const fundedAt = str(src.funded_at) ?? str(b.escrow_funded_at) ?? str(b.funded_at);
-  const fundTx = str(src.chain_fund_tx) ?? str(b.chain_fund_tx) ?? str(b.escrow_fund_tx);
-  const settleTx = str(src.chain_settle_tx) ?? str(b.chain_settle_tx);
-  const payoutTxid = str(src.payout_txid) ?? str(b.payout_txid) ?? str(b.txid);
   const releasedAt = str(src.released_at) ?? str(b.released_at);
   const fundedFlag = bool(src.escrow_funded) || bool(b.escrow_funded);
   const canUpload = bool(src.can_upload_deliverables) || bool(b.can_upload_deliverables);
   const creatorState = str(src.creator_state) ?? str(b.creator_state);
 
-  const hasAny =
-    rawStatus ||
-    fundedAt ||
-    fundTx ||
-    num(src.amount_pi) != null ||
-    num(b.escrow_amount_pi) != null ||
-    fundedFlag ||
-    canUpload ||
-    creatorState;
+  const hasAny = rawStatus || fundedAt || fundedFlag || canUpload || creatorState;
   if (!hasAny) return null;
 
   const known = [
@@ -145,15 +143,10 @@ export function normaliseEscrow(b: Record<string, Json>): Escrow | null {
   ];
   let status = rawStatus && known.includes(rawStatus) ? (rawStatus as Escrow["status"]) : null;
   if (!status)
-    status =
-      releasedAt || settleTx
-        ? "released"
-        : fundedAt || fundTx || fundedFlag
-          ? "funded"
-          : "awaiting_funding";
-  // On-chain funding evidence wins over a stale "awaiting" status from the relay.
+    status = releasedAt ? "released" : fundedAt || fundedFlag ? "funded" : "awaiting_funding";
+  // Funding evidence wins over a stale "awaiting" status from the relay.
   if (
-    (fundedAt || fundTx || fundedFlag || canUpload) &&
+    (fundedAt || fundedFlag || canUpload) &&
     (status === "awaiting_funding" || status === "awaiting_contract")
   ) {
     status = "funded";
@@ -182,58 +175,28 @@ export function normaliseEscrow(b: Record<string, Json>): Escrow | null {
     ];
   });
 
-  // The brand workspace tells us which rail funded the campaign. Never assume Pi.
-  const rawRail = (
+  const rawRail =
     str(src.funding_method) ??
     str(b.funding_method) ??
     str(src.rail) ??
     str(b.rail) ??
     str(src.payment_rail) ??
-    str(b.payment_rail) ??
-    ""
-  ).toLowerCase();
+    str(b.payment_rail);
   const currency = str(src.currency) ?? str(b.escrow_currency) ?? str(b.currency);
-  const rail: Escrow["rail"] =
-    rawRail === "pi"
-      ? "pi"
-      : rawRail
-        ? "fiat"
-        : currency && currency.toUpperCase() !== "PI"
-          ? "fiat"
-          : null;
-  const amount =
-    rail === "fiat"
-      ? (num(src.amount) ?? num(b.amount) ?? num(b.agreed_amount) ?? num(b.budget))
-      : (num(src.amount_pi) ?? num(b.escrow_amount_pi) ?? num(src.amount) ?? num(b.amount));
 
   return {
     status,
-    rail,
+    rail: railOf(rawRail, currency),
     currency,
-    amount_pi: amount,
-    creator_payout_pi:
-      rail === "fiat"
-        ? (num(src.creator_payout) ??
-          num(src.creator_payout_usd) ??
-          num(src.creator_payout_kes) ??
-          num(b.creator_payout))
-        : (num(src.creator_payout_pi) ?? num(b.creator_payout_pi)),
-    platform_fee_pi:
-      rail === "fiat"
-        ? (num(src.platform_fee) ??
-          num(src.platform_fee_usd) ??
-          num(src.platform_fee_kes) ??
-          num(b.platform_fee))
-        : (num(src.platform_fee_pi) ?? num(b.platform_fee_pi)),
+    amount: num(src.amount) ?? num(b.amount) ?? num(b.agreed_amount) ?? num(b.budget),
+    creator_payout:
+      num(inCurrency(src, "creator_payout", currency) ?? null) ?? num(b.creator_payout),
+    platform_fee: num(inCurrency(src, "platform_fee", currency) ?? null) ?? num(b.platform_fee),
     total_deliverables: num(src.total_deliverables) ?? num(b.total_deliverables),
     submitted_deliverables: num(src.submitted_deliverables) ?? num(b.submitted_deliverables),
     approved_deliverables: num(src.approved_deliverables) ?? num(b.approved_deliverables),
-    network: src.network === "mainnet" ? "mainnet" : src.network === "testnet" ? "testnet" : null,
     funded_at: fundedAt,
     released_at: releasedAt,
-    chain_fund_tx: fundTx,
-    chain_settle_tx: settleTx,
-    payout_txid: payoutTxid,
     creator_state: creatorState,
     can_upload: canUpload || fundedFlag,
     items,
@@ -288,21 +251,17 @@ export function asBookings(j: Json): Booking[] {
     });
 }
 
-// Pi vs money, as relayed by the brand workspace. Anything that isn't Pi is fiat.
+// Known once the brand workspace relays a funding method or a currency; it
+// funds with money only (Paystack: card or M-Pesa).
 export function railOf(
   rail: string | null | undefined,
   currency: string | null | undefined,
 ): Escrow["rail"] {
-  const r = (rail ?? "").toLowerCase();
-  if (r === "pi") return "pi";
-  if (r) return "fiat";
-  const c = (currency ?? "").toUpperCase();
-  if (!c) return null;
-  return c === "PI" ? "pi" : "fiat";
+  return rail || currency ? "fiat" : null;
 }
 
 // Webhook state (escrow.funded / released / refunded) pushed by the brand app
-// always wins over the relay snapshot, which can lag behind on-chain funding.
+// always wins over the relay snapshot, which can lag behind funding.
 export function mergeEscrowState(rows: Booking[], state: Map<string, EscrowStateRow>): Booking[] {
   if (state.size === 0) return rows;
   return rows.map((b) => {
@@ -339,43 +298,22 @@ export function mergeEscrowState(rows: Booking[], state: Map<string, EscrowState
       b.currency;
     const pushedRail =
       railOf(s.rail ?? pushedFundingMethod, pushedCurrency) ?? b.escrow?.rail ?? null;
-    const bookingAmount = b.agreed_amount ?? b.budget;
-    const pushedAmount =
-      pushedRail === "fiat"
-        ? (s.amount ?? numOf(extra.amount) ?? bookingAmount)
-        : (numOf(extra.amount_pi ?? extra.amount) ?? s.amount ?? b.escrow?.amount_pi ?? null);
-    const pushedPayout =
-      pushedRail === "fiat"
-        ? (s.payout_amount ??
-          numOf(
-            extra.creator_payout ??
-              extra.creator_payout_usd ??
-              extra.creator_payout_kes ??
-              extra.payout_amount,
-          ))
-        : (numOf(extra.creator_payout_pi) ?? s.payout_amount);
-    const pushedFee =
-      pushedRail === "fiat"
-        ? numOf(extra.platform_fee ?? extra.platform_fee_usd ?? extra.platform_fee_kes)
-        : numOf(extra.platform_fee_pi);
     const escrow: Escrow = {
       ...(b.escrow ?? {
-        amount_pi: null,
-        creator_payout_pi: null,
+        amount: null,
+        creator_payout: null,
         total_deliverables: null,
         submitted_deliverables: null,
         approved_deliverables: null,
-        network: null,
         funded_at: null,
         items: [],
       }),
       status,
-      creator_payout_pi:
-        pushedPayout ?? (pushedRail === "fiat" ? null : b.escrow?.creator_payout_pi) ?? null,
-      platform_fee_pi:
-        pushedFee ?? (pushedRail === "fiat" ? null : b.escrow?.platform_fee_pi) ?? null,
-      amount_pi: pushedAmount,
-      payout_txid: typeof extra.txid === "string" ? extra.txid : (b.escrow?.payout_txid ?? null),
+      amount: s.amount ?? numOf(extra.amount) ?? b.agreed_amount ?? b.budget,
+      creator_payout:
+        s.payout_amount ??
+        numOf(inCurrency(extra, "creator_payout", pushedCurrency) ?? extra.payout_amount),
+      platform_fee: numOf(inCurrency(extra, "platform_fee", pushedCurrency)),
       creator_state:
         typeof extra.creator_state === "string"
           ? extra.creator_state
@@ -467,6 +405,4 @@ export const EMPTY_RATE_ROW: RateRow = {
   video_rate: null,
   post_rate: null,
   currency: "USD",
-  pi_wallet_address: null,
-  pi_wallet_network: "testnet",
 };

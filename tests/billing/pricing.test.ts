@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   CURRENCIES,
   PAYSTACK_PLAN_PREFIX,
-  PI_PREMIUM_MONTHLY,
   PRICING,
   YEARLY_ENABLED,
   enabledCurrencies,
@@ -46,7 +45,6 @@ describe("price table", () => {
     expect(PRICING.KES.premium).toEqual({ monthly: 65_000, yearly: 624_000 });
     expect(PRICING.USD.premium).toEqual({ monthly: 500, yearly: 4_800 });
     expect(YEARLY_ENABLED).toBe(true);
-    expect(PI_PREMIUM_MONTHLY).toBe(50);
   });
   it("prices yearly at monthly × 12 less 20%", () => {
     for (const c of CURRENCIES) {

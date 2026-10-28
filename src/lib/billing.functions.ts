@@ -11,10 +11,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { isPiEmail } from "@/lib/pi-identity";
 import {
   METADATA_APP,
-  PI_PREMIUM_MONTHLY,
   PRICING,
   PURPOSE,
   YEARLY_ENABLED,
@@ -35,7 +33,7 @@ import {
 } from "@/lib/billing/listing-readiness";
 import type { SubscriptionRow } from "@/lib/billing/paystack-subscriptions.server";
 
-// Moved to plan-lifecycle.ts (pure) so the Pi gate and the page share it.
+// Moved to plan-lifecycle.ts (pure) so the server and the page share it.
 export { renewsPremium } from "@/lib/billing/plan-lifecycle";
 
 const ENV = "live";
@@ -134,10 +132,9 @@ async function adminClient(): Promise<SupabaseClient> {
   return supabaseAdmin as unknown as SupabaseClient;
 }
 
-// Pi Network sign-ins get a synthetic address that Paystack rejects.
+// Paystack needs a receipt address; without one the page asks for it.
 function isRealEmail(email: string | null | undefined): boolean {
   if (!email) return false;
-  if (isPiEmail(email)) return false;
   return z.string().email().safeParse(email).success;
 }
 
@@ -703,8 +700,8 @@ export const changePremium = createServerFn({ method: "POST" })
       return { ok: false, error: "nothing_pending" };
     }
     // Only a period paid by card goes back to renewing on the saved card. Any
-    // other payer (M-Pesa, bank transfer, Pi, the launch gift) keeps Premium to
-    // the period end and pays again then, even with an older card on file.
+    // other payer (M-Pesa, bank transfer, the launch gift) keeps Premium to the
+    // period end and pays again then, even with an older card on file.
     const keep: Target | null =
       row.payment_channel === "card" ? { plan: "premium", billing: currentBilling } : null;
     const replaced = await replaceFutureSubscription(admin, row, keep, effectiveAtDate);
@@ -776,11 +773,10 @@ export interface PremiumBilling {
   currencies: Currency[];
   prices: typeof PRICING;
   yearlyEnabled: boolean;
-  piMonthly: number;
   /**
    * What the profile still needs before this account can START Premium (the
-   * same rule startPremiumCheckout and approvePiPremium enforce). Always empty
-   * for a renewal: Premium now, or ended within the notice window.
+   * same rule startPremiumCheckout enforces). Always empty for a renewal:
+   * Premium now, or ended within the notice window.
    */
   listingGaps: ListingGap[];
   /**
@@ -821,7 +817,6 @@ export const myPremiumBilling = createServerFn({ method: "GET" })
       currencies: enabledCurrencies(process.env.PAYSTACK_ENABLED_CURRENCIES),
       prices: PRICING,
       yearlyEnabled: YEARLY_ENABLED,
-      piMonthly: PI_PREMIUM_MONTHLY,
       listingGaps,
       profileGaps,
     };

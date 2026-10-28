@@ -14,6 +14,11 @@
 - Profiles keep only the X handle and follower count. Drizzle `0014` drops the Instagram/TikTok profile columns; it is applied by hand only after the build that no longer reads them is published.
 - `src/lib/moderation.ts` (blocks moving deals off-platform) and `usePaystackCheckout` (in-app browser detection) name Instagram/TikTok on purpose. Chat Stories (`StoryRail`, `stories`) are a separate feature and stay.
 
+## Payments
+
+- Paystack is the only payment rail (owner decision, 28 Oct 2026): the legacy payment rail and its sign-in were removed. `/auth` offers Google and email only, `/billing` shows only the Paystack plans, and collab money is fiat only (`amount`, `creator_payout`, `platform_fee` in the escrow's own currency).
+- Collab pushes carry only fiat money fields: `amount` with `currency` on `booking.created`, `amount_minor` with `currency` on `payout.updated` (the only source of the paid payout amount and of the payout-receipt email), and `amount_usd`, `creator_payout_usd`/`_kes`, `platform_fee_usd`, `currency` and `funding_method` on the escrow events. The receiver (`src/lib/directory-collab.server.ts`) stores the keys in its schema and keeps the whole body in `raw`, where `src/lib/collab/model.ts` reads the escrow fields back; any other key stays in `raw` only and changes no stage or amount. The legacy tables and columns still in `src/integrations/supabase/types.ts` are dropped by drizzle `0015`, applied by hand only after the build that no longer writes them is published.
+
 ## Publishing
 
 - Authentication emails use the scaffolded Lovable SDK handler; app emails use the managed template helper through a compatibility adapter preserving feature sender identities and dedupe keys. Retained email tables are audit-only, never send gates (except `suppressed_emails` on the Resend path below), and event IDs deterministically dedupe outcome logs.

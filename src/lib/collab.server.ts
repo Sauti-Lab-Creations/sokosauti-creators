@@ -143,7 +143,7 @@ async function assertFunded(userId: string, bookingId: string): Promise<void> {
 
     throw new Error(
       status === "awaiting_funding"
-        ? "Brands must fund this campaign on-chain before you can upload."
+        ? "Brands must fund this campaign before you can upload."
         : `Uploads are closed for this campaign (${String(status)}).`,
     );
   }
@@ -161,11 +161,7 @@ export async function saveRateCardForUser(
 ): Promise<Json> {
   await ensurePremium(supabase, userId);
   // Payout accounts are managed separately through SokoSauti (Paystack Transfers).
-  return await callRelay("rate_card.upsert", userId, {
-    ...data,
-    currency: "USD",
-    pi_wallet_network: data.pi_wallet_network ?? "testnet",
-  });
+  return await callRelay("rate_card.upsert", userId, { ...data, currency: "USD" });
 }
 
 export async function listBookingsForUser(userId: string): Promise<Json> {

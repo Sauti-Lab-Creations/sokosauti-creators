@@ -125,9 +125,9 @@ export function expectedPlanAmount(args: {
 /**
  * A charge raised by a subscription the account no longer wants: its plan is
  * neither the row's current Paystack plan nor the scheduled target. A one-off
- * payer (mobile money, Pi, a card without a plan) has no subscription they
- * want at all, so a plan charge for anything but the plan they paid for is
- * stale even when the row carries no plan code. Otherwise a row without a
+ * payer (mobile money, a card without a plan) has no subscription they want
+ * at all, so a plan charge for anything but the plan they paid for is stale
+ * even when the row carries no plan code. Otherwise a row without a
  * recorded plan code cannot be judged, and a row that fell to Free keeps its
  * plan code on purpose, so a late retry of that plan is not stale.
  */

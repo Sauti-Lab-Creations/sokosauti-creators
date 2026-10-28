@@ -12,7 +12,6 @@ import { Toaster } from "sonner";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { PiAutoAuth } from "../components/PiAutoAuth";
 
 function NotFoundComponent() {
   return (
@@ -94,7 +93,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
     ],
     scripts: [
-      { src: "https://sdk.minepi.com/pi-sdk.js", async: true },
       {
         type: "application/ld+json",
         children: JSON.stringify({
@@ -140,7 +138,6 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <PiAutoAuth />
       <Outlet />
       <Toaster theme="dark" position="top-center" richColors />
     </QueryClientProvider>

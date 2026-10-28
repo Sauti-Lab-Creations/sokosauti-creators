@@ -18,24 +18,21 @@ const NOW = new Date("2026-10-19T12:00:00.000Z");
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
 
 describe("handleLock", () => {
-  it("locks a SokoSauti brand account and a Pi-linked account", () => {
-    expect(handleLock({ isBrand: true, isPi: false, handleUpdatedAt: null, now: NOW }).locked).toBe(
-      true,
-    );
-    expect(handleLock({ isBrand: false, isPi: true, handleUpdatedAt: null, now: NOW }).locked).toBe(
-      true,
-    );
+  it("locks a SokoSauti brand account", () => {
+    expect(handleLock({ isBrand: true, handleUpdatedAt: null, now: NOW })).toEqual({
+      locked: true,
+      hint: "Managed on SokoSauti.com. It can't be changed here.",
+    });
   });
 
   it("opens the username for a creator who has never changed it", () => {
-    const lock = handleLock({ isBrand: false, isPi: false, handleUpdatedAt: null, now: NOW });
+    const lock = handleLock({ isBrand: false, handleUpdatedAt: null, now: NOW });
     expect(lock).toEqual({ locked: false, hint: "You can change your username once a month." });
   });
 
   it("locks it for 30 days after a change and counts the days left", () => {
     const lock = handleLock({
       isBrand: false,
-      isPi: false,
       handleUpdatedAt: daysAgo(10),
       now: NOW,
     });
@@ -46,7 +43,6 @@ describe("handleLock", () => {
   it("uses the singular for the last day", () => {
     const lock = handleLock({
       isBrand: false,
-      isPi: false,
       handleUpdatedAt: daysAgo(29.5),
       now: NOW,
     });
@@ -54,12 +50,12 @@ describe("handleLock", () => {
   });
 
   it("reopens after 30 days, and treats an unreadable date as open", () => {
-    expect(
-      handleLock({ isBrand: false, isPi: false, handleUpdatedAt: daysAgo(31), now: NOW }).locked,
-    ).toBe(false);
-    expect(
-      handleLock({ isBrand: false, isPi: false, handleUpdatedAt: "not a date", now: NOW }).locked,
-    ).toBe(false);
+    expect(handleLock({ isBrand: false, handleUpdatedAt: daysAgo(31), now: NOW }).locked).toBe(
+      false,
+    );
+    expect(handleLock({ isBrand: false, handleUpdatedAt: "not a date", now: NOW }).locked).toBe(
+      false,
+    );
   });
 });
 

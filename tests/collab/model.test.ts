@@ -20,7 +20,7 @@ const odd = relayBooking({ status: "weird_status", currency: "kes " });
 const LIST = relayList(funded, kes, odd);
 
 describe("the collab model", () => {
-  it("asRateRow forces USD and passes the Pi wallet through", () => {
+  it("asRateRow forces USD and keeps only the rates", () => {
     const j = {
       ok: true,
       rates: {
@@ -28,8 +28,7 @@ describe("the collab model", () => {
         reel_rate: 0,
         video_rate: null,
         currency: "KES",
-        pi_wallet_address: "GABC",
-        pi_wallet_network: "mainnet",
+        payout_note: "x",
       },
     } as Json;
     expect(asRateRow(j)).toEqual({
@@ -38,8 +37,6 @@ describe("the collab model", () => {
       video_rate: null,
       post_rate: null,
       currency: "USD",
-      pi_wallet_address: "GABC",
-      pi_wallet_network: "mainnet",
     });
   });
 

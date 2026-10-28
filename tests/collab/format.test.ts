@@ -41,8 +41,6 @@ describe("formatMoney", () => {
     expect(formatMoney(2205900, "kes")).toBe("KSh 2,205,900");
     expect(formatMoney(5000, "XOF")).toBe("XOF 5,000");
     expect(formatMoney(1500, "NGN")).toBe("₦1,500");
-    expect(formatMoney(12.5, "PI")).toBe("12.5 π");
-    expect(formatMoney(10920.7955, "PI")).toBe("10,920.7955 π");
   });
 
   it("splits the hero number", () => {
@@ -218,8 +216,6 @@ describe("rates", () => {
       video_rate: null,
       post_rate: 50,
       currency: "USD" as const,
-      pi_wallet_address: null,
-      pi_wallet_network: "testnet" as const,
     };
     expect(pricedCount(base)).toBe(2);
     expect(pricedCount(null)).toBe(0);

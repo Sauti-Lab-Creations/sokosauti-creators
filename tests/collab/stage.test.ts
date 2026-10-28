@@ -26,7 +26,7 @@ const released = (o: Record<string, unknown> = {}) =>
   relayBooking({ status: "completed", end_date: day(-3), ...o }, { status: "released" });
 const fiatRelease = (hours = 30) => [
   push.fiatFunded(950, 122550, at(daysAgo(9))),
-  push.released(0, at(hoursAgo(hours))),
+  push.released(950, 122550, at(hoursAgo(hours))),
 ];
 
 describe("collabStage: one stage per booking, first match wins", () => {

@@ -52,7 +52,7 @@ export interface SubscriptionRow {
   previous_plan: string | null;
   previous_plan_ended_at: string | null;
   payment_failed_at: string | null;
-  /** The Paystack reference or 'PI-{paymentId}' of the last activation (retry check). */
+  /** The Paystack reference of the last activation (retry check). */
   last_payment_reference: string | null;
 }
 
@@ -500,8 +500,8 @@ export async function subscribeCard(args: {
  * wrong plan. Plan codes are compared, never subscription codes: a
  * charge.success has no subscription code and subscription.create may already
  * have replaced it. Without a plan code on either side nothing can be told
- * apart, except that a payment with no Paystack plan at all (mobile money,
- * Pi) always supersedes whatever card subscription was there.
+ * apart, except that a payment with no Paystack plan at all (mobile money)
+ * always supersedes whatever card subscription was there.
  */
 export function isSupersededSubscription(
   prev: { paystack_subscription_code: string | null; paystack_plan_code: string | null },

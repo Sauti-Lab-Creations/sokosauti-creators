@@ -4,7 +4,6 @@ Disallow: /account
 Disallow: /auth
 Disallow: /collaborations
 Disallow: /settings
-Disallow: /earnings
 Disallow: /chat
 Disallow: /reset-password
 Disallow: /api/

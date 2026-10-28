@@ -32,12 +32,6 @@ import { BottomNav } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b1
 import { CategoryChips } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b16bb2a9fc"
 ```
 
-### ChainTxLink
-
-```ts
-import { ChainTxLink } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b16bb2a9fc"
-```
-
 ### Constants
 
 ```ts
@@ -141,12 +135,6 @@ import { PaystackUpgradeCard } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3
 import { PhaseBadge } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b16bb2a9fc"
 ```
 
-### PiAutoAuth
-
-```ts
-import { PiAutoAuth } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b16bb2a9fc"
-```
-
 ### PostDetailSheet
 
 ```ts
@@ -228,17 +216,5 @@ import { VerifiedBadge } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-
 
 ```ts
 import { VideoNormalizerWorker } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b16bb2a9fc"
-```
-
-### WalletPill
-
-```ts
-import { WalletPill } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b16bb2a9fc"
-```
-
-### WalletWarning
-
-```ts
-import { WalletWarning } from "@ws-xzzkfwjks59khpwegmby/fea73871-7804-43e3-ab8d-22b16bb2a9fc"
 ```
 

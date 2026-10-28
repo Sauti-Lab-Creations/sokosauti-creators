@@ -69,7 +69,7 @@ describe("the creator in the screenshot (real relay rows)", () => {
     const m = moneySummary(s.items);
     expect(m.anyMoneyStage).toBe(false);
     expect(m.paid.lines).toEqual([]);
-    expect(m.held.count + m.onTheWay.count + m.piPaid + m.piHeld).toBe(0);
+    expect(m.held.count + m.onTheWay.count).toBe(0);
   });
 
   it("without a payout account, her accepted collabs ask for one (Paystack is the only way in)", () => {
@@ -88,12 +88,11 @@ describe("the creator in the screenshot (real relay rows)", () => {
     expect(w.amount?.text).toMatch(/^KSh\s?4,000$/);
   });
 
-  it("never shows a rate or deal of $0 for her $1 test bookings and never reads a Pi quote as money", () => {
+  it("never shows a rate or deal of $0 for her $1 test bookings", () => {
     const s = screenAt("2026-10-21T09:00:00Z");
     for (const i of s.items) {
       const v = cardView(i, { now: s.now, acct: "present", account: MPESA });
       expect(v.amount?.text ?? "").not.toMatch(/^\$0(\.|$)/);
-      expect(v.amount?.text ?? "").not.toContain("π");
     }
   });
 });

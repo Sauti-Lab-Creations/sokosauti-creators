@@ -131,7 +131,7 @@ describe("pushToDirectory: only complete profiles are listed", () => {
   });
 
   it("holds a Premium bought before the gate: no photo, a short bio", async () => {
-    setup({ ...completeProfile, avatar_url: null, bio: "Pi pioneer" });
+    setup({ ...completeProfile, avatar_url: null, bio: "Content creator" });
     await expect(pushToDirectory(USER, "upserted")).resolves.toBe(false);
     expect(fetch).not.toHaveBeenCalled();
     expect(syncLog()[0].response_body).toBe(

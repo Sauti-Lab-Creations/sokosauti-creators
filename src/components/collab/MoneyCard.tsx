@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
-import { Building2, ChevronRight, Coins, Info, Smartphone, TriangleAlert } from "lucide-react";
+import { Building2, ChevronRight, Info, Smartphone, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { PayoutAccount } from "@/lib/payout.functions";
 import { accountLabel, formatMoney, moneyParts, plural } from "@/lib/collab/format";
@@ -267,27 +266,6 @@ function AccountRow({
   );
 }
 
-function PiRow({ summary }: { summary: MoneySummary }) {
-  const parts = [
-    summary.piPaid > 0 ? `${summary.piPaid} paid in Pi` : null,
-    summary.piHeld > 0 ? `${summary.piHeld} held in Pi` : null,
-  ].filter(Boolean);
-  return (
-    <Link to="/earnings" className={cn("flex min-h-14 items-center gap-3 rounded-2xl", FOCUS)}>
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-elevated text-foreground/80">
-        <Coins className="h-[18px] w-[18px]" aria-hidden />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-semibold leading-5">Pi collabs</span>
-        <span className="block text-[13px] leading-[18px] text-muted-foreground">
-          {parts.length > 0 ? parts.join(" · ") : "Pi escrow and settlement"}
-        </span>
-      </span>
-      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-    </Link>
-  );
-}
-
 /**
  * Money at a glance. With an amount to show it is the screen's one signature
  * surface: what's been paid, what's held, what's on its way, and where it goes.
@@ -333,15 +311,9 @@ export function MoneyCard({
   );
 
   if (compact) {
-    const pi = summary.piCollabs > 0;
     return alert ? (
       <section id="money" aria-label="Your payouts">
         {accountBlock}
-        {pi && (
-          <div className="mt-2 rounded-3xl bg-surface px-4 py-1 ring-1 ring-inset ring-border/60">
-            <PiRow summary={summary} />
-          </div>
-        )}
       </section>
     ) : (
       <section
@@ -350,11 +322,6 @@ export function MoneyCard({
         className="rounded-3xl bg-surface px-4 py-1.5 ring-1 ring-inset ring-border/60"
       >
         {accountBlock}
-        {pi && (
-          <div className="mt-1 border-t border-border/60 pt-1">
-            <PiRow summary={summary} />
-          </div>
-        )}
       </section>
     );
   }
@@ -452,12 +419,6 @@ export function MoneyCard({
         )}
 
         <div className="mt-4 border-t border-white/10 pt-2">{accountBlock}</div>
-
-        {summary.piCollabs > 0 && (
-          <div className="mt-1 border-t border-white/10 pt-1">
-            <PiRow summary={summary} />
-          </div>
-        )}
       </div>
     </section>
   );

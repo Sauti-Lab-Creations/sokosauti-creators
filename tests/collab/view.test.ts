@@ -103,7 +103,7 @@ describe("card copy", () => {
       relayBooking({ status: "completed", end_date: day(-3) }, { status: "released" }),
       [
         push.fiatFunded(950, 122550, at(daysAgo(9))),
-        push.released(0, at(hoursAgo(5))),
+        push.released(950, 122550, at(hoursAgo(5))),
         push.payout("processing", at(hoursAgo(4)), 12255000),
       ],
     );
@@ -117,7 +117,7 @@ describe("card copy", () => {
       relayBooking({ status: "completed", end_date: day(-3) }, { status: "released" }),
       [
         push.fiatFunded(950, 122550, at(daysAgo(20))),
-        push.released(0, at(daysAgo(10))),
+        push.released(950, 122550, at(daysAgo(10))),
         push.payout("paid", at(daysAgo(10)), 0),
       ],
     );
@@ -151,24 +151,29 @@ describe("card copy", () => {
     expect(v.details).toEqual(["The brand is waiting for your reply."]);
   });
 
-  it("Done rows: Paid with the transfer, Paid in Pi, cancelled by the brand", () => {
+  it("Done rows: Paid with the transfer, released without a payout update, cancelled by the brand", () => {
     const paid = cardView(
       itemFor(relayBooking({ status: "completed", end_date: day(-20) }, { status: "released" }), [
         push.fiatFunded(950, 122550, at(daysAgo(20))),
-        push.released(0, at(daysAgo(10))),
+        push.released(950, 122550, at(daysAgo(10))),
         push.payout("paid", at(daysAgo(10)), 12255000),
       ]),
       ctx,
     );
     expect([paid.doneStatus, paid.doneAmount]).toEqual(["Paid", "KSh 122,550"]);
-    const pi = cardView(
+    const released = cardView(
       itemFor(relayBooking({ status: "completed", end_date: day(-25) }, { status: "released" }), [
-        push.piFunded(11.5447, 10.9675, at(daysAgo(30))),
-        push.released(10.9675, at(daysAgo(20))),
+        push.fiatFunded(950, 122550, at(daysAgo(30))),
+        push.released(950, 122550, at(daysAgo(20))),
       ]),
       ctx,
     );
-    expect([pi.doneStatus, pi.doneAmount]).toEqual(["Paid in Pi", "10.9675 π"]);
+    // The release's payout figure is not a transfer, so a Done row shows no amount for it.
+    expect([released.stage, released.doneStatus, released.doneAmount]).toEqual([
+      "released",
+      "Payment released",
+      null,
+    ]);
     const cancelled = cardView(
       itemFor(relayBooking({ status: "cancelled", cancelled_by: "brand" })),
       ctx,
@@ -221,15 +226,14 @@ describe("detail sheet", () => {
     expect(cancelReasonCopy(null, "Zuri")).toBeNull();
   });
 
-  it("says how payouts work, per rail", () => {
-    const fiat = howPayoutsWork("the brand");
-    expect(fiat[0]).toBe(
+  it("says how payouts work", () => {
+    const steps = howPayoutsWork("the brand");
+    expect(steps[0]).toBe(
       "The brand pays the full deal into escrow before you start. SokoSauti holds it.",
     );
-    expect(fiat[2]).toBe(
+    expect(steps[2]).toBe(
       "When the brand approves, you get 95% to your M-Pesa or bank. SokoSauti keeps 5%.",
     );
-    expect(howPayoutsWork("Zuri", "pi")[2]).toContain("your Pi wallet");
   });
 });
 
@@ -273,7 +277,10 @@ describe("copy matches what the data shows", () => {
     const awaiting = (auto: boolean) =>
       itemFor(relayBooking({ status: "completed", end_date: day(-3) }, { status: "released" }), [
         push.fiatFunded(950, 122550, at(daysAgo(9))),
-        { ...push.released(0, at(hoursAgo(5))), body: { ...push.released(0).body, auto } },
+        {
+          ...push.released(950, 122550, at(hoursAgo(5))),
+          body: { ...push.released(950, 122550).body, auto },
+        },
       ]);
     const byBrand = awaiting(false);
     const automatic = awaiting(true);
@@ -289,7 +296,7 @@ describe("copy matches what the data shows", () => {
         relayBooking({ status: "completed", end_date: day(-3) }, { status: "released" }),
         [
           push.fiatFunded(950, 122550, at(daysAgo(9))),
-          push.released(0, at(hoursAgo(5))),
+          push.released(950, 122550, at(hoursAgo(5))),
           push.payout("awaiting_payout_account", at(hoursAgo(4))),
         ],
         { acct },

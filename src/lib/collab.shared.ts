@@ -2,26 +2,12 @@ import { z } from "zod";
 
 export type Json = string | number | boolean | null | { [key: string]: Json } | Json[];
 
-export const PI_WALLET_RE = /^G[A-Z2-7]{55}$/;
-
-const WalletSchema = z
-  .string()
-  .trim()
-  .refine((value) => !value.startsWith("S"), {
-    message: "That is a secret key — paste your public key (G...)",
-  })
-  .refine((value) => PI_WALLET_RE.test(value), {
-    message: "Enter a valid Pi/Stellar public key (G… 56 characters)",
-  });
-
 export const RateCardSchema = z.object({
   photo_rate: z.number().nonnegative().nullable().optional(),
   reel_rate: z.number().nonnegative().nullable().optional(),
   video_rate: z.number().nonnegative().nullable().optional(),
   post_rate: z.number().nonnegative().nullable().optional(),
   currency: z.literal("USD").optional(),
-  pi_wallet_address: WalletSchema.nullable().optional(),
-  pi_wallet_network: z.enum(["testnet", "mainnet"]).optional(),
 });
 
 

@@ -71,9 +71,7 @@ export function relayBooking(
     },
     escrow_status: escrow ? String(escrow.status) : "not_funded",
     escrow_funded: funded,
-    escrow_amount_pi: escrow ? Number(escrow.amount_pi ?? 0) : null,
     escrow_amount_usd: escrow ? Number(escrow.amount_usd ?? 0) : null,
-    creator_payout_pi: escrow ? Number(escrow.creator_payout_pi ?? 0) : null,
     can_upload_deliverables: String(r.status) !== "declined" && funded && msLeft !== 0,
     creator_state:
       String(r.status) === "pending"
@@ -99,29 +97,28 @@ export function escrowState(bookingId: string, deliveries: Delivery[]): EscrowSt
     const p: Row = { booking_id: bookingId, campaign_code: code(bookingId), ...d.body };
     const num = (v: unknown) => (v == null ? null : Number.isFinite(Number(v)) ? Number(v) : null);
     const now = iso(d.at ?? NOW);
+    const currency =
+      p.currency ??
+      (p.creator_payout_usd != null ? "USD" : null) ??
+      (p.creator_payout_kes != null ? "KES" : null);
+    const cur = typeof currency === "string" ? currency.trim().toUpperCase() : null;
+    const payout =
+      cur === "USD" ? p.creator_payout_usd : cur === "KES" ? p.creator_payout_kes : null;
+    const prevCur = typeof prev.currency === "string" ? prev.currency.trim().toUpperCase() : null;
+    const kept = !cur || cur === prevCur ? prev.payout_amount : null;
     const row: Row = {
       booking_id: bookingId,
       contract_ref: p.campaign_code ?? p.contract_ref ?? prev.contract_ref ?? null,
       campaign_title: p.campaign_title ?? prev.campaign_title ?? null,
-      amount: num(p.amount ?? p.amount_pi) ?? prev.amount ?? null,
-      currency:
-        p.currency ??
-        (p.creator_payout_usd != null ? "USD" : null) ??
-        (p.creator_payout_kes != null ? "KES" : null) ??
-        prev.currency ??
-        null,
-      rail: p.rail ?? p.funding_method ?? p.payment_method ?? p.network ?? prev.rail ?? null,
+      amount: num(p.amount ?? (cur === "USD" ? p.amount_usd : null)) ?? prev.amount ?? null,
+      currency: currency ?? prev.currency ?? null,
+      rail: p.rail ?? p.funding_method ?? p.payment_method ?? prev.rail ?? null,
       brand_name: p.brand_name ?? prev.brand_name ?? null,
       booking_status: p.booking_status ?? prev.booking_status ?? null,
       deliverable_state: p.deliverable_status ?? prev.deliverable_state ?? null,
       payout_status: p.payout_status ?? prev.payout_status ?? null,
       payout_receipt: p.payout_receipt ?? prev.payout_receipt ?? null,
-      payout_amount:
-        num(
-          p.payout_amount ?? p.creator_payout_usd ?? p.creator_payout_kes ?? p.creator_payout_pi,
-        ) ??
-        prev.payout_amount ??
-        null,
+      payout_amount: num(p.payout_amount ?? payout) ?? kept ?? null,
       payout_failure_reason: prev.payout_failure_reason ?? null,
       raw: { event: d.event, ...p, sent_at: now },
       updated_at: now,
@@ -194,35 +191,7 @@ export const push = {
       funded_at: iso(at ?? NOW),
     },
   }),
-  piFunded: (amountPi: number, payoutPi: number, at?: number): Delivery => ({
-    event: "escrow.funded",
-    at,
-    body: {
-      escrow_status: "funded",
-      escrow_funded: true,
-      can_upload_deliverables: true,
-      creator_state: "deliver_now",
-      amount_pi: amountPi,
-      creator_payout_pi: payoutPi,
-      network: "testnet",
-      funded_at: iso(at ?? NOW),
-    },
-  }),
-  /** The brand-side collab-escrow-sync re-push: Pi numbers even for a fiat escrow. */
-  escrowSync: (amountPi: number, payoutPi: number, at?: number): Delivery => ({
-    event: "escrow.funded",
-    at,
-    body: {
-      escrow_status: "funded",
-      escrow_funded: true,
-      can_upload_deliverables: true,
-      creator_state: "deliver_now",
-      amount_pi: amountPi,
-      creator_payout_pi: payoutPi,
-      network: "testnet",
-    },
-  }),
-  released: (payoutPi: number, at?: number): Delivery => ({
+  released: (usd: number, kes: number, at?: number, currency = "USD"): Delivery => ({
     event: "escrow.released",
     at,
     body: {
@@ -230,12 +199,15 @@ export const push = {
       escrow_funded: true,
       can_upload_deliverables: false,
       creator_state: "paid",
-      creator_payout_pi: payoutPi,
-      platform_fee_pi: 0,
+      creator_payout_usd: usd,
+      creator_payout_kes: kes,
+      platform_fee_usd: Math.round((usd / 19) * 100) / 100,
+      currency,
+      funding_method: "paystack",
       auto: false,
     },
   }),
-  refunded: (at?: number): Delivery => ({
+  refunded: (amountUsd: number, at?: number, currency = "USD"): Delivery => ({
     event: "escrow.refunded",
     at,
     body: {
@@ -243,6 +215,10 @@ export const push = {
       escrow_funded: false,
       can_upload_deliverables: false,
       creator_state: "campaign_ended",
+      reason: "campaign_ended_without_delivery",
+      amount_usd: amountUsd,
+      currency,
+      funding_method: "paystack",
     },
   }),
   payout: (state: string, at?: number, kesMinor?: number): Delivery => ({
