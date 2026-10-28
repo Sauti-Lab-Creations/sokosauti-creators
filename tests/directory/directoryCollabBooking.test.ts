@@ -272,6 +272,14 @@ describe("booking.created push: one email per booking, shared claim with the pol
     expect(enqueueAppEmail).not.toHaveBeenCalled();
   });
 
+  it("a late create after a cancel keeps the booking cancelled and emails nobody", async () => {
+    await deliver({ event: "booking.cancelled", booking_id: BOOKING, influencer_id: CREATOR });
+    await created();
+    expect(escrow(BOOKING)?.["booking_status"]).toBe("cancelled");
+    expect(claims()).toHaveLength(0);
+    expect(enqueueAppEmail).not.toHaveBeenCalled();
+  });
+
   it("never answers 5xx when the email step throws", async () => {
     enqueueAppEmail.mockImplementation(async () => {
       throw new Error("queue down");

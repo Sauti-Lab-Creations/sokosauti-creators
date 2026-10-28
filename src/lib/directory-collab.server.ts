@@ -188,9 +188,13 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
   };
 
   switch (event) {
-    case "booking.created":
-      row.booking_status = payload.booking_status ?? "pending";
+    case "booking.created": {
+      // A late or repeated create never reopens a booking that has moved on.
+      const stored = prev.booking_status as string | null | undefined;
+      row.booking_status =
+        stored && stored !== "pending" ? stored : (payload.booking_status ?? "pending");
       break;
+    }
     case "booking.accepted":
       row.booking_status = payload.booking_status ?? "accepted";
       break;
