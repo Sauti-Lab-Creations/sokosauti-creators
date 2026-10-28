@@ -87,7 +87,6 @@ export type Database = {
           receipt_sent_at: string | null
           refunded_at: string | null
           released_at: string | null
-          token: string | null
           updated_at: string
         }
         Insert: {
@@ -114,7 +113,6 @@ export type Database = {
           receipt_sent_at?: string | null
           refunded_at?: string | null
           released_at?: string | null
-          token?: string | null
           updated_at?: string
         }
         Update: {
@@ -141,7 +139,6 @@ export type Database = {
           receipt_sent_at?: string | null
           refunded_at?: string | null
           released_at?: string | null
-          token?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -657,57 +654,6 @@ export type Database = {
         }
         Relationships: []
       }
-      pi_payments: {
-        Row: {
-          amount: number
-          approved_at: string | null
-          cancelled_at: string | null
-          completed_at: string | null
-          created_at: string
-          id: string
-          memo: string | null
-          metadata: Json
-          network: string
-          pi_payment_id: string
-          status: string
-          txid: string | null
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          amount: number
-          approved_at?: string | null
-          cancelled_at?: string | null
-          completed_at?: string | null
-          created_at?: string
-          id?: string
-          memo?: string | null
-          metadata?: Json
-          network?: string
-          pi_payment_id: string
-          status?: string
-          txid?: string | null
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          amount?: number
-          approved_at?: string | null
-          cancelled_at?: string | null
-          completed_at?: string | null
-          created_at?: string
-          id?: string
-          memo?: string | null
-          metadata?: Json
-          network?: string
-          pi_payment_id?: string
-          status?: string
-          txid?: string | null
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
       post_anon_views: {
         Row: {
           anon_key: string
@@ -850,7 +796,6 @@ export type Database = {
           id: string
           is_active: boolean
           paystack_reference: string | null
-          pi_payment_id: string | null
         }
         Insert: {
           amount_cents?: number | null
@@ -864,7 +809,6 @@ export type Database = {
           id?: string
           is_active?: boolean
           paystack_reference?: string | null
-          pi_payment_id?: string | null
         }
         Update: {
           amount_cents?: number | null
@@ -878,7 +822,6 @@ export type Database = {
           id?: string
           is_active?: boolean
           paystack_reference?: string | null
-          pi_payment_id?: string | null
         }
         Relationships: []
       }
@@ -1360,22 +1303,8 @@ export type Database = {
         }
         Returns: string
       }
-      activate_pi_grant: {
-        Args: {
-          _amount: number
-          _expires_at?: string
-          _pi_payment_id: string
-          _txid: string
-          _user_id: string
-        }
-        Returns: string
-      }
       apply_premium_to_profile: { Args: { _user_id: string }; Returns: boolean }
       approved_verified_count: { Args: never; Returns: number }
-      backfill_premium_subscriptions: {
-        Args: { _include_flag_holders?: boolean; _user_id?: string }
-        Returns: Json
-      }
       beta50_slots_remaining: { Args: never; Returns: number }
       cancel_premium: { Args: { _user_id: string }; Returns: boolean }
       claim_beta50_slot: { Args: { _user_id: string }; Returns: string }
