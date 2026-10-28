@@ -8,7 +8,7 @@ const outcomes = {
 
 type OutcomeEvent = EmailWebhookEvent<keyof typeof outcomes>;
 
-/** Retained tables are notification-only; Lovable determines send eligibility. */
+/** Lovable gates its own sends; the Resend path in enqueue.server.ts reads suppressed_emails. */
 export async function recordEmailOutcome(event: OutcomeEvent): Promise<void> {
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const outcome = outcomes[event.type];

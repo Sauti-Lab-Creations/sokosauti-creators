@@ -1,7 +1,6 @@
-import * as React from 'react'
-import { render } from '@react-email/render'
 import { EmailAPIError, sendLovableEmail } from '@lovable.dev/email-js'
 import { TEMPLATES } from './registry'
+import { renderTemplateEmail } from './render'
 
 // Server-only: reads LOVABLE_API_KEY. Never import from client components.
 
@@ -58,14 +57,7 @@ export async function sendTemplateEmail(
     throw new Error('Recipient is required (the template defines no fixed recipient)')
   }
 
-  const templateData = options.templateData ?? {}
-  const element = React.createElement(template.component, templateData)
-  const html = await render(element)
-  const text = await render(element, { plainText: true })
-  const subject =
-    typeof template.subject === 'function'
-      ? template.subject(templateData)
-      : template.subject
+  const { subject, html, text } = await renderTemplateEmail(template, options.templateData ?? {})
 
   try {
     await sendLovableEmail(
