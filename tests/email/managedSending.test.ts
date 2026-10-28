@@ -24,6 +24,14 @@ const opts = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('LOVABLE_API_KEY', 'local-test-key');
+  // These tests cover the Lovable path: never reach Resend with a key from the shell.
+  vi.stubEnv("RESEND_API_KEY", "");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw new Error("unexpected network call");
+    }),
+  );
   vi.stubGlobal('crypto', webcrypto);
   fake.send.mockResolvedValue({ success: true });
   fake.insert.mockResolvedValue({ error: null });
