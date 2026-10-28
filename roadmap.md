@@ -1,0 +1,4 @@
+- [x] Convert existing authentication, booking, and receipt emails to the email update.
+- [x] Preserve email content, sender identities, audit history, and outcome reactions.
+- [x] Remove replaced legacy email files after validating replacements.
+- [x] Run focused tests and check preview health; do not publish.
