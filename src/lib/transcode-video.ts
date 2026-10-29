@@ -4,13 +4,49 @@
 // (variable frame rate) MP4s. Browsers can stutter on those files, especially
 // in a full-screen vertical video feed, so every normal-sized upload is rebuilt as a web-safe
 // H.264 + AAC MP4 at a constant 30fps with the moov atom at the front.
+//
+// `abortTranscode()` stops an encode at once (the create flow opened, or a post started
+// uploading): the encode rejects with an AbortError and the next one loads a fresh core.
+
+import { MAX_VIDEO_BYTES } from "@/lib/media/limits";
 
 let ffmpegInstance: import("@ffmpeg/ffmpeg").FFmpeg | null = null;
 let loadingPromise: Promise<import("@ffmpeg/ffmpeg").FFmpeg> | null = null;
 let transcodeQueue: Promise<void> = Promise.resolve();
+/** Bumped by abortTranscode: work started before the bump stops instead of going on. */
+let generation = 0;
 
 const CORE_BASE = "https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd";
-const MAX_CLIENT_TRANSCODE_BYTES = 500 * 1024 * 1024;
+/** The largest video processed on the phone: the upload limit, one shared constant (O5). */
+const MAX_CLIENT_TRANSCODE_BYTES = MAX_VIDEO_BYTES;
+
+function abortError(): Error {
+  const e = new Error("The transcode was stopped.");
+  e.name = "AbortError";
+  return e;
+}
+
+/** Whether `e` is a stopped transcode (or an aborted fetch): cancelled, not a failure. */
+export function isTranscodeAbort(e: unknown): boolean {
+  return !!e && typeof e === "object" && (e as { name?: unknown }).name === "AbortError";
+}
+
+/**
+ * Stops any encode in progress (spec 5.9): the ffmpeg worker is terminated, so its pending calls
+ * reject and the encode rejects with an AbortError. The transcode lock is released by the
+ * encode's own `finally`. Safe to call when nothing is running.
+ */
+export function abortTranscode(): void {
+  generation++;
+  const ff = ffmpegInstance;
+  ffmpegInstance = null;
+  loadingPromise = null;
+  try {
+    ff?.terminate();
+  } catch {
+    // Already gone.
+  }
+}
 
 function uniqueName(prefix: string, ext: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
@@ -31,7 +67,8 @@ async function withTranscodeLock<T>(work: () => Promise<T>): Promise<T> {
 async function getFFmpeg() {
   if (ffmpegInstance) return ffmpegInstance;
   if (loadingPromise) return loadingPromise;
-  loadingPromise = (async () => {
+  const gen = generation;
+  const loading = (async () => {
     const { FFmpeg } = await import("@ffmpeg/ffmpeg");
     const { toBlobURL } = await import("@ffmpeg/util");
     const ff = new FFmpeg();
@@ -39,10 +76,20 @@ async function getFFmpeg() {
       coreURL: await toBlobURL(`${CORE_BASE}/ffmpeg-core.js`, "text/javascript"),
       wasmURL: await toBlobURL(`${CORE_BASE}/ffmpeg-core.wasm`, "application/wasm"),
     });
+    // Stopped while loading: this core is not kept.
+    if (gen !== generation) {
+      ff.terminate();
+      throw abortError();
+    }
     ffmpegInstance = ff;
     return ff;
   })();
-  return loadingPromise;
+  loadingPromise = loading;
+  // A failed load is not cached: the next encode tries again.
+  loading.catch(() => {
+    if (loadingPromise === loading) loadingPromise = null;
+  });
+  return loading;
 }
 
 export function shouldTranscode(file: File): boolean {
@@ -50,7 +97,7 @@ export function shouldTranscode(file: File): boolean {
   // Always normalize: editor exports (CapCut, InShot, Premiere) often ship
   // variable-frame-rate MP4s with sped-up segments that lag on web playback.
   // The remux path now does a fast CFR re-encode so even MP4 inputs are
-  // smoothed. Only skip truly huge files (>500MB) — those are too big to
+  // smoothed. Only skip files over the upload limit (MAX_VIDEO_BYTES): those are too big to
   // process client-side and need server-side handling.
   if (file.size > MAX_CLIENT_TRANSCODE_BYTES) return false;
   return true;
@@ -141,12 +188,20 @@ export async function transcodeToMp4(
   onProgress?: (pct: number) => void,
 ): Promise<File> {
   return withTranscodeLock(async () => {
+    // Stopped (abortTranscode) during this encode: an AbortError, never the slow fallback.
+    const gen = generation;
+    const stopped = () => gen !== generation;
     onProgress?.(0.05);
     const normalized = await normalizeFast(file);
+    if (stopped()) throw abortError();
     if (normalized) {
       onProgress?.(1);
       return normalized;
     }
-    return fullTranscode(file, onProgress);
+    try {
+      return await fullTranscode(file, onProgress);
+    } catch (e) {
+      throw stopped() ? abortError() : e;
+    }
   });
 }
