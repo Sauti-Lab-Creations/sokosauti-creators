@@ -10,7 +10,8 @@ import { useSyncExternalStore } from "react";
  * Detection (first match wins):
  * 1. sessionStorage `sokosauti.app-mode`: "android" → on, "web" → off.
  * 2. A `source` URL parameter: on only for `android` (`pwa`, `web` → off).
- * 3. No `source`: on when the referrer is exactly `android-app://sokosauti.com`.
+ * 3. No `source`: on when the referrer is exactly
+ *    `android-app://com.sokosauti.creators`, the creators Android app's package.
  *
  * The flag is kept in this tab's sessionStorage only, never in localStorage
  * or a cookie: the TWA shares those with the user's normal Chrome tabs, and
@@ -20,7 +21,7 @@ import { useSyncExternalStore } from "react";
  */
 
 export const APP_MODE_KEY = "sokosauti.app-mode";
-export const APP_REFERRER = /^android-app:\/\/sokosauti\.com(\/|$)/;
+export const APP_REFERRER = /^android-app:\/\/com\.sokosauti\.creators(\/|$)/;
 /**
  * Pages the app may show: the home feed and the creators pages. Anything else
  * goes to the home feed in app mode.

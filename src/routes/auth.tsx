@@ -16,6 +16,14 @@ import { APP_SIGNUP_NOTE } from "@/lib/appModeText";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
 
 
+/**
+ * Marks sign-up markup (`data-web-only`). The Android app hides it with
+ * `html[data-app-mode="android"] [data-web-only]` in styles.css, from the first
+ * paint: server-rendered markup is sign-up, and the app's sign-in replaces it
+ * after hydration. Only the marker is added; it styles nothing on the web.
+ */
+const signupOnly = (mode: "signin" | "signup" | "forgot") => (mode === "signup" ? "" : undefined);
+
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
@@ -181,10 +189,10 @@ function AuthPage() {
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-background px-6 pt-16">
       <img src={logo.url} alt="" className="h-12 w-12" />
-      <h1 className="mt-6 font-display text-3xl font-bold">
+      <h1 className="mt-6 font-display text-3xl font-bold" data-web-only={signupOnly(mode)}>
         {mode === "signup" ? "Become a creator" : mode === "forgot" ? "Reset your password" : "Welcome back"}
       </h1>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <p className="mt-1 text-sm text-muted-foreground" data-web-only={signupOnly(mode)}>
         {mode === "signup"
           ? "Showcase your work. Earn from brand collabs."
           : mode === "forgot"
@@ -211,9 +219,17 @@ function AuthPage() {
       <div className="space-y-3">
         {mode === "signup" && (
           <>
-            <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name"
-              className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
-            <div className="flex items-center rounded-xl bg-surface-elevated px-4 focus-within:ring-2 focus-within:ring-primary">
+            <input
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="Display name"
+              data-web-only=""
+              className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary"
+            />
+            <div
+              data-web-only=""
+              className="flex items-center rounded-xl bg-surface-elevated px-4 focus-within:ring-2 focus-within:ring-primary"
+            >
               <span className="text-sm font-semibold text-primary">@</span>
               <input
                 value={handle}
@@ -228,7 +244,10 @@ function AuthPage() {
               {handleStatus === "available" && <Check className="h-4 w-4 text-emerald-500" />}
               {handleStatus === "taken" && <X className="h-4 w-4 text-destructive" />}
             </div>
-            <p className={`-mt-1 px-1 text-[11px] ${handleStatus === "taken" || handleStatus === "invalid" ? "text-destructive" : "text-muted-foreground"}`}>
+            <p
+              data-web-only=""
+              className={`-mt-1 px-1 text-[11px] ${handleStatus === "taken" || handleStatus === "invalid" ? "text-destructive" : "text-muted-foreground"}`}
+            >
               {handleStatus === "taken"
                 ? `@${normalizeHandle(handle)} is already taken — try another.`
                 : handleStatus === "available"
@@ -259,7 +278,7 @@ function AuthPage() {
         )}
 
         {mode === "signup" && (
-          <div className="space-y-2 rounded-xl bg-surface-elevated p-4">
+          <div data-web-only="" className="space-y-2 rounded-xl bg-surface-elevated p-4">
             <label className="flex items-start gap-2.5 cursor-pointer">
               <Checkbox
                 checked={acceptPrivacy}
@@ -289,8 +308,12 @@ function AuthPage() {
           </div>
         )}
 
-        <button onClick={submit} disabled={busy}
-          className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60">
+        <button
+          onClick={submit}
+          disabled={busy}
+          data-web-only={signupOnly(mode)}
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+        >
           {busy && <Loader2 className="h-4 w-4 animate-spin" />}
           {mode === "signup" ? "Create account" : mode === "forgot" ? "Send reset link" : "Sign in"}
         </button>
@@ -315,7 +338,10 @@ function AuthPage() {
           <p className="text-xs text-muted-foreground">{APP_SIGNUP_NOTE}</p>
         </div>
       ) : (
-        <p className="mt-5 text-center text-sm text-muted-foreground">
+        <p
+          className="mt-5 text-center text-sm text-muted-foreground"
+          data-web-only={mode !== "forgot" ? "" : undefined}
+        >
           {mode === "forgot" ? (
             <>
               Remembered it?{" "}

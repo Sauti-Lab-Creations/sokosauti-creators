@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Route } from "../../src/routes/delete-account";
-import { DELETE_MAILTO } from "../../src/pages/DeleteAccount";
+import { DELETE_MAILTO } from "../../src/components/account/DeleteAccountPage";
 
 // The public page linked from the Google Play listing as the account deletion
 // URL. Its steps and labels describe the creators app, so the labels are

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -132,5 +134,45 @@ describe("root head (pre-paint app-mode script)", () => {
       scripts: Array<{ children?: string; type?: string }>;
     };
     expect(head.scripts[0]).toEqual({ children: appModeScript });
+  });
+});
+
+// Sign-up markup is hidden from the first paint in the Android app. The server
+// renders the web's sign-up layout (its hook is false on the server), so the
+// markers must be on that markup, and the stylesheet's rule must key on the
+// <html> attribute the pre-paint script sets.
+describe("sign-up hiding before hydration (styles.css)", () => {
+  const css = readFileSync(fileURLToPath(new URL("../../src/styles.css", import.meta.url)), "utf8");
+
+  it('hides data-web-only only under html[data-app-mode="android"]', () => {
+    const rule =
+      /html\[data-app-mode="android"\]\s+\[data-web-only\]\s*\{[^}]*display:\s*none\s*!important/;
+    expect(css).toMatch(rule);
+    // every selector that names the marker is keyed on the app attribute
+    const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const selectors = bare.split("}").map((block) => block.split("{")[0]?.trim() ?? "");
+    for (const sel of selectors.filter((x) => x.includes("[data-web-only]"))) {
+      expect(sel).toMatch(/^html\[data-app-mode="android"\]/);
+    }
+  });
+
+  it("keeps the app's intent button and sign-in controls unmarked", () => {
+    h.appMode = true;
+    const app = renderRoute(AuthRoute.options.component);
+    expect(app).toContain("Create your account");
+    expect(app).not.toContain("data-web-only");
+    expect(css).not.toMatch(/data-app-only|\.intent|OpenOnWebLink/);
+  });
+
+  it("the server's markup (the web's sign-up layout) carries the markers", () => {
+    h.appMode = false;
+    const html = renderRoute(AuthRoute.options.component);
+    expect(html).toMatch(/<h1[^>]*data-web-only=""[^>]*>Become a creator<\/h1>/);
+    expect(html).toMatch(
+      /placeholder="Display name"[^>]*data-web-only=""|data-web-only=""[^>]*placeholder="Display name"/,
+    );
+    expect(html).toMatch(/data-web-only=""[^>]*>Create account<\/button>/);
+    expect(html).toMatch(/data-web-only=""[^>]*>[^<]*Already a creator\?|Already a creator\?/);
+    expect(html).not.toContain("intent://");
   });
 });

@@ -15,7 +15,7 @@ import {
 // allowlist redirect, the browser link-out and the same-site guard. No DOM
 // here: the script runs against stubbed globals.
 
-const APP_REFERRER = "android-app://sokosauti.com/";
+const APP_REFERRER = "android-app://com.sokosauti.creators/";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -47,9 +47,16 @@ const MATRIX: Case[] = [
   {
     name: "app referrer without a slash",
     search: "",
-    referrer: "android-app://sokosauti.com",
+    referrer: "android-app://com.sokosauti.creators",
     stored: null,
     expected: true,
+  },
+  {
+    name: "business app referrer (sokosauti.com) is not the creators app",
+    search: "",
+    referrer: "android-app://sokosauti.com/",
+    stored: null,
+    expected: false,
   },
   {
     name: "Gmail referrer",
@@ -61,7 +68,7 @@ const MATRIX: Case[] = [
   {
     name: "look-alike package",
     search: "",
-    referrer: "android-app://sokosauti.com.evil/",
+    referrer: "android-app://com.sokosauti.creators.evil/",
     stored: null,
     expected: false,
   },

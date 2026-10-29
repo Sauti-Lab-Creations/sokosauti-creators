@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import DeleteAccountPage from "@/pages/DeleteAccount";
+import DeleteAccountPage from "@/components/account/DeleteAccountPage";
 
 // Public page: the Google Play "account deletion URL". Indexable, no robots tag.
 export const Route = createFileRoute("/delete-account")({
