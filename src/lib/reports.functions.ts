@@ -89,11 +89,12 @@ export const submitReport = createServerFn({ method: "POST" })
     }
     if (result.duplicate) {
       if (result.noteAdded) {
+        // One "new note" email per report an hour at most; the review page has every note.
         await notifySafetyInbox(
           admin,
           result.id,
           data,
-          `safety-report-${result.id}-note-${Date.now()}`,
+          `safety-report-${result.id}-note-${Math.floor(Date.now() / 3_600_000)}`,
           true,
         );
       }
@@ -123,6 +124,8 @@ export type ReviewReport = {
   /** Private copies the report holds; links come from reportEvidence when the moderator asks. */
   evidence_count: number;
   evidence_not_copied: number;
+  /** Files a takedown still owes (still public, or not yet copied): repeat the last action. */
+  pending_count: number;
   action_taken: string | null;
   admin_note: string | null;
   authority_reference: string | null;
@@ -145,7 +148,7 @@ async function requireModerator(userId: string) {
 }
 
 const REVIEW_COLUMNS =
-  "id,created_at,status,reason,target_type,target_id,target_owner_id,reporter_id,details,snapshot,evidence_copies,action_taken,admin_note,authority_reference,reviewed_at,notified_at,history";
+  "id,created_at,status,reason,target_type,target_id,target_owner_id,reporter_id,details,snapshot,evidence_copies,pending_files,action_taken,admin_note,authority_reference,reviewed_at,notified_at,history";
 
 type StoredReport = {
   id: string;
@@ -159,6 +162,7 @@ type StoredReport = {
   details: string | null;
   snapshot: ReviewReport["snapshot"] | null;
   evidence_copies: string[] | null;
+  pending_files: string[] | null;
   action_taken: string | null;
   admin_note: string | null;
   authority_reference: string | null;
@@ -185,7 +189,7 @@ export const listReportsForReview = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<ReviewReport[]> => {
     const admin = await requireModerator(context.userId);
-    const { suspendedIds } = await import("@/lib/reports.server");
+    const { suspendedIdsStrict } = await import("@/lib/reports.server");
     const table = () => admin.from("content_reports" as never).select(REVIEW_COLUMNS);
     const dayAgo = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
 
@@ -231,7 +235,8 @@ export const listReportsForReview = createServerFn({ method: "POST" })
       unique.length
         ? admin.from("profiles").select("id,handle,display_name").in("id", unique)
         : Promise.resolve({ data: [] as ReviewPerson[] }),
-      suspendedIds(admin, unique),
+      // Strict: a moderator must never see a suspended account as not suspended.
+      suspendedIdsStrict(admin, unique),
     ]);
     const byId = new Map(((profiles.data ?? []) as ReviewPerson[]).map((p) => [p.id, p]));
     // A deleted account's handle and name come from the copies kept with the report.
@@ -266,6 +271,7 @@ export const listReportsForReview = createServerFn({ method: "POST" })
       evidence_not_copied: Array.isArray(r.snapshot?.evidence_not_copied)
         ? (r.snapshot!.evidence_not_copied as Json[]).length
         : 0,
+      pending_count: (r.pending_files ?? []).length,
       action_taken: r.action_taken,
       admin_note: r.admin_note,
       authority_reference: r.authority_reference,

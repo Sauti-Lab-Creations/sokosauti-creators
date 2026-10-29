@@ -224,6 +224,57 @@ export async function fulfillPremiumPayment(
   const customerShared = async () =>
     customerCode ? customerCodeShared(admin, customerCode, purchase.userId) : false;
 
+  // ── A suspended account (child safety, src/lib/reports.server.ts) ──
+  // Its payment is recorded for a refund (support finds it with purpose =
+  // 'suspended_hold') and nothing else happens: no Premium, no card
+  // subscription, no listing push. A failed lookup throws before anything is
+  // claimed, so the webhook is retried.
+  const { data: suspension, error: suspensionErr } = await admin
+    .from("account_suspensions")
+    .select("report_id,created_at")
+    .eq("user_id", purchase.userId)
+    .maybeSingle();
+  if (suspensionErr) throw suspensionErr;
+  if (suspension) {
+    const held = suspension as { report_id: string | null; created_at: string | null };
+    const claimedHold = await claim("suspended_hold", {
+      reason: "account_suspended",
+      refund_due: true,
+      report_id: held.report_id,
+      suspended_at: held.created_at,
+      plan: purchase.plan,
+      billing: purchase.billing,
+      plan_code: txPlanCode ?? null,
+      customer_code: customerCode ?? null,
+      channel: str(tx.channel) ?? str(authorization["channel"]) ?? null,
+      paid_at: str(tx.paid_at) ?? null,
+      subscription_code: input.subscriptionCode ?? null,
+    });
+    if (claimedHold) {
+      console.error("paystack fulfill: payment for a suspended account held, refund due", {
+        reference,
+        userId: purchase.userId,
+        amountMinor,
+        currency,
+        source: input.source,
+        reportId: held.report_id,
+      });
+      // A renewal charge: stop the subscription that made it, as for a stale one.
+      if (resolvedByPlanCode && txPlanCode) {
+        const customerId = num(customer["id"]);
+        try {
+          const planId = num(txPlan["id"]) ?? (await fetchPaystackPlanId(txPlanCode));
+          if (customerId && planId && !(await customerShared())) {
+            await disableAllActiveSubscriptions(admin, { customerId, planId });
+          }
+        } catch (e) {
+          console.warn("paystack fulfill: suspended account's subscription disable failed", e);
+        }
+      }
+    }
+    return { outcome: "rejected", reason: "account_suspended", userId: purchase.userId };
+  }
+
   // ── The row this payment is applied to ───────────────────────────
   // Loaded (and, when there is none, created through ensure_premium_row) before
   // the stale guard and the claim, so both and the renewal decision see the

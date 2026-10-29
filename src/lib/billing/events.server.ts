@@ -150,6 +150,26 @@ async function handleSubscriptionCreate(admin: SupabaseClient, data: Json) {
   const nextPaymentDate = str(data["next_payment_date"]);
   const now = new Date().toISOString();
 
+  // A suspended account (src/lib/reports.server.ts) is never subscribed: the
+  // subscription is stopped, not adopted. A failed lookup throws (retried).
+  const { data: suspension, error: suspensionErr } = await admin
+    .from("account_suspensions")
+    .select("user_id")
+    .eq("user_id", row.user_id)
+    .maybeSingle();
+  if (suspensionErr) throw suspensionErr;
+  if (suspension) {
+    const stopped = emailToken
+      ? await disableSubscription(subscriptionCode, emailToken).catch(() => null)
+      : null;
+    console.error("subscription.create for a suspended account: not adopted", {
+      userId: row.user_id,
+      subscriptionCode,
+      stopped: stopped?.ok ?? false,
+    });
+    return;
+  }
+
   if (row.paystack_subscription_code === subscriptionCode) {
     // One we created ourselves with start_date, or a retry: refresh only.
     const update: Record<string, unknown> = { cancel_at_period_end: false, updated_at: now };

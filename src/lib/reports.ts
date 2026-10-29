@@ -66,6 +66,9 @@ export function reportReasonLabel(reason: string): string {
 }
 
 /** The public safety inbox, on the child safety page and in the Report sheet. */
+/** How long a moderator's evidence link works (src/lib/reports.server.ts signs them). */
+export const EVIDENCE_LINK_SECONDS = 15 * 60;
+
 export const SAFETY_EMAIL = "support@sokosauti.com";
 export const SAFETY_MAILTO = `mailto:${SAFETY_EMAIL}?subject=${encodeURIComponent("Child safety report")}`;
 

@@ -526,3 +526,130 @@ describe("how the next period is paid", () => {
     });
   });
 });
+
+describe("a suspended account (child safety moderation)", () => {
+  const card = {
+    channel: "card",
+    authorization: {
+      authorization_code: "AUTH_test_card",
+      reusable: true,
+      brand: "visa",
+      last4: "4081",
+      channel: "card",
+    },
+  };
+
+  it("records a payment for a refund and applies nothing: no Premium, no card subscription, no listing", async () => {
+    const { db, admin, calls } = setup([
+      premiumRow({ user_id: "u1", paystack_customer_code: "CUS_1" }),
+    ]);
+    db.seed("account_suspensions", {
+      user_id: "u1",
+      report_id: "rep1",
+      created_at: NOW.toISOString(),
+    });
+    const result = await fulfillPremiumPayment(admin, {
+      tx: mpesa(card),
+      source: "relay",
+      event: "charge.success",
+    });
+    expect(result).toEqual({ outcome: "rejected", reason: "account_suspended", userId: "u1" });
+    expect(db.rows("payment_fulfillments")).toEqual([
+      expect.objectContaining({
+        reference: "SSC-PREMIUM-MONTHLY-20261019-AAAAAAAAAA",
+        user_id: "u1",
+        purpose: "suspended_hold",
+        amount_minor: 65_000,
+        currency: "KES",
+        details: expect.objectContaining({ refund_due: true, report_id: "rep1" }),
+      }),
+    ]);
+    expect(row(db)).toMatchObject({ plan: "free" });
+    expect(calls.some((c) => c.method === "POST" && c.path === "/subscription")).toBe(false);
+    expect(db.rows("premium_grants")).toEqual([]);
+    expect(db.rows("premium_subscription_secrets")).toEqual([]);
+    expect(pushToDirectory).not.toHaveBeenCalled();
+    // A second delivery of the same charge answers the same, and records nothing more.
+    const again = await fulfillPremiumPayment(admin, {
+      tx: mpesa(card),
+      source: "verify",
+      expectedUserId: "u1",
+    });
+    expect(again).toEqual(result);
+    expect(db.rows("payment_fulfillments")).toHaveLength(1);
+  });
+
+  it("stops the subscription a renewal charge came from", async () => {
+    const { db, admin, calls } = setup(
+      [
+        premiumRow({
+          user_id: "u1",
+          plan: "premium",
+          billing_interval: "monthly",
+          currency: "KES",
+          current_period_end: IN_TEN_DAYS,
+          expires_at: IN_TEN_DAYS,
+          paystack_customer_code: "CUS_1",
+          paystack_subscription_code: "SUB_1",
+          paystack_plan_code: "PLN_cr_kes_m",
+        }),
+      ],
+      on("GET", "/subscription?customer=42&perPage=50&plan=11", () =>
+        ok([
+          {
+            subscription_code: "SUB_1",
+            email_token: "tok",
+            status: "active",
+            plan: { id: 11, plan_code: "PLN_cr_kes_m" },
+          },
+        ]),
+      ),
+      on("POST", "/subscription/disable", () => ok({})),
+    );
+    db.seed("account_suspensions", {
+      user_id: "u1",
+      report_id: "rep1",
+      created_at: NOW.toISOString(),
+    });
+    const result = await fulfillPremiumPayment(admin, {
+      tx: {
+        reference: "PSK_renewal_s",
+        status: "success",
+        amount: 65_000,
+        currency: "KES",
+        channel: "card",
+        metadata: {},
+        customer: { id: 42, customer_code: "CUS_1" },
+        authorization: { authorization_code: "AUTH_test_1", reusable: true, channel: "card" },
+        plan: { id: 11, plan_code: "PLN_cr_kes_m" },
+      },
+      source: "relay",
+      event: "charge.success",
+    });
+    expect(result).toMatchObject({ outcome: "rejected", reason: "account_suspended" });
+    expect(row(db)).toMatchObject({ current_period_end: IN_TEN_DAYS });
+    expect(calls.find((c) => c.path === "/subscription/disable")?.body).toEqual({
+      code: "SUB_1",
+      token: "tok",
+    });
+  });
+
+  it("is retried, with nothing claimed, when the suspension can't be read", async () => {
+    const { db, admin } = setup([premiumRow({ user_id: "u1" })]);
+    const real = admin.from.bind(admin);
+    (admin as unknown as { from: (t: string) => unknown }).from = (t: string) =>
+      t === "account_suspensions"
+        ? {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({ data: null, error: { message: "timeout" } }),
+              }),
+            }),
+          }
+        : real(t);
+    await expect(
+      fulfillPremiumPayment(admin, { tx: mpesa(), source: "relay" }),
+    ).rejects.toBeTruthy();
+    expect(db.rows("payment_fulfillments")).toEqual([]);
+  });
+});

@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 const SignInSchema = z.object({
@@ -145,11 +145,25 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     }, { onConflict: "sokosauti_brand_user_id" });
     if (identityError) throw new Error("Couldn't link the brand account");
 
-    const { error: profileError } = await supabaseAdmin.from("profiles").update({
-      handle: brandUsername,
-      display_name: brand.business_name,
-      avatar_url: brand.logo_url ?? null,
-    }).eq("id", userId);
+    // A moderator's "Clear profile" (a profile report with a "removed" action) took the logo down:
+    // sign-in never puts it back. A failed lookup counts as cleared.
+    const { count: cleared, error: clearedError } = await (
+      supabaseAdmin as unknown as SupabaseClient
+    )
+      .from("content_reports")
+      .select("id", { count: "exact", head: true })
+      .eq("target_type", "profile")
+      .eq("target_id", userId)
+      .contains("history", [{ action: "removed" }]);
+    const keepLogoOff = !!clearedError || (cleared ?? 0) > 0;
+    const { error: profileError } = await supabaseAdmin
+      .from("profiles")
+      .update({
+        handle: brandUsername,
+        display_name: brand.business_name,
+        ...(keepLogoOff ? {} : { avatar_url: brand.logo_url ?? null }),
+      })
+      .eq("id", userId);
     if (profileError) throw new Error("Couldn't refresh the brand profile");
 
     await supabaseAdmin.from("user_roles").upsert(

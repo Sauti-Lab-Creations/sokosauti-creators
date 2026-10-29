@@ -11,7 +11,12 @@ import {
 } from "@/lib/directory-webhook.server";
 import { sokosautiBaseUrl } from "@/lib/sokosauti-sync.server";
 
-type DirectoryEvent = "upserted" | "deleted";
+/**
+ * upserted: list or update; deleted: the account is gone (account deletion); hidden: take the
+ * listing down but keep the creator's bookings, rates and payout records (a moderator cleared the
+ * profile or suspended the account; src/lib/reports.server.ts). A later "upserted" lists it again.
+ */
+type DirectoryEvent = "upserted" | "deleted" | "hidden";
 
 // The listing endpoint, a route of the SokoSauti web app (its worker).
 export const WORKER_LISTING_PATH = "/api/public/creators/directory-listing";
@@ -61,11 +66,15 @@ async function loadCreatorPayload(creatorId: string) {
     .maybeSingle();
   if (!p) return null;
   // A suspended account (src/lib/reports.server.ts) is never listed: no payload, so an "upserted"
-  // push (a Premium renewal, a profile save) sends nothing.
-  const { suspendedIds } = await import("@/lib/reports.server");
-  if (
-    (await suspendedIds(supabaseAdmin as unknown as SupabaseClient, [creatorId])).has(creatorId)
-  ) {
+  // push (a Premium renewal, a profile save) sends nothing. So too when that can't be checked.
+  const { suspendedIdsStrict } = await import("@/lib/reports.server");
+  try {
+    const suspended = await suspendedIdsStrict(supabaseAdmin as unknown as SupabaseClient, [
+      creatorId,
+    ]);
+    if (suspended.has(creatorId)) return null;
+  } catch (e) {
+    console.error(`[directory] suspension check failed for ${creatorId} — no payload`, e);
     return null;
   }
 
@@ -162,14 +171,17 @@ export async function pushToDirectory(
     return false;
   }
 
-  let creator: Awaited<ReturnType<typeof loadCreatorPayload>>;
-  try {
-    creator = await loadCreatorPayload(creatorId);
-  } catch (e: unknown) {
-    console.error(`[directory] couldn't build the payload for ${creatorId} — skipping`, e);
-    return false;
+  // "hidden" names the creator only: nothing of the cleared or suspended profile is sent.
+  let creator: Awaited<ReturnType<typeof loadCreatorPayload>> = null;
+  if (event !== "hidden") {
+    try {
+      creator = await loadCreatorPayload(creatorId);
+    } catch (e: unknown) {
+      console.error(`[directory] couldn't build the payload for ${creatorId} — skipping`, e);
+      return false;
+    }
   }
-  if (!creator && event !== "deleted") {
+  if (!creator && event === "upserted") {
     console.warn(`[directory] creator ${creatorId} not found — skipping`);
     return false;
   }
@@ -219,14 +231,23 @@ export async function pushToDirectory(
         body,
       });
       const text = await res.text();
+      // An event SokoSauti doesn't know (a build that predates it) is answered 200 "ignored":
+      // that is not a confirmation, and asking again won't change it.
+      let ignored = false;
+      try {
+        ignored = res.ok && (JSON.parse(text) as { ignored?: unknown })?.ignored === true;
+      } catch {
+        /* not JSON: a plain 2xx */
+      }
       await supabaseAdmin.from("directory_sync_log").insert({
         creator_id: logCreatorId,
         event,
         status_code: res.status,
         response_body: text.slice(0, 2000),
         attempt,
-        error: res.ok ? null : `HTTP ${res.status}`,
+        error: ignored ? "ignored by SokoSauti" : res.ok ? null : `HTTP ${res.status}`,
       });
+      if (ignored) return false;
       if (res.ok) return true;
     } catch (e: unknown) {
       await supabaseAdmin.from("directory_sync_log").insert({
