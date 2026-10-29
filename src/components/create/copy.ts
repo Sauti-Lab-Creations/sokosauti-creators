@@ -204,6 +204,7 @@ const en = {
   "cover.a11y": "Cover at {time}",
 
   // S9. Full preview
+  "preview.a11y": "Full-screen preview",
   "preview.feedView": "Feed view",
   "preview.feedView.a11y": "Show what the home feed shows",
   "preview.close.a11y": "Close preview",
