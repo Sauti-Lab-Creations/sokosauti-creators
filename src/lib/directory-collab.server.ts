@@ -22,6 +22,8 @@ const EventName = z.enum([
   "payout.paid",
   "payout.failed",
   "payout.updated",
+  // SokoSauti deleted a brand account: this app removes its copy (see account-deletion.server.ts).
+  "brand.deleted",
 ]);
 
 // The brand app sends a FLAT body; older senders wrap the fields in `payload`.
@@ -59,9 +61,36 @@ const FieldsSchema = z.object({
   funded_at: z.union([z.string(), z.number()]).nullish(),
   brand_name: z.string().max(200).nullish(),
   brand_company: z.string().max(200).nullish(),
+  // brand.deleted: the brand's SokoSauti id, the same value as brand_identities.sokosauti_brand_user_id.
+  brand_user_id: z.string().min(1).max(200).nullish(),
 });
 
 const EventSchema = z.object({ event: EventName, payload: FieldsSchema.nullish() }).passthrough();
+
+/**
+ * brand.deleted: removes this app's copy of the brand. Idempotent: a repeat of a delivery
+ * that already took effect finds no brand copy and answers 200. Any failure answers 500 so
+ * SokoSauti retries the delivery.
+ */
+async function brandDeletedResponse(brandUserId: string | null | undefined): Promise<Response> {
+  if (!brandUserId) {
+    // Valid signature, nothing addressable: ack so the delivery is not retried.
+    return Response.json({ ok: true, event: "brand.deleted", skipped: "no brand identifier" });
+  }
+  try {
+    const { removeBrandCopy } = await import("@/lib/account-deletion.server");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const status = await removeBrandCopy(supabaseAdmin as never, brandUserId);
+    console.log(`[directory-collab] brand.deleted brand=${brandUserId} ${status}`);
+    return Response.json({ ok: true, event: "brand.deleted", brand_user_id: brandUserId, status });
+  } catch (e) {
+    console.error(
+      "[directory-collab] brand.deleted failed",
+      e instanceof Error ? e.message : "unknown",
+    );
+    return new Response("brand deletion failed", { status: 500 });
+  }
+}
 
 /** One signed lifecycle delivery: verify it, store the escrow state, send the creator's emails. */
 export async function handleDirectoryCollabRequest(request: Request): Promise<Response> {
@@ -103,6 +132,10 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
     ...(parsed.data.payload ?? {}),
   };
   const event = parsed.data.event;
+
+  // A brand account is deleted in SokoSauti: remove the creators-app copy. Brand events
+  // carry no booking identifier, so this runs before the booking path below.
+  if (event === "brand.deleted") return brandDeletedResponse(payload.brand_user_id);
 
   const bookingId = payload.booking_id ?? payload.campaign_code ?? payload.contract_ref;
   if (!bookingId) {
