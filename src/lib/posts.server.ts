@@ -14,6 +14,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { LOCATION_ENABLED } from "@/components/create/flags";
 import { containsLink, sanitizeText } from "@/lib/moderation";
 import type { CreatePostInput } from "@/lib/posts.functions";
+import { MAX_LOCATION_LENGTH } from "@/lib/posts.shared";
 
 /** What createPost answers. `duplicate` is set when the id had already been posted. */
 export interface CreatedPost {
@@ -28,8 +29,8 @@ export interface CreatedPost {
 export const LINKS_NOT_ALLOWED =
   "Links aren't allowed in captions. Please remove URLs and try again.";
 
-/** posts.location's CHECK (migration 0020) and CreateSchema's limit. */
-export const MAX_LOCATION_LENGTH = 60;
+/** posts.location's CHECK (migration 0020) and CreateSchema's limit (src/lib/posts.shared.ts). */
+export { MAX_LOCATION_LENGTH };
 
 /** Postgres unique_violation. */
 const UNIQUE_VIOLATION = "23505";

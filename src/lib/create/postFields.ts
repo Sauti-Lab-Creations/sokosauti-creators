@@ -2,17 +2,19 @@
 // createPost input built from a draft and its uploaded paths. Every value shown in the composer is
 // saved, and nothing is asked that can be worked out.
 import { kindLabel, t } from "@/components/create/copy";
+import { LOCATION_ENABLED } from "@/components/create/flags";
 import type { Draft, PickedMedia, PostKind } from "@/components/create/types";
 import { INDUSTRIES, POST_TOPICS, type PostTopic } from "@/lib/creator-data";
 import { containsLink } from "@/lib/moderation";
+import { MAX_LOCATION_LENGTH, MAX_TITLE_LENGTH } from "@/lib/posts.shared";
 
 /** localStorage: the last topic picked on this phone. */
 export const LAST_TOPIC_KEY = "sokosauti.create.lastTopic";
 
 export type Industry = (typeof INDUSTRIES)[number];
 
-/** The longest title (posts.title). */
-export const TITLE_MAX = 140;
+/** The longest title (posts.title, CreateSchema). */
+export const TITLE_MAX = MAX_TITLE_LENGTH;
 
 /** The industry a topic files the post under (4.6); Gaming has none. */
 export const INDUSTRY_FOR: Record<PostTopic, Industry | null> = {
@@ -63,9 +65,18 @@ export function industryFor(topic: string | null | undefined): Industry | null {
   return known ? INDUSTRY_FOR[known] : null;
 }
 
+/**
+ * `text` cut to at most `max` UTF-16 code units, the way CreateSchema counts, without splitting an
+ * emoji's surrogate pair.
+ */
 function cut(text: string, max = TITLE_MAX): string {
-  const chars = [...text];
-  return chars.length > max ? chars.slice(0, max).join("").trimEnd() : text;
+  if (text.length <= max) return text;
+  let out = "";
+  for (const ch of text) {
+    if (out.length + ch.length > max) break;
+    out += ch;
+  }
+  return out.trimEnd();
 }
 
 /**
@@ -162,8 +173,8 @@ export type NewPostInput = {
  * The createPost input for a draft (4.4): the client id, the derived title, topic and industry,
  * computed HD, the paths by kind, and the paid label. A video is sent as uploaded
  * (`video_normalized: false`); the background normaliser takes it from there. A carousel sends
- * every slide; a single photo sends none. Location is sent only when the composer set one (it
- * shows the row only while LOCATION_ENABLED, and the server drops it otherwise).
+ * every slide; a single photo sends none. Location is sent only while LOCATION_ENABLED and when the
+ * composer set one, cut to the column's limit.
  */
 export function newPostInput(
   draft: Draft,
@@ -177,7 +188,7 @@ export function newPostInput(
     : draft.paid.on && draft.paid.brand.trim()
       ? draft.paid.brand.trim()
       : null;
-  const location = draft.location?.trim();
+  const location = LOCATION_ENABLED ? cut(draft.location?.trim() ?? "", MAX_LOCATION_LENGTH) : "";
   return {
     id: draft.id,
     type: draft.kind,

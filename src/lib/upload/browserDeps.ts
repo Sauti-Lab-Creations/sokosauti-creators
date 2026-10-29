@@ -2,7 +2,6 @@
 // compression, the network and the screen wake lock. Server functions are imported when first
 // called, so tests can import the manager without them.
 import { supabase } from "@/integrations/supabase/client";
-import type { DeliverableBlock } from "@/components/create/types";
 import { compressPhoto } from "@/lib/create/compressImage";
 import { placeholderCover } from "@/lib/create/cover";
 import type { DeliverableCheck } from "./deliver";
@@ -10,36 +9,14 @@ import type { UploadDeps, WakeLockEnv } from "./manager";
 import { browserNetEnv } from "./netPolicy";
 import { BUCKET, browserTransport } from "./transportXhr";
 
-const BLOCKS: readonly DeliverableBlock[] = ["unfunded", "refunded", "released", "not_found"];
-
-/** checkDeliverable's answer, read defensively: anything but a clear yes or no is an error. */
-export function toDeliverableCheck(raw: unknown): DeliverableCheck {
-  if (raw && typeof raw === "object") {
-    const r = raw as { ok?: unknown; reason?: unknown; message?: unknown };
-    if (r.ok === true) return { ok: true };
-    if (r.ok === false && BLOCKS.includes(r.reason as DeliverableBlock)) {
-      return {
-        ok: false,
-        reason: r.reason as DeliverableBlock,
-        message: typeof r.message === "string" ? r.message : "",
-      };
-    }
-  }
-  throw new Error("Couldn't check the booking");
-}
-
-type CheckFn = (opts: { data: { bookingId: string } }) => Promise<unknown>;
-
 /**
  * Asks the server whether the booking can take a delivery now (checkDeliverable, POST
- * `{ bookingId }`). Looked up on the module so this file builds before and after that server
- * function lands; until it exists, a delivery fails safe (nothing is uploaded).
+ * `{ bookingId }`). A definite no is an answer; a relay or network failure throws, and the job
+ * classifies it like any other error, so nothing is uploaded either way.
  */
 async function checkDeliverable(bookingId: string): Promise<DeliverableCheck> {
-  const mod = await import("@/lib/collab.functions");
-  const fn = (mod as { checkDeliverable?: CheckFn }).checkDeliverable;
-  if (!fn) throw new Error("Couldn't check the booking");
-  return toDeliverableCheck(await fn({ data: { bookingId } }));
+  const { checkDeliverable: check } = await import("@/lib/collab.functions");
+  return await check({ data: { bookingId } });
 }
 
 /** A small authenticated GET: resolves when the server answered at all, rejects when it didn't. */

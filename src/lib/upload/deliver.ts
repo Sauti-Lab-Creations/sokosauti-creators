@@ -1,19 +1,13 @@
 // Delivering a live post to the brand (spec 5.2 "delivering"): the booking is checked again, then
 // the relay is told through publishDeliverable. The one place the delivery is built and sent, for
 // the first try, the silent retries and "Send again".
-import type {
-  CollabContext,
-  DeliverableBlock,
-  DeliverableType,
-  PostKind,
-} from "@/components/create/types";
+import type { CollabContext, DeliverableType, PostKind } from "@/components/create/types";
+import type { DeliverableCheck } from "@/lib/collab.server";
 import { UploadError } from "./errors";
 import type { JobPaths } from "./uploadMachine";
 
-/** checkDeliverable's answer (src/lib/collab.functions.ts). */
-export type DeliverableCheck =
-  | { ok: true }
-  | { ok: false; reason: DeliverableBlock; message: string };
+/** checkDeliverable's answer (src/lib/collab.functions.ts), as the server types it. */
+export type { DeliverableCheck };
 
 /** What publishDeliverable is sent (PublishSchema in src/lib/collab.shared.ts). */
 export type DeliverablePayload = {

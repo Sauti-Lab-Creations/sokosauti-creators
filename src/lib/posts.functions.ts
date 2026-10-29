@@ -6,6 +6,7 @@ import { moderateText, sanitizeText, containsLink } from "@/lib/moderation";
 import { rankFeed, type WatchStats } from "@/lib/feed-rank";
 import { cookieTops, TOPS_COOKIE } from "@/lib/feed-taste";
 import { LOCATION_ENABLED } from "@/components/create/flags";
+import { MAX_CAPTION_LENGTH, MAX_LOCATION_LENGTH, MAX_TITLE_LENGTH } from "@/lib/posts.shared";
 
 export type FeedPost = {
   id: string;
@@ -294,8 +295,8 @@ export const CreateSchema = z.object({
   // after a lost response never makes a second post (src/lib/posts.server.ts).
   id: z.string().uuid().optional(),
   type: z.enum(["Photo", "Video", "Reel", "Write"]),
-  title: z.string().min(1).max(140),
-  caption: z.string().max(2000).optional().default(""),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH),
+  caption: z.string().max(MAX_CAPTION_LENGTH).optional().default(""),
   category: z.string().max(40).optional().nullable(),
   industry: z.string().max(40).optional().nullable(),
   is_hd: z.boolean().optional().default(false),
@@ -310,7 +311,7 @@ export const CreateSchema = z.object({
   video_normalized: z.boolean().optional().default(false),
   // Where the post was made ("Westlands"). Saved only while LOCATION_ENABLED (migration 0020);
   // accepted and dropped before that.
-  location: z.string().trim().min(1).max(60).nullable().optional(),
+  location: z.string().trim().min(1).max(MAX_LOCATION_LENGTH).nullable().optional(),
 });
 
 /** createPost's input after parsing. */

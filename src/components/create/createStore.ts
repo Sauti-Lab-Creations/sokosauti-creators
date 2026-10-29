@@ -24,13 +24,14 @@ import {
   type CreateEvent,
   type MachineEnv,
 } from "./createMachine";
+import { PLUS_HOLD_TO_UPLOAD } from "./flags";
 import type { CollabContext, CreateMe, Flow } from "./types";
 
 /** If the UI never reports the end of the handoff flight, the flow closes after this long. */
 export const HANDOFF_FALLBACK_MS = 1200;
 
 let flow: Flow = CLOSED;
-let env: MachineEnv = { me: null, holdToUpload: true };
+let env: MachineEnv = { me: null, holdToUpload: PLUS_HOLD_TO_UPLOAD };
 const listeners = new Set<() => void>();
 const effectListeners = new Set<(effect: CreateEffect) => void>();
 

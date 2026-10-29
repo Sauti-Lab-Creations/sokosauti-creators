@@ -4,8 +4,11 @@
 // (tests/create/createMachine.test.ts). The store (createStore.ts) runs the effects it owns
 // (track, the pending flag, the saved draft, enqueue, revoking URLs) and hands the rest to the UI:
 // the picker click, haptics, the snackbar, the guard entry and the handoff flight. The back stack
-// and status bar follow the state through `backLayers` and `themeFor`.
+// and status bar follow the state through `backLayers`, `backOverlay` and `themeFor`.
 import type { TrackEvent, TrackEvents } from "@/lib/analytics/track";
+import { COMPOSER_LAYERS, type EntryLayer, type SyncOptions } from "@/lib/android/backStack";
+import type { Haptic } from "@/lib/android/haptics";
+import { THEME_COLORS } from "@/lib/android/themeColor";
 import {
   canSwitchTo,
   collabAccept,
@@ -106,7 +109,7 @@ type TrackEffect = {
 export type CreateEffect =
   /** Click the hidden input now, inside the tap (never deferred). */
   | { type: "openPicker"; intent: Intent; picker: PickerSpec }
-  | { type: "haptic"; name: "tick" | "confirm" | "error" }
+  | { type: "haptic"; name: Exclude<Haptic, "success"> }
   | TrackEffect
   /** A snackbar: a rejected append or replace pick, or a kind switched for the brief (S5-f). */
   | { type: "snack"; note: Rejection | PickNote }
@@ -249,18 +252,10 @@ export function findProblem(draft: Draft, preparing = false): Problem | null {
   return null;
 }
 
-/** The layers that hold a history entry, bottom to top (spec 2.3). */
-export type BackLayer =
-  | "launcher"
-  | "composer"
-  | "guard"
-  | "typeMenu"
-  | "aspectMenu"
-  | "adjust"
-  | "cover"
-  | "preview";
+/** The layers that hold a history entry, bottom to top (spec 2.3): the back stack's own. */
+export type BackLayer = EntryLayer;
 
-const ENTRY_LAYERS: readonly Layer[] = ["typeMenu", "aspectMenu", "adjust", "cover", "preview"];
+const ENTRY_LAYERS: readonly Layer[] = COMPOSER_LAYERS;
 
 /**
  * The history entries the flow should hold for this state. The back stack reconciles history with
@@ -288,17 +283,34 @@ export function backLayers(flow: Flow): BackLayer[] {
   }
 }
 
+/**
+ * The overlays without an entry that back closes first (useBackStack's `discard` and `dialog`):
+ * the discard sheet, and the mixed or first-post dialog. Pass with `backLayers(flow)`.
+ */
+export function backOverlay(flow: Flow): SyncOptions {
+  const composer =
+    flow.s === "composing"
+      ? flow
+      : flow.s === "picking" || flow.s === "reading"
+        ? flow.composer
+        : null;
+  const layer = composer?.layer ?? null;
+  return { discard: layer === "discard", dialog: layer === "mixed" || layer === "ack" };
+}
+
 /** The status bar colour for this state (spec 2.5). */
 export function themeFor(flow: Flow): string {
-  if (flow.s === "launcher") return "#040403";
-  if (flow.s === "picking" && !flow.composer && flow.from === "launcher") return "#040403";
+  if (flow.s === "launcher") return THEME_COLORS.launcher;
+  if (flow.s === "picking" && !flow.composer && flow.from === "launcher") {
+    return THEME_COLORS.launcher;
+  }
   if (
     flow.s === "composing" &&
     (flow.layer === "adjust" || flow.layer === "cover" || flow.layer === "preview")
   ) {
-    return "#000000";
+    return THEME_COLORS.media;
   }
-  return "#0B0907";
+  return THEME_COLORS.app;
 }
 
 /** Which surfaces are on screen: the launcher (also dimmed under a picker), the composer. */

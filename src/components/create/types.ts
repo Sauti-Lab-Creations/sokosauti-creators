@@ -3,6 +3,7 @@
 // code.
 //
 // The caption contest (P1b) is not built, so there is no "contest" intent or "Contest" kind.
+import type { DeliverableRefusal } from "@/lib/collab.server";
 
 /**
  * Why a picker was opened.
@@ -47,8 +48,11 @@ export type CollabContext = {
   allowedTypes?: Array<AllowedType>;
 };
 
-/** Why a booking can't take a delivery now (checkDeliverable's `reason`). */
-export type DeliverableBlock = "unfunded" | "refunded" | "released" | "not_found";
+/**
+ * Why a booking can't take a delivery now: checkDeliverable's `reason`, taken from the server's own
+ * type (a type-only import, so nothing server-side reaches the bundle).
+ */
+export type DeliverableBlock = DeliverableRefusal;
 
 /** How photos are framed: every slide uses the same aspect. "original" is the clamped native shape. */
 export type Aspect = "4:5" | "1:1" | "original";

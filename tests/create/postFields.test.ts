@@ -1,6 +1,6 @@
 // The saved fields (spec 4.4 and 4.6): the hidden title, the default topic, industry, HD, and the
 // createPost input each post type sends.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   INDUSTRY_FOR,
   deriveTitle,
@@ -24,6 +24,12 @@ describe("deriveTitle", () => {
   it("cuts at 140 characters", () => {
     const long = "a".repeat(200);
     expect(deriveTitle(long, "Photo", "Amina")).toHaveLength(140);
+  });
+
+  it("counts the cut the way CreateSchema does (UTF-16), never splitting an emoji", () => {
+    const title = deriveTitle("a" + "😂".repeat(100), "Photo", "Amina");
+    expect(title.length).toBeLessThanOrEqual(140);
+    expect(title).toBe("a" + "😂".repeat(69));
   });
 
   it("falls back to '{Type} by {name}', never 'by you'", () => {
@@ -181,10 +187,25 @@ describe("newPostInput (4.4)", () => {
     expect(newPostInput(off, PATHS, "A").collab_brand).toBeNull();
   });
 
-  it("sends location only when one was set, and the same id every time", () => {
+  it("sends the same id every time, and no location while LOCATION_ENABLED is off", () => {
     const d = draft({ location: " Nairobi " });
-    expect(newPostInput(d, PATHS, "A")).toMatchObject({ location: "Nairobi", id: d.id });
-    expect(newPostInput(draft(), PATHS, "A")).not.toHaveProperty("location");
+    expect(newPostInput(d, PATHS, "A").id).toBe(d.id);
+    expect(newPostInput(d, PATHS, "A").id).toBe(newPostInput(d, PATHS, "B").id);
+    expect(newPostInput(d, PATHS, "A")).not.toHaveProperty("location");
+  });
+
+  it("sends a location once LOCATION_ENABLED is on, only when set, cut to the column", async () => {
+    vi.resetModules();
+    vi.doMock("@/components/create/flags", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      LOCATION_ENABLED: true,
+    }));
+    const { newPostInput: withLocation } = await import("../../src/lib/create/postFields");
+    expect(withLocation(draft({ location: " Nairobi " }), PATHS, "A").location).toBe("Nairobi");
+    expect(withLocation(draft({ location: "   " }), PATHS, "A")).not.toHaveProperty("location");
+    expect(withLocation(draft(), PATHS, "A")).not.toHaveProperty("location");
+    expect(withLocation(draft({ location: "x".repeat(80) }), PATHS, "A").location).toHaveLength(60);
+    vi.doUnmock("@/components/create/flags");
   });
 
   it("an empty caption gets the automatic title", () => {
