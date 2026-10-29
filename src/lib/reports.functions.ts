@@ -89,15 +89,21 @@ export const submitReport = createServerFn({ method: "POST" })
     }
     if (result.duplicate) {
       if (result.noteAdded) {
+        // One "new note" email per report an hour at most; the review page has every note.
         await notifySafetyInbox(
           admin,
           result.id,
           data,
-          `safety-report-${result.id}-note-${Date.now()}`,
+          `safety-report-${result.id}-note-${Math.floor(Date.now() / 3_600_000)}`,
           true,
         );
       }
-      return { ok: true, duplicate: true, noteAdded: result.noteAdded };
+      return {
+        ok: true,
+        duplicate: true,
+        noteAdded: result.noteAdded,
+        noteDropped: !!result.noteDropped,
+      };
     }
     await notifySafetyInbox(admin, result.id, data, `safety-report-${result.id}`, false);
     try {
@@ -105,7 +111,7 @@ export const submitReport = createServerFn({ method: "POST" })
     } catch (e) {
       console.error("[reports] evidence copy failed", result.id, e);
     }
-    return { ok: true, duplicate: false, noteAdded: false };
+    return { ok: true, duplicate: false, noteAdded: false, noteDropped: false };
   });
 
 export type ReviewPerson = { id: string; handle: string | null; display_name: string | null };
@@ -123,6 +129,10 @@ export type ReviewReport = {
   /** Private copies the report holds; links come from reportEvidence when the moderator asks. */
   evidence_count: number;
   evidence_not_copied: number;
+  /** Files a takedown still owes (still public, or not yet copied): repeat the last action. */
+  pending_count: number;
+  /** Content was taken down for it (takedown_started_at), so it can no longer be dismissed. */
+  takedown_started: boolean;
   action_taken: string | null;
   admin_note: string | null;
   authority_reference: string | null;
@@ -145,7 +155,7 @@ async function requireModerator(userId: string) {
 }
 
 const REVIEW_COLUMNS =
-  "id,created_at,status,reason,target_type,target_id,target_owner_id,reporter_id,details,snapshot,evidence_copies,action_taken,admin_note,authority_reference,reviewed_at,notified_at,history";
+  "id,created_at,status,reason,target_type,target_id,target_owner_id,reporter_id,details,snapshot,evidence_copies,pending_files,takedown_started_at,action_taken,admin_note,authority_reference,reviewed_at,notified_at,history";
 
 type StoredReport = {
   id: string;
@@ -159,6 +169,8 @@ type StoredReport = {
   details: string | null;
   snapshot: ReviewReport["snapshot"] | null;
   evidence_copies: string[] | null;
+  pending_files: string[] | null;
+  takedown_started_at: string | null;
   action_taken: string | null;
   admin_note: string | null;
   authority_reference: string | null;
@@ -185,7 +197,7 @@ export const listReportsForReview = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<ReviewReport[]> => {
     const admin = await requireModerator(context.userId);
-    const { suspendedIds } = await import("@/lib/reports.server");
+    const { ID_BATCH, suspendedIdsStrict } = await import("@/lib/reports.server");
     const table = () => admin.from("content_reports" as never).select(REVIEW_COLUMNS);
     const dayAgo = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
 
@@ -227,13 +239,25 @@ export const listReportsForReview = createServerFn({ method: "POST" })
       .flatMap((r) => [r.reporter_id, r.target_owner_id, ...memberIdsOf(r)])
       .filter((v): v is string => !!v);
     const unique = Array.from(new Set(ids));
+    // In batches: a long `in.(...)` list makes the request URL too long for the gateway.
+    const loadPeople = async () => {
+      const people: ReviewPerson[] = [];
+      for (let i = 0; i < unique.length; i += ID_BATCH) {
+        const { data: batch, error } = await admin
+          .from("profiles")
+          .select("id,handle,display_name")
+          .in("id", unique.slice(i, i + ID_BATCH));
+        if (error) throw new Error(error.message);
+        people.push(...((batch ?? []) as ReviewPerson[]));
+      }
+      return people;
+    };
     const [profiles, suspended] = await Promise.all([
-      unique.length
-        ? admin.from("profiles").select("id,handle,display_name").in("id", unique)
-        : Promise.resolve({ data: [] as ReviewPerson[] }),
-      suspendedIds(admin, unique),
+      loadPeople(),
+      // Strict: a moderator must never see a suspended account as not suspended.
+      suspendedIdsStrict(admin, unique),
     ]);
-    const byId = new Map(((profiles.data ?? []) as ReviewPerson[]).map((p) => [p.id, p]));
+    const byId = new Map(profiles.map((p) => [p.id, p]));
     // A deleted account's handle and name come from the copies kept with the report.
     const person = (id: string, r: StoredReport): ReviewPerson & { suspended: boolean } => {
       type Kept = { id?: string; handle?: string; display_name?: string };
@@ -266,6 +290,8 @@ export const listReportsForReview = createServerFn({ method: "POST" })
       evidence_not_copied: Array.isArray(r.snapshot?.evidence_not_copied)
         ? (r.snapshot!.evidence_not_copied as Json[]).length
         : 0,
+      pending_count: (r.pending_files ?? []).length,
+      takedown_started: !!r.takedown_started_at,
       action_taken: r.action_taken,
       admin_note: r.admin_note,
       authority_reference: r.authority_reference,

@@ -11,11 +11,11 @@ import {
   type ReviewPerson,
   type ReviewReport,
 } from "@/lib/reports.functions";
-import { REPORT_TARGET_LABEL } from "@/lib/reports";
+import { EVIDENCE_LINK_SECONDS, REPORT_TARGET_LABEL } from "@/lib/reports";
 
 // The moderators' queue for in-app reports (accounts with the admin or moderator role). The safety
 // email links here with ?report=<id>. Evidence is shown from private copies through links that
-// expire in 5 minutes, blurred until the moderator chooses to look.
+// expire in 15 minutes, hidden until the moderator chooses to look.
 
 export const Route = createFileRoute("/_authenticated/admin/reports")({
   validateSearch: (s: Record<string, unknown>) => ({
@@ -136,7 +136,6 @@ function ReportsPage() {
 function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
   const qc = useQueryClient();
   const actFn = useServerFn(reviewReport);
-  const evidenceFn = useServerFn(reportEvidence);
   const [note, setNote] = useState("");
   const [reference, setReference] = useState("");
   const [showMedia, setShowMedia] = useState(false);
@@ -146,16 +145,6 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
     !dismissed &&
     ["post", "comment", "message", "story", "profile"].includes(r.target_type) &&
     !!r.target_id;
-  // Evidence links last 5 minutes: fetched when the moderator opens the evidence, and again when
-  // a link has expired.
-  const evidence = useQuery({
-    queryKey: ["admin-report-evidence", r.id, r.evidence_count],
-    queryFn: () => evidenceFn({ data: { report_id: r.id } }),
-    enabled: showMedia && r.evidence_count > 0,
-    staleTime: 4 * 60_000,
-    refetchInterval: showMedia ? 4 * 60_000 : false,
-  });
-
   const act = useMutation({
     mutationFn: (v: { action: Action; user_id?: string; message_id?: string }) =>
       actFn({
@@ -378,35 +367,16 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
               {r.evidence_not_copied} file(s) could not be copied into evidence when reported.
             </p>
           )}
-          {showMedia && evidence.isLoading && (
-            <Loader2 className="mt-2 h-4 w-4 animate-spin text-muted-foreground" />
-          )}
-          {showMedia && evidence.data && (
-            <div className="mt-2 grid grid-cols-3 gap-2">
-              {evidence.data.map((u) =>
-                /\.(mp4|m4v|mov|webm)(\?|$)/i.test(u) ? (
-                  <video
-                    key={u}
-                    src={u}
-                    controls
-                    muted
-                    preload="metadata"
-                    onError={() => void evidence.refetch()}
-                    className="aspect-square w-full rounded-lg bg-black object-cover"
-                  />
-                ) : (
-                  <img
-                    key={u}
-                    src={u}
-                    alt=""
-                    onError={() => void evidence.refetch()}
-                    className="aspect-square w-full rounded-lg object-cover"
-                  />
-                ),
-              )}
-            </div>
+          {showMedia && r.evidence_count > 0 && (
+            <EvidenceGrid reportId={r.id} count={r.evidence_count} />
           )}
         </div>
+      )}
+      {r.pending_count > 0 && !dismissed && (
+        <p className="text-xs font-semibold text-destructive">
+          {r.pending_count} file(s) still owed a takedown or an evidence copy: repeat the last
+          action (Remove or Repeat suspension steps).
+        </p>
       )}
 
       {history.length > 0 && (
@@ -473,16 +443,24 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
           {isChat &&
             !dismissed &&
             r.members
-              .filter((m) => m.id !== r.owner?.id && !m.suspended)
+              .filter((m) => m.id !== r.owner?.id)
               .map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   disabled={act.isPending}
-                  onClick={() => suspend(m)}
+                  onClick={() =>
+                    m.suspended
+                      ? confirmThen(
+                          `Repeat the suspension steps for ${who(m)}? Each step is safe to repeat: use this when the history says a step failed or left files public.`,
+                          { action: "suspend", user_id: m.id },
+                        )
+                      : suspend(m)
+                  }
                   className="rounded-xl bg-destructive/15 px-3 py-2 text-xs font-bold text-destructive disabled:opacity-50"
                 >
-                  Suspend {m.handle ? `@${m.handle}` : "member"}
+                  {m.suspended ? "Repeat suspension steps for " : "Suspend "}
+                  {m.handle ? `@${m.handle}` : "member"}
                 </button>
               ))}
           {!urgent && r.status === "open" && (
@@ -500,7 +478,8 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
               Make child safety report
             </button>
           )}
-          {r.status === "open" && (
+          {/* Once content came down its copies may be the only ones left: the server refuses too. */}
+          {r.status === "open" && !r.takedown_started && !r.owner?.suspended && (
             <button
               type="button"
               disabled={act.isPending}
@@ -534,5 +513,118 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
         </div>
       </div>
     </article>
+  );
+}
+
+/** Renew links this long after they were signed, a minute before they expire. */
+const RENEW_AFTER_MS = (EVIDENCE_LINK_SECONDS - 60) * 1000;
+
+/**
+ * A report's evidence, from signed links fetched when the moderator opens it. Media are keyed by
+ * position, not by link, so new links never remount them. Links are renewed only when one fails
+ * near the end of its life (a playing video then resumes where it was); a file that fails on a
+ * fresh link is one the browser can't show (HEIC, HEVC), and gets an "Open file" button instead
+ * of another fetch, which renews the link first when it is old.
+ */
+function EvidenceGrid({ reportId, count }: { reportId: string; count: number }) {
+  const evidenceFn = useServerFn(reportEvidence);
+  const evidence = useQuery({
+    queryKey: ["admin-report-evidence", reportId, count],
+    queryFn: () => evidenceFn({ data: { report_id: reportId } }),
+    staleTime: RENEW_AFTER_MS,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+  const [broken, setBroken] = useState<ReadonlySet<number>>(new Set());
+  const stale = () => Date.now() - evidence.dataUpdatedAt >= RENEW_AFTER_MS;
+  const failed = (i: number) => {
+    if (stale()) {
+      if (!evidence.isFetching) void evidence.refetch();
+      return;
+    }
+    setBroken((b) => new Set(b).add(i));
+  };
+  const openFile = async (i: number, link: string) => {
+    if (!stale()) {
+      window.open(link, "_blank", "noopener,noreferrer");
+      return;
+    }
+    // Opened now, while the click still counts (a popup blocker), and pointed at the new link.
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    const fresh = (await evidence.refetch()).data?.[i];
+    if (tab && fresh) tab.location.href = fresh;
+    else tab?.close();
+  };
+
+  if (evidence.isLoading) {
+    return <Loader2 className="mt-2 h-4 w-4 animate-spin text-muted-foreground" />;
+  }
+  if (evidence.isError || (evidence.data && evidence.data.length === 0)) {
+    return (
+      <p className="mt-2 text-xs text-destructive">
+        Couldn&apos;t load the evidence links.{" "}
+        <button
+          type="button"
+          className="font-semibold underline"
+          onClick={() => evidence.refetch()}
+        >
+          Try again
+        </button>
+      </p>
+    );
+  }
+  return (
+    <div className="mt-2 grid grid-cols-3 gap-2">
+      {(evidence.data ?? []).map((u, i) =>
+        broken.has(i) ? (
+          <button
+            key={i}
+            type="button"
+            onClick={() => void openFile(i, u)}
+            className="grid aspect-square w-full place-items-center rounded-lg bg-surface-elevated p-2 text-center text-xs font-semibold underline"
+          >
+            Can&apos;t preview this file. Open file
+          </button>
+        ) : /\.(mp4|m4v|mov|webm)(\?|$)/i.test(u) ? (
+          <EvidenceVideo key={i} src={u} onFail={() => failed(i)} />
+        ) : (
+          <img
+            key={i}
+            src={u}
+            alt=""
+            onError={() => failed(i)}
+            className="aspect-square w-full rounded-lg object-cover"
+          />
+        ),
+      )}
+    </div>
+  );
+}
+
+/** An evidence video that, given a renewed link, carries on from where it was. */
+function EvidenceVideo({ src, onFail }: { src: string; onFail: () => void }) {
+  const at = useRef({ time: 0, playing: false });
+  return (
+    <video
+      src={src}
+      controls
+      muted
+      preload="metadata"
+      onTimeUpdate={(e) => {
+        const v = e.currentTarget;
+        // A new link resets the video to 0 (and pauses it) before its metadata loads: that
+        // update is skipped, so the last real position and play state are kept.
+        if (v.readyState >= 1) at.current = { time: v.currentTime, playing: !v.paused };
+      }}
+      onLoadedMetadata={(e) => {
+        const v = e.currentTarget;
+        const { time, playing } = at.current;
+        if (time > 0) v.currentTime = time;
+        if (playing) void v.play().catch(() => {});
+      }}
+      onError={onFail}
+      className="aspect-square w-full rounded-lg bg-black object-cover"
+    />
   );
 }

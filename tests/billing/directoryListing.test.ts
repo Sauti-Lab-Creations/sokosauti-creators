@@ -160,6 +160,39 @@ describe("pushToDirectory: only complete profiles are listed", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].event).toBe("deleted");
   });
+
+  it("hides a listing by naming the creator only: nothing of the cleared profile is sent", async () => {
+    setup({ ...completeProfile, bio: null, avatar_url: null });
+    await expect(pushToDirectory(USER, "hidden")).resolves.toBe(true);
+    expect(sent).toEqual([
+      expect.objectContaining({ event: "hidden", creator: { external_id: USER } }),
+    ]);
+  });
+
+  it("says why a listing is hidden: a suspension stops its bookings being funded, a cleared profile doesn't", async () => {
+    setup(completeProfile);
+    await expect(pushToDirectory(USER, "hidden", { reason: "suspended" })).resolves.toBe(true);
+    await expect(pushToDirectory(USER, "hidden", { reason: "cleared" })).resolves.toBe(true);
+    expect(sent.map((b) => b.reason)).toEqual(["suspended", "cleared"]);
+    // Only "hidden" carries a reason.
+    await expect(pushToDirectory(USER, "deleted", { reason: "suspended" })).resolves.toBe(true);
+    expect(sent[2]).not.toHaveProperty("reason");
+  });
+
+  it("never lists a suspended account, nor one whose suspension can't be checked", async () => {
+    setup(completeProfile);
+    db.seed("account_suspensions", { user_id: USER });
+    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("doesn't count an event SokoSauti ignored as done, and doesn't retry it", async () => {
+    setup(completeProfile);
+    replies[WORKER] = [{ status: 200, body: JSON.stringify({ ok: true, ignored: true }) }];
+    await expect(pushToDirectory(USER, "hidden")).resolves.toBe(false);
+    expect(sent).toHaveLength(1);
+    expect(syncLog()).toEqual([expect.objectContaining({ error: "ignored by SokoSauti" })]);
+  });
 });
 
 describe("pushToDirectory: signed with DIRECTORY_WEBHOOK_SECRET", () => {

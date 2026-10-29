@@ -1,16 +1,23 @@
 // In-app reports (src/lib/reports.server.ts): what a report keeps (private evidence copies, the
 // reported account's identity), who may report what, the hourly limit, repeat reports, and each
 // moderator action. Runs against an in-memory stand-in for the service-role client: tables,
-// storage buckets, the 0018 RPCs and Auth admin calls.
-import { describe, expect, it } from "vitest";
+// storage buckets, the 0018 and 0019 RPCs and Auth admin calls.
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  ACCOUNT_EVIDENCE_LIMIT,
   EVIDENCE_BUCKET,
+  EVIDENCE_URL_SECONDS,
+  KEPT_NOTES,
+  MAX_EXTERNAL_EVIDENCE_BYTES,
   PUBLIC_BUCKET,
+  REPEATS_PER_HOUR,
   REPORTS_PER_HOUR,
+  REPORT_BUSY_FOR_REPORTER,
   ReportError,
   SUSPENSION_BAN,
   actOnReport,
+  copyEvidence,
   evidenceDest,
   evidenceLinks,
   externalEvidenceAllowed,
@@ -18,8 +25,10 @@ import {
   resolveReportTarget,
   storagePath,
   storeReportEvidence,
+  refuseIfSuspended,
   submitReport,
   suspendedIds,
+  suspendedIdsStrict,
   type SuspensionDeps,
 } from "../../src/lib/reports.server";
 
@@ -58,7 +67,18 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
   };
   const bans: Array<{ id: string; ban: string }> = [];
   const rpcs: Array<{ fn: string; args: Row }> = [];
-  const flags = { removeFails: false, rateLimitInDb: false, copyFails: new Set<string>() };
+  const flags = {
+    removeFails: false,
+    rateLimitInDb: false,
+    copyFails: new Set<string>(),
+    // Another action took the report's lease: every renewal fails.
+    leaseLost: false,
+    // Runs on the renewal that finds the lease taken (what the other action did meanwhile).
+    onLeaseLost: null as null | ((report: Row) => void),
+    // Runs when an action is recorded, before the row changes.
+    onRecord: null as null | ((report: Row) => void),
+    listFails: false,
+  };
   let seq = 0;
 
   function builder(table: string) {
@@ -116,7 +136,7 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
       const hit = rows().filter((r) => filters.every((f) => f(r)));
       if (op === "update") {
         hit.forEach((r) => Object.assign(r, payload));
-        return { data: null, error: null };
+        return { data: returning ? hit.map((r) => ({ ...r })) : null, error: null };
       }
       if (op === "delete") {
         db[table] = rows().filter((r) => !hit.includes(r));
@@ -133,7 +153,7 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
 
     const b = {
       select(_cols?: string, o?: { count?: string; head?: boolean }) {
-        if (op === "insert") returning = true;
+        if (op === "insert" || op === "update") returning = true;
         countMode = !!o?.count;
         head = !!o?.head;
         return b;
@@ -175,6 +195,10 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
         filters.push((r) => vs.includes(r[col]));
         return b;
       },
+      is(col: string, v: null) {
+        filters.push((r) => (r[col] ?? null) === v);
+        return b;
+      },
       or(expr: string) {
         filters.push(orFilter(expr));
         return b;
@@ -211,6 +235,17 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
       storage[o?.destinationBucket ?? name]!.add(to);
       return { data: { path: to }, error: null };
     },
+    list: async (folder: string, o?: { limit?: number; offset?: number }) => {
+      const names = [...storage[name]!]
+        .filter((p) => p.startsWith(`${folder}/`))
+        .map((p) => p.slice(folder.length + 1))
+        .sort();
+      const from = o?.offset ?? 0;
+      return {
+        data: names.slice(from, from + (o?.limit ?? 100)).map((n) => ({ name: n })),
+        error: null,
+      };
+    },
     remove: async (paths: string[]) => {
       if (flags.removeFails) return { data: null, error: { message: "storage down" } };
       paths.forEach((p) => storage[name]!.delete(p));
@@ -226,10 +261,60 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
     }),
   });
 
-  const rpc = async (fn: string, args: Row) => {
+  // The lease of 0019: claim refuses while another holder's lease runs; release and renewal only
+  // by its token.
+  const leaseRunning = (r: Row) =>
+    !!r.working_until && Date.parse(r.working_until as string) > Date.now();
+  const runRpc = async (fn: string, args: Row) => {
     rpcs.push({ fn, args });
+    if (fn === "extend_report_action") {
+      const r = (db.content_reports ?? []).find((x) => x.id === args._report_id);
+      if (!r || r.working_token !== args._token || flags.leaseLost) {
+        if (r && flags.onLeaseLost) flags.onLeaseLost(r);
+        return { data: null, error: { message: "lease_lost" } };
+      }
+      r.working_until = new Date(Date.now() + (args._seconds as number) * 1000).toISOString();
+      return { data: null, error: null };
+    }
+    if (fn === "append_report_evidence") {
+      const r = (db.content_reports ?? []).find((x) => x.id === args._report_id);
+      if (!r || r.status === "dismissed") return { data: "dismissed", error: null };
+      if (leaseRunning(r)) return { data: "busy", error: null };
+      r.evidence_copies = Array.from(
+        new Set([...((r.evidence_copies as string[]) ?? []), ...(args._copies as string[])]),
+      );
+      const notCopied = args._not_copied as string[];
+      if (notCopied.length) {
+        const snap = (r.snapshot as Row | null) ?? {};
+        const before = Array.isArray(snap.evidence_not_copied)
+          ? (snap.evidence_not_copied as string[])
+          : [];
+        r.snapshot = {
+          ...snap,
+          evidence_not_copied: Array.from(new Set([...before, ...notCopied])),
+        };
+      }
+      return { data: "ok", error: null };
+    }
+    if (fn === "claim_report_action") {
+      const r = (db.content_reports ?? []).find((x) => x.id === args._report_id);
+      if (!r) return { data: null, error: { message: "report_not_found" } };
+      if (leaseRunning(r)) return { data: null, error: { message: "report_busy" } };
+      r.working_until = new Date(Date.now() + (args._seconds as number) * 1000).toISOString();
+      r.working_token = args._token;
+      return { data: r.status, error: null };
+    }
+    if (fn === "release_report_action") {
+      const r = (db.content_reports ?? []).find((x) => x.id === args._report_id);
+      if (r && r.working_token === args._token) {
+        r.working_until = null;
+        r.working_token = null;
+      }
+      return { data: null, error: null };
+    }
     if (fn === "record_report_action") {
       const r = (db.content_reports ?? []).find((x) => x.id === args._report_id);
+      if (r && flags.onRecord) flags.onRecord(r);
       if (!r) return { data: null, error: { message: "report_not_found" } };
       if (r.status === "dismissed") return { data: null, error: { message: "report_dismissed" } };
       if (args._action === "dismissed" && r.status !== "open") {
@@ -262,6 +347,7 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
     }
     if (fn === "revoke_user_sessions") return { data: 1, error: null };
     if (fn === "account_storage_paths") {
+      if (flags.listFails) return { data: null, error: { message: "statement timeout" } };
       const uid = args._user_id as string;
       const trailers = new Set(
         (db.posts ?? []).filter((p) => p.creator_id === uid).map((p) => p.trailer_url as string),
@@ -274,6 +360,16 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
       return { data: list, error: null };
     }
     return { data: null, error: { message: `unknown rpc ${fn}` } };
+  };
+  // PostgREST pages a set-returning function with .range().
+  const rpc = (fn: string, args: Row) => {
+    const p = runRpc(fn, args);
+    return Object.assign(p, {
+      range: (from: number, to: number) =>
+        p.then((r) =>
+          Array.isArray(r.data) ? { ...r, data: (r.data as unknown[]).slice(from, to + 1) } : r,
+        ),
+    });
   };
 
   const client = {
@@ -388,7 +484,7 @@ const publicFiles = () => ({
 function deps() {
   const calls: string[] = [];
   const d: SuspensionDeps = {
-    removeFromDirectory: async (id) => (calls.push(`directory:${id}`), true),
+    hideInDirectory: async (id, reason) => (calls.push(`directory:${id}:${reason}`), true),
     stopBilling: async (id) => (calls.push(`billing:${id}`), { ok: true, subscriptions: 1 }),
   };
   return { d, calls };
@@ -428,6 +524,79 @@ describe("storagePath and external evidence", () => {
     expect(evidenceDest("r1", "u/a.jpg")).toBe(evidenceDest("r1", "u/a.jpg"));
     expect(evidenceDest("r1", "u/a.jpg")).not.toBe(evidenceDest("r1", "v/a.jpg"));
     expect(evidenceDest("r1", "u/a.jpg")).toMatch(/^reports\/r1\/[0-9a-f]{8}-a\.jpg$/);
+  });
+});
+
+describe("external evidence downloads", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const png = () =>
+    new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "content-type": "image/png" } });
+  const moved = (to: string) => new Response(null, { status: 302, headers: { location: to } });
+
+  it("follow redirects by hand, each to an allowed host (the Workers runtime has no redirect: error)", async () => {
+    const calls: Array<{ url: string; redirect?: string }> = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, redirect: init.redirect });
+      return url.includes("lh3") ? moved("https://lh4.googleusercontent.com/b") : png();
+    });
+    const { admin, storage } = fakeAdmin(seed());
+    const r = await copyEvidence(admin, "r", [], {
+      paths: [],
+      urls: ["https://lh3.googleusercontent.com/a"],
+    });
+    expect(r.failed).toEqual([]);
+    expect(calls.map((c) => c.redirect)).toEqual(["manual", "manual"]);
+    expect(storage[EVIDENCE_BUCKET]!.size).toBe(1);
+  });
+
+  it("refuse a redirect to a host of the reported user's choosing, for good (never owed)", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      calls.push(url);
+      return moved("https://evil.example/x.png");
+    });
+    const { admin } = fakeAdmin(seed());
+    const r = await copyEvidence(admin, "r", [], {
+      paths: [],
+      urls: ["https://lh3.googleusercontent.com/a"],
+    });
+    expect(r.refused).toEqual(["https://lh3.googleusercontent.com/a"]);
+    expect(r.failed).toEqual([]);
+    expect(calls).toEqual(["https://lh3.googleusercontent.com/a"]);
+  });
+
+  it("count a file over the size cap and a redirect loop as refused, for good", async () => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.endsWith("/big")
+        ? new Response(new Uint8Array(4), {
+            headers: { "content-length": String(MAX_EXTERNAL_EVIDENCE_BYTES + 1) },
+          })
+        : new Response(null, { status: 302, headers: { location: url } }),
+    );
+    const { admin } = fakeAdmin(seed());
+    const r = await copyEvidence(admin, "r", [], {
+      paths: [],
+      urls: ["https://lh3.googleusercontent.com/big", "https://lh3.googleusercontent.com/loop"],
+    });
+    expect(r.refused.sort()).toEqual([
+      "https://lh3.googleusercontent.com/big",
+      "https://lh3.googleusercontent.com/loop",
+    ]);
+    expect(r.failed).toEqual([]);
+  });
+
+  it("count a 404 as refused (never owed), and a 5xx as failed (worth a repeat)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      async (url: string) => new Response(null, { status: url.endsWith("/gone") ? 404 : 503 }),
+    );
+    const { admin } = fakeAdmin(seed());
+    const r = await copyEvidence(admin, "r", [], {
+      paths: [],
+      urls: ["https://lh3.googleusercontent.com/gone", "https://lh3.googleusercontent.com/busy"],
+    });
+    expect(r.refused).toEqual(["https://lh3.googleusercontent.com/gone"]);
+    expect(r.failed).toEqual(["https://lh3.googleusercontent.com/busy"]);
   });
 });
 
@@ -635,6 +804,111 @@ describe("submitReport", () => {
   });
 });
 
+describe("repeat reports (round 3)", () => {
+  const at = (i: number) => new Date(Date.UTC(2026, 9, 29, 10, 0, i));
+
+  it("add nothing while a moderator holds the report's lease, and ask the reporter to send a note again", async () => {
+    const f = fakeAdmin(seed(), publicFiles());
+    await file(f);
+    const row = f.db.content_reports![0]!;
+    row.working_until = new Date(Date.now() + 60_000).toISOString();
+    row.working_token = "moderator";
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      // A note is never dropped quietly: after one more try the reporter is told to send it again.
+      const withNote = expect(file(f, { ...input, details: "later" })).rejects.toThrow(
+        REPORT_BUSY_FOR_REPORTER,
+      );
+      await vi.advanceTimersByTimeAsync(2_000);
+      await withNote;
+      // With nothing new to say, the open report simply stands.
+      const plain = file(f, { ...input, details: null });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await plain).toMatchObject({ duplicate: true, noteAdded: false });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((row.snapshot as Row).notes).toBeUndefined();
+    expect(row.working_token).toBe("moderator");
+    // Claimed twice each (the first try and one more), never taken from the moderator.
+    expect(f.rpcs.filter((r) => r.fn === "claim_report_action")).toHaveLength(4);
+  });
+
+  it("take a repeat on its second try once a moderator's action ends", async () => {
+    const f = fakeAdmin(seed(), publicFiles());
+    await file(f);
+    const row = f.db.content_reports![0]!;
+    row.working_until = new Date(Date.now() + 1_000).toISOString();
+    row.working_token = "moderator";
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    try {
+      const again = file(f, { ...input, details: "later" });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await again).toMatchObject({ duplicate: true, noteAdded: true });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(((row.snapshot as Row).notes as Row[]).map((n) => n.text)).toEqual(["later"]);
+  });
+
+  it(`take ${REPEATS_PER_HOUR} repeats an hour from a reporter, and keep the last ${KEPT_NOTES} notes`, async () => {
+    const f = fakeAdmin(seed(), publicFiles());
+    await submitReport(f.admin, REPORTER, input, at(0));
+    const added: boolean[] = [];
+    const dropped: boolean[] = [];
+    for (let i = 1; i <= REPEATS_PER_HOUR + 2; i++) {
+      const r = await submitReport(f.admin, REPORTER, { ...input, details: `n${i}` }, at(i));
+      added.push(r.duplicate && r.noteAdded);
+      dropped.push(r.duplicate && !!r.noteDropped);
+    }
+    expect(added).toEqual([...Array(REPEATS_PER_HOUR).fill(true), ...Array(2).fill(false)]);
+    // The reporter is told a note over the limit wasn't added.
+    expect(dropped).toEqual([...Array(REPEATS_PER_HOUR).fill(false), ...Array(2).fill(true)]);
+    // An hour apart, every repeat is taken, and the notes stop at KEPT_NOTES.
+    for (let h = 1; h <= KEPT_NOTES + 5; h++) {
+      const when = new Date(at(0).getTime() + h * 3_600_000);
+      await submitReport(f.admin, REPORTER, { ...input, details: `h${h}` }, when);
+    }
+    const notes = (f.db.content_reports![0]!.snapshot as Row).notes as Row[];
+    expect(notes).toHaveLength(KEPT_NOTES);
+    expect(notes.at(-1)!.text).toBe(`h${KEPT_NOTES + 5}`);
+    expect(f.db.content_reports![0]!.working_until).toBeNull();
+  });
+
+  it("add a group chat's new members, so the moderator can act on them", async () => {
+    const s = seed();
+    s.conversations[0]!.is_group = true;
+    s.conversation_participants.push({ conversation_id: CONV, user_id: MOD });
+    const f = fakeAdmin(s, publicFiles());
+    const chat = {
+      target_type: "conversation" as const,
+      target_id: CONV,
+      reason: "sexual" as const,
+      details: null,
+    };
+    await submitReport(f.admin, REPORTER, chat, at(0));
+    f.db.conversation_participants!.push({ conversation_id: CONV, user_id: OTHER });
+    await submitReport(f.admin, REPORTER, { ...chat, details: "a new member" }, at(1));
+    const snap = f.db.content_reports![0]!.snapshot as Row;
+    expect((snap.participants as string[]).sort()).toEqual([OWNER, MOD, OTHER].sort());
+    expect((snap.identities as Row[]).map((i) => i.id).sort()).toEqual([OWNER, MOD, OTHER].sort());
+    await actOnReport(
+      f.admin,
+      MOD,
+      {
+        report_id: f.db.content_reports![0]!.id as string,
+        action: "suspend",
+        note: null,
+        authority_reference: null,
+        user_id: OTHER,
+      },
+      new Date(),
+      deps().d,
+    );
+    expect(f.db.account_suspensions!.map((x) => x.user_id)).toEqual([OTHER]);
+  });
+});
+
 describe("moderation", () => {
   async function reported(
     type: "post" | "comment" | "profile" | "conversation" = "post",
@@ -742,7 +1016,7 @@ describe("moderation", () => {
       bio: null,
     });
     expect(f.storage[PUBLIC_BUCKET]!.has(`avatars/${OWNER}/a.png`)).toBe(false);
-    expect(calls).toEqual([`directory:${OWNER}`]);
+    expect(calls).toEqual([`directory:${OWNER}:cleared`]);
   });
 
   it("remove on a chat deletes only a message of that chat, once", async () => {
@@ -798,7 +1072,7 @@ describe("moderation", () => {
     expect(f.db.storage_cleanup_queue!.map((q) => q.path).sort()).toEqual(
       [`${OWNER}/2-cover.jpg`, `avatars/${OWNER}/a.png`, `${OWNER}/stories/1.jpg`].sort(),
     );
-    expect(calls).toEqual([`directory:${OWNER}`, `billing:${OWNER}`]);
+    expect(calls).toEqual([`directory:${OWNER}:suspended`, `billing:${OWNER}`]);
     expect(await suspendedIds(f.admin, [OWNER, OTHER])).toEqual(new Set([OWNER]));
     const detail = String((f.db.content_reports![0]!.history as Row[])[0]!.detail);
     expect(detail).toContain("billing stopped");
@@ -888,10 +1162,275 @@ describe("moderation", () => {
     await expect(act(admin, reportId, "dismiss")).rejects.toThrow(/no longer open/);
   });
 
+  it("one action at a time: a dismiss is refused while another action holds the lease", async () => {
+    const f = await reported("post");
+    const row = f.db.content_reports![0]!;
+    row.working_until = new Date(Date.now() + 60_000).toISOString();
+    row.working_token = "suspension";
+    const copies = [...f.storage[EVIDENCE_BUCKET]!];
+    await expect(act(f.admin, f.reportId, "dismiss")).rejects.toThrow(/still running/);
+    expect([...f.storage[EVIDENCE_BUCKET]!]).toEqual(copies);
+    expect(row).toMatchObject({ status: "open", working_token: "suspension" });
+    // Once that lease has run out, the dismissal goes ahead.
+    row.working_until = new Date(Date.now() - 1000).toISOString();
+    await act(f.admin, f.reportId, "dismiss");
+    expect(row).toMatchObject({ status: "dismissed", working_until: null, working_token: null });
+  });
+
+  it("every action gives its lease back, also when it fails", async () => {
+    const f = await reported("post");
+    const row = f.db.content_reports![0]!;
+    await act(f.admin, f.reportId, "remove");
+    expect(row.working_until).toBeNull();
+    await expect(act(f.admin, f.reportId, "report_to_authorities")).rejects.toThrow(/reference/);
+    expect(row.working_until).toBeNull();
+    const claims = f.rpcs.filter((r) => r.fn === "claim_report_action").length;
+    const releases = f.rpcs.filter((r) => r.fn === "release_report_action").length;
+    expect(releases).toBe(claims);
+  });
+
+  it("remove keeps a file it couldn't copy as owed, and the repeat takes it down", async () => {
+    const f = fakeAdmin(seed(), publicFiles());
+    f.flags.copyFails.add(POST_FILES[0]!);
+    const r = await file(f);
+    await act(f.admin, r.id as string, "remove");
+    const row = f.db.content_reports![0]!;
+    expect(row.pending_files).toEqual([POST_FILES[0]]);
+    expect(f.storage[PUBLIC_BUCKET]!.has(POST_FILES[0]!)).toBe(true);
+    // The post is gone, but the repeat still reaches the file.
+    f.flags.copyFails.clear();
+    await act(f.admin, r.id as string, "remove");
+    expect(f.storage[PUBLIC_BUCKET]!.has(POST_FILES[0]!)).toBe(false);
+    expect(f.storage[EVIDENCE_BUCKET]!.has(evidenceDest(r.id as string, POST_FILES[0]!))).toBe(
+      true,
+    );
+    expect(row.pending_files).toEqual([]);
+  });
+
+  it("a suspension keeps a helper's trailer owed when its copy fails; the repeat reaches it with the posts gone", async () => {
+    const s = seed();
+    const trailer = `${OTHER}/9-norm.mp4`;
+    s.posts[1]!.trailer_url = trailer;
+    const f = await reported("post", "child_safety", s);
+    f.storage[PUBLIC_BUCKET]!.add(trailer);
+    f.flags.copyFails.add(trailer);
+    await act(f.admin, f.reportId, "suspend");
+    const row = f.db.content_reports![0]!;
+    expect(row.pending_files).toEqual([trailer]);
+    expect(f.db.posts).toHaveLength(0);
+    expect(String((row.history as Row[])[0]!.detail)).toMatch(/1 files LEFT PUBLIC/);
+    f.flags.copyFails.clear();
+    await act(f.admin, f.reportId, "suspend");
+    expect(f.storage[EVIDENCE_BUCKET]!.has(evidenceDest(f.reportId, trailer))).toBe(true);
+    expect(f.db.storage_cleanup_queue!.map((q) => q.path)).toContain(trailer);
+    expect(row.pending_files).toEqual([]);
+  });
+
+  it(`a suspension reads every file page by page and copies ${ACCOUNT_EVIDENCE_LIMIT} a run until none is owed`, async () => {
+    const f = await reported("post");
+    const bulk = Array.from(
+      { length: 2500 },
+      (_, i) => `${OWNER}/bulk/${String(i).padStart(4, "0")}.jpg`,
+    );
+    for (const b of bulk) f.storage[PUBLIC_BUCKET]!.add(b);
+    const row = f.db.content_reports![0]!;
+    const owed: number[] = [];
+    for (let run = 0; run < 3; run++) {
+      const before = f.rpcs.filter((r) => r.fn === "account_storage_paths").length;
+      await act(f.admin, f.reportId, "suspend");
+      const pages = f.rpcs.filter((r) => r.fn === "account_storage_paths").length - before;
+      expect(pages).toBeGreaterThanOrEqual(2);
+      owed.push((row.pending_files as string[]).length);
+    }
+    expect(owed[0]).toBeGreaterThan(1000);
+    expect(owed[2]).toBe(0);
+    expect(String((row.history as Row[])[0]!.detail)).toMatch(/over the 1000-file limit per run/);
+    for (const b of bulk) {
+      expect(f.storage[EVIDENCE_BUCKET]!.has(evidenceDest(f.reportId, b)), b).toBe(true);
+    }
+    const queued = new Set(f.db.storage_cleanup_queue!.map((q) => q.path));
+    expect(bulk.every((b) => queued.has(b))).toBe(true);
+  });
+
+  it("an action that lost its lease stops before deleting anything, and the report can't be dismissed after it", async () => {
+    const f = await reported("post");
+    const { d, calls } = deps();
+    f.flags.leaseLost = true;
+    await expect(act(f.admin, f.reportId, "suspend", {}, d)).rejects.toThrow(/took too long/);
+    // Suspended, hidden and billing stopped first; nothing of the account deleted.
+    expect(f.db.account_suspensions!.map((x) => x.user_id)).toEqual([OWNER]);
+    expect(calls).toEqual([`directory:${OWNER}:suspended`, `billing:${OWNER}`]);
+    expect(f.db.posts).toHaveLength(2);
+    for (const p of POST_FILES) expect(f.storage[PUBLIC_BUCKET]!.has(p)).toBe(true);
+    const row = f.db.content_reports![0]!;
+    expect(row.takedown_started_at).toEqual(expect.any(String));
+    f.flags.leaseLost = false;
+    const copies = [...f.storage[EVIDENCE_BUCKET]!];
+    await expect(act(f.admin, f.reportId, "dismiss")).rejects.toThrow(/already taken down/);
+    expect([...f.storage[EVIDENCE_BUCKET]!]).toEqual(copies);
+    expect(row.status).toBe("open");
+  });
+
+  it("a failed file step never leaves the account listed or billed", async () => {
+    const f = await reported("post");
+    const { d, calls } = deps();
+    f.flags.listFails = true;
+    await expect(act(f.admin, f.reportId, "suspend", {}, d)).rejects.toThrow(/statement timeout/);
+    expect(calls).toEqual([`directory:${OWNER}:suspended`, `billing:${OWNER}`]);
+    expect(f.db.posts).toHaveLength(2);
+  });
+
+  it("a report of a suspended account can't be dismissed, whichever report suspended it", async () => {
+    const f = await reported("post");
+    const other = await file(f, {
+      target_type: "comment",
+      target_id: COMMENT,
+      reason: "sexual",
+      details: null,
+    });
+    await act(f.admin, f.reportId, "suspend");
+    await expect(act(f.admin, other.id as string, "dismiss")).rejects.toThrow(
+      /reported account is suspended/,
+    );
+  });
+
+  it("removing a chat message marks the takedown, so the copy of the chat can't be dismissed", async () => {
+    const { admin, db, reportId } = await reported("conversation");
+    await act(admin, reportId, "remove", { message_id: MSG });
+    expect(db.content_reports![0]!.takedown_started_at).toEqual(expect.any(String));
+  });
+
+  it("suspending a second chat member keeps what the first one still owes", async () => {
+    const s = seed();
+    s.conversations[0]!.is_group = true;
+    s.conversation_participants.push({ conversation_id: CONV, user_id: OTHER });
+    const f = await reported("conversation", "sexual", s);
+    f.storage[PUBLIC_BUCKET]!.add(`${OTHER}/o.jpg`);
+    f.flags.copyFails.add(`${OWNER}/2-cover.jpg`);
+    await act(f.admin, f.reportId, "suspend", { user_id: OWNER });
+    const row = f.db.content_reports![0]!;
+    expect(row.pending_files).toEqual([`${OWNER}/2-cover.jpg`]);
+    await act(f.admin, f.reportId, "suspend", { user_id: OTHER });
+    expect(row.pending_files).toEqual([`${OWNER}/2-cover.jpg`]);
+    expect(f.db.storage_cleanup_queue!.map((q) => q.path)).toContain(`${OTHER}/o.jpg`);
+    // The repeat for the first member still reaches it.
+    f.flags.copyFails.clear();
+    await act(f.admin, f.reportId, "suspend", { user_id: OWNER });
+    expect(row.pending_files).toEqual([]);
+  });
+
+  it("a file already gone from storage is noted once, never owed", async () => {
+    const f = await reported("post");
+    f.db.posts!.find((p) => p.id === POST)!.cover_url = `${OWNER}/1-new.jpg`;
+    await act(f.admin, f.reportId, "remove");
+    const row = f.db.content_reports![0]!;
+    expect(row.pending_files).toEqual([]);
+    expect(String((row.history as Row[])[0]!.detail)).toMatch(/1 files were already gone/);
+  });
+
+  it("Dismiss also deletes copies in the report's folder that no list names", async () => {
+    const f = await reported("post", "sexual");
+    const stray = `reports/${f.reportId}/abc-left-by-a-cut-off-action.jpg`;
+    f.storage[EVIDENCE_BUCKET]!.add(stray);
+    f.storage[EVIDENCE_BUCKET]!.add("reports/another-report/keep.jpg");
+    await act(f.admin, f.reportId, "dismiss");
+    expect(f.storage[EVIDENCE_BUCKET]!.has(stray)).toBe(false);
+    expect([...f.storage[EVIDENCE_BUCKET]!]).toEqual(["reports/another-report/keep.jpg"]);
+  });
+
+  it("a repeat that loses its lease to a Dismiss leaves no copies behind, and the reporter gets a new report", async () => {
+    const f = await reported("post", "sexual");
+    const firstId = f.reportId;
+    // The post now shows a new file, so the repeat copies it.
+    f.storage[PUBLIC_BUCKET]!.add(`${OWNER}/1-new.jpg`);
+    f.db.posts!.find((p) => p.id === POST)!.cover_url = `${OWNER}/1-new.jpg`;
+    f.flags.leaseLost = true;
+    f.flags.onLeaseLost = (r) => {
+      // A moderator's Dismiss ran while the repeat was copying.
+      r.status = "dismissed";
+      r.evidence_copies = [];
+      r.working_token = "dismiss";
+      for (const c of [...f.storage[EVIDENCE_BUCKET]!]) {
+        if (c.startsWith(`reports/${firstId}/`) && !c.includes("1-new")) {
+          f.storage[EVIDENCE_BUCKET]!.delete(c);
+        }
+      }
+    };
+    const again = await file(f, {
+      target_type: "post",
+      target_id: POST,
+      reason: "sexual",
+      details: "it's back",
+    });
+    f.flags.leaseLost = false;
+    f.flags.onLeaseLost = null;
+    expect(again.id).not.toBe(firstId);
+    const leftovers = [...f.storage[EVIDENCE_BUCKET]!].filter((c) =>
+      c.startsWith(`reports/${firstId}/`),
+    );
+    expect(leftovers).toEqual([]);
+  });
+
+  it("Dismiss sweeps once more after recording, for a copy a cut-off action landed meanwhile", async () => {
+    const f = await reported("post", "sexual");
+    const late = `reports/${f.reportId}/late-upload.jpg`;
+    f.flags.onRecord = () => {
+      f.storage[EVIDENCE_BUCKET]!.add(late);
+    };
+    await act(f.admin, f.reportId, "dismiss");
+    f.flags.onRecord = null;
+    expect(f.storage[EVIDENCE_BUCKET]!.has(late)).toBe(false);
+  });
+
+  it("Clear profile sends 'cleared' when the suspension can't be checked, and says so", async () => {
+    const f = await reported("profile");
+    const { d, calls } = deps();
+    const from = f.admin.from.bind(f.admin);
+    (f.admin as unknown as { from: unknown }).from = (table: string) =>
+      table === "account_suspensions"
+        ? { select: () => ({ in: async () => ({ data: null, error: { message: "timeout" } }) }) }
+        : from(table);
+    await act(f.admin, f.reportId, "remove", {}, d);
+    expect(calls).toEqual([`directory:${OWNER}:cleared`]);
+    expect(String((f.db.content_reports![0]!.history as Row[]).at(-1)!.detail)).toMatch(
+      /suspension check failed/,
+    );
+  });
+
+  it("Clear profile on a suspended account keeps SokoSauti's reason 'suspended'", async () => {
+    const f = await reported("profile");
+    f.db.account_suspensions!.push({ user_id: OWNER, report_id: "other" });
+    const { d, calls } = deps();
+    await act(f.admin, f.reportId, "remove", {}, d);
+    expect(calls).toEqual([`directory:${OWNER}:suspended`]);
+  });
+
+  it("clearing a profile and suspending hide the listing (never delete it)", async () => {
+    const f = await reported("profile");
+    const { d, calls } = deps();
+    await act(f.admin, f.reportId, "remove", {}, d);
+    expect(calls).toEqual([`directory:${OWNER}:cleared`]);
+    expect(String((f.db.content_reports![0]!.history as Row[])[0]!.detail)).toMatch(
+      /listing hidden/,
+    );
+  });
+
+  it("refuses sign-in and billing when a suspension can't be checked", async () => {
+    const broken = {
+      from: () => ({
+        select: () => ({
+          in: async () => ({ data: null, error: { message: "timeout" } }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    await expect(suspendedIdsStrict(broken, [OWNER])).rejects.toBeTruthy();
+    await expect(refuseIfSuspended(broken, OWNER)).rejects.toThrow(/Couldn't check/);
+  });
+
   it("evidence links are short-lived signed links to the private copies", async () => {
     const { admin } = fakeAdmin(seed());
     expect(await evidenceLinks(admin, ["reports/r/0-a.jpg"])).toEqual([
-      `https://signed/${EVIDENCE_BUCKET}/reports/r/0-a.jpg?e=300`,
+      `https://signed/${EVIDENCE_BUCKET}/reports/r/0-a.jpg?e=${EVIDENCE_URL_SECONDS}`,
     ]);
   });
 

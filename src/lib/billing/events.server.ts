@@ -150,6 +150,48 @@ async function handleSubscriptionCreate(admin: SupabaseClient, data: Json) {
   const nextPaymentDate = str(data["next_payment_date"]);
   const now = new Date().toISOString();
 
+  // A suspended account (src/lib/reports.server.ts) is never subscribed: the
+  // subscription is stopped, not adopted. A failed lookup, a missing token or
+  // a refused disable throws, so Paystack sends the event again.
+  const { data: suspension, error: suspensionErr } = await admin
+    .from("account_suspensions")
+    .select("user_id")
+    .eq("user_id", row.user_id)
+    .maybeSingle();
+  if (suspensionErr) throw suspensionErr;
+  if (suspension) {
+    // subscription.create rarely carries the email token: read it from Paystack.
+    let token = emailToken;
+    if (!token) {
+      const current = await fetchSubscription(subscriptionCode);
+      if (!current.live) {
+        console.error("subscription.create for a suspended account: not adopted, already stopped", {
+          userId: row.user_id,
+          subscriptionCode,
+          status: current.status,
+        });
+        return;
+      }
+      token = current.emailToken;
+    }
+    if (!token) {
+      throw new Error(
+        `subscription.create for suspended ${row.user_id}: no email token to stop ${subscriptionCode}`,
+      );
+    }
+    const stopped = await disableSubscription(subscriptionCode, token);
+    if (!stopped.ok) {
+      throw new Error(
+        `subscription.create for suspended ${row.user_id}: ${subscriptionCode} not stopped (${stopped.message})`,
+      );
+    }
+    console.error("subscription.create for a suspended account: not adopted, stopped", {
+      userId: row.user_id,
+      subscriptionCode,
+    });
+    return;
+  }
+
   if (row.paystack_subscription_code === subscriptionCode) {
     // One we created ourselves with start_date, or a retry: refresh only.
     const update: Record<string, unknown> = { cancel_at_period_end: false, updated_at: now };

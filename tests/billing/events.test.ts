@@ -323,6 +323,42 @@ describe("subscription events", () => {
     expect(await res.json()).toEqual({ received: false, error: "processing_failed" });
   });
 
+  it("subscription.create for a suspended account stops the subscription (token read from Paystack) and adopts nothing", async () => {
+    const { db, admin, calls } = setup(
+      [premiumRow({ user_id: "u1", plan: "free", paystack_customer_code: "CUS_1" })],
+      on("GET", "/subscription/SUB_new", () =>
+        ok({ status: "active", email_token: "test-email-token-new" }),
+      ),
+      on("POST", "/subscription/disable", () => ok(null, "Subscription disabled successfully")),
+    );
+    db.seed("account_suspensions", { user_id: "u1", report_id: "r1" });
+    const res = await handleRelayRequest(await relayRequest(createEvent()), admin);
+    expect(res.status).toBe(200);
+    expect(calls.find((c) => c.path === "/subscription/disable")?.body).toEqual({
+      code: "SUB_new",
+      token: "test-email-token-new",
+    });
+    expect(row(db)["paystack_subscription_code"] ?? null).toBeNull();
+    expect(row(db)["plan"]).toBe("free");
+  });
+
+  it("subscription.create for a suspended account answers 500 (retried) when Paystack won't stop it", async () => {
+    const { db, admin } = setup(
+      [premiumRow({ user_id: "u1", plan: "free", paystack_customer_code: "CUS_1" })],
+      on("GET", "/subscription/SUB_new", () =>
+        ok({ status: "active", email_token: "test-email-token-new" }),
+      ),
+      on("POST", "/subscription/disable", () => ({
+        status: 400,
+        json: { status: false, message: "Something went wrong" },
+      })),
+    );
+    db.seed("account_suspensions", { user_id: "u1", report_id: "r1" });
+    const res = await handleRelayRequest(await relayRequest(createEvent()), admin);
+    expect(res.status).toBe(500);
+    expect(row(db)["paystack_subscription_code"] ?? null).toBeNull();
+  });
+
   it("subscription.not_renew schedules Free at the period end", async () => {
     const { db, admin } = setup([
       premiumRow({

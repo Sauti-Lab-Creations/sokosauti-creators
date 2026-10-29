@@ -255,6 +255,7 @@ export type Database = {
           history: Json
           id: string
           notified_at: string | null
+          pending_files: string[]
           reason: string
           reporter_id: string | null
           reviewed_at: string | null
@@ -263,7 +264,10 @@ export type Database = {
           status: string
           target_id: string | null
           target_owner_id: string | null
+          takedown_started_at: string | null
           target_type: string
+          working_token: string | null
+          working_until: string | null
         }
         Insert: {
           action_taken?: string | null
@@ -276,6 +280,7 @@ export type Database = {
           history?: Json
           id?: string
           notified_at?: string | null
+          pending_files?: string[]
           reason: string
           reporter_id?: string | null
           reviewed_at?: string | null
@@ -284,7 +289,10 @@ export type Database = {
           status?: string
           target_id?: string | null
           target_owner_id?: string | null
+          takedown_started_at?: string | null
           target_type: string
+          working_token?: string | null
+          working_until?: string | null
         }
         Update: {
           action_taken?: string | null
@@ -297,6 +305,7 @@ export type Database = {
           history?: Json
           id?: string
           notified_at?: string | null
+          pending_files?: string[]
           reason?: string
           reporter_id?: string | null
           reviewed_at?: string | null
@@ -305,7 +314,10 @@ export type Database = {
           status?: string
           target_id?: string | null
           target_owner_id?: string | null
+          takedown_started_at?: string | null
           target_type?: string
+          working_token?: string | null
+          working_until?: string | null
         }
         Relationships: []
       }
@@ -1423,6 +1435,14 @@ export type Database = {
     }
     Functions: {
       account_storage_paths: { Args: { _user_id: string }; Returns: string[] }
+      append_report_evidence: {
+        Args: { _copies: string[]; _not_copied: string[]; _report_id: string }
+        Returns: string
+      }
+      claim_report_action: {
+        Args: { _report_id: string; _seconds: number; _token: string }
+        Returns: string
+      }
       activate_paid_grant: {
         Args: {
           _cents: number
@@ -1441,6 +1461,10 @@ export type Database = {
       delete_brand_copy: { Args: { _user_id: string }; Returns: Json }
       delete_creator_account_data: { Args: { _user_id: string }; Returns: Json }
       detach_account_from_chats: { Args: { _user_id: string }; Returns: Json }
+      extend_report_action: {
+        Args: { _report_id: string; _seconds: number; _token: string }
+        Returns: undefined
+      }
       ensure_premium_row: {
         Args: { _user_id: string }
         Returns: {
@@ -1518,6 +1542,10 @@ export type Database = {
           _report_id: string
         }
         Returns: Json
+      }
+      release_report_action: {
+        Args: { _report_id: string; _token: string }
+        Returns: undefined
       }
       record_watch_session: {
         Args: {

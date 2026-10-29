@@ -332,6 +332,8 @@ const REJECTED_MESSAGES: Record<string, string> = {
   currency_mismatch:
     "This payment's currency doesn't match the checkout, so it wasn't applied. Contact support.",
   unsupported_currency: "This payment's currency isn't supported. Contact support.",
+  account_suspended:
+    "This account is suspended, so the payment wasn't applied. It is recorded and will be refunded. Contact support@sokosauti.com.",
 };
 
 export const verifyPremiumPayment = createServerFn({ method: "POST" })
@@ -609,6 +611,11 @@ export const changePremium = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<ChangePremiumResult> => {
     const { userId } = context;
     const admin = await adminClient();
+    // A suspended account changes nothing (a change can subscribe the saved card again).
+    {
+      const { refuseIfSuspended } = await import("@/lib/reports.server");
+      await refuseIfSuspended(admin as never, userId);
+    }
     const { loadLiveSubscription, nextWholeHour } =
       await import("@/lib/billing/paystack-subscriptions.server");
     const row = await loadLiveSubscription(admin, userId);
@@ -744,6 +751,8 @@ export const premiumManageLink = createServerFn({ method: "POST" })
       { ok: true; url: string } | { ok: false; error: "no_subscription" | "paystack_link_failed" }
     > => {
       const admin = await adminClient();
+      const { refuseIfSuspended } = await import("@/lib/reports.server");
+      await refuseIfSuspended(admin as never, context.userId);
       const { data: row } = await admin
         .from(TABLE)
         .select("paystack_subscription_code")
