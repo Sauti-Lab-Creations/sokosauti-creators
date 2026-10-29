@@ -2,3 +2,7 @@
 - [x] Preserve email content, sender identities, audit history, and outcome reactions.
 - [x] Remove replaced legacy email files after validating replacements.
 - [x] Run focused tests and check preview health; do not publish.
+- [x] Connect Cloudflare API (new workspace).
+- [ ] Reconnect creators.sokosauti.com as the primary domain.
+- [ ] Connect Gmail (new workspace).
+- [ ] Connect Google Search Console (new workspace).
