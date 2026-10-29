@@ -141,82 +141,18 @@ export const disableAccount = createServerFn({ method: "POST" })
   });
 
 /**
- * Stops Paystack charging a deleted account's card BEFORE the auth user goes:
- * the cascade removes the premium_subscriptions row, and with it the only
- * handle on the subscription. Only creators plans are touched; the same email
- * may hold a SokoSauti brand subscription on the shared Paystack customer.
- * Best effort, so the user can always exercise their right to erasure.
+ * Deletes the signed-in creator's account. The order and the refusals are in
+ * src/lib/account-deletion.server.ts: money held or owed refuses first, Premium billing is
+ * stopped and confirmed before anything is deleted, then the data, then the auth user.
+ * A refusal or failure throws, so the settings page never signs out on one.
  */
-async function stopPremiumBilling(userId: string): Promise<void> {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  // The lifecycle tables are newer than some generated types; read untyped.
-  const admin = supabaseAdmin as unknown as SupabaseClient;
-  if (process.env.PAYSTACK_SECRET_KEY) {
-    try {
-      const subs = await import("@/lib/billing/paystack-subscriptions.server");
-      const { data } = await admin
-        .from("premium_subscriptions")
-        .select(
-          "user_id, paystack_subscription_code, paystack_email_token, paystack_customer_code, auto_renew",
-        )
-        .eq("user_id", userId);
-      const rows = (data ?? []) as unknown as Array<{
-        user_id: string;
-        paystack_subscription_code: string | null;
-        paystack_email_token: string | null;
-        paystack_customer_code: string | null;
-        auto_renew: boolean | null;
-      }>;
-      for (const row of rows) {
-        if (row.paystack_subscription_code) {
-          const token = await subs.ensureEmailToken(admin, row);
-          if (!token) {
-            console.warn(
-              "[deleteAccount] Paystack disable skipped, no email token for",
-              row.paystack_subscription_code,
-            );
-            continue;
-          }
-          const r = await subs.disableSubscription(row.paystack_subscription_code, token);
-          if (!r.ok)
-            console.warn(
-              "[deleteAccount] Paystack disable failed for",
-              row.paystack_subscription_code,
-              r.message,
-            );
-        } else if (
-          row.auto_renew &&
-          row.paystack_customer_code &&
-          !(await subs.customerCodeShared(admin, row.paystack_customer_code, userId))
-        ) {
-          // Paystack is charging but the code was lost: disable the customer's
-          // live subscriptions on creators plans (never when another account
-          // shares the customer: theirs would go too).
-          const { getPaystackCustomerId } = await import("@/lib/billing/paystack-customers.server");
-          const customerId = await getPaystackCustomerId(row.paystack_customer_code);
-          if (customerId) await subs.disableAllActiveSubscriptions(admin, { customerId });
-        }
-      }
-    } catch (e) {
-      console.warn("[deleteAccount] Paystack disable on delete failed", e);
-    }
-  }
-  // The saved card authorization goes with the account.
-  try {
-    await admin.from("premium_subscription_secrets").delete().eq("user_id", userId);
-  } catch (e) {
-    console.warn("[deleteAccount] premium_subscription_secrets purge failed", e);
-  }
-}
-
 export const deleteAccount = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { userId } = context;
-    await stopPremiumBilling(userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);
-    if (error) throw error;
+    const { deleteCreatorAccount } = await import("@/lib/account-deletion.server");
+    await deleteCreatorAccount(supabaseAdmin as unknown as SupabaseClient, userId);
     return { ok: true };
   });
 
