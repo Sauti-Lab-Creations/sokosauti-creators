@@ -3,9 +3,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Grid3X3, Loader2, Settings, Trash2, Copy } from "lucide-react";
+import { Grid3X3, Loader2, Settings, Trash2 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
@@ -15,6 +14,7 @@ import { PostDetailSheet } from "@/components/PostDetailSheet";
 
 import { myEngagement } from "@/lib/account.functions";
 import { formatCount } from "@/lib/creator-data";
+import { VerifyAndPremium } from "@/components/account/VerifyAndPremium";
 
 
 export const Route = createFileRoute("/account")({
@@ -218,57 +218,3 @@ function PortfolioTile({ post }: { post: { id: string; cover_url: string; title:
     </>
   );
 }
-
-
-function VerifyAndPremium({ profile }: { profile: any }) {
-  const verified = !!profile?.verified;
-  const premium = !!profile?.is_premium;
-
-  // Booking-link module: only for verified AND premium creators with a handle.
-  if (verified && premium) {
-    const rawHandle = String(profile?.handle ?? "").replace(/^@/, "").trim().toLowerCase();
-    if (!rawHandle) {
-      console.warn("[VerifyAndPremium] Missing handle — hiding booking link module");
-      return null;
-    }
-    const bookingUrl = `https://www.sokosauti.com/dashboard/digital-creators/@${rawHandle}`;
-
-    const copy = async () => {
-      try {
-        await navigator.clipboard.writeText(bookingUrl);
-        toast.success("Link copied");
-      } catch {
-        toast.error("Couldn't copy link");
-      }
-    };
-    const share = async () => {
-      if (typeof navigator !== "undefined" && (navigator as any).share) {
-        try {
-          await (navigator as any).share({ title: "Book me on SokoSauti", url: bookingUrl });
-          return;
-        } catch {
-          /* user cancelled or share failed — fall through to copy */
-        }
-      }
-      copy();
-    };
-
-    return (
-      <div className="grid grid-cols-[1fr_auto] gap-3">
-        <button type="button" onClick={share} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-primary text-sm font-bold text-primary-foreground active:scale-[0.98]">
-          <KiteShareIcon className="h-4 w-4" /> Share booking link
-        </button>
-        <button type="button" onClick={copy} aria-label="Copy booking link" className="grid h-12 w-12 place-items-center rounded-xl border border-border bg-surface text-foreground active:scale-[0.98]">
-          <Copy className="h-4 w-4" />
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <Link to="/billing" className="grid h-12 w-full place-items-center rounded-xl bg-primary text-sm font-bold text-primary-foreground active:scale-[0.98]">
-      Upgrade to Premium
-    </Link>
-  );
-}
-

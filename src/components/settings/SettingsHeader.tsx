@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SETTINGS_SECTIONS, currentSettingsSection, scrollToSettingsSection } from "./settings-nav";
+import { useAppMode } from "@/lib/appMode";
 
 /** Whether the jump row has chips beyond its right edge. */
 function hasMoreToRight(nav: HTMLElement): boolean {
@@ -11,6 +12,11 @@ function hasMoreToRight(nav: HTMLElement): boolean {
 
 /** The page title, the way back, and jump links to each section that highlight as the creator scrolls. */
 export function SettingsHeader({ ready }: { ready: boolean }) {
+  // The Android app has no Premium purchase, so its jump to the Premium card goes too.
+  const appMode = useAppMode();
+  const sections = appMode
+    ? SETTINGS_SECTIONS.filter((s) => s.id !== "premium")
+    : SETTINGS_SECTIONS;
   const [active, setActive] = useState<string>(SETTINGS_SECTIONS[0].id);
   const [moreRight, setMoreRight] = useState(false);
   const navRef = useRef<HTMLElement>(null);
@@ -84,7 +90,7 @@ export function SettingsHeader({ ready }: { ready: boolean }) {
             "[mask-image:linear-gradient(to_right,black_calc(100%_-_2.5rem),transparent)]",
         )}
       >
-        {SETTINGS_SECTIONS.map((s) => {
+        {sections.map((s) => {
           const current = active === s.id;
           return (
             <a

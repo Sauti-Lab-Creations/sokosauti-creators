@@ -15,6 +15,7 @@ import { Route as AccountRouteImport } from './routes/account'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BillingRouteImport } from './routes/billing'
 import { Route as CollaborationsRouteImport } from './routes/collaborations'
+import { Route as DeleteAccountRouteImport } from './routes/delete-account'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SearchRouteImport } from './routes/search'
@@ -28,6 +29,7 @@ import { Route as ChatIndexRouteImport } from './routes/chat.index'
 import { Route as ChatConversationIdRouteImport } from './routes/chat.$conversationId'
 import { Route as AuthenticatedAdminBeta50AuditRouteImport } from './routes/_authenticated/admin.beta50-audit'
 import { Route as ApiPublicDirectoryCollabRouteImport } from './routes/api/public/directory-collab'
+import { Route as ApiPublicStorageCleanupRouteImport } from './routes/api/public/storage-cleanup'
 import { Route as LovableEmailEventsRouteImport } from './routes/lovable/email/events'
 import { Route as ApiPublicCronBookingInvitesRouteImport } from './routes/api/public/cron/booking-invites'
 import { Route as ApiPublicSokosautiMessagesRouteImport } from './routes/api/public/sokosauti/messages'
@@ -64,6 +66,11 @@ const BillingRoute = BillingRouteImport.update({
 const CollaborationsRoute = CollaborationsRouteImport.update({
   id: '/collaborations',
   path: '/collaborations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeleteAccountRoute = DeleteAccountRouteImport.update({
+  id: '/delete-account',
+  path: '/delete-account',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -133,6 +140,11 @@ const ApiPublicDirectoryCollabRoute =
     path: '/api/public/directory-collab',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicStorageCleanupRoute = ApiPublicStorageCleanupRouteImport.update({
+  id: '/api/public/storage-cleanup',
+  path: '/api/public/storage-cleanup',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LovableEmailEventsRoute = LovableEmailEventsRouteImport.update({
   id: '/lovable/email/events',
   path: '/lovable/email/events',
@@ -185,6 +197,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/billing': typeof BillingRoute
   '/collaborations': typeof CollaborationsRoute
+  '/delete-account': typeof DeleteAccountRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
@@ -198,6 +211,7 @@ export interface FileRoutesByFullPath {
   '/chat/': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
+  '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
   '/lovable/email/events': typeof LovableEmailEventsRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
@@ -213,6 +227,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/billing': typeof BillingRoute
   '/collaborations': typeof CollaborationsRoute
+  '/delete-account': typeof DeleteAccountRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
@@ -226,6 +241,7 @@ export interface FileRoutesByTo {
   '/chat': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
+  '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
   '/lovable/email/events': typeof LovableEmailEventsRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
@@ -243,6 +259,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/billing': typeof BillingRoute
   '/collaborations': typeof CollaborationsRoute
+  '/delete-account': typeof DeleteAccountRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
@@ -256,6 +273,7 @@ export interface FileRoutesById {
   '/chat/': typeof ChatIndexRoute
   '/_authenticated/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
+  '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
   '/lovable/email/events': typeof LovableEmailEventsRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
@@ -273,6 +291,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/billing'
     | '/collaborations'
+    | '/delete-account'
     | '/privacy'
     | '/reset-password'
     | '/search'
@@ -286,6 +305,7 @@ export interface FileRouteTypes {
     | '/chat/'
     | '/admin/beta50-audit'
     | '/api/public/directory-collab'
+    | '/api/public/storage-cleanup'
     | '/lovable/email/events'
     | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/messages'
@@ -301,6 +321,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/billing'
     | '/collaborations'
+    | '/delete-account'
     | '/privacy'
     | '/reset-password'
     | '/search'
@@ -314,6 +335,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/admin/beta50-audit'
     | '/api/public/directory-collab'
+    | '/api/public/storage-cleanup'
     | '/lovable/email/events'
     | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/messages'
@@ -330,6 +352,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/billing'
     | '/collaborations'
+    | '/delete-account'
     | '/privacy'
     | '/reset-password'
     | '/search'
@@ -343,6 +366,7 @@ export interface FileRouteTypes {
     | '/chat/'
     | '/_authenticated/admin/beta50-audit'
     | '/api/public/directory-collab'
+    | '/api/public/storage-cleanup'
     | '/lovable/email/events'
     | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/messages'
@@ -360,6 +384,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   BillingRoute: typeof BillingRoute
   CollaborationsRoute: typeof CollaborationsRoute
+  DeleteAccountRoute: typeof DeleteAccountRoute
   PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SearchRoute: typeof SearchRoute
@@ -372,6 +397,7 @@ export interface RootRouteChildren {
   ChatConversationIdRoute: typeof ChatConversationIdRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ApiPublicDirectoryCollabRoute: typeof ApiPublicDirectoryCollabRoute
+  ApiPublicStorageCleanupRoute: typeof ApiPublicStorageCleanupRoute
   LovableEmailEventsRoute: typeof LovableEmailEventsRoute
   ApiPublicCronBookingInvitesRoute: typeof ApiPublicCronBookingInvitesRoute
   ApiPublicSokosautiMessagesRoute: typeof ApiPublicSokosautiMessagesRoute
@@ -424,6 +450,13 @@ declare module '@tanstack/react-router' {
       path: '/collaborations'
       fullPath: '/collaborations'
       preLoaderRoute: typeof CollaborationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/delete-account': {
+      id: '/delete-account'
+      path: '/delete-account'
+      fullPath: '/delete-account'
+      preLoaderRoute: typeof DeleteAccountRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -517,6 +550,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicDirectoryCollabRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/storage-cleanup': {
+      id: '/api/public/storage-cleanup'
+      path: '/api/public/storage-cleanup'
+      fullPath: '/api/public/storage-cleanup'
+      preLoaderRoute: typeof ApiPublicStorageCleanupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lovable/email/events': {
       id: '/lovable/email/events'
       path: '/lovable/email/events'
@@ -594,6 +634,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   BillingRoute: BillingRoute,
   CollaborationsRoute: CollaborationsRoute,
+  DeleteAccountRoute: DeleteAccountRoute,
   PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SearchRoute: SearchRoute,
@@ -606,6 +647,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatConversationIdRoute: ChatConversationIdRoute,
   ChatIndexRoute: ChatIndexRoute,
   ApiPublicDirectoryCollabRoute: ApiPublicDirectoryCollabRoute,
+  ApiPublicStorageCleanupRoute: ApiPublicStorageCleanupRoute,
   LovableEmailEventsRoute: LovableEmailEventsRoute,
   ApiPublicCronBookingInvitesRoute: ApiPublicCronBookingInvitesRoute,
   ApiPublicSokosautiMessagesRoute: ApiPublicSokosautiMessagesRoute,

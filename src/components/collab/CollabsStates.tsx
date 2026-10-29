@@ -2,6 +2,8 @@ import { Link } from "@tanstack/react-router";
 import { Briefcase } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PaystackUpgradeCard } from "@/components/PaystackUpgradeCard";
+import { useAppMode } from "@/lib/appMode";
+import { APP_COLLABS_NOT_AVAILABLE } from "@/lib/appModeText";
 import { BTN_GRADIENT, BTN_PRIMARY, SKELETON } from "./ui";
 
 function Title() {
@@ -71,6 +73,7 @@ const HOW = [
 ];
 
 export function CollabsNotPremium() {
+  const appMode = useAppMode();
   return (
     <div className="space-y-6 pb-6 pt-1">
       <div>
@@ -79,7 +82,13 @@ export function CollabsNotPremium() {
           Brands book you, you deliver, and you get paid to M-Pesa or bank.
         </p>
       </div>
-      <PaystackUpgradeCard />
+      {appMode ? (
+        <p className="rounded-3xl bg-surface p-5 text-[15px] leading-[22px] text-muted-foreground ring-1 ring-inset ring-border/60">
+          {APP_COLLABS_NOT_AVAILABLE}
+        </p>
+      ) : (
+        <PaystackUpgradeCard />
+      )}
       <section
         aria-labelledby="how-collabs"
         className="rounded-3xl bg-surface p-5 ring-1 ring-inset ring-border/60"

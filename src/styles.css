@@ -125,3 +125,10 @@
   .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
   .bg-fade-bottom { background: var(--gradient-fade-bottom); }
 }
+
+/* Android app mode (src/lib/appMode.ts). The pre-paint script sets data-app-mode on
+   <html> before paint; sign-up markup (data-web-only) hides at once, so the app never
+   flashes a sign-up form. Only this attribute-keyed rule exists: the web has no rule. */
+html[data-app-mode="android"] [data-web-only] {
+  display: none !important;
+}

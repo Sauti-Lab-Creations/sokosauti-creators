@@ -22,6 +22,8 @@ const EventName = z.enum([
   "payout.paid",
   "payout.failed",
   "payout.updated",
+  // SokoSauti deleted a brand account: this app removes its copy (see account-deletion.server.ts).
+  "brand.deleted",
 ]);
 
 // The brand app sends a FLAT body; older senders wrap the fields in `payload`.
@@ -59,9 +61,54 @@ const FieldsSchema = z.object({
   funded_at: z.union([z.string(), z.number()]).nullish(),
   brand_name: z.string().max(200).nullish(),
   brand_company: z.string().max(200).nullish(),
+  // brand.deleted: the brand's SokoSauti id, the same value as brand_identities.sokosauti_brand_user_id.
+  brand_user_id: z.string().min(1).max(200).nullish(),
 });
 
 const EventSchema = z.object({ event: EventName, payload: FieldsSchema.nullish() }).passthrough();
+
+const BrandUserIdSchema = z.string().min(1).max(200);
+
+/**
+ * brand.deleted's one field, from payload or the flat body (payload wins, as in the merge
+ * below). Only this field is validated, so an unrelated bad field cannot drop the event.
+ */
+function brandUserIdOf(body: Record<string, unknown>): string | null {
+  const nested =
+    body.payload && typeof body.payload === "object"
+      ? (body.payload as Record<string, unknown>).brand_user_id
+      : undefined;
+  const id = BrandUserIdSchema.safeParse(nested ?? body.brand_user_id);
+  return id.success ? id.data : null;
+}
+
+/**
+ * brand.deleted: removes this app's copy of the brand. Idempotent: a repeat of a delivery
+ * that already took effect finds no brand copy and answers 200. A missing or invalid
+ * brand_user_id answers 400; any other failure answers 500 so SokoSauti retries the delivery.
+ */
+async function brandDeletedResponse(brandUserId: string | null): Promise<Response> {
+  if (!brandUserId) {
+    console.warn("[directory-collab] brand.deleted without a valid brand_user_id; nothing removed");
+    return Response.json(
+      { ok: false, event: "brand.deleted", error: "missing or invalid brand_user_id" },
+      { status: 400 },
+    );
+  }
+  try {
+    const { removeBrandCopy } = await import("@/lib/account-deletion.server");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const status = await removeBrandCopy(supabaseAdmin as never, brandUserId);
+    console.log(`[directory-collab] brand.deleted brand=${brandUserId} ${status}`);
+    return Response.json({ ok: true, event: "brand.deleted", brand_user_id: brandUserId, status });
+  } catch (e) {
+    console.error(
+      "[directory-collab] brand.deleted failed",
+      e instanceof Error ? e.message : "unknown",
+    );
+    return new Response("brand deletion failed", { status: 500 });
+  }
+}
 
 /** One signed lifecycle delivery: verify it, store the escrow state, send the creator's emails. */
 export async function handleDirectoryCollabRequest(request: Request): Promise<Response> {
@@ -91,6 +138,14 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
   } catch {
     return Response.json({ ok: true, skipped: "unparseable body" }, { status: 200 });
   }
+
+  // A brand account is deleted in SokoSauti: remove the creators-app copy. Routed before the
+  // full parse below, which fails as a whole on any one bad field. Brand events carry no
+  // booking identifier, so the booking path never sees them.
+  if (body && typeof body === "object" && (body as { event?: unknown }).event === "brand.deleted") {
+    return brandDeletedResponse(brandUserIdOf(body as Record<string, unknown>));
+  }
+
   const parsed = EventSchema.safeParse(body);
   if (!parsed.success) {
     // Signature is valid — ack so the brand app does not retry-loop.

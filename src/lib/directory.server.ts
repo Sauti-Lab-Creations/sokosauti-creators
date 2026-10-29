@@ -127,16 +127,24 @@ async function loadCreatorPayload(creatorId: string) {
 }
 
 // Returns true when SokoSauti accepted the push. One initial try plus up to
-// 3 retries with increasing waits; every attempt is logged.
-export async function pushToDirectory(creatorId: string, event: DirectoryEvent): Promise<boolean> {
+// 3 retries with increasing waits; every attempt is logged. With
+// logCreatorId: false the log rows carry no creator_id: account deletion
+// pushes "deleted" after the account's rows are gone, and must not write new
+// rows keyed to it.
+export async function pushToDirectory(
+  creatorId: string,
+  event: DirectoryEvent,
+  opts: { logCreatorId?: boolean } = {},
+): Promise<boolean> {
   const url = listingUrl();
   const secret = directorySecret();
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const logCreatorId = opts.logCreatorId === false ? null : creatorId;
 
   if (!secret) {
     console.warn(`[directory] ${SECRET_NOT_CONFIGURED} — skipping push`);
     await supabaseAdmin.from("directory_sync_log").insert({
-      creator_id: creatorId,
+      creator_id: logCreatorId,
       event,
       status_code: 0,
       response_body: "skipped: webhook secrets not configured",
@@ -172,7 +180,7 @@ export async function pushToDirectory(creatorId: string, event: DirectoryEvent):
   if (held.length > 0) {
     console.warn(`[directory] listing for ${creatorId} held: profile incomplete — skipping`);
     await supabaseAdmin.from("directory_sync_log").insert({
-      creator_id: creatorId,
+      creator_id: logCreatorId,
       event,
       status_code: 0,
       response_body: `skipped: listing profile incomplete (${listingGapsText(held)})`,
@@ -204,7 +212,7 @@ export async function pushToDirectory(creatorId: string, event: DirectoryEvent):
       });
       const text = await res.text();
       await supabaseAdmin.from("directory_sync_log").insert({
-        creator_id: creatorId,
+        creator_id: logCreatorId,
         event,
         status_code: res.status,
         response_body: text.slice(0, 2000),
@@ -214,7 +222,7 @@ export async function pushToDirectory(creatorId: string, event: DirectoryEvent):
       if (res.ok) return true;
     } catch (e: unknown) {
       await supabaseAdmin.from("directory_sync_log").insert({
-        creator_id: creatorId,
+        creator_id: logCreatorId,
         event,
         status_code: null,
         response_body: null,

@@ -12,6 +12,7 @@ import { updateNotifPrefs } from "@/lib/notifications.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
 import { listingGaps, type ListingGap, type ListingGapKey } from "@/lib/billing/listing-readiness";
 import { PREMIUM_BILLING_KEY } from "@/hooks/usePremiumBilling";
+import { useAppMode } from "@/lib/appMode";
 import {
   handleLock,
   profileForm,
@@ -55,6 +56,12 @@ const GAP_TARGET: Record<ListingGapKey, string> = {
   languages: "settings-languages",
 };
 
+/** The profile section's line. The app's drops the Premium sync clause (no purchase steering). */
+const PROFILE_DESCRIPTION =
+  "What brands see in the SokoSauti creator directory. Changes sync automatically once you're premium, and only complete profiles are listed.";
+const APP_PROFILE_DESCRIPTION =
+  "What brands see in the SokoSauti creator directory. Only complete profiles are listed.";
+
 /** The alert named in the message when its switch cannot be saved. */
 const ALERT_NAMES: Record<keyof NotifPrefs, string> = {
   notif_likes: "your like alerts",
@@ -87,6 +94,7 @@ export const Route = createFileRoute("/settings")({
 function SettingsPage() {
   const { user, loading } = useSession();
   const navigate = useNavigate();
+  const appMode = useAppMode();
   const qc = useQueryClient();
   const profFn = useServerFn(myProfile);
   const updFn = useServerFn(updateProfile);
@@ -379,16 +387,15 @@ function SettingsPage() {
     }
   };
 
+  // A refusal or failure throws with the true state in its message (for example, the
+  // subscription was cancelled but the account was not deleted). AccountSection keeps the
+  // dialog open and shows that message in it, rather than in a toast that times out.
   const onDelete = async () => {
-    try {
-      await deleteFn();
-      await supabase.auth.signOut();
-      qc.clear();
-      toast("Account deleted");
-      navigate({ to: "/" });
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "Couldn't delete account");
-    }
+    await deleteFn();
+    await supabase.auth.signOut();
+    qc.clear();
+    toast("Account deleted");
+    navigate({ to: "/" });
   };
 
   return (
@@ -421,7 +428,7 @@ function SettingsPage() {
             id="profile"
             icon={UserRound}
             title="Profile"
-            description="What brands see in the SokoSauti creator directory. Changes sync automatically once you're premium, and only complete profiles are listed."
+            description={appMode ? APP_PROFILE_DESCRIPTION : PROFILE_DESCRIPTION}
           >
             <ProfileFields
               form={form}

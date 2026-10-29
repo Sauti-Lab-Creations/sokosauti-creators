@@ -14,6 +14,7 @@ import {
 } from "@/components/billing/premium-status";
 import { usePremiumBilling } from "@/hooks/usePremiumBilling";
 import { usePaystackCheckout, type VerifiedCheckout } from "@/hooks/usePaystackCheckout";
+import { useAppMode } from "@/lib/appMode";
 import { useBillingCurrency } from "@/lib/billing-currency";
 import {
   changePremium,
@@ -72,8 +73,14 @@ const CHANGE_ERRORS: Record<ChangeError | "server_error", string> = {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** What to tell the buyer once Paystack has confirmed a Premium payment. */
-function paymentOutcome(verified: VerifiedCheckout | null): {
+/**
+ * What to tell the buyer once Paystack has confirmed a Premium payment. In the
+ * Android app the page is read-only, so the text names no action to take.
+ */
+function paymentOutcome(
+  verified: VerifiedCheckout | null,
+  appMode = false,
+): {
   title: string;
   description: string;
   settled: boolean;
@@ -90,13 +97,15 @@ function paymentOutcome(verified: VerifiedCheckout | null): {
         : "";
       return {
         title: "You're on Premium",
-        description: `Renews automatically${next ? ` on ${formatPlanDate(next)}` : ""}${card}. Cancel any time here.`,
+        description: `Renews automatically${next ? ` on ${formatPlanDate(next)}` : ""}${card}.${appMode ? "" : " Cancel any time here."}`,
         settled: true,
       };
     }
     return {
       title: "You're on Premium",
-      description: `Active until ${end ?? "the end of the period"}. Renew here before then to keep it.`,
+      description: appMode
+        ? `Active until ${end ?? "the end of the period"}.`
+        : `Active until ${end ?? "the end of the period"}. Renew here before then to keep it.`,
       settled: true,
     };
   }
@@ -147,6 +156,8 @@ function BillingPage() {
   const [needEmail, setNeedEmail] = useState(false);
   const [billingEmail, setBillingEmail] = useState("");
   const { openCheckout, loading: checkoutLoading } = usePaystackCheckout();
+  // The Android app shows the status only: no plan change, renewal or checkout.
+  const appMode = useAppMode();
   const changeFn = useServerFn(changePremium);
   const manageFn = useServerFn(premiumManageLink);
   const verifyFn = useServerFn(verifyPremiumPayment);
@@ -174,6 +185,7 @@ function BillingPage() {
   // plan decides what happens, so this waits for the row to load.
   const handledPlanParam = useRef(false);
   useEffect(() => {
+    if (appMode) return;
     if (!search.plan && !search.billing) {
       handledPlanParam.current = false;
       return;
@@ -213,7 +225,7 @@ function BillingPage() {
       replace: true,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, subscription, listingGaps, search.plan, search.billing]);
+  }, [loaded, subscription, listingGaps, search.plan, search.billing, appMode]);
 
   // Back from Paystack's hosted page: verify server-side so Premium applies
   // even when the relayed webhook is late, retrying once before giving up.
@@ -271,7 +283,7 @@ function BillingPage() {
       refresh();
       setConfirming(false);
       if (result.ok) {
-        const outcome = paymentOutcome(result.verified);
+        const outcome = paymentOutcome(result.verified, appMode);
         toast.success(outcome.title, { description: outcome.description });
         if (!outcome.settled) window.setTimeout(() => refresh(), 3000);
       } else {
@@ -479,6 +491,17 @@ function BillingPage() {
         </Link>
       ) : null,
   };
+
+  // The Android app: Premium's status only, read-only, with no plans below it.
+  if (appMode) {
+    return (
+      <AppShell title="Premium">
+        <div className="space-y-5 pt-1">
+          <BillingView {...viewProps} section="status" appMode />
+        </div>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell title="Premium">
