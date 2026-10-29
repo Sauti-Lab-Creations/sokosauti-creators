@@ -1,0 +1,14 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.sokosauti.creators",
+      "sha256_cert_fingerprints": [
+        "B6:19:8F:65:32:C7:CD:6A:08:96:AA:DF:BF:E2:85:2C:0B:13:9C:26:C9:B9:BD:A3:DF:E2:38:E3:91:43:79:EE",
+        "BF:0E:21:72:95:9F:AE:B2:88:38:13:2D:EB:F9:D4:C2:C7:1A:23:CC:C5:90:24:D0:C8:CF:CF:FF:F3:20:DD:CA",
+        "81:CE:1D:D7:CB:04:5B:35:6B:88:D9:B0:06:89:39:EC:64:EB:DC:F6:66:CF:D1:4F:38:B2:70:6A:10:AE:3C:F3"
+      ]
+    }
+  }
+]
