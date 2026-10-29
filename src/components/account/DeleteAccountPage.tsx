@@ -116,11 +116,11 @@ const keptForAPeriod: Row[] = [
   },
   {
     // content_reports: reporter_id is set to NULL when the reporter's account goes; reports
-    // about an account keep target_owner_id and the snapshot. queue_account_storage (migration
-    // 0017) skips the files named in an open or actioned child-safety report.
+    // about an account keep target_owner_id, the snapshot and the private copies in the
+    // safety-evidence bucket (migration 0018); dismissing a report deletes its copies.
     title: "Safety reports",
     period: "As long as needed",
-    body: "Reports you sent stay, without your name. Reports about your account or your content stay, with the copy of the reported item, for as long as we need them to keep people safe or the law requires. Files named in a child safety report are not deleted with your account: we keep them for the authorities.",
+    body: "Reports you sent stay, without your name. Reports about your account or your content stay, with the copy of the reported item, with a private copy of the reported item and its files, for as long as we need them to keep people safe or the law requires. We keep reports about child sexual abuse or exploitation for the authorities. If we dismiss a report, we delete its copies.",
   },
   {
     title: "Opt-out records",

@@ -41,6 +41,11 @@ export const Route = createFileRoute("/api/public/sokosauti/messages")({
           .eq("sokosauti_brand_user_id", parsed.data.brand_user_id)
           .maybeSingle();
         if (!brand) return Response.json({ error: "not found" }, { status: 404 });
+        // A suspended brand account (src/lib/reports.server.ts) cannot write into creators' chats.
+        const { suspendedIds } = await import("@/lib/reports.server");
+        if ((await suspendedIds(supabaseAdmin as never, [brand.user_id])).has(brand.user_id)) {
+          return Response.json({ error: "suspended" }, { status: 403 });
+        }
 
         const { data: participant } = await supabaseAdmin
           .from("conversation_participants")

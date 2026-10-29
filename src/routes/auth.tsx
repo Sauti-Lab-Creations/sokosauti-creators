@@ -28,11 +28,20 @@ const signupOnly = (mode: "signin" | "signup" | "forgot") => (mode === "signup" 
  * `?mode=signin` opens the web on sign-in (the delete-account page links there);
  * anything else keeps the web's sign-up default. The app opens on sign-in either way.
  */
-type AuthSearch = { mode?: "signin" | "signup" };
+type AuthSearch = { mode?: "signin" | "signup"; redirect?: string };
+
+/** A same-site path to return to after sign-in, or undefined. */
+export function safeRedirect(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//"))
+    return undefined;
+  if (value.includes("\\") || value.startsWith("/auth")) return undefined;
+  return value.slice(0, 500);
+}
 
 export const Route = createFileRoute("/auth")({
   validateSearch: (s: Record<string, unknown>): AuthSearch => ({
     mode: s.mode === "signin" || s.mode === "signup" ? s.mode : undefined,
+    redirect: safeRedirect(s.redirect),
   }),
   head: () => ({
     meta: [
@@ -73,7 +82,15 @@ function AuthPage() {
   const checkFn = useServerFn(checkHandleAvailable);
   const unifiedSignInFn = useServerFn(unifiedSignIn);
 
-  useEffect(() => { if (!loading && user) navigate({ to: "/account" }); }, [user, loading, navigate]);
+  // After sign-in: the page that sent the person here, else their account.
+  const done = () => {
+    if (search.redirect) window.location.assign(search.redirect);
+    else navigate({ to: "/account" });
+  };
+  useEffect(() => {
+    if (!loading && user) done();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, loading]);
 
   const normalizeHandle = (v: string) =>
     v.replace(/^@+/, "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 24);
@@ -158,7 +175,7 @@ function AuthPage() {
         }
         toast.success("Welcome back");
       }
-      navigate({ to: "/account" });
+      done();
     } catch (e: any) {
       toast.error(e?.message ?? "Auth failed");
     } finally { setBusy(false); }

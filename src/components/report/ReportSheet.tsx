@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
@@ -29,6 +29,28 @@ export type ReportSubject = {
 type Step = "subject" | "reason" | "details" | "done";
 
 /**
+ * React passes a portal's events up the component tree, not the page: a tap or a submit in the
+ * sheet would otherwise reach the post viewer, the video under it, or the Settings form around
+ * Account settings. Every event stops at the sheet.
+ */
+const stop = (e: SyntheticEvent) => e.stopPropagation();
+const CONTAINED = {
+  onSubmit: stop,
+  onKeyDown: stop,
+  onKeyUp: stop,
+  onChange: stop,
+  onInput: stop,
+  onPointerDown: stop,
+  onPointerUp: stop,
+  onMouseDown: stop,
+  onMouseUp: stop,
+  onTouchStart: stop,
+  onTouchEnd: stop,
+  onDoubleClick: stop,
+  onContextMenu: stop,
+};
+
+/**
  * The in-app Report sheet: pick what to report (when there is a choice), a reason and an optional
  * note, then send. Opens over everything (portal, above post and story viewers). Signed-out viewers
  * are offered sign-in or email.
@@ -40,7 +62,7 @@ export function ReportSheet({
   subjects: ReportSubject[];
   onClose: () => void;
 }) {
-  const { user } = useSession();
+  const { user, loading } = useSession();
   const sendFn = useServerFn(submitReport);
   const [subject, setSubject] = useState<ReportSubject>(subjects[0]!);
   const [step, setStep] = useState<Step>(subjects.length > 1 ? "subject" : "reason");
@@ -48,6 +70,7 @@ export function ReportSheet({
   const [details, setDetails] = useState("");
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const send = useMutation({
     mutationFn: () =>
@@ -79,6 +102,25 @@ export function ReportSheet({
     panelRef.current?.focus();
   }, [step]);
 
+  // While open, the rest of the page is inert (no focus, no taps), so focus can't leave the sheet
+  // (a chat's composer can't take it, and typing can't land in it). On close, focus goes back to
+  // what opened the sheet.
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const root = rootRef.current;
+    const made: Element[] = [];
+    for (const el of Array.from(document.body.children)) {
+      if (el !== root && !el.hasAttribute("inert")) {
+        el.setAttribute("inert", "");
+        made.push(el);
+      }
+    }
+    return () => {
+      for (const el of made) el.removeAttribute("inert");
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+
   if (typeof document === "undefined") return null;
 
   const what = REPORT_TARGET_LABEL[subject.type];
@@ -98,8 +140,13 @@ export function ReportSheet({
 
   return createPortal(
     <div
+      ref={rootRef}
       className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 sm:items-center"
-      onClick={() => !send.isPending && onClose()}
+      {...CONTAINED}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!send.isPending) onClose();
+      }}
     >
       <div
         ref={panelRef}
@@ -141,7 +188,12 @@ export function ReportSheet({
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-4">
-          {!user ? (
+          {loading && !user ? (
+            <Loader2
+              className="mx-auto my-8 h-6 w-6 animate-spin text-primary"
+              aria-label="Loading"
+            />
+          ) : !user ? (
             <SignedOut />
           ) : step === "subject" ? (
             <>
@@ -279,7 +331,16 @@ export function ReportSheet({
           ) : (
             <div className="flex flex-col items-center pt-2 text-center">
               <CheckCircle2 className="h-10 w-10 text-primary" aria-hidden />
-              <p className="mt-3 text-base font-bold">Thanks for telling us</p>
+              <p className="mt-3 text-base font-bold">
+                {send.data?.duplicate ? "You've already reported this" : "Thanks for telling us"}
+              </p>
+              {send.data?.duplicate ? (
+                <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+                  {send.data.noteAdded
+                    ? "Your earlier report is still open, and we've added your new note to it."
+                    : "Your earlier report is still open with our team."}
+                </p>
+              ) : null}
               <p className="mt-1 max-w-sm text-sm text-muted-foreground">
                 {urgent
                   ? "Child safety reports go straight to our safety team and are reviewed first, within 24 hours. If the content breaks our standards we remove it, suspend the account and report it to the authorities."

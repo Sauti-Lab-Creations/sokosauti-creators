@@ -76,7 +76,9 @@ function ConversationPage() {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-    inputRef.current?.focus();
+    // Not while the Report sheet is open: typing there must never land in this chat.
+    if (!reportOpen) inputRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.messages.length]);
 
   const send = useMutation({

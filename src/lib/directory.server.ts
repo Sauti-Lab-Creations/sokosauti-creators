@@ -60,6 +60,14 @@ async function loadCreatorPayload(creatorId: string) {
     .eq("id", creatorId)
     .maybeSingle();
   if (!p) return null;
+  // A suspended account (src/lib/reports.server.ts) is never listed: no payload, so an "upserted"
+  // push (a Premium renewal, a profile save) sends nothing.
+  const { suspendedIds } = await import("@/lib/reports.server");
+  if (
+    (await suspendedIds(supabaseAdmin as unknown as SupabaseClient, [creatorId])).has(creatorId)
+  ) {
+    return null;
+  }
 
   // premium_subscriptions is newer than some generated types; read untyped.
   const lifecycle = supabaseAdmin as unknown as SupabaseClient;

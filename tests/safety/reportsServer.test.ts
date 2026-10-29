@@ -1,18 +1,23 @@
-// In-app reports (src/lib/reports.server.ts): what a report keeps, who may report what, the hourly
-// limit, the one-open-report rule, and each moderator action. Runs against an in-memory stand-in
-// for the service-role client.
+// In-app reports (src/lib/reports.server.ts): what a report keeps (private evidence copies, the
+// reported account's identity), who may report what, the hourly limit, repeat reports, and each
+// moderator action. Runs against an in-memory stand-in for the service-role client: tables,
+// storage buckets, the 0018 RPCs and Auth admin calls.
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  EVIDENCE_BUCKET,
+  PUBLIC_BUCKET,
   REPORTS_PER_HOUR,
   ReportError,
   SUSPENSION_BAN,
   actOnReport,
+  evidenceLinks,
   isModerator,
   resolveReportTarget,
   storagePath,
   submitReport,
   suspendedIds,
+  type SuspensionDeps,
 } from "../../src/lib/reports.server";
 
 type Row = Record<string, unknown>;
@@ -29,18 +34,35 @@ const STORY = "88888888-8888-4888-8888-888888888888";
 const COMMENT = "99999999-9999-4999-8999-999999999999";
 const PUBLIC = "https://x.supabase.co/storage/v1/object/public/creator-media/";
 
-/** A small in-memory PostgREST stand-in: enough of the builder for reports.server.ts. */
-function fakeAdmin(seed: Record<string, Row[]>, opts: { uniqueOpen?: boolean } = {}) {
+/** Parses the PostgREST or() string fileInUse sends: col.eq."v" and slides.cs.{"v"}. */
+function orFilter(expr: string): Filter {
+  const parts = expr.split(/,(?=[a-z_]+\.(?:eq|cs)\.)/);
+  const tests = parts.map((p) => {
+    const m = /^([a-z_]+)\.(eq|cs)\.(.*)$/.exec(p)!;
+    const raw = m[3]!.replace(/^\{?"/, "").replace(/"\}?$/, "");
+    return (r: Row) =>
+      m[2] === "eq" ? r[m[1]!] === raw : ((r[m[1]!] as string[] | null) ?? []).includes(raw);
+  });
+  return (r) => tests.some((t) => t(r));
+}
+
+function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> = {}) {
   const db: Record<string, Row[]> = {};
   for (const [k, v] of Object.entries(seed)) db[k] = v.map((r) => ({ ...r }));
+  const storage: Record<string, Set<string>> = {
+    [PUBLIC_BUCKET]: new Set(files[PUBLIC_BUCKET] ?? []),
+    [EVIDENCE_BUCKET]: new Set(files[EVIDENCE_BUCKET] ?? []),
+  };
   const bans: Array<{ id: string; ban: string }> = [];
+  const rpcs: Array<{ fn: string; args: Row }> = [];
+  const flags = { removeFails: false, rateLimitInDb: false };
   let seq = 0;
 
   function builder(table: string) {
     const rows = () => (db[table] ??= []);
     const filters: Filter[] = [];
     let op: "select" | "insert" | "update" | "delete" | "upsert" = "select";
-    let payload: Row | null = null;
+    let payload: Row | Row[] | null = null;
     let onConflict: string | null = null;
     let countMode = false;
     let head = false;
@@ -54,9 +76,14 @@ function fakeAdmin(seed: Record<string, Row[]>, opts: { uniqueOpen?: boolean } =
           id: `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`,
           status: "open",
           created_at: new Date().toISOString(),
-          ...payload,
+          evidence_copies: [],
+          history: [],
+          ...(payload as Row),
         };
-        if (table === "content_reports" && opts.uniqueOpen !== false) {
+        if (table === "content_reports") {
+          if (flags.rateLimitInDb) {
+            return { data: null, error: { code: "P0001", message: "report_rate_limited" } };
+          }
           const clash = rows().some(
             (r) =>
               r.status === "open" &&
@@ -72,10 +99,13 @@ function fakeAdmin(seed: Record<string, Row[]>, opts: { uniqueOpen?: boolean } =
         return { data: returning ? row : null, error: null };
       }
       if (op === "upsert") {
-        const key = onConflict ?? "id";
-        const i = rows().findIndex((r) => r[key] === payload![key]);
-        if (i >= 0) rows()[i] = { ...rows()[i], ...payload };
-        else rows().push({ ...payload });
+        const list = Array.isArray(payload) ? payload : [payload!];
+        const keys = (onConflict ?? "id").split(",");
+        for (const p of list) {
+          const i = rows().findIndex((r) => keys.every((k) => r[k] === p[k]));
+          if (i >= 0) rows()[i] = { ...rows()[i], ...p };
+          else rows().push({ ...p });
+        }
         return { data: null, error: null };
       }
       const hit = rows().filter((r) => filters.every((f) => f(r)));
@@ -113,7 +143,7 @@ function fakeAdmin(seed: Record<string, Row[]>, opts: { uniqueOpen?: boolean } =
         payload = row;
         return b;
       },
-      upsert(row: Row, o?: { onConflict?: string }) {
+      upsert(row: Row | Row[], o?: { onConflict?: string }) {
         op = "upsert";
         payload = row;
         onConflict = o?.onConflict ?? null;
@@ -127,12 +157,20 @@ function fakeAdmin(seed: Record<string, Row[]>, opts: { uniqueOpen?: boolean } =
         filters.push((r) => r[col] === v);
         return b;
       },
+      neq(col: string, v: unknown) {
+        filters.push((r) => r[col] !== v);
+        return b;
+      },
       gte(col: string, v: string) {
         filters.push((r) => String(r[col]) >= v);
         return b;
       },
       in(col: string, vs: unknown[]) {
         filters.push((r) => vs.includes(r[col]));
+        return b;
+      },
+      or(expr: string) {
+        filters.push(orFilter(expr));
         return b;
       },
       order(col: string, o?: { ascending?: boolean }) {
@@ -160,19 +198,90 @@ function fakeAdmin(seed: Record<string, Row[]>, opts: { uniqueOpen?: boolean } =
     return b;
   }
 
+  const bucket = (name: string) => ({
+    copy: async (from: string, to: string, o?: { destinationBucket?: string }) => {
+      if (!storage[name]!.has(from)) return { data: null, error: { message: "Object not found" } };
+      storage[o?.destinationBucket ?? name]!.add(to);
+      return { data: { path: to }, error: null };
+    },
+    remove: async (paths: string[]) => {
+      if (flags.removeFails) return { data: null, error: { message: "storage down" } };
+      paths.forEach((p) => storage[name]!.delete(p));
+      return { data: [], error: null };
+    },
+    upload: async (path: string) => {
+      storage[name]!.add(path);
+      return { data: { path }, error: null };
+    },
+    createSignedUrls: async (paths: string[], expires: number) => ({
+      data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${name}/${p}?e=${expires}` })),
+      error: null,
+    }),
+  });
+
+  const rpc = async (fn: string, args: Row) => {
+    rpcs.push({ fn, args });
+    if (fn === "record_report_action") {
+      const r = (db.content_reports ?? []).find((x) => x.id === args._report_id);
+      if (!r) return { data: null, error: { message: "report_not_found" } };
+      if (args._action === "dismissed" && r.status !== "open") {
+        return { data: null, error: { message: "report_not_open" } };
+      }
+      const status =
+        args._action === "dismissed"
+          ? "dismissed"
+          : args._action === "escalated"
+            ? r.status
+            : "actioned";
+      Object.assign(r, {
+        status,
+        action_taken: args._action,
+        reviewed_by: args._moderator,
+        reason: args._action === "escalated" ? "child_safety" : r.reason,
+        authority_reference:
+          args._action === "reported_to_authorities" ? args._reference : r.authority_reference,
+        history: [
+          ...((r.history as Row[]) ?? []),
+          {
+            action: args._action,
+            note: args._note,
+            detail: args._detail,
+            reference: args._reference,
+          },
+        ],
+      });
+      return { data: { status, action_taken: args._action }, error: null };
+    }
+    if (fn === "revoke_user_sessions") return { data: 1, error: null };
+    if (fn === "queue_suspended_account_storage") {
+      const uid = args._user_id as string;
+      const n = [...storage[PUBLIC_BUCKET]!].filter((p) => p.startsWith(`${uid}/`)).length;
+      return { data: { storage_objects_queued: n }, error: null };
+    }
+    return { data: null, error: { message: `unknown rpc ${fn}` } };
+  };
+
   const client = {
     from: (t: string) => builder(t),
+    rpc,
+    storage: { from: (name: string) => bucket(name) },
     auth: {
       admin: {
         updateUserById: async (id: string, attrs: { ban_duration: string }) => {
           bans.push({ id, ban: attrs.ban_duration });
           return { data: {}, error: null };
         },
+        getUserById: async (id: string) => ({
+          data: { user: { id, email: `${id.slice(0, 4)}@example.com`, created_at: "2026-01-01" } },
+          error: null,
+        }),
       },
     },
   };
-  return { admin: client as unknown as SupabaseClient, db, bans };
+  return { admin: client as unknown as SupabaseClient, db, storage, bans, rpcs, flags };
 }
+
+const POST_FILES = [`${OWNER}/1-cover.jpg`, `${OWNER}/1-norm.mp4`, `${OWNER}/1-a.jpg`];
 
 const seed = () => ({
   posts: [
@@ -182,11 +291,21 @@ const seed = () => ({
       type: "Photo",
       title: "Sunset",
       caption: "hello",
-      cover_url: `${OWNER}/1-cover.jpg`,
+      cover_url: POST_FILES[0],
       media_url: null,
-      trailer_url: `${OWNER}/1-norm.mp4`,
-      slides: [`${OWNER}/1-a.jpg`, `${OWNER}/1-cover.jpg`],
+      trailer_url: POST_FILES[1],
+      slides: [POST_FILES[2], POST_FILES[0]],
       created_at: "2026-10-01T00:00:00Z",
+    },
+    {
+      id: "p2",
+      creator_id: OWNER,
+      type: "Photo",
+      title: "Second",
+      cover_url: `${OWNER}/2-cover.jpg`,
+      media_url: null,
+      trailer_url: null,
+      slides: [],
     },
   ],
   comments: [
@@ -197,10 +316,14 @@ const seed = () => ({
       id: OWNER,
       handle: "owner",
       display_name: "Owner",
-      bio: "",
+      bio: "bio",
       avatar_url: `${PUBLIC}avatars/${OWNER}/a.png`,
       cover_url: null,
+      created_at: "2026-02-02",
+      disabled: false,
     },
+    { id: REPORTER, handle: "reporter", display_name: "Reporter" },
+    { id: OTHER, handle: "other", display_name: "Other" },
   ],
   stories: [
     {
@@ -235,7 +358,26 @@ const seed = () => ({
   content_reports: [] as Row[],
   user_roles: [{ user_id: MOD, role: "moderator" }],
   account_suspensions: [] as Row[],
+  storage_cleanup_queue: [] as Row[],
 });
+
+const publicFiles = () => ({
+  [PUBLIC_BUCKET]: [
+    ...POST_FILES,
+    `${OWNER}/2-cover.jpg`,
+    `avatars/${OWNER}/a.png`,
+    `${OWNER}/stories/1.jpg`,
+  ],
+});
+
+function deps() {
+  const calls: string[] = [];
+  const d: SuspensionDeps = {
+    removeFromDirectory: async (id) => (calls.push(`directory:${id}`), true),
+    stopBilling: async (id) => (calls.push(`billing:${id}`), { ok: true, subscriptions: 1 }),
+  };
+  return { d, calls };
+}
 
 describe("storagePath", () => {
   it("keeps bare paths and reads public and signed creator-media URLs", () => {
@@ -253,22 +395,28 @@ describe("storagePath", () => {
 });
 
 describe("resolveReportTarget", () => {
-  it("keeps a copy of a post and every storage path it uses, once each", async () => {
+  it("keeps a copy of a post, every storage path it uses once, and who posted it", async () => {
     const { admin } = fakeAdmin(seed());
     const t = await resolveReportTarget(admin, REPORTER, "post", POST);
     expect(t.ownerId).toBe(OWNER);
-    expect(t.snapshot).toMatchObject({ id: POST, caption: "hello" });
-    expect(t.evidencePaths.sort()).toEqual([
-      `${OWNER}/1-a.jpg`,
-      `${OWNER}/1-cover.jpg`,
-      `${OWNER}/1-norm.mp4`,
-    ]);
+    expect(t.snapshot).toMatchObject({
+      id: POST,
+      caption: "hello",
+      owner: { id: OWNER, handle: "owner", display_name: "Owner", email: "2222@example.com" },
+    });
+    expect(t.evidencePaths.sort()).toEqual([...POST_FILES].sort());
   });
 
-  it("reads a story's public URL as its storage path", async () => {
-    const { admin } = fakeAdmin(seed());
-    const t = await resolveReportTarget(admin, REPORTER, "story", STORY);
-    expect(t.evidencePaths).toEqual([`${OWNER}/stories/1.jpg`]);
+  it("reads a story's public URL as its storage path, and keeps an external logo URL", async () => {
+    const s = seed();
+    s.profiles[2]!.avatar_url = "https://sokosauti.com/logos/brand.png";
+    const { admin } = fakeAdmin(s);
+    expect((await resolveReportTarget(admin, REPORTER, "story", STORY)).evidencePaths).toEqual([
+      `${OWNER}/stories/1.jpg`,
+    ]);
+    expect((await resolveReportTarget(admin, REPORTER, "profile", OTHER)).externalUrls).toEqual([
+      "https://sokosauti.com/logos/brand.png",
+    ]);
   });
 
   it("refuses an item that is gone, and the reporter's own item", async () => {
@@ -289,16 +437,16 @@ describe("resolveReportTarget", () => {
     await expect(resolveReportTarget(admin, OTHER, "conversation", CONV)).rejects.toThrow(
       "You can only report your own chats.",
     );
-    const m = await resolveReportTarget(admin, REPORTER, "message", MSG);
-    expect(m.ownerId).toBe(OWNER);
+    expect((await resolveReportTarget(admin, REPORTER, "message", MSG)).ownerId).toBe(OWNER);
   });
 
-  it("files a one-to-one chat against the other person, with its recent messages", async () => {
+  it("files a one-to-one chat against the other person, with its messages and members", async () => {
     const { admin } = fakeAdmin(seed());
     const t = await resolveReportTarget(admin, REPORTER, "conversation", CONV);
     expect(t.ownerId).toBe(OWNER);
-    const snap = t.snapshot as { participants: string[]; messages: Row[] };
+    const snap = t.snapshot as { participants: string[]; people: Row[]; messages: Row[] };
     expect(snap.participants.sort()).toEqual([OWNER, REPORTER].sort());
+    expect(snap.people.map((p) => p.handle).sort()).toEqual(["owner", "reporter"]);
     expect(snap.messages.map((m) => m.id)).toEqual(["m2", MSG]);
   });
 
@@ -308,6 +456,7 @@ describe("resolveReportTarget", () => {
       ownerId: null,
       snapshot: {},
       evidencePaths: [],
+      externalUrls: [],
     });
   });
 });
@@ -320,8 +469,8 @@ describe("submitReport", () => {
     details: "  please look  ",
   };
 
-  it("stores the report with its copy, evidence paths and trimmed note", async () => {
-    const { admin, db } = fakeAdmin(seed());
+  it("stores the report and copies its files into private evidence storage", async () => {
+    const { admin, db, storage } = fakeAdmin(seed(), publicFiles());
     const r = await submitReport(admin, REPORTER, input);
     expect(r.duplicate).toBe(false);
     const row = db.content_reports![0]!;
@@ -333,14 +482,31 @@ describe("submitReport", () => {
       reason: "child_safety",
       details: "please look",
     });
-    expect((row.evidence_paths as string[]).length).toBe(3);
+    const copies = row.evidence_copies as string[];
+    expect(copies).toHaveLength(3);
+    for (const c of copies) {
+      expect(c.startsWith(`reports/${row.id}/`)).toBe(true);
+      expect(storage[EVIDENCE_BUCKET]!.has(c)).toBe(true);
+    }
   });
 
-  it("treats a second open report of the same item and reason as already sent", async () => {
-    const { admin, db } = fakeAdmin(seed());
+  it("records the files it could not copy", async () => {
+    const { admin, db } = fakeAdmin(seed(), { [PUBLIC_BUCKET]: [POST_FILES[0]!] });
     await submitReport(admin, REPORTER, input);
-    expect(await submitReport(admin, REPORTER, input)).toEqual({ id: null, duplicate: true });
+    const row = db.content_reports![0]!;
+    expect(row.evidence_copies).toHaveLength(1);
+    expect((row.snapshot as Row).evidence_not_copied).toEqual([POST_FILES[1], POST_FILES[2]]);
+  });
+
+  it("adds a repeat report's new note to the open report instead of a second row", async () => {
+    const { admin, db } = fakeAdmin(seed(), publicFiles());
+    await submitReport(admin, REPORTER, input);
+    const again = await submitReport(admin, REPORTER, { ...input, details: "more messages" });
+    expect(again).toMatchObject({ duplicate: true, noteAdded: true });
     expect(db.content_reports).toHaveLength(1);
+    expect(db.content_reports![0]!.details).toBe("please look\n---\nmore messages");
+    const same = await submitReport(admin, REPORTER, { ...input, details: "more messages" });
+    expect(same).toMatchObject({ duplicate: true, noteAdded: false });
   });
 
   it(`refuses an account's report number ${REPORTS_PER_HOUR + 1} within an hour`, async () => {
@@ -355,31 +521,42 @@ describe("submitReport", () => {
     await expect(submitReport(admin, REPORTER, input, now)).rejects.toThrow(/a lot of reports/);
   });
 
-  it("counts only the last hour", async () => {
-    const now = new Date("2026-10-29T12:00:00Z");
-    const old = Array.from({ length: REPORTS_PER_HOUR }, (_, i) => ({
-      id: `r${i}`,
-      reporter_id: REPORTER,
-      status: "dismissed",
-      created_at: new Date(now.getTime() - 61 * 60_000 - i).toISOString(),
-    }));
-    const { admin } = fakeAdmin({ ...seed(), content_reports: old });
-    expect((await submitReport(admin, REPORTER, input, now)).duplicate).toBe(false);
+  it("turns the database's own limit (parallel requests) into the same message", async () => {
+    const f = fakeAdmin(seed());
+    f.flags.rateLimitInDb = true;
+    await expect(submitReport(f.admin, REPORTER, input)).rejects.toThrow(/a lot of reports/);
   });
 });
 
 describe("moderation", () => {
-  async function reported(type: "post" | "comment" | "profile" = "post") {
-    const f = fakeAdmin(seed());
-    const id = type === "post" ? POST : type === "comment" ? COMMENT : OWNER;
+  async function reported(
+    type: "post" | "comment" | "profile" | "conversation" = "post",
+    reason: "child_safety" | "sexual" = "child_safety",
+  ) {
+    const f = fakeAdmin(seed(), publicFiles());
+    const id = { post: POST, comment: COMMENT, profile: OWNER, conversation: CONV }[type];
     const r = await submitReport(f.admin, REPORTER, {
       target_type: type,
       target_id: id,
-      reason: "child_safety",
+      reason,
       details: null,
     });
     return { ...f, reportId: r.id as string };
   }
+  const act = (
+    admin: SupabaseClient,
+    report_id: string,
+    action: Parameters<typeof actOnReport>[2]["action"],
+    extra: Partial<Parameters<typeof actOnReport>[2]> = {},
+    d: SuspensionDeps = deps().d,
+  ) =>
+    actOnReport(
+      admin,
+      MOD,
+      { report_id, action, note: null, authority_reference: null, ...extra },
+      new Date(),
+      d,
+    );
 
   it("knows moderators", async () => {
     const { admin } = fakeAdmin(seed());
@@ -387,54 +564,106 @@ describe("moderation", () => {
     expect(await isModerator(admin, REPORTER)).toBe(false);
   });
 
-  it("remove deletes the reported row and closes the report as actioned", async () => {
-    const { admin, db, reportId } = await reported("comment");
-    const res = await actOnReport(admin, MOD, {
-      report_id: reportId,
-      action: "remove",
-      note: " gone ",
-      authority_reference: null,
-    });
+  it("remove deletes the post and takes its files out of public storage; copies stay", async () => {
+    const { admin, db, storage, reportId } = await reported("post");
+    const res = await act(admin, reportId, "remove", { note: " gone " });
     expect(res).toEqual({ status: "actioned", action_taken: "removed" });
-    expect(db.comments).toHaveLength(0);
-    expect(db.content_reports![0]).toMatchObject({
-      status: "actioned",
-      action_taken: "removed",
-      reviewed_by: MOD,
-      admin_note: "gone",
-    });
+    expect(db.posts!.map((p) => p.id)).toEqual(["p2"]);
+    for (const f of POST_FILES) expect(storage[PUBLIC_BUCKET]!.has(f)).toBe(false);
+    expect(storage[EVIDENCE_BUCKET]!.size).toBe(3);
+    expect(db.content_reports![0]!.history).toEqual([
+      expect.objectContaining({ action: "removed", note: " gone " }),
+    ]);
   });
 
-  it("remove refuses a report with no single item", async () => {
-    const { admin, reportId } = await reported("profile");
-    await expect(
-      actOnReport(admin, MOD, {
-        report_id: reportId,
-        action: "remove",
-        note: null,
-        authority_reference: null,
-      }),
-    ).rejects.toThrow(/Suspend the account instead/);
+  it("remove keeps a file another post still shows", async () => {
+    const s = seed();
+    s.posts.push({ id: "p3", creator_id: OTHER, cover_url: POST_FILES[0], slides: [] } as never);
+    const f = fakeAdmin(s, publicFiles());
+    const r = await submitReport(f.admin, REPORTER, {
+      target_type: "post",
+      target_id: POST,
+      reason: "child_safety",
+      details: null,
+    });
+    await act(f.admin, r.id as string, "remove");
+    expect(f.storage[PUBLIC_BUCKET]!.has(POST_FILES[0]!)).toBe(true);
+    expect(f.storage[PUBLIC_BUCKET]!.has(POST_FILES[1]!)).toBe(false);
   });
 
-  it("suspend bans sign-in, records the suspension and removes the account's posts, stories and comments", async () => {
-    const { admin, db, bans, reportId } = await reported("post");
-    await actOnReport(admin, MOD, {
-      report_id: reportId,
-      action: "suspend",
-      note: null,
-      authority_reference: null,
+  it("remove queues the files for the cleanup worker when storage refuses", async () => {
+    const { admin, db, flags, reportId } = await reported("post");
+    flags.removeFails = true;
+    await act(admin, reportId, "remove");
+    expect(db.storage_cleanup_queue!.map((q) => q.path).sort()).toEqual([...POST_FILES].sort());
+  });
+
+  it("remove on a profile clears its photos and bio", async () => {
+    const { admin, db, storage, reportId } = await reported("profile");
+    await act(admin, reportId, "remove");
+    expect(db.profiles!.find((p) => p.id === OWNER)).toMatchObject({
+      avatar_url: null,
+      cover_url: null,
+      bio: null,
     });
+    expect(storage[PUBLIC_BUCKET]!.has(`avatars/${OWNER}/a.png`)).toBe(false);
+  });
+
+  it("remove on a chat deletes only a message of that chat", async () => {
+    const { admin, db, reportId } = await reported("conversation");
+    await expect(act(admin, reportId, "remove")).rejects.toThrow(/Choose the message/);
+    await expect(act(admin, reportId, "remove", { message_id: POST })).rejects.toThrow(
+      /not in the reported chat/,
+    );
+    await act(admin, reportId, "remove", { message_id: MSG });
+    expect(db.messages!.map((m) => m.id)).toEqual(["m2"]);
+  });
+
+  it("suspend bans, ends sessions, keeps evidence, clears and hides the account, and takes it off the directory and billing", async () => {
+    const { admin, db, bans, rpcs, storage, reportId } = await reported("post");
+    const { d, calls } = deps();
+    await act(admin, reportId, "suspend", {}, d);
     expect(bans).toEqual([{ id: OWNER, ban: SUSPENSION_BAN }]);
+    expect(rpcs.map((r) => r.fn)).toEqual(
+      expect.arrayContaining([
+        "revoke_user_sessions",
+        "queue_suspended_account_storage",
+        "record_report_action",
+      ]),
+    );
+    // The other post's and the story's files were copied before their rows went.
+    const copies = db.content_reports![0]!.evidence_copies as string[];
+    expect(copies.filter((c) => c.includes("/account-"))).toHaveLength(2);
+    expect(storage[EVIDENCE_BUCKET]!.size).toBe(5);
+    expect(db.profiles!.find((p) => p.id === OWNER)).toMatchObject({
+      display_name: "Suspended account",
+      bio: null,
+      avatar_url: null,
+      disabled: true,
+    });
     expect(db.account_suspensions).toEqual([
       expect.objectContaining({ user_id: OWNER, report_id: reportId, suspended_by: MOD }),
     ]);
     expect(db.posts).toHaveLength(0);
     expect(db.stories).toHaveLength(0);
     expect(db.comments).toHaveLength(0);
+    for (const f of POST_FILES) expect(storage[PUBLIC_BUCKET]!.has(f)).toBe(false);
+    expect(calls).toEqual([`directory:${OWNER}`, `billing:${OWNER}`]);
     expect(await suspendedIds(admin, [OWNER, OTHER])).toEqual(new Set([OWNER]));
-    // The report keeps its copy and evidence paths after the post is gone.
-    expect((db.content_reports![0]!.evidence_paths as string[]).length).toBe(3);
+    const detail = String((db.content_reports![0]!.history as Row[])[0]!.detail);
+    expect(detail).toContain("billing stopped");
+  });
+
+  it("suspend in a chat takes a member of that chat, never anyone else", async () => {
+    const { admin, db, reportId } = await reported("conversation");
+    await expect(act(admin, reportId, "suspend", { user_id: OTHER })).rejects.toThrow(
+      /not in the reported chat/,
+    );
+    await expect(act(admin, reportId, "suspend", { user_id: REPORTER })).rejects.toThrow(
+      /not in the reported chat/,
+    );
+    await act(admin, reportId, "suspend", { user_id: OWNER });
+    expect(db.account_suspensions!.map((s) => s.user_id)).toEqual([OWNER]);
   });
 
   it("a moderator can't suspend their own account", async () => {
@@ -455,20 +684,12 @@ describe("moderation", () => {
     ).rejects.toThrow(/your own account/);
   });
 
-  it("recording a report to the authorities needs its reference", async () => {
-    const { admin, db, reportId } = await reported();
+  it("recording a report to the authorities needs its reference, for any reason", async () => {
+    const { admin, db, reportId } = await reported("post", "sexual");
     await expect(
-      actOnReport(admin, MOD, {
-        report_id: reportId,
-        action: "report_to_authorities",
-        note: null,
-        authority_reference: "  ",
-      }),
+      act(admin, reportId, "report_to_authorities", { authority_reference: "  " }),
     ).rejects.toThrow(/reference/);
-    await actOnReport(admin, MOD, {
-      report_id: reportId,
-      action: "report_to_authorities",
-      note: null,
+    await act(admin, reportId, "report_to_authorities", {
       authority_reference: "OB 12/29/10/2026",
     });
     expect(db.content_reports![0]).toMatchObject({
@@ -477,18 +698,18 @@ describe("moderation", () => {
     });
   });
 
-  it("dismiss closes the report and lets the same person report the item again", async () => {
-    const { admin, db, reportId } = await reported();
-    await actOnReport(admin, MOD, {
-      report_id: reportId,
-      action: "dismiss",
-      note: null,
-      authority_reference: null,
-    });
-    expect(db.content_reports![0]).toMatchObject({
-      status: "dismissed",
-      action_taken: "dismissed",
-    });
+  it("escalate makes a report a child-safety report, once", async () => {
+    const { admin, db, reportId } = await reported("post", "sexual");
+    await act(admin, reportId, "escalate");
+    expect(db.content_reports![0]).toMatchObject({ reason: "child_safety", status: "open" });
+    await expect(act(admin, reportId, "escalate")).rejects.toThrow(/already a child safety/);
+  });
+
+  it("dismiss closes an open report and deletes its copies; an actioned one can't be dismissed", async () => {
+    const { admin, db, storage, reportId } = await reported();
+    await act(admin, reportId, "dismiss");
+    expect(db.content_reports![0]).toMatchObject({ status: "dismissed", evidence_copies: [] });
+    expect(storage[EVIDENCE_BUCKET]!.size).toBe(0);
     const again = await submitReport(admin, REPORTER, {
       target_type: "post",
       target_id: POST,
@@ -496,6 +717,15 @@ describe("moderation", () => {
       details: null,
     });
     expect(again.duplicate).toBe(false);
+    await act(admin, again.id as string, "remove");
+    await expect(act(admin, again.id as string, "dismiss")).rejects.toThrow(/no longer open/);
+  });
+
+  it("evidence links are short-lived signed links to the private copies", async () => {
+    const { admin } = fakeAdmin(seed());
+    expect(await evidenceLinks(admin, ["reports/r/0-a.jpg"])).toEqual([
+      `https://signed/${EVIDENCE_BUCKET}/reports/r/0-a.jpg?e=300`,
+    ]);
   });
 
   it("a failed suspension lookup hides no one", async () => {

@@ -3,9 +3,12 @@ import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async () => {
+  beforeLoad: async ({ location }) => {
     const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) throw redirect({ to: "/auth" });
+    // Back to this page after sign-in (the safety email links to /admin/reports?report=…).
+    if (error || !data.user) {
+      throw redirect({ to: "/auth", search: { mode: "signin", redirect: location.href } });
+    }
     return { user: data.user };
   },
   component: () => <Outlet />,

@@ -42,7 +42,7 @@ export const submitReport = createServerFn({ method: "POST" })
       console.error("[reports] submit failed", e);
       throw new Error(`Couldn't send your report. Please try again, or email ${SAFETY_EMAIL}.`);
     }
-    if (result.duplicate) return { ok: true, duplicate: true };
+    if (result.duplicate) return { ok: true, duplicate: true, noteAdded: result.noteAdded };
 
     try {
       const { enqueueAppEmail } = await import("@/lib/email/enqueue.server");
@@ -80,8 +80,10 @@ export const submitReport = createServerFn({ method: "POST" })
     } catch (e) {
       console.error("[reports] safety email failed", result.id, e);
     }
-    return { ok: true, duplicate: false };
+    return { ok: true, duplicate: false, noteAdded: false };
   });
+
+export type ReviewPerson = { id: string; handle: string | null; display_name: string | null };
 
 export type ReviewReport = {
   id: string;
@@ -94,18 +96,17 @@ export type ReviewReport = {
   details: string | null;
   snapshot: { [key: string]: Json | undefined };
   evidence_urls: string[];
+  evidence_not_copied: number;
   action_taken: string | null;
   admin_note: string | null;
   authority_reference: string | null;
   reviewed_at: string | null;
+  history: Json[];
   notified: boolean;
   reporter: { id: string; handle: string | null } | null;
-  owner: {
-    id: string;
-    handle: string | null;
-    display_name: string | null;
-    suspended: boolean;
-  } | null;
+  owner: (ReviewPerson & { suspended: boolean }) | null;
+  /** A reported chat's members other than the reporter, for choosing whom to suspend. */
+  members: Array<ReviewPerson & { suspended: boolean }>;
 };
 
 async function requireModerator(userId: string) {
@@ -117,94 +118,141 @@ async function requireModerator(userId: string) {
   return supabaseAdmin;
 }
 
-/** The review queue for moderators: open reports with child safety first, or every report. */
+const REVIEW_COLUMNS =
+  "id,created_at,status,reason,target_type,target_id,target_owner_id,reporter_id,details,snapshot,evidence_copies,action_taken,admin_note,authority_reference,reviewed_at,notified_at,history";
+
+type StoredReport = {
+  id: string;
+  created_at: string;
+  status: ReviewReport["status"];
+  reason: string;
+  target_type: ReportTarget;
+  target_id: string | null;
+  target_owner_id: string | null;
+  reporter_id: string | null;
+  details: string | null;
+  snapshot: ReviewReport["snapshot"] | null;
+  evidence_copies: string[] | null;
+  action_taken: string | null;
+  admin_note: string | null;
+  authority_reference: string | null;
+  reviewed_at: string | null;
+  notified_at: string | null;
+  history: Json[] | null;
+};
+
+/**
+ * The review queue for moderators. "open": every open child-safety report (none is ever cut off),
+ * the newest 200 other open reports, and reports acted on in the last 24 hours, so a case stays in
+ * view between its steps. "all": every child-safety report and the newest 200 others. A report
+ * named by `report` (the safety email's link) is always included.
+ */
 export const listReportsForReview = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ status: z.enum(["open", "all"]).optional().default("open") }).parse(d ?? {}),
+    z
+      .object({
+        status: z.enum(["open", "all"]).optional().default("open"),
+        report: z.string().uuid().optional(),
+      })
+      .parse(d ?? {}),
   )
   .handler(async ({ data, context }): Promise<ReviewReport[]> => {
     const admin = await requireModerator(context.userId);
-    const { suspendedIds } = await import("@/lib/reports.server");
-    let q = admin
-      .from("content_reports" as never)
-      .select(
-        "id,created_at,status,reason,target_type,target_id,target_owner_id,reporter_id,details,snapshot,evidence_paths,action_taken,admin_note,authority_reference,reviewed_at,notified_at",
-      )
+    const { suspendedIds, evidenceLinks } = await import("@/lib/reports.server");
+    const table = () => admin.from("content_reports" as never).select(REVIEW_COLUMNS);
+    const dayAgo = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
+
+    let childSafety = table()
+      .eq("reason", "child_safety")
+      .order("created_at", { ascending: false });
+    let others = table()
+      .neq("reason", "child_safety")
       .order("created_at", { ascending: false })
       .limit(200);
-    if (data.status === "open") q = q.eq("status", "open");
-    const { data: rows, error } = await q;
-    if (error) throw new Error((error as { message: string }).message);
-    type Stored = {
-      id: string;
-      created_at: string;
-      status: ReviewReport["status"];
-      reason: string;
-      target_type: ReportTarget;
-      target_id: string | null;
-      target_owner_id: string | null;
-      reporter_id: string | null;
-      details: string | null;
-      snapshot: ReviewReport["snapshot"] | null;
-      evidence_paths: string[] | null;
-      action_taken: string | null;
-      admin_note: string | null;
-      authority_reference: string | null;
-      reviewed_at: string | null;
-      notified_at: string | null;
-    };
-    const list = (rows ?? []) as Stored[];
-
-    const ids = list
-      .flatMap((r) => [r.reporter_id, r.target_owner_id])
-      .filter((v): v is string => !!v);
-    const [profiles, suspended] = await Promise.all([
-      ids.length
-        ? admin
-            .from("profiles")
-            .select("id,handle,display_name")
-            .in("id", Array.from(new Set(ids)))
-        : Promise.resolve({
-            data: [] as Array<{ id: string; handle: string | null; display_name: string | null }>,
-          }),
-      suspendedIds(
-        admin,
-        list.map((r) => r.target_owner_id ?? ""),
-      ),
+    if (data.status === "open") {
+      childSafety = childSafety.or(`status.eq.open,reviewed_at.gte.${dayAgo}`);
+      others = others.or(`status.eq.open,reviewed_at.gte.${dayAgo}`);
+    }
+    const [cs, rest, focused] = await Promise.all([
+      childSafety.limit(1000),
+      others,
+      data.report
+        ? table().eq("id", data.report).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
     ]);
-    const byId = new Map((profiles.data ?? []).map((p) => [p.id, p]));
-    const publicUrl = (path: string) =>
-      admin.storage.from("creator-media").getPublicUrl(path).data.publicUrl;
+    for (const r of [cs, rest, focused]) {
+      if (r.error) throw new Error((r.error as { message: string }).message);
+    }
+    const seen = new Set<string>();
+    const list = [
+      ...((cs.data ?? []) as StoredReport[]),
+      ...((rest.data ?? []) as StoredReport[]),
+      ...(focused.data ? [focused.data as StoredReport] : []),
+    ].filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
 
-    const out: ReviewReport[] = list.map((r) => ({
-      id: r.id,
-      created_at: r.created_at,
-      status: r.status,
-      reason: r.reason,
-      reason_label: reportReasonLabel(r.reason),
-      target_type: r.target_type,
-      target_id: r.target_id,
-      details: r.details,
-      snapshot: r.snapshot ?? {},
-      evidence_urls: (r.evidence_paths ?? []).map(publicUrl),
-      action_taken: r.action_taken,
-      admin_note: r.admin_note,
-      authority_reference: r.authority_reference,
-      reviewed_at: r.reviewed_at,
-      notified: !!r.notified_at,
-      reporter: r.reporter_id
-        ? { id: r.reporter_id, handle: byId.get(r.reporter_id)?.handle ?? null }
-        : null,
-      owner: r.target_owner_id
-        ? {
-            id: r.target_owner_id,
-            handle: byId.get(r.target_owner_id)?.handle ?? null,
-            display_name: byId.get(r.target_owner_id)?.display_name ?? null,
-            suspended: suspended.has(r.target_owner_id),
-          }
-        : null,
-    }));
+    const memberIdsOf = (r: StoredReport) =>
+      r.target_type === "conversation"
+        ? ((r.snapshot?.participants as string[] | undefined) ?? []).filter(
+            (m) => m !== r.reporter_id,
+          )
+        : [];
+    const ids = list
+      .flatMap((r) => [r.reporter_id, r.target_owner_id, ...memberIdsOf(r)])
+      .filter((v): v is string => !!v);
+    const unique = Array.from(new Set(ids));
+    const [profiles, suspended] = await Promise.all([
+      unique.length
+        ? admin.from("profiles").select("id,handle,display_name").in("id", unique)
+        : Promise.resolve({ data: [] as ReviewPerson[] }),
+      suspendedIds(admin, unique),
+    ]);
+    const byId = new Map(((profiles.data ?? []) as ReviewPerson[]).map((p) => [p.id, p]));
+    // A deleted account's handle and name come from the copy kept with the report.
+    const person = (id: string, r: StoredReport): ReviewPerson & { suspended: boolean } => {
+      const kept = (r.snapshot?.owner ?? null) as {
+        id?: string;
+        handle?: string;
+        display_name?: string;
+      } | null;
+      const fromKept = kept && kept.id === id ? kept : null;
+      const live = byId.get(id);
+      return {
+        id,
+        handle: live?.handle ?? fromKept?.handle ?? null,
+        display_name: live?.display_name ?? fromKept?.display_name ?? null,
+        suspended: suspended.has(id),
+      };
+    };
+
+    const out: ReviewReport[] = await Promise.all(
+      list.map(async (r) => ({
+        id: r.id,
+        created_at: r.created_at,
+        status: r.status,
+        reason: r.reason,
+        reason_label: reportReasonLabel(r.reason),
+        target_type: r.target_type,
+        target_id: r.target_id,
+        details: r.details,
+        snapshot: r.snapshot ?? {},
+        evidence_urls: await evidenceLinks(admin, r.evidence_copies ?? []),
+        evidence_not_copied: Array.isArray(r.snapshot?.evidence_not_copied)
+          ? (r.snapshot!.evidence_not_copied as Json[]).length
+          : 0,
+        action_taken: r.action_taken,
+        admin_note: r.admin_note,
+        authority_reference: r.authority_reference,
+        reviewed_at: r.reviewed_at,
+        history: r.history ?? [],
+        notified: !!r.notified_at,
+        reporter: r.reporter_id
+          ? { id: r.reporter_id, handle: byId.get(r.reporter_id)?.handle ?? null }
+          : null,
+        owner: r.target_owner_id ? person(r.target_owner_id, r) : null,
+        members: memberIdsOf(r).map((m) => person(m, r)),
+      })),
+    );
     // Open child-safety reports first; otherwise newest first.
     const rank = (r: ReviewReport) => (r.status === "open" && r.reason === "child_safety" ? 0 : 1);
     return out.sort((a, b) => rank(a) - rank(b) || b.created_at.localeCompare(a.created_at));
@@ -217,9 +265,11 @@ export const reviewReport = createServerFn({ method: "POST" })
     z
       .object({
         report_id: z.string().uuid(),
-        action: z.enum(["remove", "suspend", "report_to_authorities", "dismiss"]),
+        action: z.enum(["remove", "suspend", "report_to_authorities", "escalate", "dismiss"]),
         note: z.string().max(2000).nullable().optional().default(null),
         authority_reference: z.string().max(200).nullable().optional().default(null),
+        user_id: z.string().uuid().nullable().optional().default(null),
+        message_id: z.string().uuid().nullable().optional().default(null),
       })
       .parse(d),
   )
@@ -231,6 +281,8 @@ export const reviewReport = createServerFn({ method: "POST" })
     } catch (e) {
       if (e instanceof reports.ReportError) throw new Error(e.message);
       console.error("[reports] review action failed", data.report_id, data.action, e);
-      throw new Error("That action failed. Nothing after the failed step was done; try again.");
+      throw new Error(
+        "That action failed part way. Check the report's history, then try again: each step is safe to repeat.",
+      );
     }
   });

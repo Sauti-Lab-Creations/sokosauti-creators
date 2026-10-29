@@ -1,14 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Eye, EyeOff, Flag, Loader2, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
-import { listReportsForReview, reviewReport, type ReviewReport } from "@/lib/reports.functions";
+import {
+  listReportsForReview,
+  reviewReport,
+  type ReviewPerson,
+  type ReviewReport,
+} from "@/lib/reports.functions";
 import { REPORT_TARGET_LABEL } from "@/lib/reports";
 
 // The moderators' queue for in-app reports (accounts with the admin or moderator role). The safety
-// email links here with ?report=<id>. Media is blurred until the moderator chooses to look.
+// email links here with ?report=<id>. Evidence is shown from private copies through links that
+// expire in 5 minutes, blurred until the moderator chooses to look.
 
 export const Route = createFileRoute("/_authenticated/admin/reports")({
   validateSearch: (s: Record<string, unknown>) => ({
@@ -32,25 +38,47 @@ const ACTION_LABEL: Record<string, string> = {
   removed: "Content removed",
   suspended: "Account suspended",
   reported_to_authorities: "Reported to authorities",
+  escalated: "Made a child safety report",
   dismissed: "Dismissed",
 };
 
-function when(iso: string | null) {
+type Action = "remove" | "suspend" | "report_to_authorities" | "escalate" | "dismiss";
+type Message = { id: string; sender_id: string; body: string; created_at: string };
+type HistoryEntry = {
+  action?: string;
+  at?: string;
+  note?: string;
+  reference?: string;
+  detail?: string;
+};
+
+function when(iso: string | null | undefined) {
   return iso ? new Date(iso).toLocaleString() : "—";
+}
+
+function who(p: { id: string; handle: string | null; display_name: string | null } | null) {
+  if (!p) return "—";
+  return `${p.handle ? `@${p.handle}` : p.id}${p.display_name ? ` · ${p.display_name}` : ""}`;
 }
 
 function ReportsPage() {
   const { report: focus } = Route.useSearch();
-  const [status, setStatus] = useState<"open" | "all">(focus ? "all" : "open");
+  const [status, setStatus] = useState<"open" | "all">("open");
   const listFn = useServerFn(listReportsForReview);
   const { data, isLoading, error } = useQuery({
-    queryKey: ["admin-reports", status],
-    queryFn: () => listFn({ data: { status } }),
+    queryKey: ["admin-reports", status, focus ?? null],
+    queryFn: () => listFn({ data: { status, report: focus } }),
   });
 
+  // Scroll to the emailed report once, not after every refresh.
+  const scrolled = useRef(false);
   useEffect(() => {
-    if (!focus || !data) return;
-    document.getElementById(`report-${focus}`)?.scrollIntoView({ block: "start" });
+    if (!focus || !data || scrolled.current) return;
+    const el = document.getElementById(`report-${focus}`);
+    if (el) {
+      el.scrollIntoView({ block: "start" });
+      scrolled.current = true;
+    }
   }, [focus, data]);
 
   return (
@@ -60,8 +88,10 @@ function ReportsPage() {
         <h1 className="font-display text-xl font-bold">Reports</h1>
       </header>
       <p className="text-xs text-muted-foreground">
-        Child safety reports come first: review them within 24 hours. Don&apos;t download,
-        screenshot or forward reported material. Our standards:{" "}
+        Child safety reports come first: review them within 24 hours. For confirmed child sexual
+        abuse or exploitation, remove the content, suspend the account and report it to the DCI or
+        the NCMEC CyberTipline, then record the reference here. Don&apos;t download, screenshot or
+        forward reported material. Our standards:{" "}
         <Link to="/child-safety" className="text-primary underline">
           /child-safety
         </Link>
@@ -75,7 +105,7 @@ function ReportsPage() {
             onClick={() => setStatus(s)}
             className={`rounded-full px-3 py-1.5 font-semibold ${status === s ? "bg-primary text-primary-foreground" : "bg-surface"}`}
           >
-            {s === "open" ? "Open" : "All"}
+            {s === "open" ? "Open and recent" : "All"}
           </button>
         ))}
       </div>
@@ -110,16 +140,18 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
   const [showMedia, setShowMedia] = useState(false);
   const urgent = r.reason === "child_safety";
   const removable =
-    ["post", "comment", "message", "story"].includes(r.target_type) && !!r.target_id;
+    ["post", "comment", "message", "story", "profile"].includes(r.target_type) && !!r.target_id;
 
   const act = useMutation({
-    mutationFn: (action: "remove" | "suspend" | "report_to_authorities" | "dismiss") =>
+    mutationFn: (v: { action: Action; user_id?: string; message_id?: string }) =>
       actFn({
         data: {
           report_id: r.id,
-          action,
+          action: v.action,
           note: note.trim() || null,
           authority_reference: reference.trim() || null,
+          user_id: v.user_id ?? null,
+          message_id: v.message_id ?? null,
         },
       }),
     onSuccess: (res) => {
@@ -130,9 +162,14 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
     onError: (e) => toast.error(e instanceof Error ? e.message : "That action failed"),
   });
 
-  const confirmThen = (message: string, action: Parameters<typeof act.mutate>[0]) => {
-    if (window.confirm(message)) act.mutate(action);
+  const confirmThen = (message: string, v: Parameters<typeof act.mutate>[0]) => {
+    if (window.confirm(message)) act.mutate(v);
   };
+  const suspend = (p: ReviewPerson) =>
+    confirmThen(
+      `Suspend ${who(p)}? They can no longer sign in, their profile is cleared and hidden, their posts, stories and comments are removed, their files leave public storage (copies are kept as evidence), they leave the SokoSauti directory and their Premium billing stops.`,
+      { action: "suspend", user_id: p.id },
+    );
 
   const snap = r.snapshot;
   const text: Array<[string, string]> = [];
@@ -140,8 +177,16 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
     const v = snap[key];
     if (typeof v === "string" && v.trim()) text.push([key, v]);
   }
-  type Message = { id: string; sender_id: string; body: string; created_at: string };
+  const kept = (snap.owner ?? null) as { email?: string; joined_at?: string } | null;
   const messages = Array.isArray(snap.messages) ? (snap.messages as unknown as Message[]) : [];
+  const people = new Map(
+    (Array.isArray(snap.people) ? (snap.people as unknown as ReviewPerson[]) : []).map((p) => [
+      p.id,
+      p,
+    ]),
+  );
+  const history = r.history as unknown as HistoryEntry[];
+  const isChat = r.target_type === "conversation";
 
   return (
     <article
@@ -164,25 +209,24 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
         <span
           className={`ml-auto rounded-full px-2.5 py-0.5 font-semibold ${r.status === "open" ? "bg-primary/15 text-primary" : "bg-surface-elevated text-muted-foreground"}`}
         >
-          {r.status === "open" ? "Open" : (ACTION_LABEL[r.action_taken ?? ""] ?? r.status)}
+          {r.status === "open" ? "Open" : r.status === "dismissed" ? "Dismissed" : "Actioned"}
         </span>
       </div>
 
       <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
         <dt className="text-muted-foreground">Reported</dt>
         <dd>
-          {r.owner ? (
-            <>
-              {r.owner.handle ? `@${r.owner.handle}` : r.owner.id}
-              {r.owner.display_name ? ` · ${r.owner.display_name}` : ""}
-              {r.owner.suspended && (
-                <span className="ml-2 rounded bg-destructive/15 px-1.5 text-xs font-bold text-destructive">
-                  Suspended
-                </span>
-              )}
-            </>
-          ) : (
-            "—"
+          {r.owner ? who(r.owner) : isChat ? "A chat (choose a member below)" : "—"}
+          {r.owner?.suspended && (
+            <span className="ml-2 rounded bg-destructive/15 px-1.5 text-xs font-bold text-destructive">
+              Suspended
+            </span>
+          )}
+          {kept?.email && (
+            <span className="block text-xs text-muted-foreground">
+              Account email {kept.email}
+              {kept.joined_at ? `, joined ${when(kept.joined_at)}` : ""}
+            </span>
           )}
         </dd>
         <dt className="text-muted-foreground">Reported by</dt>
@@ -221,65 +265,109 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
             </p>
           ))}
           {messages.length > 0 && (
-            <details>
+            <details open={isChat}>
               <summary className="cursor-pointer text-xs font-semibold">
                 {messages.length} messages (newest first)
               </summary>
-              <ul className="mt-2 space-y-1 text-xs">
-                {messages.map((m) => (
-                  <li key={m.id}>
-                    <span className="text-muted-foreground">
-                      {when(m.created_at)} · {m.sender_id === r.owner?.id ? "reported" : "other"}
-                      :{" "}
-                    </span>
-                    {m.body}
-                  </li>
-                ))}
+              <ul className="mt-2 space-y-1.5 text-xs">
+                {messages.map((m) => {
+                  const sender = people.get(m.sender_id);
+                  const fromReporter = m.sender_id === r.reporter?.id;
+                  return (
+                    <li key={m.id} className="flex items-start gap-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="text-muted-foreground">
+                          {when(m.created_at)} ·{" "}
+                          {fromReporter
+                            ? "reporter"
+                            : sender?.handle
+                              ? `@${sender.handle}`
+                              : m.sender_id}
+                          :{" "}
+                        </span>
+                        {m.body}
+                      </span>
+                      {isChat && !fromReporter && (
+                        <button
+                          type="button"
+                          disabled={act.isPending}
+                          onClick={() =>
+                            confirmThen("Remove this message from the chat?", {
+                              action: "remove",
+                              message_id: m.id,
+                            })
+                          }
+                          className="shrink-0 font-semibold text-destructive disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </details>
           )}
         </div>
       )}
 
-      {r.evidence_urls.length > 0 && (
+      {(r.evidence_urls.length > 0 || r.evidence_not_copied > 0) && (
         <div>
-          <button
-            type="button"
-            onClick={() => setShowMedia((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold"
-          >
-            {showMedia ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            {showMedia ? "Hide media" : `Show media (${r.evidence_urls.length})`}
-          </button>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {r.evidence_urls.map((u) =>
-              /\.(mp4|m4v|mov|webm)(\?|$)/i.test(u) ? (
-                <video
-                  key={u}
-                  src={u}
-                  controls={showMedia}
-                  muted
-                  className={`aspect-square w-full rounded-lg bg-black object-cover ${showMedia ? "" : "blur-2xl"}`}
-                />
-              ) : (
-                <img
-                  key={u}
-                  src={u}
-                  alt=""
-                  className={`aspect-square w-full rounded-lg object-cover ${showMedia ? "" : "blur-2xl"}`}
-                />
-              ),
-            )}
-          </div>
+          {r.evidence_urls.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowMedia((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold"
+            >
+              {showMedia ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              {showMedia ? "Hide evidence" : `Show evidence (${r.evidence_urls.length})`}
+            </button>
+          )}
+          {r.evidence_not_copied > 0 && (
+            <p className="text-xs text-destructive">
+              {r.evidence_not_copied} file(s) could not be copied into evidence.
+            </p>
+          )}
+          {showMedia && (
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {r.evidence_urls.map((u) =>
+                /\.(mp4|m4v|mov|webm)(\?|$)/i.test(u) ? (
+                  <video
+                    key={u}
+                    src={u}
+                    controls
+                    muted
+                    preload="none"
+                    className="aspect-square w-full rounded-lg bg-black object-cover"
+                  />
+                ) : (
+                  <img
+                    key={u}
+                    src={u}
+                    alt=""
+                    className="aspect-square w-full rounded-lg object-cover"
+                  />
+                ),
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {(r.admin_note || r.authority_reference || r.reviewed_at) && (
-        <p className="text-xs text-muted-foreground">
-          {r.reviewed_at && <>Last action {when(r.reviewed_at)}. </>}
-          {r.authority_reference && <>Authority reference: {r.authority_reference}. </>}
-          {r.admin_note && <>Note: {r.admin_note}</>}
-        </p>
+      {history.length > 0 && (
+        <ol className="space-y-1 border-l-2 border-border pl-3 text-xs text-muted-foreground">
+          {history.map((h, i) => (
+            <li key={i}>
+              <span className="font-semibold text-foreground">
+                {ACTION_LABEL[h.action ?? ""] ?? h.action}
+              </span>{" "}
+              {when(h.at)}
+              {h.reference && <> · reference {h.reference}</>}
+              {h.detail && <> · {h.detail}</>}
+              {h.note && <> · note: {h.note}</>}
+            </li>
+          ))}
+        </ol>
       )}
 
       <div className="space-y-2 border-t border-border/60 pt-3">
@@ -297,59 +385,90 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
               disabled={act.isPending}
               onClick={() =>
                 confirmThen(
-                  `Remove this ${REPORT_TARGET_LABEL[r.target_type]}? It disappears for everyone.`,
-                  "remove",
+                  r.target_type === "profile"
+                    ? "Clear this profile's photos and bio? They disappear for everyone; copies are kept as evidence."
+                    : `Remove this ${REPORT_TARGET_LABEL[r.target_type]}? It and its files disappear for everyone; copies are kept as evidence.`,
+                  { action: "remove" },
                 )
               }
               className="rounded-xl bg-destructive px-3 py-2 text-xs font-bold text-destructive-foreground disabled:opacity-50"
             >
-              Remove {REPORT_TARGET_LABEL[r.target_type]}
+              {r.target_type === "profile"
+                ? "Clear profile"
+                : `Remove ${REPORT_TARGET_LABEL[r.target_type]}`}
             </button>
           )}
           {r.owner && !r.owner.suspended && (
             <button
               type="button"
               disabled={act.isPending}
-              onClick={() =>
-                confirmThen(
-                  "Suspend this account? It can no longer sign in, its profile is hidden, and its posts, stories and comments are removed. Files are kept as evidence.",
-                  "suspend",
-                )
-              }
+              onClick={() => suspend(r.owner!)}
               className="rounded-xl bg-destructive/15 px-3 py-2 text-xs font-bold text-destructive disabled:opacity-50"
             >
               Suspend account
+            </button>
+          )}
+          {isChat &&
+            r.members
+              .filter((m) => m.id !== r.owner?.id && !m.suspended)
+              .map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={act.isPending}
+                  onClick={() => suspend(m)}
+                  className="rounded-xl bg-destructive/15 px-3 py-2 text-xs font-bold text-destructive disabled:opacity-50"
+                >
+                  Suspend {m.handle ? `@${m.handle}` : "member"}
+                </button>
+              ))}
+          {!urgent && (
+            <button
+              type="button"
+              disabled={act.isPending}
+              onClick={() =>
+                confirmThen(
+                  "Treat this as a child safety report? It moves to the top of the queue.",
+                  { action: "escalate" },
+                )
+              }
+              className="rounded-xl bg-surface-elevated px-3 py-2 text-xs font-bold disabled:opacity-50"
+            >
+              Make child safety report
             </button>
           )}
           {r.status === "open" && (
             <button
               type="button"
               disabled={act.isPending}
-              onClick={() => act.mutate("dismiss")}
+              onClick={() =>
+                confirmThen(
+                  "Dismiss this report? It closes, and its evidence copies are deleted.",
+                  { action: "dismiss" },
+                )
+              }
               className="rounded-xl bg-surface-elevated px-3 py-2 text-xs font-bold disabled:opacity-50"
             >
               Dismiss
             </button>
           )}
         </div>
-        {urgent && (
-          <div className="flex gap-2">
-            <input
-              value={reference}
-              onChange={(e) => setReference(e.target.value.slice(0, 200))}
-              placeholder="Authority report reference (DCI OB no., CyberTipline ID)"
-              className="min-w-0 flex-1 rounded-xl bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/60"
-            />
-            <button
-              type="button"
-              disabled={act.isPending || !reference.trim()}
-              onClick={() => act.mutate("report_to_authorities")}
-              className="shrink-0 rounded-xl bg-surface-elevated px-3 py-2 text-xs font-bold disabled:opacity-50"
-            >
-              Record report
-            </button>
-          </div>
-        )}
+        <div className="flex gap-2">
+          <input
+            value={reference}
+            onChange={(e) => setReference(e.target.value.slice(0, 200))}
+            placeholder="Authority report reference (DCI OB no., CyberTipline ID)"
+            className="min-w-0 flex-1 rounded-xl bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/60"
+          />
+          <button
+            type="button"
+            disabled={act.isPending || !reference.trim()}
+            onClick={() => act.mutate({ action: "report_to_authorities" })}
+            className="shrink-0 rounded-xl bg-surface-elevated px-3 py-2 text-xs font-bold disabled:opacity-50"
+          >
+            Record report
+          </button>
+        </div>
       </div>
     </article>
   );

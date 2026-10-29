@@ -110,9 +110,10 @@ function PrivacyPage() {
             </li>
             <li>
               <strong>Safety reports:</strong> reports you sent stay, without your name; reports
-              about your account or content stay, with the copy of the reported item, as long as we
-              need them to keep people safe or the law requires. Files named in a child safety
-              report are kept for the authorities.
+              about your account or content stay, with a private copy of the reported item and its
+              files, as long as we need them to keep people safe or the law requires. Reports of
+              child sexual abuse or exploitation are kept for the authorities. If we dismiss a
+              report, we delete its copies.
             </li>
             <li>
               <strong>Opt-out records:</strong> your address on our do-not-email list, if you
