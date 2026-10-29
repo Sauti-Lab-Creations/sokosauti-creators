@@ -10,13 +10,14 @@ import {
   Section,
   Text,
 } from "@react-email/components";
+import { SAFETY_EMAIL } from "@/lib/reports";
 import type { TemplateEntry } from "./registry";
 
-// Sent to SokoSauti's safety contact for every in-app report (src/lib/reports.functions.ts). It
+// Sent to SokoSauti's safety inbox for every in-app report (src/lib/reports.functions.ts). It
 // carries no reported content: the moderator opens the report on /admin/reports.
 
-/** SokoSauti's child safety point of contact (the address given to Google Play). */
-export const SAFETY_REPORTS_INBOX = "wambani@sokosauti.com";
+/** Where reports go: the same inbox the child safety page publishes (owner decision, 29 Oct 2026). */
+export const SAFETY_REPORTS_INBOX = SAFETY_EMAIL;
 
 interface Props {
   urgent?: boolean;

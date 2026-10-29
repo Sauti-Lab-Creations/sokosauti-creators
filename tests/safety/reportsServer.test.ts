@@ -509,3 +509,12 @@ describe("moderation", () => {
     expect(await suspendedIds(broken, [OWNER])).toEqual(new Set());
   });
 });
+
+describe("the safety email", () => {
+  it("goes to the published safety inbox, support@sokosauti.com", async () => {
+    const { TEMPLATES } = await import("../../src/lib/email-templates/registry");
+    const { SAFETY_EMAIL } = await import("../../src/lib/reports");
+    expect(SAFETY_EMAIL).toBe("support@sokosauti.com");
+    expect(TEMPLATES["safety-report"]!.to).toBe(SAFETY_EMAIL);
+  });
+});

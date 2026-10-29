@@ -30,5 +30,5 @@
 
 - `/child-safety` is the Google Play "Safety standards URL". Keep it public, in `APP_PATHS` and in the sitemap, and keep every in-app path it names true (tests/safety/childSafetyPage.test.tsx).
 - Every post, video, comment, profile, story and chat has a Report entry (`ReportSheet`); Account settings has "Report a safety concern". New user-generated content needs one too.
-- Reports go to `content_reports` (migration 0017, service_role only) through `submitReport`, and the safety inbox (`SAFETY_REPORTS_INBOX`, the Play child safety contact) gets an email. Moderators (admin or moderator role) act on them at `/admin/reports`.
+- Reports go to `content_reports` (migration 0017, service_role only) through `submitReport`, and the safety inbox (`SAFETY_REPORTS_INBOX` = `SAFETY_EMAIL`, support@sokosauti.com) gets an email. Moderators (admin or moderator role) act on them at `/admin/reports`.
 - Files named in an open or actioned child-safety report are not deleted with the account (`queue_account_storage`). Suspended accounts (`account_suspensions`) are left out of profile lookups and search.
