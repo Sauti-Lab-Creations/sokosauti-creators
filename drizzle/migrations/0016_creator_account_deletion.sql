@@ -3,8 +3,9 @@
 --
 --   creator_deletion_blocker(uuid)     read-only. Money held or owed to the creator: escrow funded
 --                                      or release_pending, or a payout awaiting an account,
---                                      processing, needing an OTP, failed, or reversed (returned to
---                                      SokoSauti). blocked = true refuses the deletion.
+--                                      processing, needing an OTP, or failed. blocked = true refuses
+--                                      the deletion. A paid or reversed payout does not block (owner
+--                                      decision, 29 Oct 2026).
 --   delete_creator_account_data(uuid)  one transaction. Re-checks the blocker under a row lock on the
 --                                      creator's escrow rows and refuses with ok = false, changing
 --                                      nothing. Otherwise: strips the creator's own Paystack
@@ -203,9 +204,10 @@ $$;
 ALTER FUNCTION public.detach_account_from_chats(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.detach_account_from_chats(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
--- 3. The blocker: read-only, so it can run on any path. Payout statuses are the ones
---    directory-collab.server.ts accepts, less 'paid'. 'reversed' is money returned to SokoSauti, still
---    owed to the creator.
+-- 3. The blocker: read-only, so it can run on any path. The blocking payout statuses are the ones
+--    directory-collab.server.ts accepts that leave money still on its way to the creator:
+--    awaiting_payout_account, processing, otp_required, failed. 'paid' and 'reversed' do not block
+--    (owner decision, 29 Oct 2026).
 CREATE OR REPLACE FUNCTION public.creator_deletion_blocker(_user_id uuid)
 RETURNS jsonb
 LANGUAGE sql
@@ -218,12 +220,12 @@ AS $$
     'blocked',
       count(*) FILTER (
         WHERE e.escrow_status IN ('funded', 'release_pending')
-           OR e.payout_status IN ('awaiting_payout_account', 'processing', 'otp_required', 'failed', 'reversed')
+           OR e.payout_status IN ('awaiting_payout_account', 'processing', 'otp_required', 'failed')
       ) > 0,
     'escrow_funded', count(*) FILTER (WHERE e.escrow_status = 'funded'),
     'escrow_release_pending', count(*) FILTER (WHERE e.escrow_status = 'release_pending'),
     'payouts_pending', count(*) FILTER (
-      WHERE e.payout_status IN ('awaiting_payout_account', 'processing', 'otp_required', 'failed', 'reversed')
+      WHERE e.payout_status IN ('awaiting_payout_account', 'processing', 'otp_required', 'failed')
     )
   )
   FROM public.collab_escrow_state e

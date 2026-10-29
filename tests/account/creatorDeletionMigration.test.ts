@@ -118,19 +118,29 @@ describe("the blocker's status values", () => {
     );
   });
 
-  it("classifies every payout status the app accepts: all but 'paid' block", () => {
+  it("classifies every payout status the app accepts, as blocking or not (owner decision, 29 Oct 2026)", () => {
+    const BLOCKING = ["awaiting_payout_account", "processing", "otp_required", "failed"];
+    const NOT_BLOCKING = ["paid", "reversed"];
+
     const accepted = /const allowed = \[([\s\S]*?)\]/.exec(DIRECTORY_COLLAB);
     expect(accepted).not.toBeNull();
     const acceptedStatuses = quotedList(accepted![1]!);
-    expect(acceptedStatuses).toContain("reversed");
+    // Every status the app accepts is classified exactly once.
+    expect([...BLOCKING, ...NOT_BLOCKING].sort()).toEqual([...acceptedStatuses].sort());
 
-    const blocking = /e\.payout_status IN \(([^)]*)\)/.exec(
-      functionSource("creator_deletion_blocker"),
-    );
-    expect(blocking).not.toBeNull();
-    expect(quotedList(blocking![1]!).sort()).toEqual(
-      acceptedStatuses.filter((s) => s !== "paid").sort(),
-    );
+    // Both places in the blocker name the blocking statuses, and only those.
+    const lists = [
+      ...functionSource("creator_deletion_blocker").matchAll(/e\.payout_status IN \(([^)]*)\)/g),
+    ];
+    expect(lists).toHaveLength(2);
+    for (const m of lists) {
+      expect(quotedList(m[1]!).sort()).toEqual([...BLOCKING].sort());
+    }
+  });
+
+  it("a reversed payout does not block, and the blocker's header says so", () => {
+    expect(functionSource("creator_deletion_blocker")).not.toContain("'reversed'");
+    expect(MIGRATION).toContain("'paid' and 'reversed' do not block");
   });
 });
 
