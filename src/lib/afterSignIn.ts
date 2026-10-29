@@ -21,25 +21,48 @@ export function safeRedirect(value: unknown): string | undefined {
     return undefined;
   }
   if (url.origin !== SITE || url.pathname.startsWith("/auth")) return undefined;
-  return url.pathname + url.search + url.hash;
+  // Resolving collapses dot segments ("/.//evil" becomes "//evil"), so check the result too.
+  const path = url.pathname + url.search + url.hash;
+  if (path.startsWith("//") || path.startsWith("/\\")) return undefined;
+  return path;
 }
 
-/** Keeps the return path through a Google sign-in, which comes back to the home page. */
+/** How long a kept return path stays usable: long enough for Google's account chooser. */
+const KEEP_MS = 10 * 60_000;
+
+/**
+ * Keeps the return path through a Google sign-in, which comes back to the home page. A sign-in
+ * with no return path clears any older one, so it can't send the person somewhere later.
+ */
 export function rememberAfterSignIn(path: string | undefined) {
-  if (!path) return;
   try {
-    sessionStorage.setItem(KEY, path);
+    if (path) sessionStorage.setItem(KEY, JSON.stringify({ path, at: Date.now() }));
+    else sessionStorage.removeItem(KEY);
   } catch {
     /* private mode: the person lands on the home page */
   }
 }
 
-/** The kept return path, once. */
+/** Drops the kept return path: sign-in finished another way, or Google sign-in failed. */
+export function forgetAfterSignIn() {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    /* nothing kept */
+  }
+}
+
+/** The kept return path, once, if it was kept in the last few minutes. */
 export function takeAfterSignIn(): string | undefined {
   try {
     const value = sessionStorage.getItem(KEY);
     sessionStorage.removeItem(KEY);
-    return safeRedirect(value);
+    if (!value) return undefined;
+    const kept = JSON.parse(value) as { path?: unknown; at?: unknown };
+    if (typeof kept.at !== "number" || Date.now() - kept.at > KEEP_MS || Date.now() < kept.at) {
+      return undefined;
+    }
+    return safeRedirect(kept.path);
   } catch {
     return undefined;
   }
