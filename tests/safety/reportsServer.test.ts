@@ -9,6 +9,7 @@ import {
   EVIDENCE_BUCKET,
   EVIDENCE_URL_SECONDS,
   KEPT_NOTES,
+  MAX_EXTERNAL_EVIDENCE_BYTES,
   PUBLIC_BUCKET,
   REPEATS_PER_HOUR,
   REPORTS_PER_HOUR,
@@ -72,6 +73,8 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
     copyFails: new Set<string>(),
     // Another action took the report's lease: every renewal fails.
     leaseLost: false,
+    // Runs on the renewal that finds the lease taken (what the other action did meanwhile).
+    onLeaseLost: null as null | ((report: Row) => void),
     listFails: false,
   };
   let seq = 0;
@@ -230,6 +233,17 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
       storage[o?.destinationBucket ?? name]!.add(to);
       return { data: { path: to }, error: null };
     },
+    list: async (folder: string, o?: { limit?: number; offset?: number }) => {
+      const names = [...storage[name]!]
+        .filter((p) => p.startsWith(`${folder}/`))
+        .map((p) => p.slice(folder.length + 1))
+        .sort();
+      const from = o?.offset ?? 0;
+      return {
+        data: names.slice(from, from + (o?.limit ?? 100)).map((n) => ({ name: n })),
+        error: null,
+      };
+    },
     remove: async (paths: string[]) => {
       if (flags.removeFails) return { data: null, error: { message: "storage down" } };
       paths.forEach((p) => storage[name]!.delete(p));
@@ -254,6 +268,7 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
     if (fn === "extend_report_action") {
       const r = (db.content_reports ?? []).find((x) => x.id === args._report_id);
       if (!r || r.working_token !== args._token || flags.leaseLost) {
+        if (r && flags.onLeaseLost) flags.onLeaseLost(r);
         return { data: null, error: { message: "lease_lost" } };
       }
       r.working_until = new Date(Date.now() + (args._seconds as number) * 1000).toISOString();
@@ -545,6 +560,26 @@ describe("external evidence downloads", () => {
     expect(r.refused).toEqual(["https://lh3.googleusercontent.com/a"]);
     expect(r.failed).toEqual([]);
     expect(calls).toEqual(["https://lh3.googleusercontent.com/a"]);
+  });
+
+  it("count a file over the size cap and a redirect loop as refused, for good", async () => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.endsWith("/big")
+        ? new Response(new Uint8Array(4), {
+            headers: { "content-length": String(MAX_EXTERNAL_EVIDENCE_BYTES + 1) },
+          })
+        : new Response(null, { status: 302, headers: { location: url } }),
+    );
+    const { admin } = fakeAdmin(seed());
+    const r = await copyEvidence(admin, "r", [], {
+      paths: [],
+      urls: ["https://lh3.googleusercontent.com/big", "https://lh3.googleusercontent.com/loop"],
+    });
+    expect(r.refused.sort()).toEqual([
+      "https://lh3.googleusercontent.com/big",
+      "https://lh3.googleusercontent.com/loop",
+    ]);
+    expect(r.failed).toEqual([]);
   });
 
   it("count a 404 as refused (never owed), and a 5xx as failed (worth a repeat)", async () => {
@@ -1288,6 +1323,57 @@ describe("moderation", () => {
     const row = f.db.content_reports![0]!;
     expect(row.pending_files).toEqual([]);
     expect(String((row.history as Row[])[0]!.detail)).toMatch(/1 files were already gone/);
+  });
+
+  it("Dismiss also deletes copies in the report's folder that no list names", async () => {
+    const f = await reported("post", "sexual");
+    const stray = `reports/${f.reportId}/abc-left-by-a-cut-off-action.jpg`;
+    f.storage[EVIDENCE_BUCKET]!.add(stray);
+    f.storage[EVIDENCE_BUCKET]!.add("reports/another-report/keep.jpg");
+    await act(f.admin, f.reportId, "dismiss");
+    expect(f.storage[EVIDENCE_BUCKET]!.has(stray)).toBe(false);
+    expect([...f.storage[EVIDENCE_BUCKET]!]).toEqual(["reports/another-report/keep.jpg"]);
+  });
+
+  it("a repeat that loses its lease to a Dismiss leaves no copies behind, and the reporter gets a new report", async () => {
+    const f = await reported("post", "sexual");
+    const firstId = f.reportId;
+    // The post now shows a new file, so the repeat copies it.
+    f.storage[PUBLIC_BUCKET]!.add(`${OWNER}/1-new.jpg`);
+    f.db.posts!.find((p) => p.id === POST)!.cover_url = `${OWNER}/1-new.jpg`;
+    f.flags.leaseLost = true;
+    f.flags.onLeaseLost = (r) => {
+      // A moderator's Dismiss ran while the repeat was copying.
+      r.status = "dismissed";
+      r.evidence_copies = [];
+      r.working_token = "dismiss";
+      for (const c of [...f.storage[EVIDENCE_BUCKET]!]) {
+        if (c.startsWith(`reports/${firstId}/`) && !c.includes("1-new")) {
+          f.storage[EVIDENCE_BUCKET]!.delete(c);
+        }
+      }
+    };
+    const again = await file(f, {
+      target_type: "post",
+      target_id: POST,
+      reason: "sexual",
+      details: "it's back",
+    });
+    f.flags.leaseLost = false;
+    f.flags.onLeaseLost = null;
+    expect(again.id).not.toBe(firstId);
+    const leftovers = [...f.storage[EVIDENCE_BUCKET]!].filter((c) =>
+      c.startsWith(`reports/${firstId}/`),
+    );
+    expect(leftovers).toEqual([]);
+  });
+
+  it("Clear profile on a suspended account keeps SokoSauti's reason 'suspended'", async () => {
+    const f = await reported("profile");
+    f.db.account_suspensions!.push({ user_id: OWNER, report_id: "other" });
+    const { d, calls } = deps();
+    await act(f.admin, f.reportId, "remove", {}, d);
+    expect(calls).toEqual([`directory:${OWNER}:suspended`]);
   });
 
   it("clearing a profile and suspending hide the listing (never delete it)", async () => {

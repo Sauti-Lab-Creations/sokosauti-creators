@@ -382,6 +382,8 @@ function afterDataMessage(subscriptionCancelled: boolean): string {
 const COULD_NOT_CHECK =
   "We couldn't check your account right now, so nothing was deleted. Try again in a few minutes.";
 
+const SUSPENDED_MESSAGE = `This account is suspended, so it can't be deleted in the app. Email ${SUPPORT_EMAIL} about your account and its data.`;
+
 /**
  * Tells SokoSauti's directory that the creator is gone, so the listing does not wait for
  * premium_expires_at. Best effort and bounded like pushPremiumToDirectory: waits at most
@@ -419,6 +421,21 @@ async function pushDeletedToDirectory(userId: string, waitMs = 5000): Promise<vo
  * otherwise throws an AccountDeletionError, and the message says what changed.
  */
 export async function deleteCreatorAccount(admin: SupabaseClient, userId: string): Promise<void> {
+  // 0. A suspended account is held for its safety report: deleting it would destroy evidence a
+  // moderator still needs (its messages, and files a suspension has not copied yet). Its access
+  // token can outlive the suspension by up to an hour, so this is checked here, not only at
+  // sign-in. Refuse, changing nothing.
+  const { suspendedIdsStrict } = await import("@/lib/reports.server");
+  let suspended: Set<string>;
+  try {
+    suspended = await suspendedIdsStrict(admin, [userId]);
+  } catch {
+    throw new AccountDeletionError(503, COULD_NOT_CHECK, NOTHING_CHANGED);
+  }
+  if (suspended.has(userId)) {
+    throw new AccountDeletionError(409, SUSPENDED_MESSAGE, NOTHING_CHANGED);
+  }
+
   // 1. Money held or owed: refuse, changing nothing.
   const { data: blocker, error: blockerError } = await admin.rpc("creator_deletion_blocker", {
     _user_id: userId,

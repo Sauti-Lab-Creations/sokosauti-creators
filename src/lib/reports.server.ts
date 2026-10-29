@@ -506,6 +506,8 @@ export async function copyEvidence(
       refused.push(url);
       continue;
     }
+    // One external file can take up to a minute (four 15 s hops): renew before each.
+    if (keepAlive) await keepAlive();
     try {
       const res = await fetchExternal(url);
       if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
@@ -523,8 +525,13 @@ export async function copyEvidence(
       copies.add(dest);
       copied.add(url);
     } catch (e) {
-      // A redirect to a host that isn't allowed never changes on a retry.
-      if (/host not allowed/.test(String((e as Error)?.message ?? e))) {
+      // A redirect to a host that isn't allowed, a file over the cap, a redirect loop or a
+      // redirect with no target never changes on a retry.
+      if (
+        /host not allowed|too large|too many redirects|without a location/.test(
+          String((e as Error)?.message ?? e),
+        )
+      ) {
         refused.push(url);
         continue;
       }
@@ -797,6 +804,19 @@ async function addToOpenReport(
         addUnderLease(admin, reporterId, input, open.id, details, now, renew, known),
       );
     } catch (e) {
+      if (e instanceof ReportError && e.message === ACTION_ERRORS.lease_lost) {
+        // A moderator's action took the report over midway (withLease has already removed the
+        // copies made here if it was dismissed). A closed report gets a new one; otherwise the
+        // reporter is asked to send the note again.
+        const { data: after } = await admin
+          .from("content_reports")
+          .select("status")
+          .eq("id", open.id)
+          .maybeSingle();
+        if (after && (after as Row).status !== "open") return null;
+        if (newNote) throw new ReportError(REPORT_BUSY_FOR_REPORTER);
+        return unchanged;
+      }
       if (!(e instanceof ReportError) || e.message !== ACTION_ERRORS.report_busy) throw e;
       if (attempt === 0) {
         await wait(1500);
@@ -1042,6 +1062,46 @@ const ACTION_ERRORS: Record<string, string> = {
 };
 
 /**
+ * Deletes a report's private copies: those it lists, and anything else in its folder (a copy an
+ * action made but never listed because it lost its lease midway). Throws when a list or delete
+ * fails.
+ */
+async function removeReportCopies(admin: SupabaseClient, reportId: string, listed: string[]) {
+  const folder = `reports/${reportId}`;
+  const found: string[] = [];
+  for (let offset = 0; ; offset += ACCOUNT_LIST_PAGE) {
+    const { data, error } = await admin.storage
+      .from(EVIDENCE_BUCKET)
+      .list(folder, { limit: ACCOUNT_LIST_PAGE, offset });
+    if (error) throw error;
+    const page = data ?? [];
+    found.push(...page.filter((o) => o.name).map((o) => `${folder}/${o.name}`));
+    if (page.length < ACCOUNT_LIST_PAGE) break;
+  }
+  const all = Array.from(new Set([...listed, ...found]));
+  for (let i = 0; i < all.length; i += ACCOUNT_LIST_PAGE) {
+    const { error } = await admin.storage
+      .from(EVIDENCE_BUCKET)
+      .remove(all.slice(i, i + ACCOUNT_LIST_PAGE));
+    if (error) throw error;
+  }
+}
+
+/** After a lost lease: empties the report's folder again if a Dismiss closed it meanwhile. */
+async function sweepIfDismissed(admin: SupabaseClient, reportId: string) {
+  try {
+    const { data } = await admin
+      .from("content_reports")
+      .select("status")
+      .eq("id", reportId)
+      .maybeSingle();
+    if ((data as Row | null)?.status === "dismissed") await removeReportCopies(admin, reportId, []);
+  } catch (e) {
+    console.warn("[reports] dismissed report's copies not swept", reportId, String(e));
+  }
+}
+
+/**
  * Runs `work` holding the report's lease (claim_report_action, 0019): a second action, or a
  * repeat report, is refused with report_busy until this one ends or the lease runs out. `renew`
  * extends the lease (extend_report_action) and throws lease_lost once another action has taken it:
@@ -1079,6 +1139,13 @@ async function withLease<T>(
   };
   try {
     return await work(renew);
+  } catch (e) {
+    // Copies this action made after a Dismiss took the report over belong to no report: a
+    // dismissed report takes no more actions, so its folder is emptied again.
+    if (e instanceof ReportError && e.message === ACTION_ERRORS.lease_lost) {
+      await sweepIfDismissed(admin, reportId);
+    }
+    throw e;
   } finally {
     const { error: releaseError } = await admin.rpc("release_report_action", {
       _report_id: reportId,
@@ -1551,10 +1618,21 @@ async function actUnderLease(
           ].join("; "),
         );
       }
+      // A suspended account stays "suspended" on SokoSauti (its bookings can't be funded); a
+      // failed check counts as suspended.
+      const ownerSuspended = await suspendedIdsStrict(admin, [report.target_id!]).then(
+        (ids) => ids.has(report.target_id!),
+        () => true,
+      );
       let listing: string;
       try {
-        listing = (await deps.hideInDirectory(report.target_id!, "cleared"))
-          ? "SokoSauti listing hidden until the profile is complete again"
+        listing = (await deps.hideInDirectory(
+          report.target_id!,
+          ownerSuspended ? "suspended" : "cleared",
+        ))
+          ? ownerSuspended
+            ? "SokoSauti listing stays hidden (the account is suspended)"
+            : "SokoSauti listing hidden until the profile is complete again"
           : "SokoSauti listing hide NOT confirmed: repeat this action";
       } catch {
         listing = "SokoSauti listing hide FAILED: repeat this action";
@@ -1621,10 +1699,10 @@ async function actUnderLease(
       // Under the lease no other action is copying or relying on these. The copies go first: if
       // their deletion fails, nothing is dismissed and the moderator can try again.
       await renew();
-      const copies = report.evidence_copies ?? [];
-      if (copies.length) {
-        const { error: rmError } = await admin.storage.from(EVIDENCE_BUCKET).remove(copies);
-        if (rmError) throw new ReportError("The evidence copies could not be deleted. Try again.");
+      try {
+        await removeReportCopies(admin, report.id, report.evidence_copies ?? []);
+      } catch {
+        throw new ReportError("The evidence copies could not be deleted. Try again.");
       }
       await check(
         admin

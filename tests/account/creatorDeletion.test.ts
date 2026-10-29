@@ -156,6 +156,48 @@ describe("billingStopped: what Paystack's status says", () => {
   });
 });
 
+describe("a suspended account", () => {
+  it("can't be deleted from the app: its evidence is held for the safety report", async () => {
+    const h = harness();
+    h.db.seed("account_suspensions", { user_id: CREATOR, report_id: "r1" });
+    const calls = stubPaystack();
+
+    const err = await rejectionOf(deleteCreatorAccount(h.admin, CREATOR));
+
+    expect(err.status).toBe(409);
+    expect(err.outcome).toEqual(NOTHING_CHANGED);
+    expect(err.message).toMatch(/suspended/);
+    expect(err.message).toContain(SUPPORT_EMAIL);
+    expect(calls).toHaveLength(0);
+    expect(h.order).toEqual([]);
+    expect(h.deleteUser).not.toHaveBeenCalled();
+    expect(h.db.rpcCalls).toEqual([]);
+  });
+
+  it("refuses with 503, changing nothing, when the suspension can't be checked", async () => {
+    const h = harness();
+    const from = h.admin.from.bind(h.admin);
+    (h.admin as unknown as { from: unknown }).from = (table: string) =>
+      table === "account_suspensions"
+        ? { select: () => ({ in: async () => ({ data: null, error: { message: "timeout" } }) }) }
+        : from(table);
+
+    const err = await rejectionOf(deleteCreatorAccount(h.admin, CREATOR));
+
+    expect(err.status).toBe(503);
+    expect(err.outcome).toEqual(NOTHING_CHANGED);
+    expect(h.order).toEqual([]);
+  });
+
+  it("doesn't stop an account that isn't suspended", async () => {
+    const h = harness();
+    h.db.seed("account_suspensions", { user_id: OTHER, report_id: "r1" });
+    stubPaystack();
+    await deleteCreatorAccount(h.admin, CREATOR);
+    expect(h.order).toContain("delete");
+  });
+});
+
 describe("blocker refusal changes nothing", () => {
   it("refuses with 409 and no Paystack call, no delete, no auth delete, no write", async () => {
     const h = harness({
