@@ -1,4 +1,4 @@
-import { rememberAfterSignIn, safeRedirect } from "@/lib/afterSignIn";
+import { forgetAfterSignIn, rememberAfterSignIn, safeRedirect } from "@/lib/afterSignIn";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -77,6 +77,7 @@ function AuthPage() {
 
   // After sign-in: the page that sent the person here, else their account.
   const done = () => {
+    forgetAfterSignIn();
     if (search.redirect) window.location.assign(search.redirect);
     else navigate({ to: "/account" });
   };
@@ -182,7 +183,7 @@ function AuthPage() {
     setBusy(true);
     rememberAfterSignIn(search.redirect);
     const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
-    if (res.error) { toast.error(res.error.message ?? "Google sign-in failed"); setBusy(false); }
+    if (res.error) { forgetAfterSignIn(); toast.error(res.error.message ?? "Google sign-in failed"); setBusy(false); }
   };
 
   // After signup, show a "check your email" confirmation screen
