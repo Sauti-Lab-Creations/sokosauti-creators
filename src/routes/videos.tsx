@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { listPosts, toggleLike, toggleSubscribe, listComments, addComment, toggleCommentLike, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { formatCount } from "@/lib/creator-data";
+import { feedCaption } from "@/lib/feed-caption";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { publishPostMetricsRefresh, usePostMetrics } from "@/hooks/use-notifications";
@@ -353,7 +354,7 @@ function VideoSlide({
                   {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />}
                 </p>
                 <CaptionBlock
-                  body={(post.caption && post.caption.trim()) || post.title || ""}
+                  body={feedCaption(post)}
                   expanded={captionExpanded}
                   onToggle={() => setCaptionExpanded((v) => !v)}
                 />

@@ -113,40 +113,72 @@ async function webhookEscrowStatus(bookingId: string): Promise<string | null> {
   }
 }
 
-async function assertFunded(userId: string, bookingId: string): Promise<void> {
+/** Whether the creator may deliver for a booking now: funded and not yet refunded or settled. */
+export type DeliverableCheck =
+  | { ok: true }
+  | { ok: false; reason: DeliverableRefusal; message: string };
+
+export type DeliverableRefusal = "unfunded" | "refunded" | "released" | "not_found";
+
+/** The answer for a booking that can't take a deliverable; `status` is the relay's escrow status. */
+function refuse(reason: DeliverableRefusal, status?: string): DeliverableCheck {
+  const message =
+    reason === "refunded"
+      ? "This campaign was refunded to the brand. Uploads are closed."
+      : reason === "released"
+        ? "This campaign is already settled. Uploads are closed."
+        : reason === "not_found"
+          ? "We couldn't find this booking."
+          : !status || status === "awaiting_funding"
+            ? "Brands must fund this campaign before you can upload."
+            : `Uploads are closed for this campaign (${status}).`;
+  return { ok: false, reason, message };
+}
+
+/**
+ * The funding check behind every deliverable action (assertFunded), as an answer instead of an
+ * error: the webhook's pushed escrow state first, then the relay's booking list. Network and relay
+ * failures still throw, so the caller can retry them; only a definite "no" is an answer. The
+ * create flow asks before it uploads anything for a brand and again before it delivers
+ * (checkDeliverable in collab.functions.ts).
+ */
+export async function checkDeliverableForUser(
+  userId: string,
+  bookingId: string,
+): Promise<DeliverableCheck> {
   const pushed = await webhookEscrowStatus(bookingId);
-  if (pushed === "funded") return;
-  if (pushed === "refunded") throw new Error("This campaign was refunded to the brand — uploads are closed.");
-  if (pushed === "released") throw new Error("This campaign is already settled — uploads are closed.");
+  if (pushed === "funded") return { ok: true };
+  if (pushed === "refunded" || pushed === "released") return refuse(pushed);
 
   const result = await callRelay("bookings.list", userId, {});
   const bookings = result && typeof result === "object" && !Array.isArray(result)
     ? result.bookings
     : null;
-  if (!Array.isArray(bookings)) return;
+  if (!Array.isArray(bookings)) return { ok: true };
 
   const row = bookings.find(
     (booking) => booking && typeof booking === "object" && !Array.isArray(booking) && booking.id === bookingId,
   );
-  if (!row || typeof row !== "object" || Array.isArray(row)) {
-    throw new Error("Booking not found");
-  }
+  if (!row || typeof row !== "object" || Array.isArray(row)) return refuse("not_found");
   const escrow = row.escrow;
   const nested = escrow && typeof escrow === "object" && !Array.isArray(escrow) ? escrow : null;
   // The relay returns flat escrow_* fields; `row.status` is the booking status.
   const canUpload = nested?.can_upload_deliverables === true || row.can_upload_deliverables === true;
   const fundedFlag = nested?.escrow_funded === true || row.escrow_funded === true;
-  if (canUpload || fundedFlag) return;
+  if (canUpload || fundedFlag) return { ok: true };
   const rawStatus = nested?.status ?? nested?.escrow_status ?? row.escrow_status;
   const status = typeof rawStatus === "string" ? rawStatus : undefined;
   if (status && status !== "funded") {
-
-    throw new Error(
-      status === "awaiting_funding"
-        ? "Brands must fund this campaign before you can upload."
-        : `Uploads are closed for this campaign (${String(status)}).`,
-    );
+    return status === "refunded" || status === "released"
+      ? refuse(status)
+      : refuse("unfunded", status);
   }
+  return { ok: true };
+}
+
+async function assertFunded(userId: string, bookingId: string): Promise<void> {
+  const check = await checkDeliverableForUser(userId, bookingId);
+  if (!check.ok) throw new Error(check.message);
 }
 
 export async function getRateCardForUser(userId: string): Promise<Json> {

@@ -35,6 +35,7 @@
 // report takes no more actions.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { LOCATION_ENABLED } from "@/components/create/flags";
 import type { HiddenReason } from "@/lib/directory.server";
 import {
   EVIDENCE_LINK_SECONDS,
@@ -194,10 +195,12 @@ export async function resolveReportTarget(
   let resolved: ResolvedTarget;
   switch (type) {
     case "post": {
+      // location only once migration 0020 is applied (LOCATION_ENABLED). A column list built at
+      // runtime can't be typed by supabase-js's select parser, so the row type is named.
       const { data, error } = await admin
         .from("posts")
-        .select(
-          "id,creator_id,type,title,caption,cover_url,media_url,trailer_url,slides,created_at",
+        .select<string, Row>(
+          `id,creator_id,type,title,caption,${LOCATION_ENABLED ? "location," : ""}cover_url,media_url,trailer_url,slides,created_at`,
         )
         .eq("id", id)
         .maybeSingle();

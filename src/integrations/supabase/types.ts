@@ -827,6 +827,7 @@ export type Database = {
           id: string
           industry: string | null
           is_hd: boolean
+          location: string | null
           media_url: string | null
           slides: string[]
           title: string
@@ -849,6 +850,7 @@ export type Database = {
           id?: string
           industry?: string | null
           is_hd?: boolean
+          location?: string | null
           media_url?: string | null
           slides?: string[]
           title: string
@@ -871,6 +873,7 @@ export type Database = {
           id?: string
           industry?: string | null
           is_hd?: boolean
+          location?: string | null
           media_url?: string | null
           slides?: string[]
           title?: string
