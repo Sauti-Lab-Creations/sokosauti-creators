@@ -1,0 +1,756 @@
+// The upload job (spec 2.4, 5.1 to 5.10): the pure reducer, and the manager driving it against a
+// fake transport, fake server calls, a fake network and a fake clock.
+import { describe, expect, it } from "vitest";
+import type { Draft } from "../../src/components/create/types";
+import type { NewPostInput } from "../../src/lib/create/postFields";
+import type { DeliverableCheck, DeliverablePayload } from "../../src/lib/upload/deliver";
+import { UploadError } from "../../src/lib/upload/errors";
+import {
+  JOBS_KEY,
+  createUploadManager,
+  liveQueryKeys,
+  storagePath,
+  type UploadDeps,
+  type UploadEvent,
+} from "../../src/lib/upload/manager";
+import type { NetEnv } from "../../src/lib/upload/netPolicy";
+import type { PutRequest } from "../../src/lib/upload/transportXhr";
+import {
+  RETRY_DELAYS_MS,
+  computePct,
+  estimateEta,
+  newJob,
+  reduceJob,
+  restoreJob,
+  shouldNotify,
+  summarize,
+  type Job,
+  type JobEvent,
+} from "../../src/lib/upload/uploadMachine";
+import { collab, draft, photo, video } from "../create/fixtures";
+
+// ---------- the reducer ----------
+
+function job(over: Partial<Job> = {}, d: Draft = draft()): Job {
+  return {
+    ...newJob({
+      id: "j1",
+      draft: d,
+      thumbUrl: null,
+      wasFirstPost: false,
+      creatorName: "Amina",
+      now: 0,
+    }),
+    ...over,
+  };
+}
+
+const reduce = (j: Job, ...events: JobEvent[]) => events.reduce(reduceJob, j);
+
+describe("the job reducer", () => {
+  const uploading = reduce(
+    job(),
+    { type: "START" },
+    { type: "CHECKED" },
+    { type: "PREPARED", totalBytes: 1000, count: 1 },
+  );
+
+  it("walks queued → checking → preparing → uploading → validating → creating → live", () => {
+    const live = reduce(
+      uploading,
+      { type: "FILE_DONE", index: 0, path: "u/1-a-cover.jpg", role: "cover" },
+      { type: "UPLOADED" },
+      { type: "VALIDATED" },
+      { type: "CREATED", at: 5, title: "t", caption: "c" },
+    );
+    expect(live).toMatchObject({ status: "live", displayPct: 100, liveAt: 5 });
+    expect(live.paths).toEqual({ cover: "u/1-a-cover.jpg", slides: ["u/1-a-cover.jpg"] });
+  });
+
+  it("a collab goes through delivering; two failed tries more make it live_unsent", () => {
+    const c = reduce(
+      job({}, draft({ collab: collab() })),
+      { type: "START" },
+      { type: "CHECKED" },
+      { type: "PREPARED", totalBytes: 10, count: 1 },
+      { type: "UPLOADED" },
+      { type: "VALIDATED" },
+      { type: "CREATED", at: 1, title: "t", caption: "c" },
+    );
+    expect(c.status).toBe("delivering");
+    const unsent = reduceJob(c, { type: "DELIVER_FAILED", at: 2 });
+    expect(unsent).toMatchObject({ status: "live_unsent", error: { code: "relay" } });
+    expect(reduceJob(unsent, { type: "SEND_AGAIN" }).status).toBe("delivering");
+  });
+
+  it("progress never goes backwards, whatever the bytes say", () => {
+    const half = reduceJob(uploading, { type: "PROGRESS", sentBytes: 500 });
+    expect(half.displayPct).toBeCloseTo(5 + 87 * 0.5);
+    // A retried file starts again from 0; the bar holds until real progress passes it.
+    const restarted = reduceJob(half, { type: "PROGRESS", sentBytes: 100 });
+    expect(restarted.sentBytes).toBe(100);
+    expect(restarted.displayPct).toBe(half.displayPct);
+    const reconnecting = reduceJob(half, { type: "NET_ERROR", offline: false });
+    expect(reconnecting.displayPct).toBe(half.displayPct);
+  });
+
+  it("stage weights: checking 0-2, preparing 2-5, uploading 5-92, validating 92, creating 96", () => {
+    expect(computePct(job({ status: "checking" }))).toBe(1);
+    expect(computePct(job({ status: "preparing", preparing: { index: 1, count: 2 } }))).toBe(3.5);
+    expect(computePct(job({ status: "uploading", sentBytes: 0, totalBytes: 10 }))).toBe(5);
+    expect(computePct(job({ status: "uploading", sentBytes: 10, totalBytes: 10 }))).toBe(92);
+    expect(computePct(job({ status: "validating" }))).toBe(92);
+    expect(computePct(job({ status: "creating" }))).toBe(96);
+    expect(computePct(job({ status: "delivering" }))).toBe(99);
+  });
+
+  it("three automatic retries, then paused; Retry or a wake resumes with a fresh count", () => {
+    let j = uploading;
+    const seen: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      j = reduceJob(j, { type: "NET_ERROR", offline: false });
+      seen.push(j.status);
+      if (j.status === "reconnecting") j = reduceJob(j, { type: "RESUME" });
+    }
+    expect(seen).toEqual(["reconnecting", "reconnecting", "reconnecting", "paused"]);
+    expect(reduceJob(j, { type: "RETRY" })).toMatchObject({ status: "uploading", attempts: 0 });
+    expect(reduceJob(j, { type: "RESUME" })).toMatchObject({ status: "uploading", attempts: 0 });
+  });
+
+  it("offline goes to waiting_network and back to where it was", () => {
+    const creating = { ...uploading, status: "creating" as const };
+    const waiting = reduceJob(creating, { type: "NET_ERROR", offline: true });
+    expect(waiting).toMatchObject({ status: "waiting_network", resume: "creating" });
+    expect(reduceJob(waiting, { type: "RESUME" }).status).toBe("creating");
+  });
+
+  it("Wi-Fi only waits on mobile data; Use data or turning it off goes on", () => {
+    const waiting = reduceJob(uploading, { type: "WIFI_WAIT" });
+    expect(waiting.status).toBe("waiting_wifi");
+    expect(reduceJob(waiting, { type: "ALLOW_DATA" })).toMatchObject({
+      status: "uploading",
+      wifiOnly: false,
+    });
+    expect(reduceJob(waiting, { type: "SET_WIFI_ONLY", on: false }).status).toBe("uploading");
+  });
+
+  it("fatal codes fail; Retry brings back only the retryable ones", () => {
+    const tooLarge = reduceJob(uploading, { type: "FAIL", code: "too_large" });
+    expect(tooLarge).toMatchObject({
+      status: "failed",
+      error: { code: "too_large", retryable: false },
+    });
+    expect(reduceJob(tooLarge, { type: "RETRY" })).toBe(tooLarge);
+    const unknown = reduceJob(uploading, { type: "FAIL", code: "unknown" });
+    expect(reduceJob(unknown, { type: "RETRY" })).toMatchObject({ status: "queued", error: null });
+  });
+
+  it("Stop works until the post is being created, never after", () => {
+    expect(reduceJob(uploading, { type: "CANCEL" }).status).toBe("cancelled");
+    const creating = { ...uploading, status: "creating" as const };
+    expect(reduceJob(creating, { type: "CANCEL" })).toBe(creating);
+    const delivering = { ...uploading, status: "delivering" as const };
+    expect(reduceJob(delivering, { type: "CANCEL" })).toBe(delivering);
+  });
+
+  it("time left shows after 5 s of uploading", () => {
+    const base = { startedAt: 0, startBytes: 0, totalBytes: 10_000_000 };
+    expect(estimateEta({ ...base, now: 4000, sentBytes: 1_000_000 })).toBeNull();
+    expect(estimateEta({ ...base, now: 10_000, sentBytes: 1_000_000 })).toBe(90);
+  });
+
+  it("updates are throttled to 4 a second for progress, never for a new status", () => {
+    const a = reduceJob(uploading, { type: "PROGRESS", sentBytes: 10 });
+    const b = reduceJob(a, { type: "PROGRESS", sentBytes: 20 });
+    expect(shouldNotify(a, b, 1000, 1100)).toBe(false);
+    expect(shouldNotify(a, b, 1000, 1250)).toBe(true);
+    const failed = reduceJob(a, { type: "FAIL", code: "unknown" });
+    expect(shouldNotify(a, failed, 1000, 1001)).toBe(true);
+  });
+
+  it("after the app was closed: working jobs come back failed (killed), live posts not sent keep Send again", () => {
+    const killed = restoreJob(summarize(uploading));
+    expect(killed).toMatchObject({ status: "failed", error: { code: "killed" }, draft: null });
+    const sending = {
+      ...uploading,
+      status: "delivering" as const,
+      post: { title: "t", caption: "" },
+    };
+    expect(restoreJob(summarize(sending))).toMatchObject({ status: "live_unsent" });
+    expect(restoreJob(summarize({ ...uploading, status: "live" }))).toBeNull();
+    const big = reduceJob(uploading, { type: "FAIL", code: "too_large" });
+    expect(restoreJob(summarize(big))).toMatchObject({ error: { code: "too_large" } });
+    const net = reduceJob(uploading, { type: "FAIL", code: "network" });
+    expect(restoreJob(summarize(net))).toMatchObject({ error: { code: "killed" } });
+  });
+
+  it("storage paths keep today's shape and never look like a normalised trailer", () => {
+    const path = storagePath("u1", "media", "mp4", 1700000000000, "ab12c");
+    expect(path).toBe("u1/1700000000000-ab12c-media.mp4");
+    expect(path).not.toMatch(/-norm\.mp4$/);
+  });
+});
+
+// ---------- the manager, with fakes ----------
+
+type Behaviour = "ok" | "net" | number | ((req: PutRequest) => Promise<void>);
+
+function memoryStorage() {
+  const m = new Map<string, string>();
+  return {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    m,
+  };
+}
+
+function harness() {
+  let now = 1_000_000;
+  let seq = 0;
+  const puts: PutRequest[] = [];
+  const putScript: Behaviour[] = [];
+  const created: NewPostInput[] = [];
+  const createScript: Array<"ok" | "lost" | "dup" | Error> = [];
+  const published: DeliverablePayload[] = [];
+  const publishScript: Array<"ok" | "fail"> = [];
+  const checks: string[] = [];
+  let check: DeliverableCheck = { ok: true };
+  const validated: string[] = [];
+  const removed: string[] = [];
+  const sleeps: number[] = [];
+  const compressed: string[] = [];
+  const timers: Array<{ fn: () => void; at: number; done: boolean }> = [];
+  const storage = memoryStorage();
+  let online = true;
+  let type: string | undefined = "wifi";
+  const waiters = {
+    network: [] as Array<() => void>,
+    wifi: [] as Array<() => void>,
+    wake: [] as Array<() => void>,
+  };
+  const connListeners = new Set<() => void>();
+
+  const waitOn = (list: Array<() => void>, signal: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      const onAbort = () => reject(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+      if (signal.aborted) return onAbort();
+      signal.addEventListener("abort", onAbort, { once: true });
+      list.push(resolve);
+    });
+
+  const net: NetEnv = {
+    online: () => online,
+    connectionType: () => type,
+    waitForNetwork: (s) => waitOn(waiters.network, s),
+    waitForWifi: (s) => waitOn(waiters.wifi, s),
+    waitForWake: (s) => waitOn(waiters.wake, s),
+    onConnectionChange(cb) {
+      connListeners.add(cb);
+      return () => connListeners.delete(cb);
+    },
+  };
+
+  const deps: UploadDeps = {
+    userId: async () => "user-1",
+    transport: {
+      async put(req) {
+        puts.push(req);
+        const b = putScript.shift() ?? "ok";
+        if (typeof b === "function") return b(req);
+        if (b === "net") throw Object.assign(new Error("Network error"), { name: "NetworkError" });
+        if (typeof b === "number") throw Object.assign(new Error(`status ${b}`), { status: b });
+        req.onProgress(Math.floor(req.blob.size / 2));
+        req.onProgress(req.blob.size);
+      },
+    },
+    async checkDeliverable(id) {
+      checks.push(id);
+      return check;
+    },
+    async validate(path) {
+      validated.push(path);
+      return { contentType: "x" };
+    },
+    async createPost(input) {
+      created.push(input);
+      const b = createScript.shift() ?? "ok";
+      if (b instanceof Error) throw b;
+      // A lost answer: the server made the post, the phone never heard.
+      if (b === "lost") throw new TypeError("Failed to fetch");
+      return b === "dup" ? { id: input.id, duplicate: true } : { id: input.id };
+    },
+    async publishDeliverable(payload) {
+      published.push(payload);
+      if ((publishScript.shift() ?? "ok") === "fail") throw new Error("relay down");
+      return { ok: true };
+    },
+    publicUrl: (p) => `https://cdn.test/${p}`,
+    async remove(paths) {
+      removed.push(...paths);
+    },
+    async compressPhoto(file) {
+      compressed.push((file as File).name);
+      return { blob: new Blob([new Uint8Array(500)], { type: "image/jpeg" }) };
+    },
+    placeholderCover: async () => new Blob([new Uint8Array(300)], { type: "image/jpeg" }),
+    net,
+    clock: {
+      now: () => now,
+      async sleep(ms, signal) {
+        sleeps.push(ms);
+        if (signal.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
+      },
+      later(fn, ms) {
+        const t = { fn, at: now + ms, done: false };
+        timers.push(t);
+        return () => {
+          t.done = true;
+        };
+      },
+    },
+    storage,
+    wakeLock: null,
+    urls: { create: () => "blob:thumb", revoke: () => {} },
+    // A new name for every attempt, as Math.random gives.
+    random: () => String(seq++).padStart(5, "0"),
+  };
+  const manager = createUploadManager(deps);
+  const events: UploadEvent[] = [];
+  manager.onEvent((e) => events.push(e));
+
+  return {
+    manager,
+    deps,
+    puts,
+    putScript,
+    created,
+    createScript,
+    published,
+    publishScript,
+    checks,
+    setCheck: (c: DeliverableCheck) => (check = c),
+    validated,
+    removed,
+    sleeps,
+    compressed,
+    storage,
+    events,
+    setOnline: (v: boolean) => (online = v),
+    setType: (t: string | undefined) => {
+      type = t;
+      connListeners.forEach((l) => l());
+    },
+    release(kind: keyof typeof waiters) {
+      waiters[kind].splice(0).forEach((r) => r());
+    },
+    waiting: (kind: keyof typeof waiters) => waiters[kind].length,
+    advance(ms: number) {
+      now += ms;
+      for (const t of timers) {
+        if (!t.done && t.at <= now) {
+          t.done = true;
+          t.fn();
+        }
+      }
+    },
+  };
+}
+
+/** Lets the manager's promises run until `pred` holds. */
+async function until(pred: () => boolean, what = "condition") {
+  for (let i = 0; i < 500; i++) {
+    if (pred()) return;
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+const reelDraft = (over: Partial<Draft> = {}) =>
+  draft({
+    kind: "Reel",
+    media: [video({ key: "v", bytes: 4096 })],
+    coverBlob: new Blob([new Uint8Array(200)], { type: "image/jpeg" }),
+    caption: "Sunday market",
+    ...over,
+  });
+
+describe("the upload manager", () => {
+  it("posts a reel: cover then media, validated, created with the draft's id, live", async () => {
+    const h = harness();
+    const d = reelDraft();
+    const id = h.manager.enqueue({ draft: d, wasFirstPost: false, creatorName: "Amina" });
+    await until(() => h.manager.getJob(id)?.status === "live", "live");
+    expect(h.puts.map((p) => [p.path, p.contentType])).toEqual([
+      ["user-1/1000000-00000-cover.jpg", "image/jpeg"],
+      ["user-1/1000000-00001-media.mp4", "video/mp4"],
+    ]);
+    expect(h.validated).toEqual(h.puts.map((p) => p.path));
+    expect(h.created).toHaveLength(1);
+    expect(h.created[0]).toMatchObject({
+      id: d.id,
+      type: "Reel",
+      cover_url: h.puts[0].path,
+      media_url: h.puts[1].path,
+      trailer_url: h.puts[1].path,
+      video_normalized: false,
+      title: "Sunday market",
+    });
+    expect(h.checks).toEqual([]);
+    expect(h.events.map((e) => e.type)).toEqual(["live"]);
+    expect(h.manager.getJob(id)?.displayPct).toBe(100);
+  });
+
+  it("a video with no captured cover gets the placeholder JPEG, never the .mp4", async () => {
+    const h = harness();
+    const id = h.manager.enqueue({
+      draft: reelDraft({ coverBlob: null }),
+      wasFirstPost: false,
+      creatorName: "Amina",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(h.created[0].cover_url).toMatch(/-cover\.jpg$/);
+    expect(h.puts[0].blob.size).toBe(300);
+  });
+
+  it("a carousel compresses each photo, sends them in order, GIFs as they are", async () => {
+    const h = harness();
+    const media = [
+      photo({ key: "a", file: new File([new Uint8Array(9000)], "a.jpg") }),
+      photo({
+        key: "b",
+        gif: true,
+        mime: "image/gif",
+        file: new File([new Uint8Array(700)], "b.gif"),
+      }),
+      photo({ key: "c", file: new File([new Uint8Array(9000)], "c.jpg") }),
+    ];
+    h.setType("cellular");
+    const id = h.manager.enqueue({
+      draft: draft({ media, caption: "" }),
+      wasFirstPost: false,
+      creatorName: "Amina Wanjiru",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(h.compressed).toEqual(["a.jpg", "c.jpg"]);
+    expect(h.puts.map((p) => p.contentType)).toEqual(["image/jpeg", "image/gif", "image/jpeg"]);
+    expect(h.puts.map((p) => p.path.split("-").pop())).toEqual([
+      "cover.jpg",
+      "slide.gif",
+      "slide.jpg",
+    ]);
+    expect(h.created[0]).toMatchObject({
+      type: "Photo",
+      title: "Photo by Amina Wanjiru",
+      cover_url: h.puts[0].path,
+      slides: h.puts.map((p) => p.path),
+    });
+  });
+
+  it("on Wi-Fi a carousel sends two photos at a time and keeps the slides in order", async () => {
+    const h = harness();
+    const resolvers: Array<() => void> = [];
+    let inFlight = 0;
+    let most = 0;
+    const slow = (req: PutRequest) =>
+      new Promise<void>((resolve) => {
+        inFlight++;
+        most = Math.max(most, inFlight);
+        resolvers.push(() => {
+          inFlight--;
+          req.onProgress(req.blob.size);
+          resolve();
+        });
+      });
+    h.putScript.push(slow, slow, slow, slow);
+    const media = ["a", "b", "c", "d"].map((k) => photo({ key: k }));
+    const id = h.manager.enqueue({
+      draft: draft({ media }),
+      wasFirstPost: false,
+      creatorName: "A",
+    });
+    await until(() => resolvers.length === 2, "two in flight");
+    expect(h.manager.getJob(id)?.file).toEqual({ index: 0, count: 4 });
+    // The second photo finishes first.
+    resolvers[1]();
+    await until(() => resolvers.length === 3, "third started");
+    resolvers[0]();
+    await until(() => resolvers.length === 4, "fourth started");
+    resolvers[3]();
+    resolvers[2]();
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(most).toBe(2);
+    expect(h.created[0].slides).toEqual(h.manager.getJob(id)?.uploaded);
+    expect(h.created[0].slides.map((p) => p.split("-").pop())).toEqual([
+      "cover.jpg",
+      "slide.jpg",
+      "slide.jpg",
+      "slide.jpg",
+    ]);
+  });
+
+  it("a lost answer from createPost and the retry send the same id: one post", async () => {
+    const h = harness();
+    h.createScript.push("lost", "dup");
+    const d = reelDraft();
+    const id = h.manager.enqueue({ draft: d, wasFirstPost: false, creatorName: "Amina" });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(h.created.map((c) => c.id)).toEqual([d.id, d.id]);
+    expect(h.sleeps).toEqual([RETRY_DELAYS_MS[0]]);
+    // The files went up once.
+    expect(h.puts).toHaveLength(2);
+  });
+
+  it("network errors retry after 2, 8 and 20 s, then pause; Retry finishes the same file", async () => {
+    const h = harness();
+    h.putScript.push("ok", "net", "net", 503, "net");
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "paused", "paused");
+    expect(h.sleeps).toEqual([2000, 8000, 20000]);
+    expect(h.events.map((e) => e.type)).toEqual(["paused"]);
+    // The cover was sent once; the media was tried four times, each at a new path.
+    expect(h.puts.filter((p) => p.path.endsWith("cover.jpg"))).toHaveLength(1);
+    expect(h.manager.getJob(id)?.orphans).toHaveLength(4);
+    h.manager.retry(id);
+    await until(() => h.manager.getJob(id)?.status === "live", "live");
+    expect(h.puts.filter((p) => p.path.endsWith("cover.jpg"))).toHaveLength(1);
+    // The attempts that may have stored something are cleaned up once the post is live.
+    expect(h.removed).toHaveLength(4);
+  });
+
+  it("a failed request while offline waits for a connection, then carries on", async () => {
+    const h = harness();
+    h.setOnline(false);
+    h.putScript.push("net");
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "waiting_network");
+    expect(h.waiting("network")).toBe(1);
+    h.setOnline(true);
+    h.release("network");
+    await until(() => h.manager.getJob(id)?.status === "live");
+  });
+
+  it("Wi-Fi only on mobile data waits before any byte; Use data posts now", async () => {
+    const h = harness();
+    h.setType("cellular");
+    const id = h.manager.enqueue({
+      draft: reelDraft({ waitForWifi: true }),
+      wasFirstPost: false,
+      creatorName: "A",
+    });
+    await until(() => h.manager.getJob(id)?.status === "waiting_wifi");
+    expect(h.puts).toEqual([]);
+    h.manager.allowMobileData(id);
+    await until(() => h.manager.getJob(id)?.status === "live");
+  });
+
+  it("Wi-Fi only resumes by itself when the phone joins Wi-Fi", async () => {
+    const h = harness();
+    h.setType("cellular");
+    const id = h.manager.enqueue({
+      draft: reelDraft({ waitForWifi: true }),
+      wasFirstPost: false,
+      creatorName: "A",
+    });
+    await until(() => h.waiting("wifi") === 1);
+    h.setType("wifi");
+    h.release("wifi");
+    await until(() => h.manager.getJob(id)?.status === "live");
+  });
+
+  it("fatal answers fail at once with their code", async () => {
+    for (const [status, code] of [
+      [413, "too_large"],
+      [403, "suspended"],
+      [400, "unknown"],
+    ] as const) {
+      const h = harness();
+      h.putScript.push(status);
+      const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+      await until(() => h.manager.getJob(id)?.status === "failed");
+      expect(h.manager.getJob(id)?.error?.code).toBe(code);
+      expect(h.sleeps).toEqual([]);
+    }
+  });
+
+  it("an unfunded booking fails before any byte, and nothing is created", async () => {
+    const h = harness();
+    h.setCheck({ ok: false, reason: "unfunded", message: "Brands must fund this campaign" });
+    const c = collab({ contentType: "reel", allowedTypes: ["Reel"] });
+    const id = h.manager.enqueue({
+      draft: reelDraft({ collab: c, contentType: "reel" }),
+      wasFirstPost: false,
+      creatorName: "A",
+    });
+    await until(() => h.manager.getJob(id)?.status === "failed");
+    expect(h.manager.getJob(id)?.error).toEqual({ code: "unfunded", retryable: false });
+    expect(h.checks).toEqual([c.bookingId]);
+    expect(h.puts).toEqual([]);
+    expect(h.created).toEqual([]);
+    expect(h.published).toEqual([]);
+  });
+
+  it("a delivery checks the booking again and sends the post's content_type and public URLs", async () => {
+    const h = harness();
+    const c = collab({ contentType: "reel", allowedTypes: ["Reel", "Video"] });
+    const id = h.manager.enqueue({
+      draft: reelDraft({ collab: c, kind: "Video", contentType: "video", caption: "For you" }),
+      wasFirstPost: false,
+      creatorName: "A",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(h.checks).toEqual([c.bookingId, c.bookingId]);
+    expect(h.published).toEqual([
+      {
+        booking_id: c.bookingId,
+        content_type: "video",
+        media_url: `https://cdn.test/${h.puts[1].path}`,
+        thumbnail_url: `https://cdn.test/${h.puts[0].path}`,
+        caption: "For you",
+        title: "For you",
+      },
+    ]);
+  });
+
+  it("the relay failing three times leaves the post live but not sent; Send again sends it", async () => {
+    const h = harness();
+    h.publishScript.push("fail", "fail", "fail");
+    const c = collab();
+    const id = h.manager.enqueue({
+      draft: reelDraft({ collab: c, contentType: "reel" }),
+      wasFirstPost: false,
+      creatorName: "A",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live_unsent");
+    expect(h.published).toHaveLength(3);
+    expect(h.created).toHaveLength(1);
+    expect(h.events.map((e) => e.type)).toEqual(["unsent"]);
+    h.manager.sendAgain(id);
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(h.published).toHaveLength(4);
+    expect(h.created).toHaveLength(1);
+  });
+
+  it("one job runs at a time; the next waits as queued", async () => {
+    const h = harness();
+    let release: () => void = () => {};
+    h.putScript.push(
+      (req) =>
+        new Promise<void>((resolve) => {
+          release = () => {
+            req.onProgress(req.blob.size);
+            resolve();
+          };
+        }),
+    );
+    const a = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    const b = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.puts.length === 1);
+    expect(h.manager.getJob(a)?.status).toBe("uploading");
+    expect(h.manager.getJob(b)?.status).toBe("queued");
+    release();
+    await until(() => h.manager.getJob(b)?.status === "live");
+    expect(h.manager.getJob(a)?.status).toBe("live");
+  });
+
+  it("Stop posting aborts the file, deletes what was sent and drops the job", async () => {
+    const h = harness();
+    let signal: AbortSignal | null = null;
+    h.putScript.push("ok", (req) => {
+      signal = req.signal;
+      return new Promise<void>((_, reject) =>
+        req.signal.addEventListener("abort", () =>
+          reject(Object.assign(new Error("Aborted"), { name: "AbortError" })),
+        ),
+      );
+    });
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.puts.length === 2);
+    h.manager.cancel(id);
+    expect(signal!.aborted).toBe(true);
+    expect(h.removed).toEqual([h.puts[0].path]);
+    expect(h.manager.getJob(id)).toBeUndefined();
+    await h.manager.idle();
+    expect(h.created).toEqual([]);
+  });
+
+  it("a session that ended fails with auth, and Retry after sign-in finishes", async () => {
+    const h = harness();
+    let signedIn = false;
+    h.deps.userId = async () => (signedIn ? "user-1" : null);
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "failed");
+    expect(h.manager.getJob(id)?.error).toEqual({ code: "auth", retryable: true });
+    signedIn = true;
+    h.manager.retry(id);
+    await until(() => h.manager.getJob(id)?.status === "live");
+  });
+
+  it("progress reaches the UI at most 4 times a second", async () => {
+    const h = harness();
+    let notified = 0;
+    h.manager.subscribe(() => notified++);
+    h.putScript.push("ok", async (req) => {
+      const before = notified;
+      for (let i = 1; i <= 20; i++) req.onProgress(Math.floor((req.blob.size * i) / 20));
+      // Twenty progress events at the same instant: none of them reached the UI yet.
+      expect(notified).toBe(before);
+      h.advance(250);
+      expect(notified).toBe(before + 1);
+    });
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "live");
+  });
+
+  it("writes a summary to sessionStorage on each change and brings it back after a kill", async () => {
+    const h = harness();
+    // The media never finishes: Android closes the app mid-upload.
+    h.putScript.push("ok", () => new Promise<void>(() => {}));
+    h.manager.enqueue({ draft: reelDraft(), wasFirstPost: true, creatorName: "A" });
+    await until(() => h.puts.length === 2);
+    const saved = JSON.parse(h.storage.getItem(JOBS_KEY) ?? "[]") as Job[];
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).not.toHaveProperty("draft");
+    expect(saved[0]).toMatchObject({ kind: "Reel", wasFirstPost: true });
+    // A new page life (the renderer was killed): the job comes back as killed.
+    const next = createUploadManager({ ...h.deps, storage: h.storage });
+    next.restore();
+    expect(next.getJobs()).toEqual([
+      expect.objectContaining({ status: "failed", error: { code: "killed", retryable: false } }),
+    ]);
+    expect(next.hasActiveJob()).toBe(false);
+  });
+
+  it("takeDraft gives a failed post's draft back for editing and forgets the job", async () => {
+    const h = harness();
+    h.createScript.push(new Error("Links aren't allowed in captions."));
+    const d = reelDraft();
+    const id = h.manager.enqueue({ draft: d, wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "failed");
+    expect(h.manager.getJob(id)?.error?.code).toBe("moderation");
+    expect(h.manager.takeDraft(id)).toBe(d);
+    expect(h.manager.getJob(id)).toBeUndefined();
+    expect(h.removed).toEqual(h.puts.map((p) => p.path));
+  });
+
+  it("an UploadError from a dependency keeps its code", async () => {
+    const h = harness();
+    h.deps.validate = async () => {
+      throw new UploadError("bad_file");
+    };
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "failed");
+    expect(h.manager.getJob(id)?.error?.code).toBe("bad_file");
+  });
+
+  it("a live post refreshes the feeds, the creator's posts and profile, and a delivery's bookings", () => {
+    const plain = job({ status: "live" });
+    expect(liveQueryKeys(plain, "u1")).toEqual([
+      ["posts"],
+      ["my-posts", "u1"],
+      ["my-profile", "u1"],
+      ["my-profile-mini"],
+    ]);
+    const booked = job({ status: "live" }, draft({ collab: collab() }));
+    expect(liveQueryKeys(booked, "u1")).toContainEqual(["collab", "bookings"]);
+  });
+});

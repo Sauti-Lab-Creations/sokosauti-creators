@@ -33,7 +33,20 @@ export const CATEGORIES = [
   "Food",
   "Music",
   "Art",
+  "Comedy",
+  "Fitness",
+  "Education",
+  "Business",
+  "Gaming",
 ] as const;
+
+/** A post's topic: one of the home filter chips other than "All". */
+export type PostTopic = Exclude<(typeof CATEGORIES)[number], "All">;
+
+/** The topics a creator can give a post, in chip order (spec 4.6). */
+export const POST_TOPICS: readonly PostTopic[] = CATEGORIES.filter(
+  (c): c is PostTopic => c !== "All",
+);
 
 export const INDUSTRIES = [
   "Fashion",
