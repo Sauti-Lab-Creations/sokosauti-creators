@@ -10,8 +10,12 @@ import {
   submitCommunityNormalizedMedia,
   markCommunityVideoUnprocessable,
 } from "@/lib/posts.functions";
-import { transcodeToMp4 } from "@/lib/transcode-video";
+import { abortTranscode, isTranscodeAbort, transcodeToMp4 } from "@/lib/transcode-video";
 import { useSession } from "@/hooks/use-session";
+import { isUploadBusy, subscribeUploadBusy } from "@/components/create/createStore";
+import { COMMUNITY_GATE } from "@/components/create/flags";
+import { communityGateOpen, readDeviceSignals } from "@/lib/android/deviceTier";
+import { MAX_VIDEO_BYTES } from "@/lib/media/limits";
 
 /**
  * Background worker that walks a creator's older un-normalized video uploads
@@ -23,6 +27,12 @@ import { useSession } from "@/hooks/use-session";
  * Runs at low priority when the tab is visible and the creator is on their
  * own account page. Processes one video at a time, three failures per post
  * mark it "normalized" to skip it forever.
+ *
+ * It waits while the create flow is open or a post is uploading, and an
+ * encode in progress when that starts is stopped without counting as a
+ * failure (a community claim then expires on its own). Other creators'
+ * videos are only taken on Wi-Fi, with Save-Data off and 4 GB of memory or
+ * more (COMMUNITY_GATE, owner decision O3).
  */
 
 const MAX_ATTEMPTS = 3;
@@ -47,6 +57,18 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
   const COMMUNITY_MAX_PER_SESSION = 6;
   const runningRef = useRef(false);
   const cancelledRef = useRef(false);
+  // Stops the current run's download when the app gets busy (spec 5.9).
+  const abortRef = useRef<AbortController | null>(null);
+
+  // The create flow opened or a post started uploading: stop the encode and the download.
+  useEffect(() => {
+    if (!user) return;
+    return subscribeUploadBusy(() => {
+      if (!isUploadBusy() || !runningRef.current) return;
+      abortRef.current?.abort();
+      abortTranscode();
+    });
+  }, [user]);
 
   useEffect(() => {
     if (!user) return;
@@ -55,7 +77,10 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
     const tick = async () => {
       if (runningRef.current || cancelledRef.current) return;
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (isUploadBusy()) return;
       runningRef.current = true;
+      const run = new AbortController();
+      abortRef.current = run;
       try {
         // Prefer own un-normalized videos first; fall back to helping
         // normalize other creators' laggy uploads (capped per session).
@@ -63,10 +88,14 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
         if (own.post) {
           setMode("own");
           setRemaining((r) => (r === 0 || r === null ? 1 : r));
-          await processOwn(own.post);
+          await processOwn(own.post, run.signal);
           return;
         }
         if (communityDoneRef.current >= COMMUNITY_MAX_PER_SESSION) {
+          setRemaining(0);
+          return;
+        }
+        if (COMMUNITY_GATE && !communityGateOpen(readDeviceSignals())) {
           setRemaining(0);
           return;
         }
@@ -77,22 +106,24 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
         }
         setMode("community");
         setRemaining(1);
-        await processCommunity(comm.post);
+        await processCommunity(comm.post, run.signal);
       } catch {
         /* transient; try again next tick */
       } finally {
         runningRef.current = false;
+        if (abortRef.current === run) abortRef.current = null;
       }
     };
 
     const runTranscode = async (
       fetchUrl: string,
       filename: string,
+      signal: AbortSignal,
     ): Promise<{ path: string } | null> => {
-      const resp = await fetch(fetchUrl);
+      const resp = await fetch(fetchUrl, { signal });
       if (!resp.ok) throw new Error(`fetch ${resp.status}`);
       const blob = await resp.blob();
-      if (blob.size > 500 * 1024 * 1024) return null; // too big to process
+      if (blob.size > MAX_VIDEO_BYTES) return null; // too big to process
       const inputFile = new File([blob], filename, {
         type: blob.type || "video/mp4",
       });
@@ -106,12 +137,15 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
       return { path: newPath };
     };
 
-    const processOwn = async (post: {
-      id: string;
-      media_url: string;
-      trailer_url: string | null;
-      cover_url: string;
-    }) => {
+    const processOwn = async (
+      post: {
+        id: string;
+        media_url: string;
+        trailer_url: string | null;
+        cover_url: string;
+      },
+      signal: AbortSignal,
+    ) => {
       const attempt = (attempts.current.get(post.id) ?? 0) + 1;
       attempts.current.set(post.id, attempt);
       setBusy(true);
@@ -121,6 +155,7 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
         const result = await runTranscode(
           pub.publicUrl,
           post.media_url.split("/").pop() ?? "in.mp4",
+          signal,
         );
         if (!result) {
           await skipFn({ data: { post_id: post.id } });
@@ -131,6 +166,11 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
         });
         attempts.current.delete(post.id);
       } catch (err) {
+        if (isTranscodeAbort(err)) {
+          // Stopped because the app got busy: this attempt doesn't count.
+          attempts.current.set(post.id, attempt - 1);
+          return;
+        }
         console.error("normalize (own) failed", err);
         if (attempt >= MAX_ATTEMPTS) {
           try { await skipFn({ data: { post_id: post.id } }); } catch { /* noop */ }
@@ -141,17 +181,20 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
       }
     };
 
-    const processCommunity = async (post: {
-      id: string;
-      source_url: string;
-      claim_token: string;
-    }) => {
+    const processCommunity = async (
+      post: {
+        id: string;
+        source_url: string;
+        claim_token: string;
+      },
+      signal: AbortSignal,
+    ) => {
       const attempt = (attempts.current.get(post.id) ?? 0) + 1;
       attempts.current.set(post.id, attempt);
       setBusy(true);
       setProgress(0);
       try {
-        const result = await runTranscode(post.source_url, "source.mp4");
+        const result = await runTranscode(post.source_url, "source.mp4", signal);
         if (!result) {
           await skipCommunityFn({ data: { post_id: post.id, claim_token: post.claim_token } });
           communityDoneRef.current += 1;
@@ -163,6 +206,11 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
         communityDoneRef.current += 1;
         attempts.current.delete(post.id);
       } catch (err) {
+        if (isTranscodeAbort(err)) {
+          // Stopped because the app got busy: the claim expires on its own (10 minutes).
+          attempts.current.set(post.id, attempt - 1);
+          return;
+        }
         console.error("normalize (community) failed", err);
         if (attempt >= MAX_ATTEMPTS) {
           try {

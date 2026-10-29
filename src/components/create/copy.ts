@@ -57,6 +57,7 @@ const en = {
   "mixed.body": "A post can have up to 10 photos or one video.",
   "mixed.useVideo": "Use the video",
   "mixed.usePhotos": "Use {n} photos",
+  "mixed.usePhoto": "Use the photo",
 
   // S5. Composer: app bar
   "composer.back.a11y": "Back",

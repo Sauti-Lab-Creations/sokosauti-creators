@@ -1,12 +1,29 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { Home, PlaySquare, Briefcase, User, Plus, X, Bell, MessageCircle } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Home, PlaySquare, Briefcase, User, Plus, Bell, MessageCircle } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import logo from "@/assets/sokosauti-wordmark.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
 import { NotificationsSheet } from "./NotificationsSheet";
 import { VideoNormalizerWorker } from "./VideoNormalizerWorker";
+import { CreateFlow } from "./create/CreateFlow";
+import { PickerInputs } from "./create/PickerInputs";
+import { RootSnackbar } from "./create/RootSnackbar";
+import { t as tc } from "./create/copy";
+import { getCreateMe, openCreate, useCreateActive } from "./create/createStore";
+import { CREATE_V2, PLUS_HOLD_TO_UPLOAD } from "./create/flags";
+import { createHold, liveFeedback } from "./create/flowShell";
+import { useLowTier, usePrefetchCreate } from "./create/shellUi";
+import { FirstPostSheet } from "./upload/FirstPostSheet";
+import { LiveCard } from "./upload/LiveCard";
+import { UploadPill } from "./upload/UploadPill";
+import { UploadTray } from "./upload/UploadTray";
 import { useUnreadNotifications } from "@/hooks/use-notifications";
 import { useChatUnread } from "@/hooks/use-chat-unread";
+import { haptic } from "@/lib/android/haptics";
+import { uploadActions } from "@/lib/upload/manager";
+import { isPostingRowVisible } from "@/lib/upload/rowVisible";
+import type { Job } from "@/lib/upload/uploadMachine";
+import { cn } from "@/lib/utils";
 
 type NavItemDef = { to: string; label: string; icon: typeof Home; badge?: number };
 
@@ -30,7 +47,8 @@ export function AppShell({
   /** Where the background video worker shows its progress: a floating pill, or a card at the end of the page. */
   backgroundTask?: "floating" | "inline";
 }) {
-  const [createOpen, setCreateOpen] = useState(false);
+  // The old sheet, only while CREATE_V2 is off (rollback).
+  const [legacyOpen, setLegacyOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const { pathname } = useLocation();
   const unread = useUnreadNotifications();
@@ -65,78 +83,203 @@ export function AppShell({
     return () => window.removeEventListener("scroll", onScroll);
   }, [hideOnScroll]);
 
+  // The dock's height, for what floats above it (the upload pill, the snackbar), and how far it is
+  // moved off screen while hidden.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const root = document.documentElement;
+    const write = () => root.style.setProperty("--dock-h", `${nav.offsetHeight}px`);
+    write();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(write);
+    observer?.observe(nav);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty("--dock-h");
+    };
+  }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--dock-shift", dockVisible ? "0px" : "calc(var(--dock-h, 0px) + 7rem)");
+    return () => {
+      root.style.removeProperty("--dock-shift");
+    };
+  }, [dockVisible]);
 
+  // ---- Create (spec S0) ----
+  const createActive = useCreateActive();
+  const lowTier = useLowTier();
+  const prefetchCreate = usePrefetchCreate();
+  const [holding, setHolding] = useState(false);
+  const hold = useMemo(
+    () =>
+      createHold({
+        onThreshold: () => {
+          haptic("tick");
+          setHolding(true);
+        },
+      }),
+    [],
+  );
+  useEffect(() => () => hold.cancel(), [hold]);
 
+  // After Post: the tray, the Live card where the pill was, and the first-post sheet (S14 to S16).
+  const [trayJob, setTrayJob] = useState<string | null>(null);
+  const [liveJob, setLiveJob] = useState<Job | null>(null);
+  const [firstPost, setFirstPost] = useState<{ job: Job; handle: string | null } | null>(null);
+  useEffect(() => {
+    if (!CREATE_V2) return;
+    return uploadActions.onEvent((e) => {
+      const show = liveFeedback(e.type, e.job, isPostingRowVisible());
+      if (show === "card") setLiveJob(e.job);
+      if (show === "first") setFirstPost({ job: e.job, handle: getCreateMe()?.handle ?? null });
+    });
+  }, []);
+
+  const fabClass = cn(
+    "absolute -top-[4.5rem] right-4 z-10 grid h-14 w-14 select-none place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow [-webkit-touch-callout:none] touch-manipulation transition-transform ease-standard motion-reduce:transition-none",
+    holding ? "scale-[1.08] duration-150" : "duration-100 active:scale-[0.92]",
+  );
 
   return (
-    <div className="relative mx-auto min-h-screen w-full max-w-[480px] bg-background pb-32">
-      {showHeader && (
-        <header className="sticky top-0 z-30 flex items-center justify-between bg-background/85 px-5 pt-6 pb-3 backdrop-blur-lg">
-          <Link to="/" className="flex items-center" aria-label="SokoSauti home">
-            <img src={logo.url} alt="SokoSauti" className="h-10 w-auto object-contain" />
-            {title ? (
-              <span className="ml-2 font-display text-xl font-bold text-foreground">{title}</span>
-            ) : null}
-          </Link>
-          <button
-            type="button"
-            onClick={() => setNotifOpen(true)}
-            className="relative grid h-10 w-10 place-items-center rounded-full bg-surface text-foreground"
-            aria-label="Notifications"
-          >
-            <Bell className="h-5 w-5" />
-            {unread > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
-                {unread > 99 ? "99+" : unread}
-              </span>
-            )}
-          </button>
-        </header>
-      )}
-
-      <main className="px-5">
-        {children}
-        {backgroundTask === "inline" && <VideoNormalizerWorker />}
-      </main>
-
-      <CreatePostSheet open={createOpen} onClose={() => setCreateOpen(false)} />
-      <NotificationsSheet open={notifOpen} onClose={() => setNotifOpen(false)} />
-      {backgroundTask === "floating" && <VideoNormalizerWorker compact />}
-
-
-      {/* Bottom dock — flat icon row with a floating compose button */}
-      <nav
-        style={{
-          transform: `translateX(-50%) translateY(${dockVisible ? "0px" : "calc(100% + 7rem)"})`,
-          paddingBottom: "env(safe-area-inset-bottom)",
-        }}
-        className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] transition-transform duration-300"
+    <>
+      <div
+        inert={createActive}
+        className="relative mx-auto min-h-screen w-full max-w-[480px] bg-background pb-32"
       >
-        {/* Compose FAB — home dock only */}
-        {pathname === "/" && (
-          <button
-            type="button"
-            onClick={() => setCreateOpen((o) => !o)}
-            aria-label="Create"
-            className="absolute -top-[4.5rem] right-4 z-10 grid h-14 w-14 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
-          >
-            {createOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
-          </button>
+        {showHeader && (
+          <header className="sticky top-0 z-30 flex items-center justify-between bg-background/85 px-5 pt-6 pb-3 backdrop-blur-lg">
+            <Link to="/" className="flex items-center" aria-label="SokoSauti home">
+              <img src={logo.url} alt="SokoSauti" className="h-10 w-auto object-contain" />
+              {title ? (
+                <span className="ml-2 font-display text-xl font-bold text-foreground">{title}</span>
+              ) : null}
+            </Link>
+            <button
+              type="button"
+              onClick={() => setNotifOpen(true)}
+              className="relative grid h-10 w-10 place-items-center rounded-full bg-surface text-foreground"
+              aria-label="Notifications"
+            >
+              <Bell className="h-5 w-5" />
+              {unread > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
+            </button>
+          </header>
         )}
 
-        <div className="flex items-stretch border-t border-border/40 bg-popover/95 px-3 py-2 backdrop-blur-xl">
-          {navItems.map((item) => (
-            <NavItem
-              key={item.to}
-              item={item}
-              active={item.to === "/" ? pathname === "/" : pathname.startsWith(item.to)}
-              onReselect={item.to === "/" ? onHomeReselect : undefined}
-            />
-          ))}
-        </div>
-      </nav>
+        <main className="px-5">
+          {children}
+          {backgroundTask === "inline" && <VideoNormalizerWorker />}
+        </main>
 
-    </div>
+        {!CREATE_V2 && <CreatePostSheet open={legacyOpen} onClose={() => setLegacyOpen(false)} />}
+        <NotificationsSheet open={notifOpen} onClose={() => setNotifOpen(false)} />
+        {backgroundTask === "floating" && <VideoNormalizerWorker compact />}
+        {CREATE_V2 && (
+          <>
+            <UploadPill onOpen={setTrayJob} />
+            {liveJob && (
+              <LiveCard
+                key={liveJob.id}
+                job={liveJob}
+                lowTier={lowTier}
+                onDone={() => setLiveJob(null)}
+              />
+            )}
+            <UploadTray open={trayJob !== null} jobId={trayJob} onClose={() => setTrayJob(null)} />
+            <FirstPostSheet
+              open={firstPost !== null}
+              job={firstPost?.job ?? null}
+              handle={firstPost?.handle ?? null}
+              onClose={() => setFirstPost(null)}
+            />
+          </>
+        )}
+
+        {/* Bottom dock — flat icon row with a floating compose button */}
+        <nav
+          ref={navRef}
+          style={{
+            transform: `translateX(-50%) translateY(${dockVisible ? "0px" : "calc(100% + 7rem)"})`,
+            paddingBottom: "env(safe-area-inset-bottom)",
+          }}
+          className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] transition-transform duration-300"
+        >
+          {/* Compose FAB — home dock only */}
+          {pathname === "/" && CREATE_V2 && (
+            <button
+              type="button"
+              data-create-fab=""
+              aria-label={tc("fab.a11y")}
+              aria-haspopup="dialog"
+              onPointerDown={(e) => {
+                prefetchCreate();
+                if (PLUS_HOLD_TO_UPLOAD) hold.down(e);
+              }}
+              onPointerMove={(e) => {
+                if (hold.move(e)) setHolding(false);
+              }}
+              onPointerUp={(e) => {
+                setHolding(false);
+                // Held past the threshold and lifted on +: the picker opens inside this event.
+                if (hold.up(e, e.currentTarget.getBoundingClientRect())) {
+                  openCreate({ source: "hold" });
+                }
+              }}
+              onPointerCancel={() => {
+                hold.cancel();
+                setHolding(false);
+              }}
+              onContextMenu={(e) => e.preventDefault()}
+              // After a hold the tap must not land: the launcher is under the finger by then.
+              onTouchEnd={(e) => {
+                if (hold.consumeClick()) e.preventDefault();
+              }}
+              onClick={() => {
+                if (hold.consumeClick()) return;
+                openCreate();
+              }}
+              className={fabClass}
+            >
+              <Plus className="h-7 w-7" aria-hidden="true" />
+            </button>
+          )}
+          {pathname === "/" && !CREATE_V2 && (
+            <button
+              type="button"
+              onClick={() => setLegacyOpen(true)}
+              aria-label={tc("fab.a11y")}
+              className="absolute -top-[4.5rem] right-4 z-10 grid h-14 w-14 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
+            >
+              <Plus className="h-7 w-7" />
+            </button>
+          )}
+
+          <div className="flex items-stretch border-t border-border/40 bg-popover/95 px-3 py-2 backdrop-blur-xl">
+            {navItems.map((item) => (
+              <NavItem
+                key={item.to}
+                item={item}
+                active={item.to === "/" ? pathname === "/" : pathname.startsWith(item.to)}
+                onReselect={item.to === "/" ? onHomeReselect : undefined}
+              />
+            ))}
+          </div>
+        </nav>
+      </div>
+      {CREATE_V2 && (
+        <>
+          <PickerInputs />
+          <CreateFlow />
+          <RootSnackbar lowTier={lowTier} />
+        </>
+      )}
+    </>
   );
 }
 
