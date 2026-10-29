@@ -12,6 +12,8 @@ import { Toaster } from "sonner";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { appModeScript } from "../lib/appMode";
+import { AppModeRoot } from "../components/app/AppModeRoot";
 
 function NotFoundComponent() {
   return (
@@ -93,6 +95,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
     ],
     scripts: [
+      // Android app mode (src/lib/appMode.ts): sets <html data-app-mode> and
+      // sends pages the app doesn't show to the home feed, before paint.
+      { children: appModeScript },
       {
         type: "application/ld+json",
         children: JSON.stringify({
@@ -115,7 +120,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className="dark">
+    // suppressHydrationWarning: the app-mode script sets data-app-mode on <html> before paint.
+    <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
@@ -138,6 +144,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <AppModeRoot />
       <Outlet />
       <Toaster theme="dark" position="top-center" richColors />
     </QueryClientProvider>

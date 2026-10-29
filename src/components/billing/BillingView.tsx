@@ -20,8 +20,10 @@ import {
   type CardAction,
   type PremiumRow,
   type StatusAction,
+  type StatusInfo,
 } from "./premium-status";
 import { ListingReadinessCard } from "./ListingReadinessCard";
+import { appModeStatus } from "@/lib/appModeText";
 
 export const PLAN_GRID_ID = "plan-grid";
 
@@ -86,6 +88,12 @@ export interface BillingViewProps {
   profileGaps?: readonly ListingGap[];
   /** The checklist's link to Settings (a router Link on the page). */
   completeProfile?: ReactNode;
+  /**
+   * The Android app (src/lib/appMode.ts): the status is read-only, with no
+   * button, no checklist for a checkout and no plan cards. The page passes
+   * `section="status"`; this view never shows a way to pay.
+   */
+  appMode?: boolean;
 }
 
 /**
@@ -97,15 +105,19 @@ export function BillingView(props: BillingViewProps) {
   const { subscription, currency, setCurrency, currencies, billing, setBilling, busy } = props;
   const section = props.section ?? "all";
   const now = props.now ? new Date(props.now) : new Date();
+  const appMode = !!props.appMode;
   const showStatus = section !== "plans";
-  const showPlans = section !== "status";
+  const showPlans = !appMode && section !== "status";
 
   const isPremium = subscription?.plan === "premium";
-  const status = describeStatus(subscription, now, currency);
-  const gaps = props.listingGaps ?? [];
+  // The app's status is read-only: its line only, with no action.
+  const status: StatusInfo = appMode
+    ? { ...appModeStatus(subscription, now), actions: [] }
+    : describeStatus(subscription, now, currency);
+  const gaps = appMode ? [] : (props.listingGaps ?? []);
   const blocked = gaps.length > 0;
   /** A renewal with gaps: nothing is held, but the listing is not being sent. */
-  const heldGaps = blocked ? [] : (props.profileGaps ?? []);
+  const heldGaps = blocked || appMode ? [] : (props.profileGaps ?? []);
 
   /** Status actions that open a Paystack checkout, which a new Premium may only do with a complete profile. */
   const opensCheckout = (action: StatusAction) =>
@@ -228,8 +240,12 @@ export function BillingView(props: BillingViewProps) {
             )}
           </section>
 
-          <ListingReadinessCard gaps={gaps} action={props.completeProfile} />
-          <ListingReadinessCard gaps={heldGaps} action={props.completeProfile} variant="held" />
+          {!appMode && (
+            <>
+              <ListingReadinessCard gaps={gaps} action={props.completeProfile} />
+              <ListingReadinessCard gaps={heldGaps} action={props.completeProfile} variant="held" />
+            </>
+          )}
         </>
       )}
 

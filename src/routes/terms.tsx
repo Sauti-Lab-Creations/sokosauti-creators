@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { WebOnly } from "@/components/app/WebOnly";
 
 export const Route = createFileRoute("/terms")({
   head: () => ({
@@ -82,11 +83,15 @@ function TermsPage() {
           <p className="mt-2">
             Premium is a paid plan. Card subscriptions renew automatically at the end of each
             billing period until cancelled; mobile-money and bank payments are one-off and end with
-            the period you paid for. You can cancel or change your plan on the{" "}
-            <Link to="/billing" className="font-semibold text-primary hover:underline">
-              Premium &amp; Billing
-            </Link>{" "}
-            page. Payments are processed by Paystack.
+            the period you paid for.{" "}
+            <WebOnly>
+              You can cancel or change your plan on the{" "}
+              <Link to="/billing" className="font-semibold text-primary hover:underline">
+                Premium &amp; Billing
+              </Link>{" "}
+              page.{" "}
+            </WebOnly>
+            Payments are processed by Paystack.
           </p>
         </div>
 
@@ -100,7 +105,11 @@ function TermsPage() {
         <div>
           <h2 className="font-display text-lg font-semibold text-foreground">8. Termination</h2>
           <p className="mt-2">
-            We may suspend or terminate your account at any time for violations of these Terms. You may delete your account at any time from your account settings.
+            We may suspend or terminate your account at any time for violations of these Terms. You may delete your account at any time from your account settings, or see{" "}
+            <Link to="/delete-account" className="font-semibold text-primary hover:underline">
+              how to delete it
+            </Link>
+            , including what we keep.
           </p>
         </div>
 

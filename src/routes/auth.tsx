@@ -10,6 +10,9 @@ import { checkHandleAvailable } from "@/lib/posts.functions";
 import { unifiedSignIn } from "@/lib/brand-auth.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { Checkbox } from "@/components/ui/checkbox";
+import { OpenOnWebLink } from "@/components/app/OpenOnWebLink";
+import { useAppMode } from "@/lib/appMode";
+import { APP_SIGNUP_NOTE } from "@/lib/appModeText";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
 
 
@@ -34,7 +37,10 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const navigate = useNavigate();
   const { user, loading } = useSession();
-  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signup");
+  // The Android app signs in only: sign-up is a button to the web (see below).
+  const appMode = useAppMode();
+  const [pageMode, setMode] = useState<"signin" | "signup" | "forgot">("signup");
+  const mode = appMode && pageMode === "signup" ? "signin" : pageMode;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -297,23 +303,36 @@ function AuthPage() {
         )}
       </div>
 
-      <p className="mt-5 text-center text-sm text-muted-foreground">
-        {mode === "forgot" ? (
-          <>
-            Remembered it?{" "}
-            <button onClick={() => { setMode("signin"); setSentTo(null); }} className="font-semibold text-primary">
-              Back to sign in
-            </button>
-          </>
-        ) : (
-          <>
-            {mode === "signup" ? "Already a creator? " : "New here? "}
-            <button onClick={() => setMode(mode === "signup" ? "signin" : "signup")} className="font-semibold text-primary">
-              {mode === "signup" ? "Sign in" : "Create account"}
-            </button>
-          </>
-        )}
-      </p>
+      {appMode && mode === "signin" ? (
+        <div className="mt-6 space-y-2 text-center">
+          <p className="text-sm text-muted-foreground">New to SokoSauti Creators?</p>
+          <OpenOnWebLink
+            target={{ kind: "signup" }}
+            className="flex w-full items-center justify-center rounded-full border border-border bg-surface-elevated py-3 text-sm font-semibold text-foreground"
+          >
+            Create your account
+          </OpenOnWebLink>
+          <p className="text-xs text-muted-foreground">{APP_SIGNUP_NOTE}</p>
+        </div>
+      ) : (
+        <p className="mt-5 text-center text-sm text-muted-foreground">
+          {mode === "forgot" ? (
+            <>
+              Remembered it?{" "}
+              <button onClick={() => { setMode("signin"); setSentTo(null); }} className="font-semibold text-primary">
+                Back to sign in
+              </button>
+            </>
+          ) : (
+            <>
+              {mode === "signup" ? "Already a creator? " : "New here? "}
+              <button onClick={() => setMode(mode === "signup" ? "signin" : "signup")} className="font-semibold text-primary">
+                {mode === "signup" ? "Sign in" : "Create account"}
+              </button>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }

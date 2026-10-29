@@ -72,7 +72,11 @@ function PrivacyPage() {
         <div>
           <h2 className="font-display text-lg font-semibold text-foreground">6. Data Retention</h2>
           <p className="mt-2">
-            We retain your data for as long as your account is active or as needed to provide services. You may request account deletion at any time via your account settings.
+            We retain your data for as long as your account is active or as needed to provide services. You may request account deletion at any time via your account settings. See{" "}
+            <Link to="/delete-account" className="font-semibold text-primary hover:underline">
+              how to delete your account
+            </Link>{" "}
+            for the steps and for what we keep.
           </p>
         </div>
 
