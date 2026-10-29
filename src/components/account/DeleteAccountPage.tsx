@@ -53,16 +53,23 @@ const deleted: Row[] = [
     body: "Your display name, username, profile and cover photos, bio, location, languages, niche and social handles.",
   },
   {
+    // pushToDirectory "deleted". SokoSauti cannot delete a listing that has bookings, so it stays
+    // until premium_expires_at hides it (influencers_public).
+    title: "Directory listing",
+    body: "We ask SokoSauti to remove your listing from its creator directory. If it can't be removed, for example because you had a collaboration through SokoSauti, the listing is hidden from the directory when your paid Premium period ends, and stays linked to SokoSauti's collaboration and payout records.",
+  },
+  {
     title: "Posts",
     body: "Your photos, reels and videos, with their captions, and the views, likes and comments on them.",
   },
   {
+    // detach_account_from_chats, migration 0016.
     title: "Chats and messages",
-    body: "Your conversations and the messages in them.",
+    body: "The messages you sent, and your place in each chat, so your name no longer shows there. A chat with other people stays for them, with the messages they sent. A chat with nobody left in it is deleted.",
   },
   {
     title: "Comments, likes and saves",
-    body: "Your comments, the likes you gave on posts and comments, and the posts you saved.",
+    body: "Your comments, including the copies shown in other people's notifications, the likes you gave on posts and comments, and the posts you saved.",
   },
   {
     title: "Stories",
@@ -74,7 +81,7 @@ const deleted: Row[] = [
   },
   {
     title: "Notifications",
-    body: "Your notifications.",
+    body: "Your notifications. Notifications other people got about you stay, without your name or anything you wrote.",
   },
   {
     title: "Premium subscription",
@@ -98,12 +105,14 @@ const keptForAPeriod: Row[] = [
   {
     title: "Payment and payout records",
     period: "7 years",
-    body: "Premium payments and the money paid out to you for collaborations, with amounts, dates and references. After deletion these records no longer carry your user ID. Financial regulations require us to keep them.",
+    body: "Premium payments and the money paid out to you for collaborations, with amounts, dates and references. Financial regulations require us to keep them. After deletion our records of your Premium payments no longer carry your user ID. SokoSauti's records of your collaboration payments and payouts stay linked to your SokoSauti creator listing.",
   },
   {
+    // queue_account_storage (migration 0016) removes every file under the account's folder,
+    // including the files a brand's SokoSauti deliverable record points at.
     title: "Collaboration records",
     period: "7 years",
-    body: "Each collaboration you took part in: the brief, dates, deliverables, price, the content you delivered and any review. Your account is removed from them.",
+    body: "Each collaboration you took part in: the brief, dates, deliverables, price and any review. SokoSauti keeps them, linked to your SokoSauti creator listing. The photo and video files you delivered are deleted with your account, so the brand's copy of the collaboration no longer shows them.",
   },
   {
     title: "Opt-out records",
@@ -188,7 +197,7 @@ export default function DeleteAccountPage() {
         </section>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-          <Link to="/auth" className={primaryBtn}>
+          <Link to="/auth" search={{ mode: "signin" }} className={primaryBtn}>
             Sign in to delete your account
             <ArrowRight className="h-4 w-4" aria-hidden />
           </Link>
@@ -231,7 +240,8 @@ export default function DeleteAccountPage() {
                   If you see a message that your account can't be deleted
                 </span>
                 , we don't delete an account while money is held or owed to the creator: a
-                collaboration that is funded or pending, or a payout that is pending. The message
+                collaboration whose payment is held or being released, or a payout that is
+                processing, waiting for your payout account, needs an OTP or failed. The message
                 says which. Finish or cancel the collaboration, or wait for the payout, then try
                 again. If you can't, email{" "}
                 <a href={DELETE_MAILTO} className={link}>
@@ -288,7 +298,9 @@ export default function DeleteAccountPage() {
             </h2>
             <p className={`${prose} mt-4`}>
               When you tap <span className={label}>Delete account</span> and see "Account deleted",
-              we delete these straight away:
+              we delete the data below. It leaves our database straight away. Shortly after, the
+              photo and video files are removed from storage, and we ask SokoSauti to remove your
+              listing from its creator directory.
             </p>
             <RowList
               rows={deleted}
@@ -309,7 +321,14 @@ export default function DeleteAccountPage() {
                 Paystack keeps your billing details as a separate data controller, under its own
                 privacy notice.
               </li>
-              <li>Messages you already sent to a brand stay in that brand's inbox.</li>
+              <li>
+                A chat with other people stays for them, with the messages they sent. Your own
+                messages are deleted.
+              </li>
+              <li>
+                Messages you sent to a brand are also copied to that brand's SokoSauti inbox, and
+                those copies stay there.
+              </li>
               <li>
                 Our email providers may keep copies of the emails we sent you, under their own
                 terms.

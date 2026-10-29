@@ -6,17 +6,22 @@
 --                                      processing, needing an OTP, or failed. blocked = true refuses
 --                                      the deletion. A paid or reversed payout does not block (owner
 --                                      decision, 29 Oct 2026).
---   delete_creator_account_data(uuid)  one transaction. Re-checks the blocker under a row lock on the
---                                      creator's escrow rows and refuses with ok = false, changing
---                                      nothing. Otherwise: strips the creator's own Paystack
---                                      notifications, cuts the account link on the payment records,
---                                      takes the creator out of their chats, queues the creator's
---                                      files, and deletes the creator's rows. The app deletes the
---                                      auth user afterwards, never here.
+--   delete_creator_account_data(uuid)  one transaction. Locks collab_escrow_state against writes
+--                                      (SHARE ROW EXCLUSIVE, so no escrow row can be added or changed
+--                                      until it commits), re-checks the blocker, and refuses with
+--                                      ok = false, changing nothing. Otherwise: strips the creator's
+--                                      own Paystack notifications, cuts the account link on the
+--                                      payment records, takes the creator out of their chats, clears
+--                                      other creators' trailers that point into the creator's folder,
+--                                      queues the creator's files, and deletes the creator's rows. The
+--                                      app deletes the auth user afterwards, never here.
 --   delete_brand_copy(uuid)            the SokoSauti brand copy: the brand leaves its chats the same
---                                      way and its notifications go. Run by the brand.deleted handler
---                                      before it deletes the brand's auth user.
+--                                      way, its files are queued the same way, and its notifications
+--                                      go. Run by the brand.deleted handler before it deletes the
+--                                      brand's auth user. It changes no creator's row.
 --   detach_account_from_chats(uuid)    helper for the two functions above. Executable by no role.
+--   queue_account_storage(uuid)        helper for the two functions above: queues the account's
+--                                      files. Executable by no role.
 --   paystack_event_keep_payload(jsonb) helper: the part of a Paystack event that is kept. Executable
 --                                      by no role.
 --
@@ -38,11 +43,21 @@
 --
 -- Files (owner decision C): every object in a bucket on the list below, under the account's paths, is
 -- queued in storage_cleanup_queue: <uid>/... (posts, covers, avatars, stories, normalised video) and
--- avatars/<uid>/... (the other avatar path that mediaValidation accepts). The worker at
--- /api/public/storage-cleanup removes the files through the Storage API, which also removes the
--- storage.objects rows. This migration never deletes from storage.objects: the storage schema refuses
--- direct deletes, and the files would stay behind.
--- Bucket list: the CHECK on storage_cleanup_queue, the list in delete_creator_account_data, and
+-- avatars/<uid>/... (the other avatar path that mediaValidation accepts). The same goes for a brand
+-- copy. So is the video copy a community helper normalised for one of the account's posts: that
+-- post's trailer_url, in the helper's folder. Only the shape VideoNormalizerWorker uploads
+-- (<helper uid>/<digits>-norm.mp4) on a post marked video_normalized is taken: createPost accepts a
+-- path in any folder, so a looser match could queue another account's file. A file that a post of
+-- another account still uses (cover_url, media_url, trailer_url or one of its slides) is not queued
+-- and stays. Before that, a creator's deletion clears other creators'
+-- trailers that point into its folder (a video it normalised for someone else's post): trailer_url
+-- goes to NULL and video_normalized to false, so the post is normalised again from its own media_url.
+-- The worker at /api/public/storage-cleanup removes the files through the Storage API, which also
+-- removes the storage.objects rows. It takes only rows that are due (next_attempt_at), re-checks the
+-- same post references before it removes a file, and on a failure keeps the row and pushes it back
+-- (10 minutes, doubling per attempt, at most a day). This migration never deletes from
+-- storage.objects: the storage schema refuses direct deletes, and the files would stay behind.
+-- Bucket list: the CHECK on storage_cleanup_queue, the list in queue_account_storage, and
 -- STORAGE_CLEANUP_BUCKETS in src/lib/storage-cleanup.server.ts. The contract test in
 -- tests/account/creatorDeletionMigration.test.ts reads all three and fails when they differ. Live
 -- (29 Oct 2026, catalog): creator-media is the only bucket, public, and every one of its objects sits
@@ -55,38 +70,59 @@
 -- Posts go with the comments on them, as before.
 -- Email send log: the rows for every address the account used (its sign-in address, a pending new
 -- address, its billing address and its payout address) are deleted.
+-- Other people's notifications about the account stay, with no link to it (actor_id NULL) and without
+-- the text copied from it (body NULL: a comment's first 140 characters, or a post caption).
 --
--- Schedule (section 6): the worker runs every 10 minutes, but only when pg_cron, pg_net and
--- supabase_vault are installed and the Vault secret storage_cleanup_secret exists. Create that secret
--- with the same value as STORAGE_CLEANUP_SECRET in the app's environment, before applying this. The
--- token is read from Vault when the job runs, so cron.job holds no secret. Without the secret no job
--- is created, and the queue fills without being emptied: check cron.job after the apply.
+-- Schedule (section 7): the worker runs every 10 minutes. Where pg_cron, pg_net and supabase_vault
+-- are installed (Supabase), the Vault secret storage_cleanup_secret must exist: create it with the
+-- same value as STORAGE_CLEANUP_SECRET in the app's environment, before applying this. Without it the
+-- apply stops with an error and, run as one transaction, changes nothing. The token is read from
+-- Vault when the job runs, so cron.job holds no secret. A database without those extensions (a local
+-- copy) gets no job, only a NOTICE. Check cron.job after the apply.
 --
 -- Every function is SECURITY DEFINER with an explicit search_path. The three entry points are
--- executable by service_role only. Safe to re-run (CREATE OR REPLACE, IF NOT EXISTS, the CHECK is
+-- executable by service_role only. Safe to re-run, also over an earlier revision of this file
+-- (CREATE OR REPLACE, IF NOT EXISTS, the queue's next_attempt_at is added if missing, the CHECK is
 -- dropped and re-added, the job is unscheduled before it is scheduled).
 -- Applied by hand, never drizzle-kit migrate, as one transaction (psql -v ON_ERROR_STOP=1 -1, or the SQL
 -- editor). Apply it after the build that calls these functions is published: until then nothing calls
 -- them. The worker answers 500 until this has run (the queue table is missing); that is harmless.
--- Takes no lock on any account table: the new table is created empty.
--- Record it in drizzle.__drizzle_migrations (hash = sha256 of this file) only after it printed COMMIT.
+-- Applying it takes no lock on any account table: the new table is created empty. When called,
+-- delete_creator_account_data holds its escrow lock until it commits, so escrow writes for every
+-- creator (the directory webhooks) wait for that long; reads do not.
+-- Record it in drizzle.__drizzle_migrations only after it printed COMMIT, with
+-- created_at = 1792417075287 (its "when" in meta/_journal.json, so drizzle-kit migrate counts it as
+-- applied) and hash = the sha256 of this file as committed. Compute the hash from the file, never
+-- from a copy pasted here: sha256sum drizzle/migrations/0016_creator_account_deletion.sql
 --
--- Preflight (read-only, as postgres, 29 Oct 2026: all expected values were seen on the live catalog):
+-- Preflight (read-only, as postgres, 29 Oct 2026: all expected values were seen on the live catalog,
+-- except the Vault secret, which is created before the apply):
 --   SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 --    WHERE n.nspname = 'public'
 --      AND p.proname IN ('creator_deletion_blocker', 'delete_creator_account_data', 'delete_brand_copy',
---                        'detach_account_from_chats', 'paystack_event_keep_payload');
+--                        'detach_account_from_chats', 'queue_account_storage',
+--                        'paystack_event_keep_payload');
 --   -- expect no rows
 --   SELECT to_regclass('public.storage_cleanup_queue');   -- expect NULL
 --   SELECT extname FROM pg_extension WHERE extname IN ('pg_cron', 'pg_net', 'supabase_vault');
 --   -- expect all three
+--   SELECT count(*) FROM vault.secrets WHERE name = 'storage_cleanup_secret';
+--   -- expect 1 (without it the apply stops: see Schedule)
 --   SELECT id, name, public FROM storage.buckets;          -- expect creator-media only
 --   SELECT count(*) FROM public.paystack_events;           -- 0 on 29 Oct 2026; the rule applies to later rows
 --
--- Manual verification (as postgres, in a transaction that is rolled back):
+-- Manual verification (as postgres, in a transaction that is rolled back). Run it as one script,
+-- never statement by statement in an open psql session on the live database:
+-- delete_creator_account_data holds its escrow lock until ROLLBACK, and every escrow write for every
+-- creator (the directory webhooks, the payout receipts) waits for as long as the session stays open.
+-- Save the lines from BEGIN to ROLLBACK as verify.sql and run psql -v ON_ERROR_STOP=1 -f verify.sql
+-- (an error ends the session, which rolls back), or run it on a branch or copy of the database.
 --   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
 --   SELECT public.creator_deletion_blocker('<creator uuid>');
 --   -- expect {"blocked": false, "escrow_funded": 0, "escrow_release_pending": 0, "payouts_pending": 0}
+--   CREATE TEMP TABLE about_creator ON COMMIT DROP AS
+--     SELECT id FROM public.notifications WHERE actor_id = '<creator uuid>';
 --   SELECT public.delete_creator_account_data('<creator uuid>');
 --   -- expect {"ok": true, "deleted": {...}}; then, all 0 rows:
 --   SELECT count(*) FROM public.profiles WHERE id = '<creator uuid>';
@@ -95,6 +131,8 @@
 --   SELECT count(*) FROM public.conversation_participants WHERE user_id = '<creator uuid>';
 --   SELECT count(*) FROM public.messages WHERE sender_id = '<creator uuid>';
 --   SELECT count(*) FROM public.conversations WHERE created_by = '<creator uuid>';
+--   SELECT count(*) FROM public.notifications n JOIN about_creator a USING (id)
+--    WHERE n.actor_id IS NOT NULL OR n.body IS NOT NULL;
 --   ROLLBACK;
 --   -- Refusal: with a collab_escrow_state row set to escrow_status = 'funded' for the creator,
 --   -- delete_creator_account_data returns {"ok": false, "reason": "blocked", ...} and deletes nothing.
@@ -102,13 +140,18 @@
 --   SELECT routine_name, grantee FROM information_schema.routine_privileges
 --    WHERE routine_schema = 'public'
 --      AND routine_name IN ('creator_deletion_blocker', 'delete_creator_account_data', 'delete_brand_copy',
---                           'detach_account_from_chats', 'paystack_event_keep_payload');
+--                           'detach_account_from_chats', 'queue_account_storage',
+--                           'paystack_event_keep_payload');
 --   SELECT grantee, privilege_type FROM information_schema.role_table_grants
 --    WHERE table_schema = 'public' AND table_name = 'storage_cleanup_queue';   -- service_role only
+--   -- The worker's schedule (expect one row, '*/10 * * * *', active):
+--   SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'storage-cleanup';
 
 SET LOCAL lock_timeout = '5s';
 
--- 0. The storage cleanup queue. Its CHECK is the bucket list (see the header).
+-- 0. The storage cleanup queue. Its CHECK is the bucket list (see the header). The worker takes only
+--    rows whose next_attempt_at has come, so a file that keeps failing waits its turn and never holds
+--    up the rows behind it.
 CREATE TABLE IF NOT EXISTS public.storage_cleanup_queue (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   bucket_id text NOT NULL,
@@ -116,8 +159,15 @@ CREATE TABLE IF NOT EXISTS public.storage_cleanup_queue (
   queued_at timestamptz NOT NULL DEFAULT now(),
   attempts integer NOT NULL DEFAULT 0,
   last_error text,
+  next_attempt_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT storage_cleanup_queue_bucket_path_key UNIQUE (bucket_id, path)
 );
+-- A database that ran an earlier revision of this file has the table without next_attempt_at (the
+-- CREATE above then skips); on any other this only prints a NOTICE.
+ALTER TABLE public.storage_cleanup_queue
+  ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz NOT NULL DEFAULT now();
+CREATE INDEX IF NOT EXISTS storage_cleanup_queue_next_attempt_at_idx
+  ON public.storage_cleanup_queue (next_attempt_at);
 ALTER TABLE public.storage_cleanup_queue
   DROP CONSTRAINT IF EXISTS storage_cleanup_queue_bucket_id_check,
   ADD CONSTRAINT storage_cleanup_queue_bucket_id_check CHECK (bucket_id IN ('creator-media'));
@@ -204,7 +254,49 @@ $$;
 ALTER FUNCTION public.detach_account_from_chats(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.detach_account_from_chats(uuid) FROM PUBLIC, anon, authenticated, service_role;
 
--- 3. The blocker: read-only, so it can run on any path. The blocking payout statuses are the ones
+-- 3. Helper: the account's files, queued for the worker. Shared by both deletion functions. Every
+--    object under the account's two path shapes in each bucket on the list, and the video copy a
+--    community helper normalised for one of the account's posts (its trailer_url, in the helper's
+--    folder, in the shape VideoNormalizerWorker uploads: <helper uid>/<digits>-norm.mp4), except one
+--    that a post of another account still uses (cover_url, media_url, trailer_url or one of its
+--    slides): that file stays. Called before the account's posts are deleted. The worker removes the
+--    rest through the Storage API; storage.objects is not touched here.
+CREATE OR REPLACE FUNCTION public.queue_account_storage(_user_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+SET row_security = off
+AS $$
+DECLARE
+  v_n bigint;
+BEGIN
+  INSERT INTO public.storage_cleanup_queue (bucket_id, path)
+  SELECT o.bucket_id, o.name
+    FROM storage.objects o
+   WHERE o.bucket_id IN ('creator-media')
+     AND (starts_with(o.name, _user_id::text || '/')
+          OR starts_with(o.name, 'avatars/' || _user_id::text || '/')
+          OR o.name IN (SELECT t.trailer_url
+                          FROM public.posts t
+                         WHERE t.creator_id = _user_id
+                           AND t.video_normalized
+                           AND t.trailer_url ~ '^[0-9a-f-]{36}/[0-9]+-norm\.mp4$'))
+     AND NOT EXISTS (
+           SELECT 1
+             FROM public.posts p
+            CROSS JOIN LATERAL unnest(ARRAY[p.cover_url, p.media_url, p.trailer_url] || p.slides) AS u(path)
+            WHERE p.creator_id <> _user_id
+              AND u.path = o.name)
+  ON CONFLICT (bucket_id, path) DO NOTHING;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN jsonb_build_object('storage_objects_queued', v_n);
+END;
+$$;
+ALTER FUNCTION public.queue_account_storage(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.queue_account_storage(uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+-- 4. The blocker: read-only, so it can run on any path. The blocking payout statuses are the ones
 --    directory-collab.server.ts accepts that leave money still on its way to the creator:
 --    awaiting_payout_account, processing, otp_required, failed. 'paid' and 'reversed' do not block
 --    (owner decision, 29 Oct 2026).
@@ -236,7 +328,7 @@ ALTER FUNCTION public.creator_deletion_blocker(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.creator_deletion_blocker(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.creator_deletion_blocker(uuid) TO service_role;
 
--- 4. The creator's data, in one transaction.
+-- 5. The creator's data, in one transaction.
 CREATE OR REPLACE FUNCTION public.delete_creator_account_data(_user_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -257,13 +349,11 @@ BEGIN
     RAISE EXCEPTION 'delete_creator_account_data: a user id is required';
   END IF;
 
-  -- Lock the escrow rows the blocker reads, so a funding push cannot land between the check and
-  -- the delete.
-  PERFORM 1
-    FROM public.collab_escrow_state e
-   WHERE e.creator_id = _user_id
-      OR e.raw ->> 'influencer_id' = _user_id::text
-     FOR UPDATE;
+  -- Lock the escrow mirror against writes before the blocker reads it, so a funding push cannot
+  -- land between the check and the delete below: an INSERT or UPDATE of any escrow row waits until
+  -- this transaction ends. Reads go on. Locking the existing rows would not do: a new row could
+  -- still be inserted.
+  LOCK TABLE public.collab_escrow_state IN SHARE ROW EXCLUSIVE MODE;
 
   v_blocker := public.creator_deletion_blocker(_user_id);
   IF (v_blocker ->> 'blocked')::boolean THEN
@@ -352,17 +442,18 @@ BEGIN
   -- Chats: the creator's own messages and participation; conversations with others stay.
   v_counts := v_counts || public.detach_account_from_chats(_user_id);
 
-  -- Files: every object under the creator's paths in each bucket on the list. The worker removes
-  -- them through the Storage API; storage.objects is not touched here.
-  INSERT INTO public.storage_cleanup_queue (bucket_id, path)
-  SELECT o.bucket_id, o.name
-    FROM storage.objects o
-   WHERE o.bucket_id IN ('creator-media')
-     AND (starts_with(o.name, _user_id::text || '/')
-          OR starts_with(o.name, 'avatars/' || _user_id::text || '/'))
-  ON CONFLICT (bucket_id, path) DO NOTHING;
+  -- Other creators' trailers in this creator's folder (a video it normalised for their post) are
+  -- cleared, and the post is marked for normalising again from its own media_url. Then the files,
+  -- with the copies other creators normalised for this creator's posts, while those posts still
+  -- point at them (the posts go below).
+  UPDATE public.posts p
+     SET trailer_url = NULL, video_normalized = false
+   WHERE p.creator_id <> _user_id
+     AND starts_with(p.trailer_url, _user_id::text || '/');
   GET DIAGNOSTICS v_n = ROW_COUNT;
-  v_counts := v_counts || jsonb_build_object('storage_objects_queued', v_n);
+  v_counts := v_counts || jsonb_build_object('trailers_cleared', v_n);
+
+  v_counts := v_counts || public.queue_account_storage(_user_id);
 
   -- Engagement and content.
   DELETE FROM public.comment_likes WHERE user_id = _user_id;
@@ -393,8 +484,9 @@ BEGIN
   DELETE FROM public.notifications WHERE user_id = _user_id;
   GET DIAGNOSTICS v_n = ROW_COUNT;
   v_counts := v_counts || jsonb_build_object('notifications', v_n);
-  -- Other people's notifications about this account stay, with no link to it.
-  UPDATE public.notifications SET actor_id = NULL WHERE actor_id = _user_id;
+  -- Other people's notifications about this account stay, with no link to it and without the text
+  -- copied from it (a comment's first 140 characters, a post caption).
+  UPDATE public.notifications SET actor_id = NULL, body = NULL WHERE actor_id = _user_id;
 
   DELETE FROM public.video_normalization_claims WHERE claimed_by = _user_id;
 
@@ -412,7 +504,8 @@ BEGIN
   GET DIAGNOSTICS v_n = ROW_COUNT;
   v_counts := v_counts || jsonb_build_object('promo_redemptions', v_n);
 
-  -- Collab mirror: the blocker proved no row is funded, release-pending or paying out.
+  -- Collab mirror: the blocker proved, under the table lock taken at the start, that no row is
+  -- funded, release-pending or paying out.
   DELETE FROM public.collab_escrow_state e
    WHERE e.creator_id = _user_id
       OR e.raw ->> 'influencer_id' = _user_id::text;
@@ -443,9 +536,10 @@ ALTER FUNCTION public.delete_creator_account_data(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.delete_creator_account_data(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_creator_account_data(uuid) TO service_role;
 
--- 5. The SokoSauti brand copy: the brand's messages and participation (the same chat rule), and its
---    notifications. brand_identities and the brand's auth user are removed afterwards by the app; the
---    FK cascade removes the brand row with the auth user.
+-- 6. The SokoSauti brand copy: the brand's messages and participation (the same chat rule), its files
+--    (the same queue helper), and its notifications. No creator's row changes: a file that a
+--    creator's post uses stays. brand_identities and the brand's auth user are removed afterwards by
+--    the app; the FK cascade removes the brand row with the auth user.
 CREATE OR REPLACE FUNCTION public.delete_brand_copy(_user_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -468,10 +562,13 @@ BEGIN
 
   v_counts := v_counts || public.detach_account_from_chats(_user_id);
 
+  -- The brand's files: its stories, avatar and any post media under its own folder.
+  v_counts := v_counts || public.queue_account_storage(_user_id);
+
   DELETE FROM public.notifications WHERE user_id = _user_id;
   GET DIAGNOSTICS v_n = ROW_COUNT;
   v_counts := v_counts || jsonb_build_object('notifications', v_n);
-  UPDATE public.notifications SET actor_id = NULL WHERE actor_id = _user_id;
+  UPDATE public.notifications SET actor_id = NULL, body = NULL WHERE actor_id = _user_id;
 
   -- The brand row goes here only if its auth user is already gone (the FK cascade normally removes
   -- it with the auth user, after this call).
@@ -488,8 +585,9 @@ ALTER FUNCTION public.delete_brand_copy(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.delete_brand_copy(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_brand_copy(uuid) TO service_role;
 
--- 6. The worker's schedule. Only when pg_cron, pg_net and supabase_vault are installed and the Vault
---    secret exists. The command reads the token from Vault when it runs.
+-- 7. The worker's schedule, where pg_cron, pg_net and supabase_vault are installed. There the Vault
+--    secret must exist, or the apply stops: queued files would otherwise never be removed. The
+--    command reads the token from Vault when it runs.
 DO $$
 DECLARE
   v_has_secret boolean;
@@ -506,8 +604,10 @@ BEGIN
   EXECUTE $q$SELECT EXISTS (SELECT 1 FROM vault.secrets WHERE name = 'storage_cleanup_secret')$q$
     INTO v_has_secret;
   IF NOT v_has_secret THEN
-    RAISE NOTICE 'storage-cleanup: not scheduled (no Vault secret storage_cleanup_secret)';
-    RETURN;
+    RAISE EXCEPTION 'storage-cleanup: the Vault secret storage_cleanup_secret does not exist, so the file worker cannot be scheduled'
+      USING HINT = 'Create the secret first, with the same value as STORAGE_CLEANUP_SECRET in the app''s '
+                || 'environment: SELECT vault.create_secret(''<value>'', ''storage_cleanup_secret''); '
+                || 'then apply this file again. Applied as one transaction, this attempt changed nothing.';
   END IF;
 
   PERFORM cron.unschedule('storage-cleanup')

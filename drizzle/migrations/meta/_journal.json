@@ -113,6 +113,13 @@
       "when": 1792417074287,
       "tag": "0015_drop_legacy_payment_rail",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1792417075287,
+      "tag": "0016_creator_account_deletion",
+      "breakpoints": true
     }
   ]
 }

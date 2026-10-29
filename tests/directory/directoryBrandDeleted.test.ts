@@ -1,7 +1,8 @@
 // brand.deleted on /api/public/directory-collab: the same signature rules as every lifecycle
-// event, then removal of the creators-app copy of the brand. Idempotent for SokoSauti's
-// retries; a failure answers 500 so the delivery is retried; only the brand's own internal
-// auth account is ever deleted.
+// event, then removal of the creators-app copy of the brand. Only brand_user_id (flat or in
+// payload) is validated, so a bad unrelated field cannot drop the event; a missing or invalid
+// id answers 400. Idempotent for SokoSauti's retries; a failure answers 500 so the delivery is
+// retried; only the brand's own internal auth account is ever deleted.
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -154,16 +155,44 @@ describe("brand.deleted: removal", () => {
     expect(s.deleteUser).not.toHaveBeenCalled();
   });
 
-  it("a delivery with no brand identifier is acknowledged, not retried", async () => {
+  it.each([
+    ["no brand identifier", {}],
+    ["an empty one", { brand_user_id: "" }],
+    ["a number", { brand_user_id: 42 }],
+    ["one over 200 characters", { brand_user_id: "b".repeat(201) }],
+    ["an empty one in payload", { payload: { brand_user_id: "" } }],
+  ])("a delivery with %s answers 400 and touches nothing", async (_, fields) => {
     const s = await setup();
-    const res = await handleDirectoryCollabRequest(delivery({ event: "brand.deleted" }));
-    expect(res.status).toBe(200);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await handleDirectoryCollabRequest(delivery({ event: "brand.deleted", ...fields }));
+    expect(res.status).toBe(400);
     await expect(res.json()).resolves.toEqual({
-      ok: true,
+      ok: false,
       event: "brand.deleted",
-      skipped: "no brand identifier",
+      error: "missing or invalid brand_user_id",
     });
+    expect(warn).toHaveBeenCalled();
     expect(s.db.rpcCalls).toEqual([]);
+    expect(s.deleteUser).not.toHaveBeenCalled();
+    expect(s.db.tables.brand_identities).toHaveLength(1);
+    warn.mockRestore();
+  });
+
+  it.each([
+    ["a brand_name over 200 characters", { ...DELETED, brand_name: "x".repeat(201) }],
+    ["a reason over 400 characters", { ...DELETED, reason: "r".repeat(401) }],
+    ["a non-boolean escrow_funded", { ...DELETED, escrow_funded: "yes" }],
+    [
+      "the id in payload, beside a bad brand_name",
+      { event: "brand.deleted", payload: { brand_user_id: BRAND, brand_name: "x".repeat(201) } },
+    ],
+  ])("an invalid unrelated field cannot drop the event: %s", async (_, body) => {
+    const s = await setup();
+    const res = await handleDirectoryCollabRequest(delivery(body));
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ brand_user_id: BRAND, status: "removed" });
+    expect(s.db.rpcCalls).toEqual([{ name: "delete_brand_copy", args: { _user_id: BRAND_USER } }]);
+    expect(s.deleteUser).toHaveBeenCalledWith(BRAND_USER);
   });
 
   it("when the auth user is already gone, clears the chats and answers 200 removed", async () => {

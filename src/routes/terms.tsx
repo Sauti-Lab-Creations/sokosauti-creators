@@ -85,11 +85,15 @@ function TermsPage() {
             billing period until cancelled; mobile-money and bank payments are one-off and end with
             the period you paid for.{" "}
             <WebOnly>
-              You can cancel or change your plan on the{" "}
-              <Link to="/billing" className="font-semibold text-primary hover:underline">
-                Premium &amp; Billing
-              </Link>{" "}
-              page.{" "}
+              {/* The marker hides it in the app from the first paint (styles.css); WebOnly
+                  removes it after hydration. */}
+              <span data-web-only="">
+                You can cancel or change your plan on the{" "}
+                <Link to="/billing" className="font-semibold text-primary hover:underline">
+                  Premium &amp; Billing
+                </Link>{" "}
+                page.{" "}
+              </span>
             </WebOnly>
             Payments are processed by Paystack.
           </p>

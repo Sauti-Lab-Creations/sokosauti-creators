@@ -21,6 +21,36 @@ const DIALOG_CONTENT =
 
 type Dialog = "disable" | "delete" | null;
 
+/**
+ * Runs a dialog's action: null when it succeeded, else the message to show. A refusal or
+ * failure carries the true state in its message (for example, the subscription was
+ * cancelled but the account was not deleted), so the message is kept as given.
+ */
+export async function settleAction(
+  action: () => Promise<void>,
+  fallback: string,
+): Promise<string | null> {
+  try {
+    await action();
+    return null;
+  } catch (e: unknown) {
+    return e instanceof Error && e.message ? e.message : fallback;
+  }
+}
+
+/** A refusal or failure, shown in the open dialog until the next try or until it is closed. */
+export function DialogError({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <p
+      role="alert"
+      className="rounded-2xl bg-destructive/10 px-3.5 py-2.5 text-sm leading-relaxed text-foreground ring-1 ring-inset ring-destructive/40"
+    >
+      {message}
+    </p>
+  );
+}
+
 export function AccountSection({
   onSignOut,
   onDisable,
@@ -33,10 +63,12 @@ export function AccountSection({
   const [dialog, setDialog] = useState<Dialog>(null);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const close = () => {
     setDialog(null);
     setTyped("");
+    setError(null);
   };
 
   // A request in flight keeps its dialog open, so the outcome is always visible.
@@ -44,14 +76,14 @@ export function AccountSection({
     if (!open && !busy) close();
   };
 
-  const run = async (action: () => Promise<void>) => {
+  // Success closes the dialog; a refusal or failure keeps it open with the message in it.
+  const run = async (action: () => Promise<void>, fallback: string) => {
     setBusy(true);
-    try {
-      await action();
-      close();
-    } finally {
-      setBusy(false);
-    }
+    setError(null);
+    const failure = await settleAction(action, fallback);
+    setBusy(false);
+    if (failure) setError(failure);
+    else close();
   };
 
   return (
@@ -116,13 +148,14 @@ export function AccountSection({
               Your profile will be hidden. You can restore it at any time by signing back in.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <DialogError message={error} />
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Keep my account</AlertDialogCancel>
             <AlertDialogAction
               disabled={busy}
               onClick={(e) => {
                 e.preventDefault();
-                void run(onDisable);
+                void run(onDisable, "Couldn't disable account");
               }}
             >
               {busy ? "Disabling…" : "Disable account"}
@@ -151,13 +184,14 @@ export function AccountSection({
               className={cn(FIELD_INPUT, "font-semibold tracking-wider")}
             />
           </div>
+          <DialogError message={error} />
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Keep my account</AlertDialogCancel>
             <AlertDialogAction
               disabled={typed !== DELETE_WORD || busy}
               onClick={(e) => {
                 e.preventDefault();
-                void run(onDelete);
+                void run(onDelete, "Couldn't delete account");
               }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >

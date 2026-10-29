@@ -14,8 +14,26 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   return {
     ...actual,
-    Link: ({ to, hash, children, ...rest }: { to: string; hash?: string; children?: unknown }) =>
-      createElement("a", { href: `${to}${hash ? `#${hash}` : ""}`, ...rest }, children as never),
+    Link: ({
+      to,
+      search,
+      hash,
+      children,
+      ...rest
+    }: {
+      to: string;
+      search?: Record<string, string>;
+      hash?: string;
+      children?: unknown;
+    }) =>
+      createElement(
+        "a",
+        {
+          href: `${to}${search ? `?${new URLSearchParams(search)}` : ""}${hash ? `#${hash}` : ""}`,
+          ...rest,
+        },
+        children as never,
+      ),
   };
 });
 
@@ -93,7 +111,9 @@ describe("the page", () => {
 
   it("links to sign-in, and to an email with the subject and the account details", () => {
     const html = page();
-    expect(html).toContain('href="/auth"');
+    // Sign-in, not the web's sign-up default (/auth reads ?mode=signin).
+    expect(html).toMatch(/<a href="\/auth\?mode=signin"[^>]*>Sign in to delete your account/);
+    expect(html).not.toContain('href="/auth"');
     const mailto = html.match(/href="(mailto:[^"]+)"/)?.[1] ?? "";
     const url = new URL(mailto.replace(/&amp;/g, "&"));
     expect(url.pathname).toBe("support@sokosauti.com");
@@ -108,7 +128,12 @@ describe("the page", () => {
   it("explains the refusal for money held or owed, and what to do", () => {
     const t = text(page());
     expect(t).toContain("we don't delete an account while money is held or owed to the creator");
-    expect(t).toContain("a collaboration that is funded or pending, or a payout that is pending");
+    // The statuses creator_deletion_blocker counts (migration 0016): an unfunded pending booking
+    // does not block, so the page does not say it does.
+    expect(t).toContain(
+      "a collaboration whose payment is held or being released, or a payout that is processing, waiting for your payout account, needs an OTP or failed",
+    );
+    expect(t).not.toContain("funded or pending");
     expect(t).toContain(
       "Finish or cancel the collaboration, or wait for the payout, then try again",
     );
@@ -123,6 +148,7 @@ describe("the page", () => {
     expect(t).toContain("What we delete");
     for (const item of [
       "Profile",
+      "Directory listing",
       "Posts",
       "Chats and messages",
       "Comments, likes and saves",
@@ -137,6 +163,65 @@ describe("the page", () => {
       expect(t, item).toContain(item);
     }
     expect(t).toContain("we ask Paystack to stop any card renewal");
+  });
+
+  // What detach_account_from_chats (migration 0016) does: the account's own messages and
+  // participation go, a conversation with others stays, an empty one goes.
+  it("describes chats as the deletion handles them", () => {
+    const t = text(page());
+    expect(t).toContain(
+      "The messages you sent, and your place in each chat, so your name no longer shows there.",
+    );
+    expect(t).toContain("A chat with other people stays for them, with the messages they sent.");
+    expect(t).toContain("A chat with nobody left in it is deleted.");
+    expect(t).not.toContain("Your conversations and the messages in them");
+    // Repeated under "Kept by others", with the brand inbox copies.
+    const kept = t.slice(t.indexOf("Kept by others"));
+    expect(kept).toContain("A chat with other people stays for them");
+    expect(kept).toContain("copied to that brand's SokoSauti inbox, and those copies stay there");
+  });
+
+  it("removes comments, including the copies in other people's notifications", () => {
+    const t = text(page());
+    expect(t).toContain(
+      "Your comments, including the copies shown in other people's notifications",
+    );
+    expect(t).toContain(
+      "Notifications other people got about you stay, without your name or anything you wrote.",
+    );
+  });
+
+  it("asks SokoSauti to remove the directory listing, without promising it is removed or instant", () => {
+    const t = text(page());
+    // SokoSauti cannot delete a listing that has bookings (influencer_bookings references it), so
+    // the page promises the request and the Premium-end hiding, not the removal.
+    expect(t).not.toContain("Your profile is removed from the SokoSauti creator directory.");
+    expect(t).toContain("We ask SokoSauti to remove your listing from its creator directory.");
+    expect(t).toContain(
+      "If it can't be removed, for example because you had a collaboration through SokoSauti, the listing is hidden from the directory when your paid Premium period ends, and stays linked to SokoSauti's collaboration and payout records.",
+    );
+    // "Straight away" covers the database only; files and the directory follow shortly after.
+    expect(t).toContain("we delete the data below. It leaves our database straight away.");
+    expect(t).toContain(
+      "Shortly after, the photo and video files are removed from storage, and we ask SokoSauti to remove your listing from its creator directory.",
+    );
+    expect(t).not.toMatch(/directory[^.]*(straight away|immediately|instantly)/i);
+    expect(t).not.toMatch(/(straight away|immediately|instantly)[^.]*directory/i);
+  });
+
+  it("says the delivered files go with the account, and that SokoSauti's records stay linked to the listing", () => {
+    const t = text(page());
+    const collab = t.slice(t.indexOf("Collaboration records"));
+    // queue_account_storage removes every file in the account's folder, deliverables included.
+    expect(collab).toContain(
+      "The photo and video files you delivered are deleted with your account, so the brand's copy of the collaboration no longer shows them.",
+    );
+    expect(collab).toContain("SokoSauti keeps them, linked to your SokoSauti creator listing.");
+    expect(t).not.toContain("the content you delivered");
+    expect(t).not.toContain("Your account is removed from them");
+    expect(t).toContain(
+      "SokoSauti's records of your collaboration payments and payouts stay linked to your SokoSauti creator listing.",
+    );
   });
 
   it("lists what is kept, each kept item with its period", () => {

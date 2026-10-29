@@ -67,15 +67,33 @@ const FieldsSchema = z.object({
 
 const EventSchema = z.object({ event: EventName, payload: FieldsSchema.nullish() }).passthrough();
 
+const BrandUserIdSchema = z.string().min(1).max(200);
+
+/**
+ * brand.deleted's one field, from payload or the flat body (payload wins, as in the merge
+ * below). Only this field is validated, so an unrelated bad field cannot drop the event.
+ */
+function brandUserIdOf(body: Record<string, unknown>): string | null {
+  const nested =
+    body.payload && typeof body.payload === "object"
+      ? (body.payload as Record<string, unknown>).brand_user_id
+      : undefined;
+  const id = BrandUserIdSchema.safeParse(nested ?? body.brand_user_id);
+  return id.success ? id.data : null;
+}
+
 /**
  * brand.deleted: removes this app's copy of the brand. Idempotent: a repeat of a delivery
- * that already took effect finds no brand copy and answers 200. Any failure answers 500 so
- * SokoSauti retries the delivery.
+ * that already took effect finds no brand copy and answers 200. A missing or invalid
+ * brand_user_id answers 400; any other failure answers 500 so SokoSauti retries the delivery.
  */
-async function brandDeletedResponse(brandUserId: string | null | undefined): Promise<Response> {
+async function brandDeletedResponse(brandUserId: string | null): Promise<Response> {
   if (!brandUserId) {
-    // Valid signature, nothing addressable: ack so the delivery is not retried.
-    return Response.json({ ok: true, event: "brand.deleted", skipped: "no brand identifier" });
+    console.warn("[directory-collab] brand.deleted without a valid brand_user_id; nothing removed");
+    return Response.json(
+      { ok: false, event: "brand.deleted", error: "missing or invalid brand_user_id" },
+      { status: 400 },
+    );
   }
   try {
     const { removeBrandCopy } = await import("@/lib/account-deletion.server");
@@ -120,6 +138,14 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
   } catch {
     return Response.json({ ok: true, skipped: "unparseable body" }, { status: 200 });
   }
+
+  // A brand account is deleted in SokoSauti: remove the creators-app copy. Routed before the
+  // full parse below, which fails as a whole on any one bad field. Brand events carry no
+  // booking identifier, so the booking path never sees them.
+  if (body && typeof body === "object" && (body as { event?: unknown }).event === "brand.deleted") {
+    return brandDeletedResponse(brandUserIdOf(body as Record<string, unknown>));
+  }
+
   const parsed = EventSchema.safeParse(body);
   if (!parsed.success) {
     // Signature is valid — ack so the brand app does not retry-loop.
@@ -132,10 +158,6 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
     ...(parsed.data.payload ?? {}),
   };
   const event = parsed.data.event;
-
-  // A brand account is deleted in SokoSauti: remove the creators-app copy. Brand events
-  // carry no booking identifier, so this runs before the booking path below.
-  if (event === "brand.deleted") return brandDeletedResponse(payload.brand_user_id);
 
   const bookingId = payload.booking_id ?? payload.campaign_code ?? payload.contract_ref;
   if (!bookingId) {

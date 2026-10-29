@@ -24,7 +24,16 @@ import logo from "@/assets/sokosauti-logo.png.asset.json";
  */
 const signupOnly = (mode: "signin" | "signup" | "forgot") => (mode === "signup" ? "" : undefined);
 
+/**
+ * `?mode=signin` opens the web on sign-in (the delete-account page links there);
+ * anything else keeps the web's sign-up default. The app opens on sign-in either way.
+ */
+type AuthSearch = { mode?: "signin" | "signup" };
+
 export const Route = createFileRoute("/auth")({
+  validateSearch: (s: Record<string, unknown>): AuthSearch => ({
+    mode: s.mode === "signin" || s.mode === "signup" ? s.mode : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Sign in · SokoSauti Creators Hub" },
@@ -47,7 +56,10 @@ function AuthPage() {
   const { user, loading } = useSession();
   // The Android app signs in only: sign-up is a button to the web (see below).
   const appMode = useAppMode();
-  const [pageMode, setMode] = useState<"signin" | "signup" | "forgot">("signup");
+  const search = Route.useSearch();
+  const [pageMode, setMode] = useState<"signin" | "signup" | "forgot">(
+    search.mode === "signin" ? "signin" : "signup",
+  );
   const mode = appMode && pageMode === "signup" ? "signin" : pageMode;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

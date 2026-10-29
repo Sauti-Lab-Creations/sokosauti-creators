@@ -26,8 +26,8 @@ const BENEFITS = [
  * Plans and payments live on /billing.
  *
  * In the Android app (src/lib/appMode.ts) nothing here buys: a Free account
- * sees no card, and a Premium account sees its read-only status with no link
- * to the billing page.
+ * sees no card (not even a loading placeholder), and a Premium account sees
+ * its read-only status with no link to the billing page.
  */
 export function PaystackUpgradeCard() {
   const appMode = useAppMode();
@@ -42,6 +42,8 @@ export function PaystackUpgradeCard() {
   });
 
   if (loading) {
+    // The app shows nothing until the plan is known: a Free account never gets a card.
+    if (appMode) return null;
     return (
       <div className="grid h-40 place-items-center rounded-3xl bg-surface ring-1 ring-inset ring-border/60">
         <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden />

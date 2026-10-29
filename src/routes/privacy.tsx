@@ -24,7 +24,7 @@ function PrivacyPage() {
         ← Back to home
       </Link>
       <h1 className="mt-6 font-display text-3xl font-bold">Privacy Policy</h1>
-      <p className="mt-2 text-sm text-muted-foreground">Last updated: June 2026</p>
+      <p className="mt-2 text-sm text-muted-foreground">Last updated: October 2026</p>
 
       <section className="mt-8 space-y-6 text-sm leading-relaxed text-foreground/90">
         <div>
@@ -76,8 +76,32 @@ function PrivacyPage() {
             <Link to="/delete-account" className="font-semibold text-primary hover:underline">
               how to delete your account
             </Link>{" "}
-            for the steps and for what we keep.
+            for the steps and the full list of what we keep.
           </p>
+          <p className="mt-2">In particular, after you delete your account we keep:</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>
+              <strong>Payment and payout records</strong> (amounts, dates and references) for 7
+              years, as tax and financial record-keeping law requires. After deletion our records of
+              your Premium payments no longer carry your user ID. SokoSauti's records of your
+              collaborations, their payments and your payouts stay linked to your SokoSauti creator
+              listing.
+            </li>
+            <li>
+              <strong>Your SokoSauti creator listing</strong>, if SokoSauti can't remove it (for
+              example because you had a collaboration through SokoSauti). It is hidden from the
+              creator directory when your paid Premium period ends.
+            </li>
+            <li>
+              <strong>Hosting backups:</strong> our database host's automatic backups can hold
+              copies of your data for up to 30 days after you delete your account, until they
+              expire.
+            </li>
+            <li>
+              <strong>Opt-out records:</strong> your address on our do-not-email list, if you
+              unsubscribed from our emails or they bounced, so we never email you again.
+            </li>
+          </ul>
         </div>
 
         <div>

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +19,7 @@ import { APP_COLLABS_NOT_AVAILABLE } from "../../src/lib/appModeText";
 const h = vi.hoisted(() => ({
   appMode: false,
   subscription: null as unknown,
+  loading: false,
 }));
 
 vi.mock("@/lib/appMode", async (importOriginal) => {
@@ -41,8 +44,8 @@ vi.mock("@/hooks/usePremiumBilling", () => ({
     currencies: ["KES", "USD"],
     profileGaps: [],
     listingGaps: [],
-    loading: false,
-    loaded: true,
+    loading: h.loading,
+    loaded: !h.loading,
     user: { id: "u1" },
     error: null,
     refresh: () => undefined,
@@ -61,6 +64,7 @@ vi.mock("sonner", () => ({
 afterEach(() => {
   h.appMode = false;
   h.subscription = null;
+  h.loading = false;
 });
 
 const NOW = new Date("2026-10-19T12:00:00.000Z");
@@ -228,6 +232,17 @@ describe("settings Premium card (PaystackUpgradeCard)", () => {
     expect(render(createElement(PaystackUpgradeCard))).toBe("");
   });
 
+  it("on the web shows a loading placeholder while the plan loads", () => {
+    h.loading = true;
+    expect(text(render(createElement(PaystackUpgradeCard)))).toContain("Loading Premium");
+  });
+
+  it("in the app shows nothing at all while the plan loads, not even a placeholder", () => {
+    h.appMode = true;
+    h.loading = true;
+    expect(render(createElement(PaystackUpgradeCard))).toBe("");
+  });
+
   it("on the web a Premium account can manage Premium", () => {
     h.subscription = row();
     expect(text(render(createElement(PaystackUpgradeCard)))).toContain("Manage Premium");
@@ -296,5 +311,26 @@ describe("settings jump bar (SettingsHeader)", () => {
     expect(app).not.toContain('href="#premium"');
     expect(app).toContain('href="#alerts"');
     expect(app).toContain('href="#account"');
+  });
+});
+
+// The profile section's line is a literal in the route; the route renders its form only
+// after the profile loads (an effect), so the line is checked in the source.
+describe("settings profile line (settings.tsx)", () => {
+  const src = readFileSync(
+    fileURLToPath(new URL("../../src/routes/settings.tsx", import.meta.url)),
+    "utf8",
+  );
+  const literal = (name: string) =>
+    src.match(new RegExp(`const ${name} =\\s*"([^"]+)"`))?.[1] ?? "";
+
+  it("on the web promises the Premium sync; the app's line does not mention Premium", () => {
+    expect(literal("PROFILE_DESCRIPTION")).toContain(
+      "Changes sync automatically once you're premium",
+    );
+    const app = literal("APP_PROFILE_DESCRIPTION");
+    expect(app).toContain("What brands see in the SokoSauti creator directory.");
+    expect(app).not.toMatch(/premium|upgrade|\bpay|sync/i);
+    expect(src).toContain("description={appMode ? APP_PROFILE_DESCRIPTION : PROFILE_DESCRIPTION}");
   });
 });
