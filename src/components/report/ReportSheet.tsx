@@ -170,7 +170,11 @@ export function ReportSheet({
           ) : null}
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="font-display text-base font-bold leading-tight">
-              {step === "done" ? "Report sent" : title}
+              {step === "done"
+                ? send.data?.duplicate
+                  ? "Already reported"
+                  : "Report sent"
+                : title}
             </h2>
             {subject.name && step !== "done" && step !== "subject" ? (
               <p className="truncate text-xs text-muted-foreground">{subject.name}</p>
