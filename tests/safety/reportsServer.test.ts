@@ -75,6 +75,8 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
     leaseLost: false,
     // Runs on the renewal that finds the lease taken (what the other action did meanwhile).
     onLeaseLost: null as null | ((report: Row) => void),
+    // Runs when an action is recorded, before the row changes.
+    onRecord: null as null | ((report: Row) => void),
     listFails: false,
   };
   let seq = 0;
@@ -312,6 +314,7 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
     }
     if (fn === "record_report_action") {
       const r = (db.content_reports ?? []).find((x) => x.id === args._report_id);
+      if (r && flags.onRecord) flags.onRecord(r);
       if (!r) return { data: null, error: { message: "report_not_found" } };
       if (r.status === "dismissed") return { data: null, error: { message: "report_dismissed" } };
       if (args._action === "dismissed" && r.status !== "open") {
@@ -1366,6 +1369,32 @@ describe("moderation", () => {
       c.startsWith(`reports/${firstId}/`),
     );
     expect(leftovers).toEqual([]);
+  });
+
+  it("Dismiss sweeps once more after recording, for a copy a cut-off action landed meanwhile", async () => {
+    const f = await reported("post", "sexual");
+    const late = `reports/${f.reportId}/late-upload.jpg`;
+    f.flags.onRecord = () => {
+      f.storage[EVIDENCE_BUCKET]!.add(late);
+    };
+    await act(f.admin, f.reportId, "dismiss");
+    f.flags.onRecord = null;
+    expect(f.storage[EVIDENCE_BUCKET]!.has(late)).toBe(false);
+  });
+
+  it("Clear profile sends 'cleared' when the suspension can't be checked, and says so", async () => {
+    const f = await reported("profile");
+    const { d, calls } = deps();
+    const from = f.admin.from.bind(f.admin);
+    (f.admin as unknown as { from: unknown }).from = (table: string) =>
+      table === "account_suspensions"
+        ? { select: () => ({ in: async () => ({ data: null, error: { message: "timeout" } }) }) }
+        : from(table);
+    await act(f.admin, f.reportId, "remove", {}, d);
+    expect(calls).toEqual([`directory:${OWNER}:cleared`]);
+    expect(String((f.db.content_reports![0]!.history as Row[]).at(-1)!.detail)).toMatch(
+      /suspension check failed/,
+    );
   });
 
   it("Clear profile on a suspended account keeps SokoSauti's reason 'suspended'", async () => {

@@ -805,9 +805,9 @@ async function addToOpenReport(
       );
     } catch (e) {
       if (e instanceof ReportError && e.message === ACTION_ERRORS.lease_lost) {
-        // A moderator's action took the report over midway (withLease has already removed the
-        // copies made here if it was dismissed). A closed report gets a new one; otherwise the
-        // reporter is asked to send the note again.
+        // A moderator's action took the report over midway (a dismissal sweeps the copies made
+        // here, in withLease or in the Dismiss itself). A closed report gets a new one; otherwise
+        // the reporter is asked to send the note again.
         const { data: after } = await admin
           .from("content_reports")
           .select("status")
@@ -1620,9 +1620,11 @@ async function actUnderLease(
       }
       // A suspended account stays "suspended" on SokoSauti (its bookings can't be funded); a
       // failed check counts as suspended.
+      // A failed check sends "cleared", which SokoSauti never lets replace a stored "suspended";
+      // the history says so, since "suspended" there would block an innocent creator's payments.
       const ownerSuspended = await suspendedIdsStrict(admin, [report.target_id!]).then(
         (ids) => ids.has(report.target_id!),
-        () => true,
+        () => null,
       );
       let listing: string;
       try {
@@ -1636,6 +1638,10 @@ async function actUnderLease(
           : "SokoSauti listing hide NOT confirmed: repeat this action";
       } catch {
         listing = "SokoSauti listing hide FAILED: repeat this action";
+      }
+      if (ownerSuspended === null) {
+        listing +=
+          "; suspension check failed: if the account is suspended, repeat the suspension steps";
       }
       return say(
         "removed",
@@ -1710,7 +1716,14 @@ async function actUnderLease(
           .update({ evidence_copies: [], pending_files: [], snapshot: { redacted: true } })
           .eq("id", report.id),
       );
-      return say("dismissed", "evidence copies and the copy of the item deleted");
+      const dismissed = await say("dismissed", "evidence copies and the copy of the item deleted");
+      // A copy a cut-off action uploaded after the listing above is in the folder too: one more
+      // sweep while this lease is still held. A copy landing later is swept by that action itself,
+      // which now reads "dismissed" when its next renewal fails.
+      await removeReportCopies(admin, report.id, []).catch((e) =>
+        console.warn("[reports] second sweep after dismissal failed", report.id, String(e)),
+      );
+      return dismissed;
     }
     default:
       throw new ReportError("Unknown action.");
