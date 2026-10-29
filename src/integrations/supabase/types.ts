@@ -14,6 +14,38 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_suspensions: {
+        Row: {
+          created_at: string
+          reason: string
+          report_id: string | null
+          suspended_by: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          reason: string
+          report_id?: string | null
+          suspended_by?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          reason?: string
+          report_id?: string | null
+          suspended_by?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "account_suspensions_report_id_fkey"
+            columns: ["report_id"]
+            isOneToOne: false
+            referencedRelation: "content_reports"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       booking_invite_emails: {
         Row: {
           booking_id: string
@@ -210,6 +242,72 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      content_reports: {
+        Row: {
+          action_taken: string | null
+          admin_note: string | null
+          authority_reference: string | null
+          created_at: string
+          details: string | null
+          evidence_copies: string[]
+          evidence_paths: string[]
+          history: Json
+          id: string
+          notified_at: string | null
+          reason: string
+          reporter_id: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          snapshot: Json
+          status: string
+          target_id: string | null
+          target_owner_id: string | null
+          target_type: string
+        }
+        Insert: {
+          action_taken?: string | null
+          admin_note?: string | null
+          authority_reference?: string | null
+          created_at?: string
+          details?: string | null
+          evidence_copies?: string[]
+          evidence_paths?: string[]
+          history?: Json
+          id?: string
+          notified_at?: string | null
+          reason: string
+          reporter_id?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          snapshot?: Json
+          status?: string
+          target_id?: string | null
+          target_owner_id?: string | null
+          target_type: string
+        }
+        Update: {
+          action_taken?: string | null
+          admin_note?: string | null
+          authority_reference?: string | null
+          created_at?: string
+          details?: string | null
+          evidence_copies?: string[]
+          evidence_paths?: string[]
+          history?: Json
+          id?: string
+          notified_at?: string | null
+          reason?: string
+          reporter_id?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          snapshot?: Json
+          status?: string
+          target_id?: string | null
+          target_owner_id?: string | null
+          target_type?: string
+        }
+        Relationships: []
       }
       conversation_participants: {
         Row: {
@@ -1112,6 +1210,36 @@ export type Database = {
           },
         ]
       }
+      storage_cleanup_queue: {
+        Row: {
+          attempts: number
+          bucket_id: string
+          id: string
+          last_error: string | null
+          next_attempt_at: string
+          path: string
+          queued_at: string
+        }
+        Insert: {
+          attempts?: number
+          bucket_id: string
+          id?: string
+          last_error?: string | null
+          next_attempt_at?: string
+          path: string
+          queued_at?: string
+        }
+        Update: {
+          attempts?: number
+          bucket_id?: string
+          id?: string
+          last_error?: string | null
+          next_attempt_at?: string
+          path?: string
+          queued_at?: string
+        }
+        Relationships: []
+      }
       stories: {
         Row: {
           caption: string | null
@@ -1294,6 +1422,7 @@ export type Database = {
       }
     }
     Functions: {
+      account_storage_paths: { Args: { _user_id: string }; Returns: string[] }
       activate_paid_grant: {
         Args: {
           _cents: number
@@ -1308,6 +1437,10 @@ export type Database = {
       beta50_slots_remaining: { Args: never; Returns: number }
       cancel_premium: { Args: { _user_id: string }; Returns: boolean }
       claim_beta50_slot: { Args: { _user_id: string }; Returns: string }
+      creator_deletion_blocker: { Args: { _user_id: string }; Returns: Json }
+      delete_brand_copy: { Args: { _user_id: string }; Returns: Json }
+      delete_creator_account_data: { Args: { _user_id: string }; Returns: Json }
+      detach_account_from_chats: { Args: { _user_id: string }; Returns: Json }
       ensure_premium_row: {
         Args: { _user_id: string }
         Returns: {
@@ -1368,9 +1501,23 @@ export type Database = {
         Returns: boolean
       }
       is_handle_available: { Args: { _handle: string }; Returns: boolean }
+      is_suspended: { Args: { _user_id: string }; Returns: boolean }
+      paystack_event_keep_payload: { Args: { _payload: Json }; Returns: Json }
+      queue_account_storage: { Args: { _user_id: string }; Returns: Json }
       record_post_view: {
         Args: { _anon_key?: string; _post_id: string; _viewer_id?: string }
         Returns: number
+      }
+      record_report_action: {
+        Args: {
+          _action: string
+          _detail: string
+          _moderator: string
+          _note: string
+          _reference: string
+          _report_id: string
+        }
+        Returns: Json
       }
       record_watch_session: {
         Args: {
@@ -1382,8 +1529,13 @@ export type Database = {
         Returns: undefined
       }
       request_verification: { Args: { _user_id: string }; Returns: string }
+      revoke_user_sessions: { Args: { _user_id: string }; Returns: number }
       settle_my_premium: { Args: never; Returns: Json }
       settle_premium_periods: { Args: { _user_id?: string }; Returns: Json }
+      storage_cleanup_token_valid: {
+        Args: { _token: string }
+        Returns: boolean
+      }
     }
     Enums: {
       app_role: "admin" | "moderator" | "user" | "brand"
