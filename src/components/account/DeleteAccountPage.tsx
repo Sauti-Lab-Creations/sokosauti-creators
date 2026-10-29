@@ -115,6 +115,14 @@ const keptForAPeriod: Row[] = [
     body: "Each collaboration you took part in: the brief, dates, deliverables, price and any review. SokoSauti keeps them, linked to your SokoSauti creator listing. The photo and video files you delivered are deleted with your account, so the brand's copy of the collaboration no longer shows them.",
   },
   {
+    // content_reports: reporter_id is set to NULL when the reporter's account goes; reports
+    // about an account keep target_owner_id and the snapshot. queue_account_storage (migration
+    // 0017) skips the files named in an open or actioned child-safety report.
+    title: "Safety reports",
+    period: "As long as needed",
+    body: "Reports you sent stay, without your name. Reports about your account or your content stay, with the copy of the reported item, for as long as we need them to keep people safe or the law requires. Files named in a child safety report are not deleted with your account: we keep them for the authorities.",
+  },
+  {
     title: "Opt-out records",
     period: "No set end date",
     body: "Your address on our do-not-email list, so we never email you again. If you unsubscribed from our emails, or they bounced, the record stays.",
@@ -225,8 +233,9 @@ export default function DeleteAccountPage() {
                 </li>
                 <li>
                   Scroll down to the <span className={label}>Account</span> section, which lists
-                  Sign out, Disable account and a red <span className={label}>Danger zone</span>.
-                  Tap <span className={label}>Delete account</span> in the Danger zone.
+                  Sign out, the safety options, Disable account and a red{" "}
+                  <span className={label}>Danger zone</span>. Tap{" "}
+                  <span className={label}>Delete account</span> in the Danger zone.
                 </li>
                 <li>
                   Type <span className={label}>DELETE</span> in the box and tap{" "}

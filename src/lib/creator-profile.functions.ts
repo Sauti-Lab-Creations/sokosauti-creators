@@ -52,6 +52,9 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
       .eq("handle", handle)
       .maybeSingle();
     if (!p) return null;
+    // A suspended account (src/lib/reports.server.ts) has no public profile.
+    const { suspendedIds } = await import("@/lib/reports.server");
+    if ((await suspendedIds(supabaseAdmin, [p.id])).has(p.id)) return null;
 
     const [{ data: posts }, { count: followers }, { count: following }, { count: subscribers }] = await Promise.all([
       supabaseAdmin
@@ -155,6 +158,8 @@ export const getCreatorPreview = createServerFn({ method: "GET" })
       .eq("handle", handle)
       .maybeSingle();
     if (!p) return null;
+    const { suspendedIds } = await import("@/lib/reports.server");
+    if ((await suspendedIds(supabaseAdmin, [p.id])).has(p.id)) return null;
     return {
       id: p.id,
       handle: p.handle,

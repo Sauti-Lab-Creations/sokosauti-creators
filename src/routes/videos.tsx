@@ -2,7 +2,18 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useSuspenseQuery, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Heart, MessageCircle, Volume2, VolumeX, Sparkles, ChevronLeft, Eye, X, Send } from "lucide-react";
+import {
+  Heart,
+  MessageCircle,
+  Volume2,
+  VolumeX,
+  Sparkles,
+  ChevronLeft,
+  Eye,
+  Flag,
+  X,
+  Send,
+} from "lucide-react";
 import { z } from "zod";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { recordPostView } from "@/lib/postViews.functions";
@@ -21,6 +32,7 @@ import { noteAttention, noteImpression, SIGNAL, tastePayload } from "@/lib/feed-
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 import { BottomNav } from "@/components/AppShell";
 import { CommentsPanel } from "@/components/CommentsPanel";
+import { ReportSheet } from "@/components/report/ReportSheet";
 
 
 const watchQuery = queryOptions({
@@ -377,6 +389,7 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
 
   const liked = likedPostIds.has(post.id);
   const following = followingIds.has(post.creator.id);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const requireAuth = (cb: () => void) => {
     if (!user) { toast("Sign in to continue"); navigate({ to: "/auth" }); return; }
@@ -459,6 +472,32 @@ function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: F
         onClick={() => {}}
       />
       <RailButton icon={<KiteShareIcon className="h-6 w-6" />} label="Share" onClick={onShare} />
+      {user?.id !== post.creator.id && (
+        <RailButton
+          icon={<Flag className="h-5 w-5" />}
+          label="Report"
+          onClick={() => setReportOpen(true)}
+        />
+      )}
+      {reportOpen && (
+        <ReportSheet
+          subjects={[
+            {
+              type: "post",
+              id: post.id,
+              label: "This video",
+              name: post.title || `Video by @${post.creator.handle}`,
+            },
+            {
+              type: "profile",
+              id: post.creator.id,
+              label: `@${post.creator.handle}'s account`,
+              name: post.creator.display_name,
+            },
+          ]}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
     </div>
   );
 }

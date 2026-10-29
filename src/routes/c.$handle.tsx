@@ -2,10 +2,20 @@ import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { UserPlus, UserMinus, ArrowLeft, Loader2, X, MessageCircle, Grid3X3 } from "lucide-react";
+import {
+  UserPlus,
+  UserMinus,
+  ArrowLeft,
+  Loader2,
+  X,
+  MessageCircle,
+  Grid3X3,
+  Flag,
+} from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { AvailabilityBadge } from "@/components/AvailabilityBadge";
 import { KiteShareIcon } from "@/components/KiteShareIcon";
+import { ReportSheet } from "@/components/report/ReportSheet";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
@@ -123,6 +133,7 @@ function CreatorProfilePage() {
   const startChatFn = useServerFn(startDirectConversation);
   const ruleFn = useServerFn(getMessagingRule);
   const [followersOpen, setFollowersOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
 
   // Preview gives us identity (always allowed) so we can resolve the
   // creator id and decide whether to load full metrics.
@@ -219,20 +230,37 @@ function CreatorProfilePage() {
             <ArrowLeft className="h-5 w-5" />
           </button>
           <p className="truncate text-center font-display text-sm font-bold">@{preview.handle}</p>
-          <button
-            type="button"
-            onClick={async () => {
-              const url = `https://creators.sokosauti.com/c/${preview.handle}`;
-              try {
-                if (navigator.share) await navigator.share({ title: preview.display_name, url });
-                else { await navigator.clipboard.writeText(url); toast.success("Profile link copied"); }
-              } catch { /* sharing was cancelled */ }
-            }}
-            aria-label="Share profile"
-            className="grid h-10 w-10 place-items-center rounded-full text-foreground active:bg-surface"
-          >
-            <KiteShareIcon className="h-5 w-5" />
-          </button>
+          <div className="flex items-center">
+            {!isMe && (
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                aria-label="Report account"
+                className="grid h-10 w-10 place-items-center rounded-full text-muted-foreground active:bg-surface"
+              >
+                <Flag className="h-5 w-5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                const url = `https://creators.sokosauti.com/c/${preview.handle}`;
+                try {
+                  if (navigator.share) await navigator.share({ title: preview.display_name, url });
+                  else {
+                    await navigator.clipboard.writeText(url);
+                    toast.success("Profile link copied");
+                  }
+                } catch {
+                  /* sharing was cancelled */
+                }
+              }}
+              aria-label="Share profile"
+              className="grid h-10 w-10 place-items-center rounded-full text-foreground active:bg-surface"
+            >
+              <KiteShareIcon className="h-5 w-5" />
+            </button>
+          </div>
         </header>
 
         <section className="flex flex-col items-center px-5 pb-7 pt-3 text-center">
@@ -314,6 +342,13 @@ function CreatorProfilePage() {
           </>
         )}
       </div>
+
+      {reportOpen && (
+        <ReportSheet
+          subjects={[{ type: "profile", id: preview.id, name: `@${preview.handle}` }]}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
 
       {followersOpen && canSeeFull && preview && (
         <FollowersSheet

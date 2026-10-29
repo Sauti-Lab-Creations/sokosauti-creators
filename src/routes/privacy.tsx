@@ -60,6 +60,17 @@ function PrivacyPage() {
           <p className="mt-2">
             We use automated and manual moderation systems to detect and prevent sexual content, harassment, and other prohibited material. Flagged content may be reviewed by our team and removed if it violates our guidelines.
           </p>
+          <p className="mt-2">
+            When you report a post, comment, profile, chat or story, we keep your report, your note
+            and a copy of the reported item so our team can review it. We never tell the person you
+            reported who reported them. Reports of child sexual abuse or exploitation, with the copy
+            of the reported material and the account details, are shared with the police and the
+            other authorities we report to, as our{" "}
+            <Link to="/child-safety" className="font-semibold text-primary hover:underline">
+              Child Safety Standards
+            </Link>{" "}
+            describe.
+          </p>
         </div>
 
         <div>
@@ -96,6 +107,12 @@ function PrivacyPage() {
               <strong>Hosting backups:</strong> our database host's automatic backups can hold
               copies of your data for up to 30 days after you delete your account, until they
               expire.
+            </li>
+            <li>
+              <strong>Safety reports:</strong> reports you sent stay, without your name; reports
+              about your account or content stay, with the copy of the reported item, as long as we
+              need them to keep people safe or the law requires. Files named in a child safety
+              report are kept for the authorities.
             </li>
             <li>
               <strong>Opt-out records:</strong> your address on our do-not-email list, if you

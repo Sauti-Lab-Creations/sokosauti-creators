@@ -57,6 +57,7 @@ function TermsPage() {
             All content uploaded to the Platform must comply with our community guidelines. The following is strictly prohibited:
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>Any content that sexualises, exploits or endangers a child.</li>
             <li>Sexually explicit or pornographic material.</li>
             <li>Hate speech, harassment, or bullying.</li>
             <li>Violence, gore, or illegal activities.</li>
@@ -65,6 +66,15 @@ function TermsPage() {
           </ul>
           <p className="mt-2">
             We reserve the right to remove any content that violates these standards and to suspend or terminate accounts of repeat offenders.
+          </p>
+          <p className="mt-2">
+            We have zero tolerance for child sexual abuse and exploitation. Any content or behaviour
+            that sexually exploits or endangers a child leads to removal, immediate suspension of
+            the account and a report to the authorities. See our{" "}
+            <Link to="/child-safety" className="font-semibold text-primary hover:underline">
+              Child Safety Standards
+            </Link>
+            . You can report content, accounts and chats with the Report option in the app.
           </p>
         </div>
 

@@ -8,6 +8,7 @@ import { listComments, addComment, toggleCommentLike, type FeedComment } from "@
 import { formatCount } from "@/lib/creator-data";
 import { useSession } from "@/hooks/use-session";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { ReportSheet, type ReportSubject } from "@/components/report/ReportSheet";
 
 /**
  * Threaded comments for a post, with optimistic posting and likes. Rendered
@@ -25,6 +26,7 @@ export function CommentsPanel({ postId, onClose }: { postId: string; onClose: ()
   const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
   const [expandedThreads, setExpandedThreads] = useState<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement>(null);
+  const [reporting, setReporting] = useState<ReportSubject | null>(null);
 
 
   const requireAuth = (cb: () => void) => {
@@ -122,13 +124,30 @@ export function CommentsPanel({ postId, onClose }: { postId: string; onClose: ()
           {c.user.verified && <VerifiedBadge className="h-3.5 w-3.5" />}
         </p>
         <p className="text-sm">{c.body}</p>
-        <button
-          type="button"
-          onClick={() => onReply(c)}
-          className="mt-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
-        >
-          Reply
-        </button>
+        <div className="mt-1 flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => onReply(c)}
+            className="text-xs font-semibold text-muted-foreground hover:text-foreground"
+          >
+            Reply
+          </button>
+          {c.user.id !== user?.id && !c.id.startsWith("temp-") && (
+            <button
+              type="button"
+              onClick={() =>
+                setReporting({
+                  type: "comment",
+                  id: c.id,
+                  name: `Comment by ${c.user.display_name}`,
+                })
+              }
+              className="text-xs font-semibold text-muted-foreground hover:text-foreground"
+            >
+              Report
+            </button>
+          )}
+        </div>
       </div>
       <button
         type="button"
@@ -223,6 +242,7 @@ export function CommentsPanel({ postId, onClose }: { postId: string; onClose: ()
           <Send className="h-4 w-4" />
         </button>
       </form>
+      {reporting && <ReportSheet subjects={[reporting]} onClose={() => setReporting(null)} />}
     </div>
   );
 }

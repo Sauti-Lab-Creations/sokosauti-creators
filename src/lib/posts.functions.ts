@@ -1036,5 +1036,10 @@ export const searchAll = createServerFn({ method: "POST" })
       comments: 0,
       subscribers: 0,
     }));
-    return { creators: creators ?? [], posts };
+    const { suspendedIds } = await import("@/lib/reports.server");
+    const suspended = await suspendedIds(
+      supabaseAdmin,
+      (creators ?? []).map((c) => c.id),
+    );
+    return { creators: (creators ?? []).filter((c) => !suspended.has(c.id)), posts };
   });
