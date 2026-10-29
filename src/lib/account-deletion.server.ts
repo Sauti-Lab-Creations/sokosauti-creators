@@ -9,8 +9,9 @@
 // A failure after step 2 says the subscription was cancelled and the account was not
 // deleted, and points to support.
 //
-// The brand copy (brand.deleted from SokoSauti) runs through removeBrandCopy: its chats
-// and notifications first, then its auth user.
+// The brand copy (brand.deleted from SokoSauti) runs through removeBrandCopy: its own messages,
+// its chat participation and its notifications first, then its auth user. The other party keeps
+// every conversation (the same chat rule as a creator, migration 0016).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { paystackRequest } from "@/lib/paystack.server";
@@ -307,9 +308,10 @@ function isNotFound(err: { status?: number; message?: string }): boolean {
 }
 
 /**
- * Removes the creators-app copy of a SokoSauti brand, for brand.deleted. Its chats and
- * notifications go first, while the brand row still exists, so a retry can find the brand
- * again. The brand's auth user goes last, and the FK cascade removes the brand row with it.
+ * Removes the creators-app copy of a SokoSauti brand, for brand.deleted. Its own messages,
+ * chat participation and notifications go first (conversations with other people stay), while
+ * the brand row still exists, so a retry can find the brand again. The brand's auth user goes
+ * last, and the FK cascade removes the brand row with it.
  * Only the brand's own internal auth account is ever deleted.
  */
 export async function removeBrandCopy(
