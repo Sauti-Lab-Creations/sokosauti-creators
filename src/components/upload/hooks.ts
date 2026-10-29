@@ -1,12 +1,11 @@
 // Hooks the upload feedback shares (spec S13 to S16, 5.11): the device tier, mount timing, the
-// progress announcements, the page's visibility and connection, and what happens app-wide when a
-// job goes live or fails (fresh queries, haptics).
+// progress announcements, the page's visibility and connection, the one upload tray, and what
+// happens app-wide when a job goes live or fails (fresh queries, haptics).
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getCreateMe } from "@/components/create/createStore";
 import { useSession } from "@/hooks/use-session";
 import { haptic } from "@/lib/android/haptics";
-import { readDeviceTier } from "@/lib/android/deviceTier";
 import { pctOf } from "@/lib/upload/labels";
 import { liveQueryKeys, uploadActions } from "@/lib/upload/manager";
 import { connection, readConnection } from "@/lib/upload/netPolicy";
@@ -14,22 +13,7 @@ import type { Job } from "@/lib/upload/uploadMachine";
 import { announcement, type Announced } from "./uploadUi";
 
 /** Low tier (2 GB or less, Save-Data, reduced motion): fades instead of motion (2.5). */
-export function useLowTier(): boolean {
-  const [low, setLow] = useState(false);
-  useEffect(() => {
-    const update = () => setLow(readDeviceTier() === "low");
-    update();
-    let query: MediaQueryList | null = null;
-    try {
-      query = matchMedia("(prefers-reduced-motion: reduce)");
-      query.addEventListener("change", update);
-    } catch {
-      query = null;
-    }
-    return () => query?.removeEventListener("change", update);
-  }, []);
-  return low;
-}
+export { useLowTier } from "@/components/create/shellUi";
 
 /** False on the first paint, true from the next frame: lets a mount transition run. */
 export function useEntered(): boolean {
@@ -93,6 +77,42 @@ export function useConnectionType(): string | undefined {
     subscribeConnection,
     () => readConnection().type,
     () => undefined,
+  );
+}
+
+// ---- The upload tray (S15) ----
+// One tray for the app, mounted by AppShell: the posting row on home and the floating pill both
+// open it, so two sheets never compete for the same history entry.
+
+let trayJob: string | null = null;
+const trayListeners = new Set<() => void>();
+
+function setTray(next: string | null) {
+  if (next === trayJob) return;
+  trayJob = next;
+  trayListeners.forEach((l) => l());
+}
+
+/** Opens the tray on a job (the row's or the pill's tap). */
+export function openUploadTray(jobId: string): void {
+  setTray(jobId);
+}
+
+export function closeUploadTray(): void {
+  setTray(null);
+}
+
+function subscribeTray(cb: () => void): () => void {
+  trayListeners.add(cb);
+  return () => trayListeners.delete(cb);
+}
+
+/** The job the tray is open on, or null while it is closed. */
+export function useUploadTray(): string | null {
+  return useSyncExternalStore(
+    subscribeTray,
+    () => trayJob,
+    () => null,
   );
 }
 

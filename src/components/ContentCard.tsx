@@ -11,7 +11,7 @@ import { noteAttention, SIGNAL } from "@/lib/feed-taste";
 import { publishPostMetricsRefresh } from "@/hooks/use-notifications";
 import { Skeleton } from "@/components/ui/skeleton";
 import { clampFeedRatio, clampGridRatio } from "@/lib/media/feedRatio";
-import { useCreateActive } from "@/components/create/createStore";
+import { useUploadBusy } from "@/components/create/createStore";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
 
@@ -172,14 +172,15 @@ export function ContentCard({
     return () => io.disconnect();
   }, [isReel, cardRef]);
 
-  // The create flow covers the feed: reels pause while it is open (spec 2.5).
-  const createActive = useCreateActive();
+  // Reels pause while the create flow is open or a post is uploading, so the upload keeps the
+  // network and memory (spec 2.5).
+  const createBusy = useUploadBusy();
   useEffect(() => {
     const v = videoRef.current;
     if (!isReel || !inView || !v) return;
-    if (onScreen && !createActive) v.play().catch(() => {});
+    if (onScreen && !createBusy) v.play().catch(() => {});
     else v.pause();
-  }, [isReel, inView, onScreen, createActive]);
+  }, [isReel, inView, onScreen, createBusy]);
 
   const trailer = post.trailer_url ?? undefined;
   const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);

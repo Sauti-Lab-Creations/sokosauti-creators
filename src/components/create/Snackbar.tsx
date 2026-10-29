@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
 import { STATE_LAYER } from "./composerHooks";
+import { SNACK_ACTION_MS, SNACK_MS } from "./snackStore";
 
 /** One message; a new `id` replaces the one showing. */
 export type Snack = {
@@ -11,9 +12,6 @@ export type Snack = {
   action?: { label: string; run: () => void };
 };
 
-/** How long a snackbar stays, without and with an action (spec S17). */
-export const SNACK_MS = 4000;
-export const SNACK_ACTION_MS = 6000;
 /** A sideways swipe past this many px dismisses it. */
 const SWIPE_PX = 64;
 

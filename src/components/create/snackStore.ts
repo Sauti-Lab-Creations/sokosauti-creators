@@ -1,7 +1,6 @@
 // The root snackbar's store (spec S17): one at a time, a new one replaces the old, 4 s on screen
-// (6 s with an action). RootSnackbar.tsx renders it; the upload feedback outside the composer (the
-// first-post sheet's "Link copied", for example) shows one with `showSnack`. Not `sonner`: the
-// flow never uses toasts.
+// (6 s with an action). RootSnackbar.tsx renders it for messages outside the composer, which shows
+// its own (Snackbar.tsx, timed by the same constants). Not `sonner`: the flow never uses toasts.
 import { useSyncExternalStore } from "react";
 
 /** How long a snackbar stays. */

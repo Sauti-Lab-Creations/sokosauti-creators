@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { Home, PlaySquare, Briefcase, User, Plus, Bell, MessageCircle } from "lucide-react";
+import { Home, PlaySquare, Briefcase, User, Plus, X, Bell, MessageCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import logo from "@/assets/sokosauti-wordmark.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
@@ -17,6 +17,7 @@ import { FirstPostSheet } from "./upload/FirstPostSheet";
 import { LiveCard } from "./upload/LiveCard";
 import { UploadPill } from "./upload/UploadPill";
 import { UploadTray } from "./upload/UploadTray";
+import { closeUploadTray, openUploadTray, useUploadTray } from "./upload/hooks";
 import { useUnreadNotifications } from "@/hooks/use-notifications";
 import { useChatUnread } from "@/hooks/use-chat-unread";
 import { haptic } from "@/lib/android/haptics";
@@ -32,6 +33,10 @@ const VIDEOS_NAV: NavItemDef = { to: "/videos", label: "Videos", icon: PlaySquar
 const COLLABS_NAV: NavItemDef = { to: "/collaborations", label: "Collabs", icon: Briefcase };
 const CHAT_NAV: NavItemDef = { to: "/chat", label: "Chat", icon: MessageCircle };
 const ACCOUNT_NAV: NavItemDef = { to: "/account", label: "Account", icon: User };
+
+/** A scroll this soon after a swipe, a wheel turn or a scrolling key is the creator's own. */
+const USER_SCROLL_MS = 1000;
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 export function AppShell({
   children,
@@ -72,15 +77,37 @@ export function AppShell({
       return;
     }
     lastY.current = window.scrollY;
+    // Only the creator's own scrolling moves the dock. When the posting row or JustPosted appears
+    // above the screen, the browser shifts the page to keep the feed still, and that shift must not
+    // hide the dock, with the upload pill or the Live card riding on it.
+    let lastInput = -Infinity;
+    const onInput = () => {
+      lastInput = performance.now();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (SCROLL_KEYS.has(e.key)) onInput();
+    };
     const onScroll = () => {
       const y = window.scrollY;
+      if (performance.now() - lastInput > USER_SCROLL_MS) {
+        lastY.current = y;
+        return;
+      }
       const delta = y - lastY.current;
       if (Math.abs(delta) < 8) return;
       setDockVisible(delta < 0 || y < 80);
       lastY.current = y;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    window.addEventListener("touchmove", onInput, { passive: true });
+    window.addEventListener("wheel", onInput, { passive: true });
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("touchmove", onInput);
+      window.removeEventListener("wheel", onInput);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [hideOnScroll]);
 
   // The dock's height, for what floats above it (the upload pill, the snackbar), and how far it is
@@ -124,8 +151,11 @@ export function AppShell({
   );
   useEffect(() => () => hold.cancel(), [hold]);
 
-  // After Post: the tray, the Live card where the pill was, and the first-post sheet (S14 to S16).
-  const [trayJob, setTrayJob] = useState<string | null>(null);
+  // After Post: the tray (the pill's and home's posting row's), the Live card where the pill was,
+  // and the first-post sheet (S14 to S16).
+  const trayJob = useUploadTray();
+  // The tray belongs to the page it was opened on.
+  useEffect(() => closeUploadTray, []);
   const [liveJob, setLiveJob] = useState<Job | null>(null);
   const [firstPost, setFirstPost] = useState<{ job: Job; handle: string | null } | null>(null);
   useEffect(() => {
@@ -182,7 +212,7 @@ export function AppShell({
         {backgroundTask === "floating" && <VideoNormalizerWorker compact />}
         {CREATE_V2 && (
           <>
-            <UploadPill onOpen={setTrayJob} />
+            <UploadPill onOpen={openUploadTray} />
             {liveJob && (
               <LiveCard
                 key={liveJob.id}
@@ -191,7 +221,7 @@ export function AppShell({
                 onDone={() => setLiveJob(null)}
               />
             )}
-            <UploadTray open={trayJob !== null} jobId={trayJob} onClose={() => setTrayJob(null)} />
+            <UploadTray open={trayJob !== null} jobId={trayJob} onClose={closeUploadTray} />
             <FirstPostSheet
               open={firstPost !== null}
               job={firstPost?.job ?? null}
@@ -252,11 +282,11 @@ export function AppShell({
           {pathname === "/" && !CREATE_V2 && (
             <button
               type="button"
-              onClick={() => setLegacyOpen(true)}
+              onClick={() => setLegacyOpen((o) => !o)}
               aria-label={tc("fab.a11y")}
               className="absolute -top-[4.5rem] right-4 z-10 grid h-14 w-14 place-items-center rounded-full bg-gradient-primary text-primary-foreground shadow-glow transition-transform active:scale-95"
             >
-              <Plus className="h-7 w-7" />
+              {legacyOpen ? <X className="h-7 w-7" /> : <Plus className="h-7 w-7" />}
             </button>
           )}
 

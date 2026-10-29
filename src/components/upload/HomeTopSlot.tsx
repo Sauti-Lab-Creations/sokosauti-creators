@@ -2,16 +2,16 @@
 // uploads, then JustPosted once it is live. When the post goes live with the row on screen, the row
 // holds its live look for 600 ms and crossfades into JustPosted; otherwise JustPosted simply
 // appears. Both follow the chip filter ("All", or the post's topic). Home's ranked list leaves out
-// the JustPosted post (`onShownPost`), so the ["posts", "home"] cache is never touched.
+// the JustPosted post (`onShownPost`), so the ["posts", "home"] cache is never touched. A tap on
+// the row opens AppShell's one upload tray.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readJustPosted, writeJustPosted, type JustPosted as Shown } from "@/lib/create/persist";
 import { uploadActions, useUploads } from "@/lib/upload/manager";
 import { isPostingRowVisible } from "@/lib/upload/rowVisible";
 import { cn } from "@/lib/utils";
-import { useLowTier } from "./hooks";
+import { openUploadTray, useLowTier } from "./hooks";
 import { JustPosted } from "./JustPosted";
 import { PostingRow } from "./PostingRow";
-import { UploadTray } from "./UploadTray";
 import { CROSSFADE_MS, LIVE_ROW_MS, LOW_FADE_MS, fitsCategory, rowJobFor } from "./uploadUi";
 
 /** The row's live moment: held on screen, then fading out over JustPosted. */
@@ -30,7 +30,6 @@ export function HomeTopSlot({
   const lowTier = useLowTier();
   const [held, setHeld] = useState<Held | null>(null);
   const [just, setJust] = useState<Shown | null>(null);
-  const [trayJob, setTrayJob] = useState<string | null>(null);
 
   const rowJob = rowJobFor(jobs, category, held?.id ?? null);
   const rowId = useRef<string | null>(null);
@@ -96,7 +95,7 @@ export function HomeTopSlot({
     [shown, justJob, gone],
   );
 
-  if (!rowJob && !shown && trayJob === null) return null;
+  if (!rowJob && !shown) return null;
   // The held row fades out on top of the JustPosted that replaces it.
   const leaving = held?.phase === "out" && rowJob?.id === held.id;
   return (
@@ -107,11 +106,10 @@ export function HomeTopSlot({
           aria-hidden={leaving || undefined}
           style={{ opacity: leaving ? 0 : 1, transition: `opacity ${fade}ms linear` }}
         >
-          <PostingRow key={rowJob.id} job={rowJob} onOpen={setTrayJob} />
+          <PostingRow key={rowJob.id} job={rowJob} onOpen={openUploadTray} />
         </div>
       )}
       {justPosted}
-      <UploadTray open={trayJob !== null} jobId={trayJob} onClose={() => setTrayJob(null)} />
     </div>
   );
 }

@@ -1,14 +1,15 @@
 // Hooks and small DOM helpers the flow shell shares (AppShell's + button, CreateFlow, Launcher,
-// BrandWorkList, RootSnackbar): who is signed in, the device tier, mount and exit timing, the
-// composer chunk and the touch ripple.
+// BrandWorkList, RootSnackbar, and the composer's way out): who is signed in, the device tier,
+// mount and exit timing, the composer chunk, the touch ripple and leaving the flow for a page.
 import { useCallback, useEffect, useMemo, useState, type PointerEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useSession } from "@/hooks/use-session";
+import { BACK_STATE_KEY } from "@/lib/android/backStack";
 import { readDeviceTier } from "@/lib/android/deviceTier";
 import { listBookings } from "@/lib/collab.functions";
 import { myProfile } from "@/lib/posts.functions";
-import { getCreateMe } from "./createStore";
+import { closeCreate, getCreateMe } from "./createStore";
 import { BRAND_WORK_STALE_MS, brandWorkKey } from "./flowShell";
 import type { CreateMe } from "./types";
 
@@ -64,6 +65,30 @@ export function userActive(): boolean {
       ? undefined
       : (navigator as Navigator & { userActivation?: { isActive?: boolean } });
   return nav?.userActivation?.isActive === true;
+}
+
+/** How long leaving the flow waits for its history entries to come off before it goes anyway. */
+const LEAVE_WAIT_MS = 400;
+
+/**
+ * Leaves the flow for another page ("See all in Collabs", "Sign in", the brief's "Back to
+ * Collabs"): closes it, waits until the flow's history entries are off (one swallowed pop, at most
+ * 400 ms), then runs `go`, the navigation. The new page lands on the entry under the flow, so back
+ * from it returns there, and no spare entry from a cancelled picker is left behind.
+ */
+export function leaveCreateThen(go: () => void): void {
+  closeCreate();
+  const start = performance.now();
+  const step = () => {
+    const state: unknown = window.history.state;
+    const ours = !!state && typeof state === "object" && BACK_STATE_KEY in state;
+    if (ours && performance.now() - start < LEAVE_WAIT_MS) {
+      requestAnimationFrame(step);
+      return;
+    }
+    go();
+  };
+  requestAnimationFrame(step);
 }
 
 /**

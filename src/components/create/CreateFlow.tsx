@@ -11,7 +11,7 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, type ReactNode } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { SKELETON } from "@/components/collab/ui";
-import { BACK_STATE_KEY, type BackEvent } from "@/lib/android/backStack";
+import type { BackEvent } from "@/lib/android/backStack";
 import { haptic } from "@/lib/android/haptics";
 import { pushThemeColor } from "@/lib/android/themeColor";
 import { useBackStack } from "@/lib/android/useBackStack";
@@ -39,7 +39,14 @@ import { composerFlowOf } from "./flowShell";
 import { Launcher, type LeaveTo } from "./Launcher";
 import { MixedDialog } from "./MixedDialog";
 import { clickPicker } from "./pickers";
-import { loadComposer, useCreateMe, useLowTier, usePresence, userActive } from "./shellUi";
+import {
+  leaveCreateThen,
+  loadComposer,
+  useCreateMe,
+  useLowTier,
+  usePresence,
+  userActive,
+} from "./shellUi";
 import type { CollabContext, ComposingFlow, LauncherFlow, ReadingFlow } from "./types";
 
 const Composer = lazy(loadComposer);
@@ -55,10 +62,6 @@ let returnFocus: HTMLElement | null = null;
 const COMPOSER_EXIT_MS = 250;
 const LAUNCHER_EXIT_MS = 200;
 const LOW_TIER_MS = 120;
-
-function ourEntry(state: unknown): boolean {
-  return !!state && typeof state === "object" && BACK_STATE_KEY in state;
-}
 
 export function CreateFlow() {
   const flow = useCreate();
@@ -164,15 +167,11 @@ export function CreateFlow() {
   const leaving = useRef(false);
   const leave = useCallback(
     (to: LeaveTo) => {
-      // No history work: the flow's entry is replaced by the new page, so back from it lands where
-      // the creator was.
-      const replace = ourEntry(window.history.state);
+      // The flow's entries come off first, so back from the new page lands where the creator was.
       leaving.current = true;
-      forget();
-      closeCreate();
-      void navigate({ to, replace });
+      leaveCreateThen(() => void navigate({ to }));
     },
-    [forget, navigate],
+    [navigate],
   );
 
   // A route change while the flow is open (a link inside it) closes it with no history work.

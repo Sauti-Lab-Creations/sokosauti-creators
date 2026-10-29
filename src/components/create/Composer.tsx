@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ChevronDown, Globe2, Info, Lock } from "lucide-react";
-import { BACK_STATE_KEY } from "@/lib/android/backStack";
 import { typeMenuOffered } from "@/lib/create/inferType";
 import { browserInspectEnv, inspectFiles } from "@/lib/create/inspect";
 import {
@@ -58,18 +57,13 @@ import {
 import { formatSize, t } from "./copy";
 import { CoverPicker } from "./CoverPicker";
 import { newDraft, type DraftPatch } from "./createMachine";
-import {
-  closeCreate,
-  dispatchCreate,
-  getCreateFlow,
-  onCreateEffect,
-  useCreate,
-} from "./createStore";
+import { dispatchCreate, getCreateFlow, onCreateEffect, useCreate } from "./createStore";
 import { DiscardSheet } from "./DiscardSheet";
 import { FirstPostAck } from "./FirstPostAck";
 import { FullPreview } from "./FullPreview";
 import { MediaStage, type StageLayer } from "./MediaStage";
 import { PostSettings } from "./PostSettings";
+import { leaveCreateThen } from "./shellUi";
 import { SlideStrip } from "./SlideStrip";
 import { Snackbar, type Snack } from "./Snackbar";
 import { TypeMenu, type MenuAnchor } from "./TypeMenu";
@@ -374,9 +368,9 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
       scrollY: window.scrollY,
       innerHeight: window.innerHeight,
     });
-    if (target.scrollTop && window.scrollY > 0) {
-      window.scrollTo({ top: 0, behavior: lowTier ? "auto" : "smooth" });
-    }
+    // Home goes to the top at once, under the opaque composer, so the flight measures the posting
+    // row where it will stay (a smooth scroll would move it mid-flight).
+    if (target.scrollTop && window.scrollY > 0) window.scrollTo({ top: 0, behavior: "auto" });
     const done = () => {
       const cur = getCreateFlow();
       if (cur.s === "handoff" && cur.draft.id === d.id) dispatchCreate({ type: "HANDOFF_DONE" });
@@ -561,21 +555,11 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
   const pickForStage = () =>
     dispatchCreate({ type: "PICK", intent: draft?.collab ? "brand" : "upload" });
 
-  const leaveToCollabs = () => {
-    closeCreate();
-    // The flow's history entries come off first, so the router's push lands on the page under them.
-    const start = performance.now();
-    const go = () => {
-      const st = window.history.state as Record<string, unknown> | null;
-      const ours = !!st && typeof st === "object" && BACK_STATE_KEY in st;
-      if (ours && performance.now() - start < 400) {
-        requestAnimationFrame(go);
-        return;
-      }
-      void navigate({ to: "/collaborations" });
-    };
-    requestAnimationFrame(go);
-  };
+  // From Collabs itself the flow just closes; from home, Collabs opens over the page under it.
+  const leaveToCollabs = () =>
+    leaveCreateThen(() => {
+      if (window.location.pathname !== "/collaborations") void navigate({ to: "/collaborations" });
+    });
 
   const removePhoto = (i: number) => {
     if (!draft) return;
