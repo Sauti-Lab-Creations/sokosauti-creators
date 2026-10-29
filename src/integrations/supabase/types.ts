@@ -262,9 +262,9 @@ export type Database = {
           reviewed_by: string | null
           snapshot: Json
           status: string
+          takedown_started_at: string | null
           target_id: string | null
           target_owner_id: string | null
-          takedown_started_at: string | null
           target_type: string
           working_token: string | null
           working_until: string | null
@@ -287,9 +287,9 @@ export type Database = {
           reviewed_by?: string | null
           snapshot?: Json
           status?: string
+          takedown_started_at?: string | null
           target_id?: string | null
           target_owner_id?: string | null
-          takedown_started_at?: string | null
           target_type: string
           working_token?: string | null
           working_until?: string | null
@@ -312,9 +312,9 @@ export type Database = {
           reviewed_by?: string | null
           snapshot?: Json
           status?: string
+          takedown_started_at?: string | null
           target_id?: string | null
           target_owner_id?: string | null
-          takedown_started_at?: string | null
           target_type?: string
           working_token?: string | null
           working_until?: string | null
@@ -1435,14 +1435,6 @@ export type Database = {
     }
     Functions: {
       account_storage_paths: { Args: { _user_id: string }; Returns: string[] }
-      append_report_evidence: {
-        Args: { _copies: string[]; _not_copied: string[]; _report_id: string }
-        Returns: string
-      }
-      claim_report_action: {
-        Args: { _report_id: string; _seconds: number; _token: string }
-        Returns: string
-      }
       activate_paid_grant: {
         Args: {
           _cents: number
@@ -1452,19 +1444,23 @@ export type Database = {
         }
         Returns: string
       }
+      append_report_evidence: {
+        Args: { _copies: string[]; _not_copied: string[]; _report_id: string }
+        Returns: string
+      }
       apply_premium_to_profile: { Args: { _user_id: string }; Returns: boolean }
       approved_verified_count: { Args: never; Returns: number }
       beta50_slots_remaining: { Args: never; Returns: number }
       cancel_premium: { Args: { _user_id: string }; Returns: boolean }
       claim_beta50_slot: { Args: { _user_id: string }; Returns: string }
+      claim_report_action: {
+        Args: { _report_id: string; _seconds: number; _token: string }
+        Returns: string
+      }
       creator_deletion_blocker: { Args: { _user_id: string }; Returns: Json }
       delete_brand_copy: { Args: { _user_id: string }; Returns: Json }
       delete_creator_account_data: { Args: { _user_id: string }; Returns: Json }
       detach_account_from_chats: { Args: { _user_id: string }; Returns: Json }
-      extend_report_action: {
-        Args: { _report_id: string; _seconds: number; _token: string }
-        Returns: undefined
-      }
       ensure_premium_row: {
         Args: { _user_id: string }
         Returns: {
@@ -1509,6 +1505,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      extend_report_action: {
+        Args: { _report_id: string; _seconds: number; _token: string }
+        Returns: undefined
+      }
       has_follow_link: { Args: { _a: string; _b: string }; Returns: boolean }
       has_role: {
         Args: {
@@ -1543,10 +1543,6 @@ export type Database = {
         }
         Returns: Json
       }
-      release_report_action: {
-        Args: { _report_id: string; _token: string }
-        Returns: undefined
-      }
       record_watch_session: {
         Args: {
           _completed?: boolean
@@ -1554,6 +1550,10 @@ export type Database = {
           _post_id: string
           _watched_ms: number
         }
+        Returns: undefined
+      }
+      release_report_action: {
+        Args: { _report_id: string; _token: string }
         Returns: undefined
       }
       request_verification: { Args: { _user_id: string }; Returns: string }
