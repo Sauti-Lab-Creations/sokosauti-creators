@@ -6,6 +6,7 @@ import { Eye, EyeOff, Flag, Loader2, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import {
   listReportsForReview,
+  reportEvidence,
   reviewReport,
   type ReviewPerson,
   type ReviewReport,
@@ -135,12 +136,25 @@ function ReportsPage() {
 function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
   const qc = useQueryClient();
   const actFn = useServerFn(reviewReport);
+  const evidenceFn = useServerFn(reportEvidence);
   const [note, setNote] = useState("");
   const [reference, setReference] = useState("");
   const [showMedia, setShowMedia] = useState(false);
   const urgent = r.reason === "child_safety";
+  const dismissed = r.status === "dismissed";
   const removable =
-    ["post", "comment", "message", "story", "profile"].includes(r.target_type) && !!r.target_id;
+    !dismissed &&
+    ["post", "comment", "message", "story", "profile"].includes(r.target_type) &&
+    !!r.target_id;
+  // Evidence links last 5 minutes: fetched when the moderator opens the evidence, and again when
+  // a link has expired.
+  const evidence = useQuery({
+    queryKey: ["admin-report-evidence", r.id, r.evidence_count],
+    queryFn: () => evidenceFn({ data: { report_id: r.id } }),
+    enabled: showMedia && r.evidence_count > 0,
+    staleTime: 4 * 60_000,
+    refetchInterval: showMedia ? 4 * 60_000 : false,
+  });
 
   const act = useMutation({
     mutationFn: (v: { action: Action; user_id?: string; message_id?: string }) =>
@@ -167,7 +181,7 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
   };
   const suspend = (p: ReviewPerson) =>
     confirmThen(
-      `Suspend ${who(p)}? They can no longer sign in, their profile is cleared and hidden, their posts, stories and comments are removed, their files leave public storage (copies are kept as evidence), they leave the SokoSauti directory and their Premium billing stops.`,
+      `Suspend ${who(p)}? They can no longer sign in, their profile is cleared and hidden, their posts, stories and comments are removed, their files are copied as evidence and leave public storage within minutes, they leave the SokoSauti directory and their Premium billing stops.`,
       { action: "suspend", user_id: p.id },
     );
 
@@ -187,6 +201,15 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
   );
   const history = r.history as unknown as HistoryEntry[];
   const isChat = r.target_type === "conversation";
+  const removedMessages = new Set(
+    history.flatMap((h) =>
+      Array.from((h.detail ?? "").matchAll(/message ([0-9a-f-]{36}) removed/g), (m) => m[1]!),
+    ),
+  );
+  const notes = Array.isArray(snap.notes)
+    ? (snap.notes as unknown as Array<{ at?: string; text?: string }>)
+    : [];
+  const updates = Array.isArray(snap.updates) ? snap.updates.length : 0;
 
   return (
     <article
@@ -243,6 +266,27 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
             <dd className="whitespace-pre-wrap">{r.details}</dd>
           </>
         )}
+        {notes.length > 0 && (
+          <>
+            <dt className="text-muted-foreground">Added notes</dt>
+            <dd className="space-y-1">
+              {notes.map((n, i) => (
+                <p key={i} className="whitespace-pre-wrap">
+                  <span className="text-xs text-muted-foreground">{when(n.at)}: </span>
+                  {n.text}
+                </p>
+              ))}
+            </dd>
+          </>
+        )}
+        {updates > 0 && (
+          <>
+            <dt className="text-muted-foreground">Reported again</dt>
+            <dd className="text-xs text-muted-foreground">
+              {updates} later copies of the item are kept with the first.
+            </dd>
+          </>
+        )}
         {!r.notified && (
           <>
             <dt className="text-muted-foreground">Email</dt>
@@ -272,7 +316,8 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
               <ul className="mt-2 space-y-1.5 text-xs">
                 {messages.map((m) => {
                   const sender = people.get(m.sender_id);
-                  const fromReporter = m.sender_id === r.reporter?.id;
+                  const fromReporter = m.sender_id === "reporter";
+                  const gone = removedMessages.has(m.id);
                   return (
                     <li key={m.id} className="flex items-start gap-2">
                       <span className="min-w-0 flex-1">
@@ -287,7 +332,12 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
                         </span>
                         {m.body}
                       </span>
-                      {isChat && !fromReporter && (
+                      {isChat && gone && (
+                        <span className="shrink-0 font-semibold text-muted-foreground">
+                          Removed
+                        </span>
+                      )}
+                      {isChat && !fromReporter && !gone && !dismissed && (
                         <button
                           type="button"
                           disabled={act.isPending}
@@ -311,33 +361,37 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
         </div>
       )}
 
-      {(r.evidence_urls.length > 0 || r.evidence_not_copied > 0) && (
+      {(r.evidence_count > 0 || r.evidence_not_copied > 0) && (
         <div>
-          {r.evidence_urls.length > 0 && (
+          {r.evidence_count > 0 && (
             <button
               type="button"
               onClick={() => setShowMedia((v) => !v)}
               className="inline-flex items-center gap-1.5 text-xs font-semibold"
             >
               {showMedia ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              {showMedia ? "Hide evidence" : `Show evidence (${r.evidence_urls.length})`}
+              {showMedia ? "Hide evidence" : `Show evidence (${r.evidence_count})`}
             </button>
           )}
           {r.evidence_not_copied > 0 && (
             <p className="text-xs text-destructive">
-              {r.evidence_not_copied} file(s) could not be copied into evidence.
+              {r.evidence_not_copied} file(s) could not be copied into evidence when reported.
             </p>
           )}
-          {showMedia && (
+          {showMedia && evidence.isLoading && (
+            <Loader2 className="mt-2 h-4 w-4 animate-spin text-muted-foreground" />
+          )}
+          {showMedia && evidence.data && (
             <div className="mt-2 grid grid-cols-3 gap-2">
-              {r.evidence_urls.map((u) =>
+              {evidence.data.map((u) =>
                 /\.(mp4|m4v|mov|webm)(\?|$)/i.test(u) ? (
                   <video
                     key={u}
                     src={u}
                     controls
                     muted
-                    preload="none"
+                    preload="metadata"
+                    onError={() => void evidence.refetch()}
                     className="aspect-square w-full rounded-lg bg-black object-cover"
                   />
                 ) : (
@@ -345,6 +399,7 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
                     key={u}
                     src={u}
                     alt=""
+                    onError={() => void evidence.refetch()}
                     className="aspect-square w-full rounded-lg object-cover"
                   />
                 ),
@@ -398,17 +453,25 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
                 : `Remove ${REPORT_TARGET_LABEL[r.target_type]}`}
             </button>
           )}
-          {r.owner && !r.owner.suspended && (
+          {!dismissed && r.owner && (
             <button
               type="button"
               disabled={act.isPending}
-              onClick={() => suspend(r.owner!)}
+              onClick={() =>
+                r.owner!.suspended
+                  ? confirmThen(
+                      `Repeat the suspension steps for ${who(r.owner)}? Each step is safe to repeat: use this when the history says a step failed or left files public.`,
+                      { action: "suspend", user_id: r.owner!.id },
+                    )
+                  : suspend(r.owner!)
+              }
               className="rounded-xl bg-destructive/15 px-3 py-2 text-xs font-bold text-destructive disabled:opacity-50"
             >
-              Suspend account
+              {r.owner.suspended ? "Repeat suspension steps" : "Suspend account"}
             </button>
           )}
           {isChat &&
+            !dismissed &&
             r.members
               .filter((m) => m.id !== r.owner?.id && !m.suspended)
               .map((m) => (
@@ -422,7 +485,7 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
                   Suspend {m.handle ? `@${m.handle}` : "member"}
                 </button>
               ))}
-          {!urgent && (
+          {!urgent && r.status === "open" && (
             <button
               type="button"
               disabled={act.isPending}
@@ -453,7 +516,7 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
             </button>
           )}
         </div>
-        <div className="flex gap-2">
+        <div className={`flex gap-2 ${dismissed ? "hidden" : ""}`}>
           <input
             value={reference}
             onChange={(e) => setReference(e.target.value.slice(0, 200))}

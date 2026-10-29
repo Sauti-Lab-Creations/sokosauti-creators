@@ -10,6 +10,8 @@ import { spreadCreators } from "@/lib/feed-rank";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { noteImpression, noteTop, rollVisit, tastePayload } from "@/lib/feed-taste";
 import { usePersonalFeed } from "@/hooks/use-personal-feed";
+import { useSession } from "@/hooks/use-session";
+import { takeAfterSignIn } from "@/lib/afterSignIn";
 
 type HomePost = Awaited<ReturnType<typeof listPosts>>[number];
 
@@ -97,6 +99,13 @@ export const Route = createFileRoute("/")({
 });
 
 function HomePage() {
+  // A Google sign-in comes back here: go on to the page that asked for it (src/lib/afterSignIn.ts).
+  const { user } = useSession();
+  useEffect(() => {
+    if (!user) return;
+    const to = takeAfterSignIn();
+    if (to) window.location.assign(to);
+  }, [user]);
   const [category, setCategory] = useState<string>("All");
   const [reloads, setReloads] = useState(0);
   // After a full page load the server's ranking is what's on screen: start

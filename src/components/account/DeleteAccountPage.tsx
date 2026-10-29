@@ -53,10 +53,10 @@ const deleted: Row[] = [
     body: "Your display name, username, profile and cover photos, bio, location, languages, niche and social handles.",
   },
   {
-    // pushToDirectory "deleted". SokoSauti cannot delete a listing that has bookings, so it stays
-    // until premium_expires_at hides it (influencers_public).
+    // pushToDirectory "deleted". SokoSauti cannot delete a listing that has bookings; it hides it
+    // instead (is_verified false, premium_expires_at now), so influencers_public drops it at once.
     title: "Directory listing",
-    body: "We ask SokoSauti to remove your listing from its creator directory. If it can't be removed, for example because you had a collaboration through SokoSauti, the listing is hidden from the directory when your paid Premium period ends, and stays linked to SokoSauti's collaboration and payout records.",
+    body: "We ask SokoSauti to remove your listing from its creator directory. If it can't be removed, for example because you had a collaboration through SokoSauti, SokoSauti hides it from the directory instead, and it stays linked to SokoSauti's collaboration and payout records.",
   },
   {
     title: "Posts",
@@ -120,7 +120,7 @@ const keptForAPeriod: Row[] = [
     // safety-evidence bucket (migration 0018); dismissing a report deletes its copies.
     title: "Safety reports",
     period: "As long as needed",
-    body: "Reports you sent stay, without your name. Reports about your account or your content stay, with the copy of the reported item, with a private copy of the reported item and its files, for as long as we need them to keep people safe or the law requires. We keep reports about child sexual abuse or exploitation for the authorities. If we dismiss a report, we delete its copies.",
+    body: "Reports you sent stay, without your name. Reports about your account or your content stay, with a private copy of the reported item and its files, for as long as we need them to keep people safe or the law requires. We keep reports about child sexual abuse or exploitation for the authorities. If we dismiss a report, we delete its copies of the item and its files.",
   },
   {
     title: "Opt-out records",

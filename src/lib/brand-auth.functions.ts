@@ -131,6 +131,10 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
       .maybeSingle();
     if (usernameOwner) throw new Error("This brand username is already used by another account");
 
+    // A suspended account (child safety moderation) cannot sign in, and its profile is not refreshed.
+    const { refuseIfSuspended } = await import("@/lib/reports.server");
+    await refuseIfSuspended(supabaseAdmin as never, userId);
+
     const { error: identityError } = await supabaseAdmin.from("brand_identities").upsert({
       user_id: userId,
       sokosauti_brand_user_id: brand.brand_user_id,

@@ -10,10 +10,13 @@
 -- 3. The hourly report limit (10 per account) is enforced in the database: a BEFORE INSERT trigger
 --    takes a per-reporter advisory lock and counts, so parallel requests cannot pass it.
 -- 4. A suspended account (account_suspensions) cannot create posts, stories, comments or messages,
---    nor change its name, handle, bio, avatar or cover, whichever path the write comes from
---    (the app, PostgREST with a still-valid token, or the SokoSauti message relay).
--- 5. revoke_user_sessions ends an account's sessions (suspension). queue_suspended_account_storage
---    queues a suspended account's public files for the storage cleanup worker.
+--    whichever path the write comes from (the app, PostgREST with a still-valid token, or the
+--    SokoSauti message relay), cannot change its own name, handle, bio, avatar or cover, and cannot
+--    upload or replace files in storage. The suspension row is written first, so these hold from
+--    the moment a moderator suspends; the service role still clears the profile afterwards.
+-- 5. revoke_user_sessions ends an account's sessions (suspension). account_storage_paths lists an
+--    account's public files (the same set queue_account_storage queues) so a suspension can copy
+--    them into evidence before they are queued for deletion.
 -- 6. queue_account_storage goes back to its 0016 definition. 0017 kept reported files in the public
 --    bucket when the account was deleted; the private copies now serve as the evidence, so the
 --    public originals are deleted with the account like every other file.
@@ -25,7 +28,9 @@
 --   DROP TRIGGER IF EXISTS reject_suspended_author ON public.posts;  (and on stories, comments,
 --     messages) and DROP TRIGGER IF EXISTS reject_suspended_profile_edit ON public.profiles;
 --   DROP TRIGGER IF EXISTS content_reports_rate_limit ON public.content_reports;
---   DROP FUNCTION IF EXISTS public.queue_suspended_account_storage(uuid),
+--   DROP POLICY IF EXISTS suspended_no_upload ON storage.objects;
+--   DROP POLICY IF EXISTS suspended_no_update ON storage.objects;
+--   DROP FUNCTION IF EXISTS public.account_storage_paths(uuid), public.is_suspended(uuid),
 --     public.revoke_user_sessions(uuid), public.record_report_action(uuid, uuid, text, text, text, text),
 --     public.reject_suspended_author(), public.reject_suspended_profile_edit(),
 --     public.content_reports_rate_limit();
@@ -77,6 +82,10 @@ BEGIN
   IF _action NOT IN ('removed', 'suspended', 'dismissed', 'reported_to_authorities', 'escalated') THEN
     RAISE EXCEPTION 'unknown_action' USING ERRCODE = '22023';
   END IF;
+  IF v_status = 'dismissed' THEN
+    -- Dismissal deletes the report's evidence copies; a dismissed report takes no more actions.
+    RAISE EXCEPTION 'report_dismissed' USING ERRCODE = 'P0001';
+  END IF;
   IF _action = 'dismissed' AND v_status <> 'open' THEN
     RAISE EXCEPTION 'report_not_open' USING ERRCODE = 'P0001';
   END IF;
@@ -101,6 +110,10 @@ BEGIN
            'reason_was', CASE WHEN _action = 'escalated' THEN v_reason END)))
    WHERE id = _report_id;
   RETURN jsonb_build_object('status', v_new_status, 'action_taken', _action);
+EXCEPTION
+  WHEN unique_violation THEN
+    -- Escalating while the same person already has an open child-safety report on the item.
+    RAISE EXCEPTION 'child_safety_already_open' USING ERRCODE = 'P0001';
 END;
 $$;
 REVOKE ALL ON FUNCTION public.record_report_action(uuid, uuid, text, text, text, text) FROM PUBLIC, anon, authenticated;
@@ -162,8 +175,8 @@ DROP TRIGGER IF EXISTS reject_suspended_author ON public.messages;
 CREATE TRIGGER reject_suspended_author BEFORE INSERT ON public.messages
   FOR EACH ROW EXECUTE FUNCTION public.reject_suspended_author('sender_id');
 
--- The suspension clears the profile first and then records the suspension, so this blocks only the
--- account's own later edits (billing and settings columns stay writable).
+-- Blocks the account's own edits (a signed-in request, auth.uid() set); the service role, which
+-- clears the profile on suspension, is not blocked. Billing and settings columns stay writable.
 CREATE OR REPLACE FUNCTION public.reject_suspended_profile_edit()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -171,7 +184,8 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-  IF (NEW.display_name, NEW.handle, NEW.bio, NEW.avatar_url, NEW.cover_url)
+  IF auth.uid() IS NOT NULL
+     AND (NEW.display_name, NEW.handle, NEW.bio, NEW.avatar_url, NEW.cover_url)
        IS DISTINCT FROM (OLD.display_name, OLD.handle, OLD.bio, OLD.avatar_url, OLD.cover_url)
      AND EXISTS (SELECT 1 FROM public.account_suspensions WHERE user_id = OLD.id) THEN
     RAISE EXCEPTION 'account_suspended' USING ERRCODE = '42501';
@@ -209,22 +223,64 @@ ALTER FUNCTION public.revoke_user_sessions(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.revoke_user_sessions(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.revoke_user_sessions(uuid) TO service_role;
 
-CREATE OR REPLACE FUNCTION public.queue_suspended_account_storage(_user_id uuid)
-RETURNS jsonb
-LANGUAGE plpgsql
+-- The account's public files: the same set queue_account_storage queues (its folders, avatars, and
+-- the normalised trailers of its posts kept in a helper's folder), minus files another account's
+-- post still uses.
+CREATE OR REPLACE FUNCTION public.account_storage_paths(_user_id uuid)
+RETURNS SETOF text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+SET row_security = off
+AS $$
+  SELECT o.name
+    FROM storage.objects o
+   WHERE o.bucket_id IN ('creator-media')
+     AND (starts_with(o.name, _user_id::text || '/')
+          OR starts_with(o.name, 'avatars/' || _user_id::text || '/')
+          OR o.name IN (SELECT t.trailer_url
+                          FROM public.posts t
+                         WHERE t.creator_id = _user_id
+                           AND t.video_normalized
+                           AND t.trailer_url ~ '^[0-9a-f-]{36}/[0-9]+-norm\.mp4$'))
+     AND NOT EXISTS (
+           SELECT 1
+             FROM public.posts p
+            CROSS JOIN LATERAL unnest(ARRAY[p.cover_url, p.media_url, p.trailer_url] || p.slides) AS u(path)
+            WHERE p.creator_id <> _user_id
+              AND u.path = o.name)
+   ORDER BY o.name
+$$;
+ALTER FUNCTION public.account_storage_paths(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.account_storage_paths(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.account_storage_paths(uuid) TO service_role;
+DROP FUNCTION IF EXISTS public.queue_suspended_account_storage(uuid);
+
+-- Storage writes: a suspended account cannot upload or replace files. account_suspensions is not
+-- readable by clients, so the policies call a definer function.
+CREATE OR REPLACE FUNCTION public.is_suspended(_user_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.account_suspensions WHERE user_id = _user_id) THEN
-    RAISE EXCEPTION 'account_not_suspended' USING ERRCODE = 'P0001';
-  END IF;
-  RETURN public.queue_account_storage(_user_id);
-END;
+  SELECT _user_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.account_suspensions WHERE user_id = _user_id)
 $$;
-ALTER FUNCTION public.queue_suspended_account_storage(uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.queue_suspended_account_storage(uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.queue_suspended_account_storage(uuid) TO service_role;
+ALTER FUNCTION public.is_suspended(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.is_suspended(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_suspended(uuid) TO authenticated, service_role;
+
+DROP POLICY IF EXISTS suspended_no_upload ON storage.objects;
+CREATE POLICY suspended_no_upload ON storage.objects
+  AS RESTRICTIVE FOR INSERT TO authenticated
+  WITH CHECK (NOT public.is_suspended(auth.uid()));
+DROP POLICY IF EXISTS suspended_no_update ON storage.objects;
+CREATE POLICY suspended_no_update ON storage.objects
+  AS RESTRICTIVE FOR UPDATE TO authenticated
+  USING (NOT public.is_suspended(auth.uid()))
+  WITH CHECK (NOT public.is_suspended(auth.uid()));
 
 -- 6. queue_account_storage as in 0016 (no hold on public originals).
 CREATE OR REPLACE FUNCTION public.queue_account_storage(_user_id uuid)

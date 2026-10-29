@@ -100,8 +100,8 @@ function PrivacyPage() {
             </li>
             <li>
               <strong>Your SokoSauti creator listing</strong>, if SokoSauti can't remove it (for
-              example because you had a collaboration through SokoSauti). It is hidden from the
-              creator directory when your paid Premium period ends.
+              example because you had a collaboration through SokoSauti). SokoSauti hides it from
+              the creator directory instead.
             </li>
             <li>
               <strong>Hosting backups:</strong> our database host's automatic backups can hold
@@ -113,7 +113,7 @@ function PrivacyPage() {
               about your account or content stay, with a private copy of the reported item and its
               files, as long as we need them to keep people safe or the law requires. Reports of
               child sexual abuse or exploitation are kept for the authorities. If we dismiss a
-              report, we delete its copies.
+              report, we delete its copies of the item and its files.
             </li>
             <li>
               <strong>Opt-out records:</strong> your address on our do-not-email list, if you

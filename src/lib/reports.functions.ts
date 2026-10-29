@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Json } from "@/integrations/supabase/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   REPORT_DETAILS_MAX,
   REPORT_REASON_IDS,
@@ -23,9 +24,52 @@ const SubmitSchema = z
     message: "Choose what you are reporting.",
   });
 
+/** Emails the safety inbox about a report, or about a note added to one. Never throws. */
+async function notifySafetyInbox(
+  admin: SupabaseClient,
+  reportId: string,
+  data: { target_type: ReportTarget; reason: string; details: string | null },
+  key: string,
+  added: boolean,
+) {
+  try {
+    const { enqueueAppEmail } = await import("@/lib/email/enqueue.server");
+    const { SAFETY_REPORTS_INBOX } = await import("@/lib/email-templates/safety-report");
+    const sent = await enqueueAppEmail({
+      templateName: "safety-report",
+      recipientEmail: SAFETY_REPORTS_INBOX,
+      idempotencyKey: key,
+      fromName: "SokoSauti Safety",
+      fromLocalPart: "safety",
+      templateData: {
+        urgent: data.reason === "child_safety",
+        reason: reportReasonLabel(data.reason),
+        target: REPORT_TARGET_LABEL[data.target_type].replace(/^./, (c) => c.toUpperCase()),
+        // The reporter is named only on the review page, which drops the name if they delete
+        // their account; the email never names them.
+        reporter: added ? "The same person, with a new note" : "A signed-in user",
+        details: data.details?.trim() || undefined,
+        reportedAt: new Date().toUTCString(),
+        reviewUrl: `https://creators.sokosauti.com/admin/reports?report=${reportId}`,
+      },
+    });
+    if (sent.ok && !added) {
+      await admin
+        .from("content_reports" as never)
+        .update({ notified_at: new Date().toISOString() } as never)
+        .eq("id", reportId);
+    } else if (!sent.ok) {
+      console.warn("[reports] safety email not sent", reportId, sent.reason);
+    }
+  } catch (e) {
+    console.error("[reports] safety email failed", reportId, e);
+  }
+}
+
 /**
- * Sends an in-app report: stored first, then emailed to the safety inbox. A failed email never
- * fails the report; the review page lists every report either way.
+ * Sends an in-app report: stored, emailed to the safety inbox, then its files copied into private
+ * evidence storage. A failed email or copy never fails the report; the review page lists every
+ * report and what could not be copied. A note added to an open report is emailed too.
  */
 export const submitReport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -33,52 +77,33 @@ export const submitReport = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { userId } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as unknown as SupabaseClient;
     const reports = await import("@/lib/reports.server");
     let result: Awaited<ReturnType<typeof reports.submitReport>>;
     try {
-      result = await reports.submitReport(supabaseAdmin, userId, data);
+      result = await reports.submitReport(admin, userId, data);
     } catch (e) {
       if (e instanceof reports.ReportError) throw new Error(e.message);
       console.error("[reports] submit failed", e);
       throw new Error(`Couldn't send your report. Please try again, or email ${SAFETY_EMAIL}.`);
     }
-    if (result.duplicate) return { ok: true, duplicate: true, noteAdded: result.noteAdded };
-
-    try {
-      const { enqueueAppEmail } = await import("@/lib/email/enqueue.server");
-      const { SAFETY_REPORTS_INBOX } = await import("@/lib/email-templates/safety-report");
-      const { data: me } = await supabaseAdmin
-        .from("profiles")
-        .select("handle")
-        .eq("id", userId)
-        .maybeSingle();
-      const target = data.target_type as ReportTarget;
-      const sent = await enqueueAppEmail({
-        templateName: "safety-report",
-        recipientEmail: SAFETY_REPORTS_INBOX,
-        idempotencyKey: `safety-report-${result.id}`,
-        fromName: "SokoSauti Safety",
-        fromLocalPart: "safety",
-        templateData: {
-          urgent: data.reason === "child_safety",
-          reason: reportReasonLabel(data.reason),
-          target: REPORT_TARGET_LABEL[target].replace(/^./, (c) => c.toUpperCase()),
-          reporter: me?.handle ? `@${me.handle}` : "A signed-in user",
-          details: data.details?.trim() || undefined,
-          reportedAt: new Date().toUTCString(),
-          reviewUrl: `https://creators.sokosauti.com/admin/reports?report=${result.id}`,
-        },
-      });
-      if (sent.ok) {
-        await supabaseAdmin
-          .from("content_reports" as never)
-          .update({ notified_at: new Date().toISOString() } as never)
-          .eq("id", result.id);
-      } else {
-        console.warn("[reports] safety email not sent", result.id, sent.reason);
+    if (result.duplicate) {
+      if (result.noteAdded) {
+        await notifySafetyInbox(
+          admin,
+          result.id,
+          data,
+          `safety-report-${result.id}-note-${Date.now()}`,
+          true,
+        );
       }
+      return { ok: true, duplicate: true, noteAdded: result.noteAdded };
+    }
+    await notifySafetyInbox(admin, result.id, data, `safety-report-${result.id}`, false);
+    try {
+      await reports.storeReportEvidence(admin, result.id, result.target);
     } catch (e) {
-      console.error("[reports] safety email failed", result.id, e);
+      console.error("[reports] evidence copy failed", result.id, e);
     }
     return { ok: true, duplicate: false, noteAdded: false };
   });
@@ -95,7 +120,8 @@ export type ReviewReport = {
   target_id: string | null;
   details: string | null;
   snapshot: { [key: string]: Json | undefined };
-  evidence_urls: string[];
+  /** Private copies the report holds; links come from reportEvidence when the moderator asks. */
+  evidence_count: number;
   evidence_not_copied: number;
   action_taken: string | null;
   admin_note: string | null;
@@ -159,7 +185,7 @@ export const listReportsForReview = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<ReviewReport[]> => {
     const admin = await requireModerator(context.userId);
-    const { suspendedIds, evidenceLinks } = await import("@/lib/reports.server");
+    const { suspendedIds } = await import("@/lib/reports.server");
     const table = () => admin.from("content_reports" as never).select(REVIEW_COLUMNS);
     const dayAgo = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
 
@@ -208,14 +234,15 @@ export const listReportsForReview = createServerFn({ method: "POST" })
       suspendedIds(admin, unique),
     ]);
     const byId = new Map(((profiles.data ?? []) as ReviewPerson[]).map((p) => [p.id, p]));
-    // A deleted account's handle and name come from the copy kept with the report.
+    // A deleted account's handle and name come from the copies kept with the report.
     const person = (id: string, r: StoredReport): ReviewPerson & { suspended: boolean } => {
-      const kept = (r.snapshot?.owner ?? null) as {
-        id?: string;
-        handle?: string;
-        display_name?: string;
-      } | null;
-      const fromKept = kept && kept.id === id ? kept : null;
+      type Kept = { id?: string; handle?: string; display_name?: string };
+      const snap = r.snapshot ?? {};
+      const fromKept = [
+        snap.owner as Kept | undefined,
+        ...((snap.identities as Kept[] | undefined) ?? []),
+        ...((snap.people as Kept[] | undefined) ?? []),
+      ].find((k) => k?.id === id);
       const live = byId.get(id);
       return {
         id,
@@ -225,34 +252,32 @@ export const listReportsForReview = createServerFn({ method: "POST" })
       };
     };
 
-    const out: ReviewReport[] = await Promise.all(
-      list.map(async (r) => ({
-        id: r.id,
-        created_at: r.created_at,
-        status: r.status,
-        reason: r.reason,
-        reason_label: reportReasonLabel(r.reason),
-        target_type: r.target_type,
-        target_id: r.target_id,
-        details: r.details,
-        snapshot: r.snapshot ?? {},
-        evidence_urls: await evidenceLinks(admin, r.evidence_copies ?? []),
-        evidence_not_copied: Array.isArray(r.snapshot?.evidence_not_copied)
-          ? (r.snapshot!.evidence_not_copied as Json[]).length
-          : 0,
-        action_taken: r.action_taken,
-        admin_note: r.admin_note,
-        authority_reference: r.authority_reference,
-        reviewed_at: r.reviewed_at,
-        history: r.history ?? [],
-        notified: !!r.notified_at,
-        reporter: r.reporter_id
-          ? { id: r.reporter_id, handle: byId.get(r.reporter_id)?.handle ?? null }
-          : null,
-        owner: r.target_owner_id ? person(r.target_owner_id, r) : null,
-        members: memberIdsOf(r).map((m) => person(m, r)),
-      })),
-    );
+    const out: ReviewReport[] = list.map((r) => ({
+      id: r.id,
+      created_at: r.created_at,
+      status: r.status,
+      reason: r.reason,
+      reason_label: reportReasonLabel(r.reason),
+      target_type: r.target_type,
+      target_id: r.target_id,
+      details: r.details,
+      snapshot: r.snapshot ?? {},
+      evidence_count: (r.evidence_copies ?? []).length,
+      evidence_not_copied: Array.isArray(r.snapshot?.evidence_not_copied)
+        ? (r.snapshot!.evidence_not_copied as Json[]).length
+        : 0,
+      action_taken: r.action_taken,
+      admin_note: r.admin_note,
+      authority_reference: r.authority_reference,
+      reviewed_at: r.reviewed_at,
+      history: r.history ?? [],
+      notified: !!r.notified_at,
+      reporter: r.reporter_id
+        ? { id: r.reporter_id, handle: byId.get(r.reporter_id)?.handle ?? null }
+        : null,
+      owner: r.target_owner_id ? person(r.target_owner_id, r) : null,
+      members: memberIdsOf(r).map((m) => person(m, r)),
+    }));
     // Open child-safety reports first; otherwise newest first.
     const rank = (r: ReviewReport) => (r.status === "open" && r.reason === "child_safety" ? 0 : 1);
     return out.sort((a, b) => rank(a) - rank(b) || b.created_at.localeCompare(a.created_at));
@@ -285,4 +310,22 @@ export const reviewReport = createServerFn({ method: "POST" })
         "That action failed part way. Check the report's history, then try again: each step is safe to repeat.",
       );
     }
+  });
+
+/** Fresh 5-minute links to one report's private evidence copies, for the moderator page. */
+export const reportEvidence = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ report_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<string[]> => {
+    const admin = await requireModerator(context.userId);
+    const { evidenceLinks } = await import("@/lib/reports.server");
+    const { data: row, error } = await admin
+      .from("content_reports" as never)
+      .select("evidence_copies")
+      .eq("id", data.report_id)
+      .maybeSingle();
+    if (error) throw new Error((error as { message: string }).message);
+    const copies = ((row as { evidence_copies?: string[] } | null)?.evidence_copies ??
+      []) as string[];
+    return evidenceLinks(admin as unknown as SupabaseClient, copies);
   });

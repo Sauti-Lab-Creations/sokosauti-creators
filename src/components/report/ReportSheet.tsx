@@ -85,18 +85,21 @@ export function ReportSheet({
     onSuccess: () => setStep("done"),
   });
 
+  // What opened the sheet, captured before the panel takes focus, so focus can go back to it.
+  const opener = useRef<HTMLElement | null>(
+    typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null),
+  );
+  // A backdrop tap closes the sheet only when the press also started on the backdrop (selecting
+  // text in the note and releasing outside must not lose it).
+  const pressedBackdrop = useRef(false);
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !send.isPending) onClose();
-    };
-    document.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [onClose, send.isPending]);
+  }, []);
 
   useEffect(() => {
     panelRef.current?.focus();
@@ -106,8 +109,8 @@ export function ReportSheet({
   // (a chat's composer can't take it, and typing can't land in it). On close, focus goes back to
   // what opened the sheet.
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     const root = rootRef.current;
+    const back = opener.current;
     const made: Element[] = [];
     for (const el of Array.from(document.body.children)) {
       if (el !== root && !el.hasAttribute("inert")) {
@@ -117,7 +120,7 @@ export function ReportSheet({
     }
     return () => {
       for (const el of made) el.removeAttribute("inert");
-      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      if (back?.isConnected) back.focus({ preventScroll: true });
     };
   }, []);
 
@@ -143,9 +146,19 @@ export function ReportSheet({
       ref={rootRef}
       className="fixed inset-0 z-[100] flex items-end justify-center bg-black/60 sm:items-center"
       {...CONTAINED}
+      // Escape is handled here: the events stop at the sheet, so a document listener never hears it.
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape" && !send.isPending) onClose();
+      }}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        pressedBackdrop.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
         e.stopPropagation();
-        if (!send.isPending) onClose();
+        if (e.target === e.currentTarget && pressedBackdrop.current && !send.isPending) onClose();
+        pressedBackdrop.current = false;
       }}
     >
       <div
@@ -311,8 +324,9 @@ export function ReportSheet({
               </p>
               {urgent ? (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Please don&apos;t screenshot, save or share the material. Reporting it here is
-                  enough: we keep a copy for the authorities.
+                  {subject.type === "other"
+                    ? "Tell us where you saw it: the username, a link, and when. Please don't send, save or share the material itself."
+                    : "Please don't screenshot, save or share the material. Reporting it here is enough: we keep a copy for the authorities."}
                 </p>
               ) : null}
               {error ? (

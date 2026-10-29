@@ -1,3 +1,4 @@
+import { rememberAfterSignIn, safeRedirect } from "@/lib/afterSignIn";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -29,14 +30,6 @@ const signupOnly = (mode: "signin" | "signup" | "forgot") => (mode === "signup" 
  * anything else keeps the web's sign-up default. The app opens on sign-in either way.
  */
 type AuthSearch = { mode?: "signin" | "signup"; redirect?: string };
-
-/** A same-site path to return to after sign-in, or undefined. */
-export function safeRedirect(value: unknown): string | undefined {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//"))
-    return undefined;
-  if (value.includes("\\") || value.startsWith("/auth")) return undefined;
-  return value.slice(0, 500);
-}
 
 export const Route = createFileRoute("/auth")({
   validateSearch: (s: Record<string, unknown>): AuthSearch => ({
@@ -187,6 +180,7 @@ function AuthPage() {
       return;
     }
     setBusy(true);
+    rememberAfterSignIn(search.redirect);
     const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
     if (res.error) { toast.error(res.error.message ?? "Google sign-in failed"); setBusy(false); }
   };
