@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   admin: undefined as unknown,
+  // The Vault secret storage_cleanup_token_valid compares with (null: no secret), and its calls.
+  vaultSecret: null as string | null,
+  rpcCalls: [] as string[],
+  rpcFails: false,
   removeCalls: [] as Array<{ bucket: string; paths: string[] }>,
   stored: new Map<string, Set<string>>(),
   flags: {
@@ -247,8 +251,23 @@ function setup(
     keepAfterRemove: new Set(),
     rejected: new Set(),
   };
-  h.admin = Object.assign(db.client(), { storage: fakeStorage() });
+  h.vaultSecret = SECRET;
+  h.rpcCalls = [];
+  h.rpcFails = false;
+  h.admin = Object.assign(db.client(), { storage: fakeStorage(), rpc: tokenCheck });
   return db;
+}
+
+// storage_cleanup_token_valid (migration 0016): true only for the Vault secret; false for an empty or
+// over-long token or when there is no secret.
+async function tokenCheck(fn: string, args: { _token?: string }) {
+  h.rpcCalls.push(fn);
+  if (fn !== "storage_cleanup_token_valid") return { data: null, error: { message: `no ${fn}` } };
+  if (h.rpcFails) return { data: null, error: { message: "connection refused" } };
+  const token = args._token ?? "";
+  const ok =
+    h.vaultSecret !== null && token.length > 0 && token.length <= 512 && token === h.vaultSecret;
+  return { data: ok, error: null };
 }
 
 function row(
@@ -294,7 +313,6 @@ const log = {
 };
 
 beforeEach(() => {
-  vi.stubEnv("STORAGE_CLEANUP_SECRET", SECRET);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -337,14 +355,41 @@ describe("storage cleanup worker: authorization", () => {
     expect(db.tables.storage_cleanup_queue).toHaveLength(1);
   });
 
-  it("answers 401 when STORAGE_CLEANUP_SECRET is not configured", async () => {
+  it("answers 401 when the database has no secret (a copy without Vault)", async () => {
     const db = setup(
       [row("q1", "creator-media", `${CREATOR}/posts/a.jpg`, DUE)],
       [["creator-media", `${CREATOR}/posts/a.jpg`]],
     );
-    vi.stubEnv("STORAGE_CLEANUP_SECRET", undefined);
+    h.vaultSecret = null;
     const res = await POST({ request: request(SECRET) });
     expect(res.status).toBe(401);
+    expect(h.removeCalls).toEqual([]);
+    expect(db.tables.storage_cleanup_queue).toHaveLength(1);
+  });
+
+  it("asks the database for every token it does not refuse outright, and never reads an env secret", async () => {
+    setup([], []);
+    vi.stubEnv("STORAGE_CLEANUP_SECRET", "env-value-is-ignored");
+    expect((await POST({ request: request("env-value-is-ignored") })).status).toBe(401);
+    expect(h.rpcCalls).toEqual(["storage_cleanup_token_valid"]);
+  });
+
+  it("refuses a missing or over-long token without asking the database", async () => {
+    setup([], []);
+    for (const secret of [null, "", "x".repeat(513)]) {
+      expect((await POST({ request: request(secret) })).status).toBe(401);
+    }
+    expect(h.rpcCalls).toEqual([]);
+  });
+
+  it("answers 503 and touches nothing when the token check fails", async () => {
+    const db = setup(
+      [row("q1", "creator-media", `${CREATOR}/posts/a.jpg`, DUE)],
+      [["creator-media", `${CREATOR}/posts/a.jpg`]],
+    );
+    h.rpcFails = true;
+    const res = await POST({ request: request(SECRET) });
+    expect(res.status).toBe(503);
     expect(h.removeCalls).toEqual([]);
     expect(db.tables.storage_cleanup_queue).toHaveLength(1);
   });

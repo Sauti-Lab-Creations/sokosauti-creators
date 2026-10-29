@@ -1,30 +1,41 @@
 // Worker that empties storage_cleanup_queue (migration 0016): the files of deleted creator accounts.
-// Served at /api/public/storage-cleanup. Requires the STORAGE_CLEANUP_SECRET bearer token. The token
-// and the secret are compared as SHA-256 digests, so any token, of any length or encoding, gets 401.
+// Served at /api/public/storage-cleanup. Requires the bearer token that migration 0016 created in
+// Vault (storage_cleanup_secret) and its cron job sends. The database checks it
+// (storage_cleanup_token_valid, service_role only, as SHA-256 digests), so the app's environment holds
+// no copy: any other token, of any length or encoding, gets 401, and a failed check 503.
 // A pass that keeps rows for a retry answers 500 with its counts, so the scheduler's response shows it.
 import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+/** Longer tokens are refused without asking the database (the token is 64 characters). */
+const MAX_TOKEN_LENGTH = 512;
 
 export const Route = createFileRoute("/api/public/storage-cleanup")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const expected = process.env["STORAGE_CLEANUP_SECRET"];
         const auth = request.headers.get("authorization") ?? "";
         const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-        if (!expected || !token) {
-          return new Response("Unauthorized", { status: 401 });
-        }
-        const { createHash, timingSafeEqual } = await import("node:crypto");
-        const digest = (s: string) => createHash("sha256").update(s, "utf8").digest();
-        if (!timingSafeEqual(digest(token), digest(expected))) {
+        if (!token || token.length > MAX_TOKEN_LENGTH) {
           return new Response("Unauthorized", { status: 401 });
         }
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const db = supabaseAdmin as unknown as SupabaseClient;
+        const { data: valid, error: checkError } = await db.rpc("storage_cleanup_token_valid", {
+          _token: token,
+        });
+        if (checkError) {
+          console.error("[storage-cleanup] token check failed", checkError.message);
+          return new Response("token check unavailable", { status: 503 });
+        }
+        if (valid !== true) {
+          return new Response("Unauthorized", { status: 401 });
+        }
+
         const { runStorageCleanup } = await import("@/lib/storage-cleanup.server");
         try {
-          const result = await runStorageCleanup(supabaseAdmin as unknown as SupabaseClient);
+          const result = await runStorageCleanup(db);
           const line =
             `[storage-cleanup] scanned=${result.scanned} removed=${result.removed} ` +
             `referenced=${result.referenced} kept=${result.kept}`;

@@ -236,7 +236,7 @@ describe("the worker's schedule and the Vault secret", () => {
     expect(HEADER).toMatch(/FROM cron\.job WHERE jobname = 'storage-cleanup';/);
   });
 
-  it("stops the apply when the extensions exist but the secret does not; a NOTICE without them", () => {
+  it("creates a random secret when the extensions exist but the secret does not; a NOTICE without them", () => {
     const noExtensions = SCHEDULE.indexOf(
       "RAISE NOTICE 'storage-cleanup: not scheduled (pg_cron, pg_net and supabase_vault are needed)';",
     );
@@ -244,9 +244,36 @@ describe("the worker's schedule and the Vault secret", () => {
     expect(noExtensions).toBeGreaterThan(-1);
     expect(noSecret).toBeGreaterThan(noExtensions);
     const branch = SCHEDULE.slice(noSecret, SCHEDULE.indexOf("END IF;", noSecret));
-    expect(branch).toContain("RAISE EXCEPTION");
-    expect(branch).toContain("Create the secret first");
-    expect(branch).not.toMatch(/RAISE NOTICE|RETURN;/);
+    expect(branch).toContain("vault.create_secret($1, 'storage_cleanup_secret'");
+    expect(branch).toContain(
+      "USING replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')",
+    );
+    expect(branch).not.toMatch(/RAISE EXCEPTION|RETURN;/);
+    // An existing secret is kept: the job is scheduled after the branch, whatever it did.
+    expect(SCHEDULE.indexOf("cron.schedule(")).toBeGreaterThan(noSecret);
+  });
+
+  it("checks the worker's token against Vault, for service_role only, as digests", () => {
+    const start = MIGRATION.indexOf(
+      "CREATE OR REPLACE FUNCTION public.storage_cleanup_token_valid(_token text)",
+    );
+    expect(start).toBeGreaterThan(-1);
+    const fn = MIGRATION.slice(start, MIGRATION.indexOf("$$;", start));
+    expect(fn).toContain("SECURITY DEFINER");
+    expect(fn).toContain("SET search_path = public, pg_temp");
+    expect(fn).toContain("to_regclass('vault.decrypted_secrets') IS NULL");
+    expect(fn).toContain("WHERE name = 'storage_cleanup_secret'");
+    expect(fn).toContain(
+      "sha256(convert_to(_token, 'UTF8')) = sha256(convert_to(v_secret, 'UTF8'))",
+    );
+    expect(MIGRATION).toContain(
+      "REVOKE ALL ON FUNCTION public.storage_cleanup_token_valid(text) FROM PUBLIC, anon, authenticated;",
+    );
+    expect(MIGRATION).toContain(
+      "GRANT EXECUTE ON FUNCTION public.storage_cleanup_token_valid(text) TO service_role;",
+    );
+    // No person handles the token, so the app's environment holds no copy of it.
+    expect(MIGRATION).not.toContain("STORAGE_CLEANUP_SECRET");
   });
 });
 

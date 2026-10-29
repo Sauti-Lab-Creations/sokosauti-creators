@@ -24,6 +24,8 @@
 --                                      files. Executable by no role.
 --   paystack_event_keep_payload(jsonb) helper: the part of a Paystack event that is kept. Executable
 --                                      by no role.
+--   storage_cleanup_token_valid(text)  read-only. Whether a bearer token equals the Vault secret
+--                                      storage_cleanup_secret. The storage worker's only auth check.
 --
 -- Chats (owner decision A): a conversation with other people stays, with their messages. The
 -- account's own messages and its participation go. A conversation left with nobody in it goes.
@@ -74,19 +76,22 @@
 -- the text copied from it (body NULL: a comment's first 140 characters, or a post caption).
 --
 -- Schedule (section 7): the worker runs every 10 minutes. Where pg_cron, pg_net and supabase_vault
--- are installed (Supabase), the Vault secret storage_cleanup_secret must exist: create it with the
--- same value as STORAGE_CLEANUP_SECRET in the app's environment, before applying this. Without it the
--- apply stops with an error and, run as one transaction, changes nothing. The token is read from
--- Vault when the job runs, so cron.job holds no secret. A database without those extensions (a local
--- copy) gets no job, only a NOTICE. Check cron.job after the apply.
+-- are installed (Supabase), the worker's bearer token is the Vault secret storage_cleanup_secret. This
+-- file creates it with a random value when it does not exist yet (a re-apply keeps it), so no person
+-- handles the token and the app's environment holds no copy: the job reads it from Vault when it runs,
+-- and the worker checks it with storage_cleanup_token_valid (service_role only). cron.job holds no
+-- secret. A database without those extensions (a local copy) gets no secret and no job, only a NOTICE,
+-- and its worker answers 401. Check cron.job after the apply.
 --
--- Every function is SECURITY DEFINER with an explicit search_path. The three entry points are
--- executable by service_role only. Safe to re-run, also over an earlier revision of this file
+-- Every function is SECURITY DEFINER with an explicit search_path, except paystack_event_keep_payload.
+-- The three entry points and the worker's token check are executable by service_role only. Safe to re-run, also over an earlier revision of this file
 -- (CREATE OR REPLACE, IF NOT EXISTS, the queue's next_attempt_at is added if missing, the CHECK is
 -- dropped and re-added, the job is unscheduled before it is scheduled).
 -- Applied by hand, never drizzle-kit migrate, as one transaction (psql -v ON_ERROR_STOP=1 -1, or the SQL
--- editor). Apply it after the build that calls these functions is published: until then nothing calls
--- them. The worker answers 500 until this has run (the queue table is missing); that is harmless.
+-- editor). It only adds a table, functions, a Vault secret and a job, and changes nothing the build
+-- before it uses, so apply it before publishing the build that calls these functions: that build's
+-- account deletion then works from its first request. Until that build is live the job's calls to
+-- /api/public/storage-cleanup fail harmlessly and the queued rows wait.
 -- Applying it takes no lock on any account table: the new table is created empty. When called,
 -- delete_creator_account_data holds its escrow lock until it commits, so escrow writes for every
 -- creator (the directory webhooks) wait for that long; reads do not.
@@ -95,19 +100,18 @@
 -- applied) and hash = the sha256 of this file as committed. Compute the hash from the file, never
 -- from a copy pasted here: sha256sum drizzle/migrations/0016_creator_account_deletion.sql
 --
--- Preflight (read-only, as postgres, 29 Oct 2026: all expected values were seen on the live catalog,
--- except the Vault secret, which is created before the apply):
+-- Preflight (read-only, as postgres, 29 Oct 2026: all expected values were seen on the live catalog):
 --   SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
 --    WHERE n.nspname = 'public'
 --      AND p.proname IN ('creator_deletion_blocker', 'delete_creator_account_data', 'delete_brand_copy',
 --                        'detach_account_from_chats', 'queue_account_storage',
---                        'paystack_event_keep_payload');
+--                        'paystack_event_keep_payload', 'storage_cleanup_token_valid');
 --   -- expect no rows
 --   SELECT to_regclass('public.storage_cleanup_queue');   -- expect NULL
 --   SELECT extname FROM pg_extension WHERE extname IN ('pg_cron', 'pg_net', 'supabase_vault');
 --   -- expect all three
 --   SELECT count(*) FROM vault.secrets WHERE name = 'storage_cleanup_secret';
---   -- expect 1 (without it the apply stops: see Schedule)
+--   -- expect 0 (the apply creates it; an existing one is kept)
 --   SELECT id, name, public FROM storage.buckets;          -- expect creator-media only
 --   SELECT count(*) FROM public.paystack_events;           -- 0 on 29 Oct 2026; the rule applies to later rows
 --
@@ -141,11 +145,16 @@
 --    WHERE routine_schema = 'public'
 --      AND routine_name IN ('creator_deletion_blocker', 'delete_creator_account_data', 'delete_brand_copy',
 --                           'detach_account_from_chats', 'queue_account_storage',
---                           'paystack_event_keep_payload');
+--                           'paystack_event_keep_payload', 'storage_cleanup_token_valid');
 --   SELECT grantee, privilege_type FROM information_schema.role_table_grants
 --    WHERE table_schema = 'public' AND table_name = 'storage_cleanup_queue';   -- service_role only
---   -- The worker's schedule (expect one row, '*/10 * * * *', active):
+--   -- The worker's schedule (expect one row, '*/10 * * * *', active) and its token:
 --   SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'storage-cleanup';
+--   SELECT count(*) FROM vault.secrets WHERE name = 'storage_cleanup_secret';      -- expect 1
+--   SELECT public.storage_cleanup_token_valid('not-the-token');                     -- expect false
+--   SELECT public.storage_cleanup_token_valid(
+--     (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'storage_cleanup_secret'));
+--   -- expect true (as postgres; never print the secret itself)
 
 SET LOCAL lock_timeout = '5s';
 
@@ -585,9 +594,42 @@ ALTER FUNCTION public.delete_brand_copy(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.delete_brand_copy(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_brand_copy(uuid) TO service_role;
 
--- 7. The worker's schedule, where pg_cron, pg_net and supabase_vault are installed. There the Vault
---    secret must exist, or the apply stops: queued files would otherwise never be removed. The
---    command reads the token from Vault when it runs.
+-- 7. The worker's token and schedule.
+--    storage_cleanup_token_valid: the worker's auth check. Both sides are compared as SHA-256 digests,
+--    so the comparison time says nothing about the secret. Without Vault or without the secret every
+--    token is refused.
+CREATE OR REPLACE FUNCTION public.storage_cleanup_token_valid(_token text)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_secret text;
+BEGIN
+  IF _token IS NULL OR length(_token) = 0 OR length(_token) > 512 THEN
+    RETURN false;
+  END IF;
+  IF to_regclass('vault.decrypted_secrets') IS NULL THEN
+    RETURN false;
+  END IF;
+  EXECUTE $q$SELECT decrypted_secret FROM vault.decrypted_secrets
+             WHERE name = 'storage_cleanup_secret' LIMIT 1$q$
+    INTO v_secret;
+  IF v_secret IS NULL OR length(v_secret) = 0 THEN
+    RETURN false;
+  END IF;
+  RETURN sha256(convert_to(_token, 'UTF8')) = sha256(convert_to(v_secret, 'UTF8'));
+END;
+$$;
+ALTER FUNCTION public.storage_cleanup_token_valid(text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.storage_cleanup_token_valid(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.storage_cleanup_token_valid(text) TO service_role;
+
+--    The schedule, where pg_cron, pg_net and supabase_vault are installed. The Vault secret is created
+--    here with a random value (two strong-random UUIDs, 244 random bits, as 64 hex characters) when it
+--    does not exist yet; an existing one is kept. The command reads the token from Vault when it runs.
 DO $$
 DECLARE
   v_has_secret boolean;
@@ -604,10 +646,9 @@ BEGIN
   EXECUTE $q$SELECT EXISTS (SELECT 1 FROM vault.secrets WHERE name = 'storage_cleanup_secret')$q$
     INTO v_has_secret;
   IF NOT v_has_secret THEN
-    RAISE EXCEPTION 'storage-cleanup: the Vault secret storage_cleanup_secret does not exist, so the file worker cannot be scheduled'
-      USING HINT = 'Create the secret first, with the same value as STORAGE_CLEANUP_SECRET in the app''s '
-                || 'environment: SELECT vault.create_secret(''<value>'', ''storage_cleanup_secret''); '
-                || 'then apply this file again. Applied as one transaction, this attempt changed nothing.';
+    EXECUTE $q$SELECT vault.create_secret($1, 'storage_cleanup_secret',
+                 'Bearer token of /api/public/storage-cleanup. Created by migration 0016; the cron job and storage_cleanup_token_valid read it.')$q$
+      USING replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
   END IF;
 
   PERFORM cron.unschedule('storage-cleanup')
