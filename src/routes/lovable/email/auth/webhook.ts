@@ -10,7 +10,7 @@ import { ReauthenticationEmail } from '@/lib/email-templates/reauthentication'
 
 // Configuration
 const SITE_NAME = "sokocreators"
-const SENDER_DOMAIN = "notification.creators.sokosauti.com"
+const SENDER_DOMAIN = "notify.creators.sokosauti.com"
 const ROOT_DOMAIN = "creators.sokosauti.com"
 const FROM_DOMAIN = "creators.sokosauti.com"
 const SITE_URL = `https://${ROOT_DOMAIN}`
