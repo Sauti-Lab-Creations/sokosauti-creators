@@ -356,7 +356,9 @@ export function ReportSheet({
                 <p className="mt-1 max-w-sm text-sm text-muted-foreground">
                   {send.data.noteAdded
                     ? "Your earlier report is still open, and we've added your new note to it."
-                    : "Your earlier report is still open with our team."}
+                    : send.data.noteDropped
+                      ? `Your earlier report is still open with our team. You've added to it several times this hour, so this note wasn't added: please send it again later, or email ${SAFETY_EMAIL}.`
+                      : "Your earlier report is still open with our team."}
                 </p>
               ) : null}
               <p className="mt-1 max-w-sm text-sm text-muted-foreground">

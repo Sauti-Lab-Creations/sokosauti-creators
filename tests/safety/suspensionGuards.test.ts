@@ -2,6 +2,7 @@
 // paid-plan entry points, the Paystack subscription webhook and brand sign-in.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
 const src = (path: string) => readFileSync(resolve(__dirname, "../../src", path), "utf8");
@@ -45,7 +46,30 @@ describe("a suspended account", () => {
   it("can't sign in as a brand, and sign-in never brings back a logo a moderator cleared", () => {
     const brand = src("lib/brand-auth.functions.ts");
     expect(brand).toMatch(/await refuseIfSuspended\(/);
-    expect(brand).toMatch(/\.contains\("history", \[\{ action: "removed" \}\]\)/);
+    expect(brand).toMatch(
+      /\.contains\("history", JSON\.stringify\(\[\{ action: "removed" \}\]\)\)/,
+    );
     expect(brand).toMatch(/keepLogoOff \? \{\} : \{ avatar_url:/);
+  });
+
+  it("asks PostgREST for the cleared logo with a jsonb value it accepts", async () => {
+    // An array would go out as a Postgres array literal (cs.{[object Object]}), which fails.
+    const urls: string[] = [];
+    const client = createClient("https://project.supabase.co", "service-key", {
+      auth: { persistSession: false },
+      global: {
+        fetch: async (input: RequestInfo | URL) => {
+          urls.push(String(input));
+          return new Response(null, { status: 200, headers: { "content-range": "*/0" } });
+        },
+      },
+    });
+    const { error } = await client
+      .from("content_reports")
+      .select("id", { count: "exact", head: true })
+      .eq("target_type", "profile")
+      .contains("history", JSON.stringify([{ action: "removed" }]));
+    expect(error).toBeNull();
+    expect(new URL(urls[0]!).searchParams.get("history")).toBe('cs.[{"action":"removed"}]');
   });
 });

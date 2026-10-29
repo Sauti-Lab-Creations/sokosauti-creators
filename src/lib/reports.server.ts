@@ -11,7 +11,9 @@
 // review: accounts with the admin or moderator role list reports and act on them at
 // /admin/reports, through actOnReport. Each action holds the report's lease (migration 0019), so
 // two actions never run on one report at once (a Dismiss can't delete the copies a running
-// suspension relies on); a reporter adding to an open report holds it too. Before any public file
+// suspension relies on); a reporter adding to an open report holds it too. The lease is short and
+// renewed as the work goes, so an action cut off midway frees the report within minutes, and one
+// that lost its lease stops before its next destructive step. Before any public file
 // is taken down it is copied into evidence; a file whose copy fails, or that is over the per-run
 // limit, stays where it is and is kept in `pending_files` (saved before any row is deleted), and
 // the action says so, so the moderator's repeat reaches it. Files are taken down only from the
@@ -19,19 +21,21 @@
 // - remove: deletes the reported post, comment, message or story (or clears a reported profile's
 //   photos and bio and hides its SokoSauti listing) with the item's current and reported files;
 // - suspend: records the suspension first (the 0018 triggers and storage policies then refuse the
-//   account's new posts, stories, comments, messages, profile edits and uploads), bans sign-in,
-//   ends sessions, copies the account's files into evidence, clears the profile, deletes its
-//   posts, stories and comments, takes the reported files down and queues the rest, hides it in
-//   the SokoSauti directory (bookings, rates and payout records stay) and stops its Premium
-//   billing. Every step is safe to repeat; "Repeat suspension steps" on the review page runs them
-//   again;
+//   account's new posts, stories, comments, messages, profile edits and uploads, and 0019 its
+//   deletes), bans sign-in, ends sessions, hides it in the SokoSauti directory (bookings, rates
+//   and payout records stay; its bookings can't be funded) and stops its Premium billing, then
+//   copies the account's files into evidence, clears the profile, deletes its posts, stories and
+//   comments, takes the reported files down and queues the rest. Every step is safe to repeat;
+//   "Repeat suspension steps" on the review page runs them again;
 // - report_to_authorities: records the reference the authority gave;
 // - escalate: makes an open report a child-safety report;
-// - dismiss: deletes an open report's private copies and its copy of the item, then closes it.
+// - dismiss: deletes an open report's private copies and its copy of the item, then closes it;
+//   refused once a takedown started (takedown_started_at), whose copies may be the only ones left.
 // record_report_action (0018) writes each action atomically and keeps the history; a dismissed
 // report takes no more actions.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { HiddenReason } from "@/lib/directory.server";
 import {
   EVIDENCE_LINK_SECONDS,
   REPORT_TARGET_LABEL,
@@ -67,8 +71,10 @@ export const ACCOUNT_LIST_MAX = 20_000;
 export const MAX_EXTERNAL_EVIDENCE_BYTES = 25 * 1024 * 1024;
 /** How long a moderator's evidence link works. */
 export const EVIDENCE_URL_SECONDS = EVIDENCE_LINK_SECONDS;
-/** How long an action may hold a report's lease (0019) before another may start. */
-export const LEASE_SECONDS = { suspend: 900, remove: 300, other: 120, repeat: 60 } as const;
+/** How long an action may hold a report's lease (0019) between renewals. */
+/** Short, and renewed while the work runs (every COPIES_PER_RENEWAL copies and before each
+ * destructive step), so an abandoned lease frees the report within minutes. */
+export const LEASE_SECONDS = { suspend: 180, remove: 120, other: 60, repeat: 60 } as const;
 
 /** A refusal the reporter or moderator should read as given. */
 export class ReportError extends Error {}
@@ -420,16 +426,24 @@ export interface CopyResult {
   copies: string[];
   /** Sources that have a private copy. */
   copied: Set<string>;
-  /** Sources that could not be copied. */
+  /** Sources that could not be copied this time (worth trying again). */
   failed: string[];
   /** Sources not tried because `maxNew` copies were made. */
   skipped: string[];
+  /** Storage paths no longer there: nothing left to copy or take down. */
+  gone: string[];
+  /** External files that can never be copied (a host that isn't allowed, or a 4xx answer). */
+  refused: string[];
 }
+
+/** How many copies an action makes between renewals of its lease. */
+const COPIES_PER_RENEWAL = 25;
 
 /**
  * Copies files into the private evidence bucket, skipping sources the report already has a copy
- * of, and making at most `maxNew` new copies. Never throws: a report is kept even when a copy
- * fails, and the caller records the failures.
+ * of, and making at most `maxNew` new copies; `keepAlive` (the lease's renewal) runs every
+ * COPIES_PER_RENEWAL copies and may throw to stop. Otherwise never throws: a report is kept even
+ * when a copy fails, and the caller records the failures.
  */
 export async function copyEvidence(
   admin: SupabaseClient,
@@ -437,12 +451,19 @@ export async function copyEvidence(
   have: string[],
   sources: { paths: string[]; urls?: string[] },
   maxNew = Number.POSITIVE_INFINITY,
+  keepAlive?: () => Promise<void>,
 ): Promise<CopyResult> {
   const copies = new Set(have);
   const copied = new Set<string>();
   const failed: string[] = [];
   const skipped: string[] = [];
+  const gone: string[] = [];
+  const refused: string[] = [];
   let tried = 0;
+  const tick = async () => {
+    tried++;
+    if (keepAlive && tried % COPIES_PER_RENEWAL === 0) await keepAlive();
+  };
   for (const path of sources.paths) {
     const dest = evidenceDest(reportId, path);
     if (copies.has(dest)) {
@@ -453,7 +474,7 @@ export async function copyEvidence(
       skipped.push(path);
       continue;
     }
-    tried++;
+    await tick();
     try {
       const { error } = await admin.storage
         .from(PUBLIC_BUCKET)
@@ -462,6 +483,10 @@ export async function copyEvidence(
       copies.add(dest);
       copied.add(path);
     } catch (e) {
+      if (/not.?found|does not exist|no such|404/i.test(String((e as Error)?.message ?? e))) {
+        gone.push(path);
+        continue;
+      }
       console.warn("[reports] evidence copy failed", reportId, path, String(e));
       failed.push(path);
     }
@@ -476,9 +501,18 @@ export async function copyEvidence(
       skipped.push(url);
       continue;
     }
-    tried++;
+    await tick();
+    if (!externalEvidenceAllowed(url)) {
+      refused.push(url);
+      continue;
+    }
     try {
       const res = await fetchExternal(url);
+      if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+        await res.body?.cancel().catch(() => {});
+        refused.push(url);
+        continue;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const body = await readCapped(res, MAX_EXTERNAL_EVIDENCE_BYTES);
       const { error } = await admin.storage.from(EVIDENCE_BUCKET).upload(dest, body, {
@@ -489,11 +523,16 @@ export async function copyEvidence(
       copies.add(dest);
       copied.add(url);
     } catch (e) {
+      // A redirect to a host that isn't allowed never changes on a retry.
+      if (/host not allowed/.test(String((e as Error)?.message ?? e))) {
+        refused.push(url);
+        continue;
+      }
       console.warn("[reports] external evidence copy failed", reportId, url, String(e));
       failed.push(url);
     }
   }
-  return { copies: Array.from(copies), copied, failed, skipped };
+  return { copies: Array.from(copies), copied, failed, skipped, gone, refused };
 }
 
 /** True when a post still shows the file. */
@@ -566,7 +605,18 @@ export interface ReportInput {
 
 export type SubmitResult =
   | { id: string; duplicate: false; target: ResolvedTarget }
-  | { id: string; duplicate: true; noteAdded: boolean };
+  | {
+      id: string;
+      duplicate: true;
+      noteAdded: boolean;
+      /** A new note not added: the reporter has used REPEATS_PER_HOUR repeats this hour. */
+      noteDropped?: boolean;
+    };
+
+/** What a reporter reads when a moderator is acting on their report right now. */
+export const REPORT_BUSY_FOR_REPORTER = `We're reviewing this report right now. Please send your note again in a few minutes, or email ${SAFETY_EMAIL}.`;
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 function rateLimited(): ReportError {
   return new ReportError(
@@ -659,25 +709,40 @@ export async function submitReport(
   throw new ReportError("Couldn't send your report. Please try again.");
 }
 
-/** Copies a new report's files into private evidence and records what could not be copied. */
+/**
+ * Copies a new report's files into private evidence and merges them into the report
+ * (append_report_evidence, 0019: atomic, so a moderator acting on the report meanwhile keeps their
+ * copies; waits out an action's lease; on a report dismissed meanwhile the copies are deleted).
+ */
 export async function storeReportEvidence(
   admin: SupabaseClient,
   reportId: string,
   target: ResolvedTarget,
 ): Promise<void> {
   if (!target.evidencePaths.length && !target.externalUrls.length) return;
-  const { copies, failed } = await copyEvidence(admin, reportId, [], {
+  const { copies, failed, gone, refused } = await copyEvidence(admin, reportId, [], {
     paths: target.evidencePaths,
     urls: target.externalUrls,
   });
-  const { error } = await admin
-    .from("content_reports")
-    .update({
-      evidence_copies: copies,
-      ...(failed.length ? { snapshot: { ...target.snapshot, evidence_not_copied: failed } } : {}),
-    })
-    .eq("id", reportId);
-  if (error) console.error("[reports] evidence copies not recorded", reportId, error.message);
+  const notCopied = [...failed, ...gone, ...refused];
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { data, error } = await admin.rpc("append_report_evidence", {
+      _report_id: reportId,
+      _copies: copies,
+      _not_copied: notCopied,
+    });
+    if (error) {
+      console.error("[reports] evidence copies not recorded", reportId, error.message);
+      return;
+    }
+    if (data === "ok") return;
+    if (data === "dismissed") {
+      if (copies.length) await admin.storage.from(EVIDENCE_BUCKET).remove(copies);
+      return;
+    }
+    await wait(1000 * (attempt + 1));
+  }
+  console.error("[reports] evidence copies not recorded: the report stayed busy", reportId);
 }
 
 /** Members of a reported chat as kept: ids, profiles and identities, merged by id. */
@@ -700,8 +765,10 @@ function mergeChatMembers(into: Row, from: Row) {
 
 /**
  * Adds a repeat report to the open one, under its lease. Returns null when that report is no
- * longer open (the caller files a new one). A reporter gets REPEATS_PER_HOUR repeats an hour, and
- * none while a moderator is acting on the report; past that the report stands as it is.
+ * longer open (the caller files a new one). A reporter gets REPEATS_PER_HOUR repeats an hour; past
+ * that the report stands as it is and a new note is reported as dropped. While a moderator holds
+ * the lease it waits a moment once; a new note then refuses with REPORT_BUSY_FOR_REPORTER, so the
+ * reporter knows to send it again.
  */
 async function addToOpenReport(
   admin: SupabaseClient,
@@ -714,20 +781,30 @@ async function addToOpenReport(
 ): Promise<SubmitResult | null> {
   const unchanged: SubmitResult = { id: open.id, duplicate: true, noteAdded: false };
   const prior = (open.snapshot ?? {}) as Row;
+  const newNote =
+    !!details &&
+    !((prior.notes as Array<{ text?: string }> | undefined) ?? []).some((n) => n.text === details);
   const hourAgo = now.getTime() - 60 * 60_000;
   const recent = new Set(
     [...((prior.updates as Row[] | undefined) ?? []), ...((prior.notes as Row[] | undefined) ?? [])]
       .map((e) => String(e.at))
       .filter((at) => Date.parse(at) >= hourAgo),
   );
-  if (recent.size >= REPEATS_PER_HOUR) return unchanged;
-  try {
-    return await withLease(admin, open.id, LEASE_SECONDS.repeat, () =>
-      addUnderLease(admin, reporterId, input, open.id, details, now, known),
-    );
-  } catch (e) {
-    if (e instanceof ReportError && e.message === ACTION_ERRORS.report_busy) return unchanged;
-    throw e;
+  if (recent.size >= REPEATS_PER_HOUR) return { ...unchanged, noteDropped: newNote };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await withLease(admin, open.id, LEASE_SECONDS.repeat, (renew) =>
+        addUnderLease(admin, reporterId, input, open.id, details, now, renew, known),
+      );
+    } catch (e) {
+      if (!(e instanceof ReportError) || e.message !== ACTION_ERRORS.report_busy) throw e;
+      if (attempt === 0) {
+        await wait(1500);
+        continue;
+      }
+      if (newNote) throw new ReportError(REPORT_BUSY_FOR_REPORTER);
+      return unchanged;
+    }
   }
 }
 
@@ -738,6 +815,7 @@ async function addUnderLease(
   reportId: string,
   details: string | null,
   now: Date,
+  renew: () => Promise<void>,
   known?: ResolvedTarget,
 ): Promise<SubmitResult | null> {
   const { data, error: readError } = await admin
@@ -789,27 +867,42 @@ async function addUnderLease(
   snapshot.notes = notes.slice(-KEPT_NOTES);
 
   const update: Row = { snapshot };
+  let made: string[] = [];
   if (target && (target.evidencePaths.length || target.externalUrls.length)) {
-    const { copies, failed } = await copyEvidence(admin, open.id, open.evidence_copies ?? [], {
-      paths: target.evidencePaths,
-      urls: target.externalUrls,
-    });
+    const had = open.evidence_copies ?? [];
+    const { copies, failed, gone, refused } = await copyEvidence(
+      admin,
+      open.id,
+      had,
+      { paths: target.evidencePaths, urls: target.externalUrls },
+      Number.POSITIVE_INFINITY,
+      renew,
+    );
+    made = copies.filter((c) => !had.includes(c));
     update.evidence_copies = copies;
     update.evidence_paths = Array.from(
       new Set([...(open.evidence_paths ?? []), ...target.evidencePaths]),
     );
-    if (failed.length) {
+    const notCopied = [...failed, ...gone, ...refused];
+    if (notCopied.length) {
       snapshot.evidence_not_copied = Array.from(
-        new Set([...((snapshot.evidence_not_copied as string[] | undefined) ?? []), ...failed]),
+        new Set([...((snapshot.evidence_not_copied as string[] | undefined) ?? []), ...notCopied]),
       );
     }
   }
-  const { error } = await admin
+  await renew();
+  const { data: saved, error } = await admin
     .from("content_reports")
     .update(update)
     .eq("id", open.id)
-    .eq("status", "open");
+    .eq("status", "open")
+    .select("id");
   if (error) throw error;
+  if (!saved?.length) {
+    // Closed meanwhile: the copies made here belong to no report. The caller files a new one.
+    if (made.length) await admin.storage.from(EVIDENCE_BUCKET).remove(made);
+    return null;
+  }
   return { id: open.id, duplicate: true, noteAdded };
 }
 
@@ -824,19 +917,26 @@ export async function isModerator(admin: SupabaseClient, userId: string): Promis
   return (data ?? []).length > 0;
 }
 
+/** Ids per `in.(...)` filter, well under PostgREST's URL limit (about 39 characters each). */
+export const ID_BATCH = 100;
+
 /** The accounts a moderator suspended, or throws when the lookup fails. */
 export async function suspendedIdsStrict(
   admin: SupabaseClient,
   ids: string[],
 ): Promise<Set<string>> {
   const unique = Array.from(new Set(ids.filter(Boolean)));
-  if (unique.length === 0) return new Set();
-  const { data, error } = await admin
-    .from("account_suspensions")
-    .select("user_id")
-    .in("user_id", unique);
-  if (error) throw error;
-  return new Set(((data ?? []) as Row[]).map((r) => r.user_id as string));
+  const out = new Set<string>();
+  // In batches: a long id list in one GET would pass the gateway's URL limit.
+  for (let i = 0; i < unique.length; i += ID_BATCH) {
+    const { data, error } = await admin
+      .from("account_suspensions")
+      .select("user_id")
+      .in("user_id", unique.slice(i, i + ID_BATCH));
+    if (error) throw error;
+    for (const r of (data ?? []) as Row[]) out.add(r.user_id as string);
+  }
+  return out;
 }
 
 /**
@@ -891,16 +991,17 @@ async function check(p: PromiseLike<{ error: unknown }>) {
 export interface SuspensionDeps {
   /**
    * Hides the account's SokoSauti listing ("hidden": its bookings, rates and payout records stay;
-   * account deletion sends "deleted" instead). True once SokoSauti confirmed it.
+   * account deletion sends "deleted" instead). `suspended` also stops brands funding its bookings;
+   * `cleared` (a profile a moderator cleared) does not. True once SokoSauti confirmed it.
    */
-  hideInDirectory(userId: string): Promise<boolean>;
+  hideInDirectory(userId: string, reason: HiddenReason): Promise<boolean>;
   stopBilling(userId: string): Promise<{ ok: boolean; subscriptions: number; reason?: string }>;
 }
 
 const defaultDeps: SuspensionDeps = {
-  async hideInDirectory(userId) {
+  async hideInDirectory(userId, reason) {
     const { pushToDirectory } = await import("@/lib/directory.server");
-    return pushToDirectory(userId, "hidden");
+    return pushToDirectory(userId, "hidden", { reason });
   },
   async stopBilling(userId) {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -921,26 +1022,36 @@ type StoredReport = {
   evidence_paths: string[] | null;
   evidence_copies: string[] | null;
   pending_files: string[] | null;
+  takedown_started_at: string | null;
 };
 
 const ACTION_ERRORS: Record<string, string> = {
   report_not_open: "This report is no longer open, so it can't be dismissed.",
   report_not_found: "This report no longer exists.",
   report_dismissed: "This report was dismissed, so it takes no more actions.",
-  report_busy: "Another action on this report is still running. Try again in a minute.",
+  report_busy:
+    "Another action on this report is still running. Try again in a few minutes (an action that was cut off frees the report within 3 minutes).",
+  lease_lost:
+    "This action took too long and another one started on the report, so it stopped before changing anything else. Check the report's history and try again.",
+  takedown_started:
+    "Content was already taken down for this report, so it can't be dismissed: its evidence copies may be the only ones left.",
+  owner_suspended:
+    "The reported account is suspended and its content was removed, so this report can't be dismissed: its evidence copies may be the only ones left.",
   child_safety_already_open:
     "The same person already has an open child safety report on this item. Act on that report.",
 };
 
 /**
  * Runs `work` holding the report's lease (claim_report_action, 0019): a second action, or a
- * repeat report, is refused with report_busy until this one ends or the lease runs out.
+ * repeat report, is refused with report_busy until this one ends or the lease runs out. `renew`
+ * extends the lease (extend_report_action) and throws lease_lost once another action has taken it:
+ * work calls it before every destructive step, so it never acts on a report it no longer holds.
  */
 async function withLease<T>(
   admin: SupabaseClient,
   reportId: string,
   seconds: number,
-  work: () => Promise<T>,
+  work: (renew: () => Promise<void>) => Promise<T>,
 ): Promise<T> {
   const token = crypto.randomUUID();
   const { error } = await admin.rpc("claim_report_action", {
@@ -953,8 +1064,21 @@ async function withLease<T>(
     if (key) throw new ReportError(ACTION_ERRORS[key]!);
     throw error;
   }
+  const renew = async () => {
+    const { error: extendError } = await admin.rpc("extend_report_action", {
+      _report_id: reportId,
+      _token: token,
+      _seconds: seconds,
+    });
+    if (extendError) {
+      if (extendError.message?.includes("lease_lost")) {
+        throw new ReportError(ACTION_ERRORS.lease_lost!);
+      }
+      throw extendError;
+    }
+  };
   try {
-    return await work();
+    return await work(renew);
   } finally {
     const { error: releaseError } = await admin.rpc("release_report_action", {
       _report_id: reportId,
@@ -1046,24 +1170,35 @@ async function secure(
   owner: string | null,
   files: string[],
   externals: string[],
-  opts: { trusted?: string[]; maxNew?: number } = {},
+  opts: { trusted?: string[]; maxNew?: number; renew?: () => Promise<void> } = {},
 ): Promise<{ eligible: string[]; safe: string[]; owed: string[]; problems: string[] }> {
   const itemFiles = new Set([...files, ...(opts.trusted ?? [])]);
   const eligible = Array.from(new Set(files)).filter((f) => takedownAllowed(owner, f, itemFiles));
-  const { copies, copied, failed, skipped } = await copyEvidence(
+  const { copies, copied, failed, skipped, gone, refused } = await copyEvidence(
     admin,
     report.id,
     report.evidence_copies ?? [],
     { paths: eligible, urls: externals },
     opts.maxNew,
+    opts.renew,
   );
+  await opts.renew?.();
   await saveCopies(admin, report.id, copies);
   report.evidence_copies = copies;
   const safe = eligible.filter((f) => copied.has(f));
   const failedPaths = eligible.filter((f) => failed.includes(f));
   const skippedPaths = eligible.filter((f) => skipped.includes(f));
-  const owedUrls = externals.filter((u) => !copied.has(u));
+  // External files worth trying again; refused ones (a host that isn't allowed, a 4xx) never are.
+  const owedUrls = externals.filter((u) => !copied.has(u) && !refused.includes(u));
   const problems: string[] = [];
+  if (gone.length) {
+    problems.push(`${gone.length} files were already gone from storage (nothing left to copy)`);
+  }
+  if (refused.length) {
+    problems.push(
+      `${refused.length} external files can't be copied (host not allowed, or gone): ${refused.slice(0, 3).join(", ")}${refused.length > 3 ? ", …" : ""}`,
+    );
+  }
   if (failedPaths.length) {
     problems.push(
       `${failedPaths.length} files LEFT PUBLIC because their evidence copy failed: repeat this action`,
@@ -1100,6 +1235,22 @@ async function listAccountFiles(
   return { files, complete: false };
 }
 
+/**
+ * Marks the report's takedown as started (takedown_started_at, 0019), before the first
+ * destructive step: from then on it can't be dismissed, since its copies may be the only ones.
+ */
+async function startTakedown(admin: SupabaseClient, report: StoredReport, now: Date) {
+  if (report.takedown_started_at) return;
+  await check(
+    admin
+      .from("content_reports")
+      .update({ takedown_started_at: now.toISOString() })
+      .eq("id", report.id)
+      .is("takedown_started_at", null),
+  );
+  report.takedown_started_at = now.toISOString();
+}
+
 /** Suspends one account. Returns what was done, for the report's history. */
 async function suspendAccount(
   admin: SupabaseClient,
@@ -1108,11 +1259,13 @@ async function suspendAccount(
   moderatorId: string,
   deps: SuspensionDeps,
   now: Date,
+  renew: () => Promise<void>,
 ): Promise<string> {
   const done: string[] = [];
+  await startTakedown(admin, report, now);
 
   // The suspension row first: from here the 0018 triggers and storage policies refuse the account's
-  // new posts, stories, comments, messages, profile edits and uploads.
+  // new posts, stories, comments, messages, profile edits and uploads, and (0019) its deletes.
   await check(
     admin.from("account_suspensions").upsert(
       {
@@ -1133,6 +1286,31 @@ async function suspendAccount(
   const { error: sessionError } = await admin.rpc("revoke_user_sessions", { _user_id: owner });
   if (sessionError) throw sessionError;
   done.push("suspended, sign-in banned, sessions ended");
+
+  // The listing and billing don't depend on the evidence: they go next, so a failure in the file
+  // steps below never leaves the account listed or paying.
+  try {
+    done.push(
+      (await deps.hideInDirectory(owner, "suspended"))
+        ? "hidden in the SokoSauti directory"
+        : "SokoSauti directory hide NOT confirmed: repeat the suspension steps",
+    );
+  } catch (e) {
+    console.error("[reports] directory hide failed", owner, e);
+    done.push("SokoSauti directory hide FAILED: repeat the suspension steps");
+  }
+  try {
+    const billing = await deps.stopBilling(owner);
+    done.push(
+      billing.ok
+        ? `billing stopped (${billing.subscriptions} subscriptions)`
+        : `billing NOT stopped (${billing.reason ?? "unknown"}): repeat the suspension steps`,
+    );
+  } catch (e) {
+    console.error("[reports] billing stop failed", owner, e);
+    done.push("billing stop FAILED: repeat the suspension steps");
+  }
+  await renew();
 
   // Who it is, for a chat member chosen at review time.
   const snapshot = (report.snapshot ?? {}) as Row;
@@ -1171,22 +1349,36 @@ async function suspendAccount(
   ).filter((u) => !item.urls.includes(u));
   const trusted = [...owedBefore, ...listing.files];
 
-  const reportedFiles = await secure(admin, report, owner, reported, item.urls, { trusted });
+  const reportedFiles = await secure(admin, report, owner, reported, item.urls, {
+    trusted,
+    renew,
+  });
   // Files copied by an earlier run count as safe again (re-queued, a no-op if still queued); the
   // limit applies to new copies, so repeating the steps works through a large account.
   const account = await secure(admin, report, owner, accountFiles, externals, {
     trusted,
     maxNew: ACCOUNT_EVIDENCE_LIMIT,
+    renew,
   });
+  // What an earlier run owes for another account (a second member of the chat) stays owed.
+  const handled = new Set([
+    ...reportedFiles.eligible,
+    ...account.eligible,
+    ...item.urls,
+    ...externals,
+  ]);
+  const othersOwed = owedBefore.filter((f) => !handled.has(f));
   // Everything found is owed until it is down or queued: saved before the rows that led to some of
   // it (a post's trailer in a helper's folder) are deleted, so a repeat still reaches it.
   await savePending(admin, report, [
+    ...othersOwed,
     ...reportedFiles.eligible,
     ...reportedFiles.owed,
     ...account.eligible,
     ...account.owed,
   ]);
 
+  await renew();
   await check(
     admin
       .from("profiles")
@@ -1206,9 +1398,10 @@ async function suspendAccount(
 
   // With the rows gone, the reported files come down now; the account's other files go to the
   // storage cleanup worker (it runs every 10 minutes and keeps a file another post still uses).
+  await renew();
   const removed = await takeDownPublicFiles(admin, reportedFiles.safe);
   await queueFiles(admin, account.safe);
-  await savePending(admin, report, [...reportedFiles.owed, ...account.owed]);
+  await savePending(admin, report, [...othersOwed, ...reportedFiles.owed, ...account.owed]);
   done.push(
     `${removed} reported files taken down, ${account.safe.length} account files copied to evidence and queued for deletion`,
   );
@@ -1217,28 +1410,6 @@ async function suspendAccount(
     done.push(
       `the account has more than ${ACCOUNT_LIST_MAX} files: repeat the suspension steps until this note is gone`,
     );
-  }
-
-  try {
-    done.push(
-      (await deps.hideInDirectory(owner))
-        ? "hidden in the SokoSauti directory"
-        : "SokoSauti directory hide NOT confirmed: repeat the suspension steps",
-    );
-  } catch (e) {
-    console.error("[reports] directory hide failed", owner, e);
-    done.push("SokoSauti directory hide FAILED: repeat the suspension steps");
-  }
-  try {
-    const billing = await deps.stopBilling(owner);
-    done.push(
-      billing.ok
-        ? `billing stopped (${billing.subscriptions} subscriptions)`
-        : `billing NOT stopped (${billing.reason ?? "unknown"}): repeat the suspension steps`,
-    );
-  } catch (e) {
-    console.error("[reports] billing stop failed", owner, e);
-    done.push("billing stop FAILED: repeat the suspension steps");
   }
   return done.join("; ");
 }
@@ -1269,8 +1440,8 @@ export async function actOnReport(
       : input.action === "remove"
         ? LEASE_SECONDS.remove
         : LEASE_SECONDS.other;
-  return withLease(admin, input.report_id, seconds, () =>
-    actUnderLease(admin, moderatorId, input, now, deps),
+  return withLease(admin, input.report_id, seconds, (renew) =>
+    actUnderLease(admin, moderatorId, input, now, deps, renew),
   );
 }
 
@@ -1280,11 +1451,12 @@ async function actUnderLease(
   input: Parameters<typeof actOnReport>[2],
   now: Date,
   deps: SuspensionDeps,
+  renew: () => Promise<void>,
 ): Promise<{ status: string; action_taken: string }> {
   const { data, error } = await admin
     .from("content_reports")
     .select(
-      "id,status,target_type,target_id,target_owner_id,reporter_id,reason,snapshot,evidence_paths,evidence_copies,pending_files",
+      "id,status,target_type,target_id,target_owner_id,reporter_id,reason,snapshot,evidence_paths,evidence_copies,pending_files,takedown_started_at",
     )
     .eq("id", input.report_id)
     .maybeSingle();
@@ -1293,8 +1465,15 @@ async function actUnderLease(
   const report = data as StoredReport;
   // Read under the lease, so it holds until this action ends; record_report_action checks again.
   if (report.status === "dismissed") throw new ReportError(ACTION_ERRORS.report_dismissed!);
-  const say = (action: string, detail: string | null = null, reference: string | null = null) =>
-    record(admin, report.id, moderatorId, action, input.note, reference, detail);
+  // The lease is checked once more right before the action is recorded.
+  const say = async (
+    action: string,
+    detail: string | null = null,
+    reference: string | null = null,
+  ) => {
+    await renew();
+    return record(admin, report.id, moderatorId, action, input.note, reference, detail);
+  };
 
   switch (input.action) {
     case "remove": {
@@ -1314,6 +1493,8 @@ async function actUnderLease(
         if ((msg as Row).conversation_id !== report.target_id) {
           throw new ReportError("That message is not in the reported chat.");
         }
+        // The report's copy of the chat is now the only copy of this message.
+        await startTakedown(admin, report, now);
         await check(admin.from("messages").delete().eq("id", messageId));
         return say("removed", `message ${messageId} removed`);
       }
@@ -1339,9 +1520,15 @@ async function actUnderLease(
       const secured = await secure(admin, report, owner, files, externals, {
         trusted: owedBefore,
         maxNew: ACCOUNT_EVIDENCE_LIMIT,
+        renew,
       });
+      // What an earlier suspension owes for another account stays owed.
+      const handled = new Set([...secured.eligible, ...externals]);
+      const othersOwed = owedBefore.filter((f) => !handled.has(f));
       // Owed until down, saved before the row that points at them changes.
-      await savePending(admin, report, [...secured.eligible, ...secured.owed]);
+      await savePending(admin, report, [...othersOwed, ...secured.eligible, ...secured.owed]);
+      await startTakedown(admin, report, now);
+      await renew();
       if (isProfile) {
         await check(
           admin
@@ -1352,8 +1539,9 @@ async function actUnderLease(
       } else {
         await check(admin.from(table!).delete().eq("id", report.target_id!));
       }
+      await renew();
       const takenDown = await takeDownPublicFiles(admin, secured.safe);
-      await savePending(admin, report, secured.owed);
+      await savePending(admin, report, [...othersOwed, ...secured.owed]);
       if (!isProfile) {
         return say(
           "removed",
@@ -1365,7 +1553,7 @@ async function actUnderLease(
       }
       let listing: string;
       try {
-        listing = (await deps.hideInDirectory(report.target_id!))
+        listing = (await deps.hideInDirectory(report.target_id!, "cleared"))
           ? "SokoSauti listing hidden until the profile is complete again"
           : "SokoSauti listing hide NOT confirmed: repeat this action";
       } catch {
@@ -1391,7 +1579,7 @@ async function actUnderLease(
       }
       if (!owner) throw new ReportError("Choose the account to suspend.");
       if (owner === moderatorId) throw new ReportError("You can't suspend your own account.");
-      const detail = await suspendAccount(admin, report, owner, moderatorId, deps, now);
+      const detail = await suspendAccount(admin, report, owner, moderatorId, deps, now, renew);
       return say("suspended", `${owner}: ${detail}`);
     }
     case "report_to_authorities": {
@@ -1408,8 +1596,31 @@ async function actUnderLease(
     }
     case "dismiss": {
       if (report.status !== "open") throw new ReportError(ACTION_ERRORS.report_not_open!);
+      // A takedown that started (even one cut off before it recorded itself) may have left these
+      // copies as the only ones; so may a suspension of the reported account (it removed all its
+      // content), whichever report it came from, and one from before takedown_started_at.
+      if (report.takedown_started_at) throw new ReportError(ACTION_ERRORS.takedown_started!);
+      const { data: suspensions, error: suspensionError } = await admin
+        .from("account_suspensions")
+        .select("user_id,report_id")
+        .or(
+          report.target_owner_id
+            ? `report_id.eq.${report.id},user_id.eq.${report.target_owner_id}`
+            : `report_id.eq.${report.id}`,
+        )
+        .limit(1);
+      if (suspensionError) throw suspensionError;
+      const suspension = (suspensions ?? [])[0] as Row | undefined;
+      if (suspension) {
+        throw new ReportError(
+          suspension.report_id === report.id
+            ? ACTION_ERRORS.takedown_started!
+            : ACTION_ERRORS.owner_suspended!,
+        );
+      }
       // Under the lease no other action is copying or relying on these. The copies go first: if
       // their deletion fails, nothing is dismissed and the moderator can try again.
+      await renew();
       const copies = report.evidence_copies ?? [];
       if (copies.length) {
         const { error: rmError } = await admin.storage.from(EVIDENCE_BUCKET).remove(copies);

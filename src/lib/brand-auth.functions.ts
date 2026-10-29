@@ -146,7 +146,8 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     if (identityError) throw new Error("Couldn't link the brand account");
 
     // A moderator's "Clear profile" (a profile report with a "removed" action) took the logo down:
-    // sign-in never puts it back. A failed lookup counts as cleared.
+    // sign-in never puts it back. A failed lookup counts as cleared. The jsonb value goes as a
+    // JSON string: an array would be sent as a Postgres array literal (`cs.{...}`), which fails.
     const { count: cleared, error: clearedError } = await (
       supabaseAdmin as unknown as SupabaseClient
     )
@@ -154,7 +155,9 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
       .select("id", { count: "exact", head: true })
       .eq("target_type", "profile")
       .eq("target_id", userId)
-      .contains("history", [{ action: "removed" }]);
+      .contains("history", JSON.stringify([{ action: "removed" }]));
+    if (clearedError)
+      console.error("[brand-auth] cleared-logo check failed", userId, clearedError.message);
     const keepLogoOff = !!clearedError || (cleared ?? 0) > 0;
     const { error: profileError } = await supabaseAdmin
       .from("profiles")

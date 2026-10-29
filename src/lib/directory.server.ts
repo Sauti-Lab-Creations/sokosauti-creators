@@ -18,6 +18,12 @@ import { sokosautiBaseUrl } from "@/lib/sokosauti-sync.server";
  */
 type DirectoryEvent = "upserted" | "deleted" | "hidden";
 
+/**
+ * Why a listing is hidden, sent with "hidden": a suspended creator's bookings can't be funded on
+ * SokoSauti; a creator whose profile was only cleared can still be paid.
+ */
+export type HiddenReason = "suspended" | "cleared";
+
 // The listing endpoint, a route of the SokoSauti web app (its worker).
 export const WORKER_LISTING_PATH = "/api/public/creators/directory-listing";
 
@@ -147,11 +153,11 @@ async function loadCreatorPayload(creatorId: string) {
 // 3 retries with increasing waits; every attempt is logged. With
 // logCreatorId: false the log rows carry no creator_id: account deletion
 // pushes "deleted" after the account's rows are gone, and must not write new
-// rows keyed to it.
+// rows keyed to it. `reason` goes with "hidden" only.
 export async function pushToDirectory(
   creatorId: string,
   event: DirectoryEvent,
-  opts: { logCreatorId?: boolean } = {},
+  opts: { logCreatorId?: boolean; reason?: HiddenReason } = {},
 ): Promise<boolean> {
   const url = listingUrl();
   const secret = directorySecret();
@@ -214,6 +220,7 @@ export async function pushToDirectory(
     event,
     timestamp: Date.now(),
     creator: creator ?? { external_id: creatorId },
+    ...(event === "hidden" && opts.reason ? { reason: opts.reason } : {}),
   });
   const sig = await hmacSha256Hex(secret, body);
 

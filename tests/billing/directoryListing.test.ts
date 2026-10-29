@@ -169,6 +169,16 @@ describe("pushToDirectory: only complete profiles are listed", () => {
     ]);
   });
 
+  it("says why a listing is hidden: a suspension stops its bookings being funded, a cleared profile doesn't", async () => {
+    setup(completeProfile);
+    await expect(pushToDirectory(USER, "hidden", { reason: "suspended" })).resolves.toBe(true);
+    await expect(pushToDirectory(USER, "hidden", { reason: "cleared" })).resolves.toBe(true);
+    expect(sent.map((b) => b.reason)).toEqual(["suspended", "cleared"]);
+    // Only "hidden" carries a reason.
+    await expect(pushToDirectory(USER, "deleted", { reason: "suspended" })).resolves.toBe(true);
+    expect(sent[2]).not.toHaveProperty("reason");
+  });
+
   it("never lists a suspended account, nor one whose suspension can't be checked", async () => {
     setup(completeProfile);
     db.seed("account_suspensions", { user_id: USER });

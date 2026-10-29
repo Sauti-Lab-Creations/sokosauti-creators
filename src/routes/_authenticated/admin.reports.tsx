@@ -478,7 +478,8 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
               Make child safety report
             </button>
           )}
-          {r.status === "open" && (
+          {/* Once content came down its copies may be the only ones left: the server refuses too. */}
+          {r.status === "open" && !r.takedown_started && !r.owner?.suspended && (
             <button
               type="button"
               disabled={act.isPending}
@@ -522,8 +523,8 @@ const RENEW_AFTER_MS = (EVIDENCE_LINK_SECONDS - 60) * 1000;
  * A report's evidence, from signed links fetched when the moderator opens it. Media are keyed by
  * position, not by link, so new links never remount them. Links are renewed only when one fails
  * near the end of its life (a playing video then resumes where it was); a file that fails on a
- * fresh link is one the browser can't show (HEIC, HEVC), and gets an "Open file" link instead of
- * another fetch.
+ * fresh link is one the browser can't show (HEIC, HEVC), and gets an "Open file" button instead
+ * of another fetch, which renews the link first when it is old.
  */
 function EvidenceGrid({ reportId, count }: { reportId: string; count: number }) {
   const evidenceFn = useServerFn(reportEvidence);
@@ -535,12 +536,25 @@ function EvidenceGrid({ reportId, count }: { reportId: string; count: number }) 
     retry: 1,
   });
   const [broken, setBroken] = useState<ReadonlySet<number>>(new Set());
+  const stale = () => Date.now() - evidence.dataUpdatedAt >= RENEW_AFTER_MS;
   const failed = (i: number) => {
-    if (Date.now() - evidence.dataUpdatedAt >= RENEW_AFTER_MS) {
+    if (stale()) {
       if (!evidence.isFetching) void evidence.refetch();
       return;
     }
     setBroken((b) => new Set(b).add(i));
+  };
+  const openFile = async (i: number, link: string) => {
+    if (!stale()) {
+      window.open(link, "_blank", "noopener,noreferrer");
+      return;
+    }
+    // Opened now, while the click still counts (a popup blocker), and pointed at the new link.
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    const fresh = (await evidence.refetch()).data?.[i];
+    if (tab && fresh) tab.location.href = fresh;
+    else tab?.close();
   };
 
   if (evidence.isLoading) {
@@ -564,15 +578,14 @@ function EvidenceGrid({ reportId, count }: { reportId: string; count: number }) 
     <div className="mt-2 grid grid-cols-3 gap-2">
       {(evidence.data ?? []).map((u, i) =>
         broken.has(i) ? (
-          <a
+          <button
             key={i}
-            href={u}
-            target="_blank"
-            rel="noreferrer noopener"
+            type="button"
+            onClick={() => void openFile(i, u)}
             className="grid aspect-square w-full place-items-center rounded-lg bg-surface-elevated p-2 text-center text-xs font-semibold underline"
           >
             Can&apos;t preview this file. Open file
-          </a>
+          </button>
         ) : /\.(mp4|m4v|mov|webm)(\?|$)/i.test(u) ? (
           <EvidenceVideo key={i} src={u} onFail={() => failed(i)} />
         ) : (
@@ -591,7 +604,7 @@ function EvidenceGrid({ reportId, count }: { reportId: string; count: number }) 
 
 /** An evidence video that, given a renewed link, carries on from where it was. */
 function EvidenceVideo({ src, onFail }: { src: string; onFail: () => void }) {
-  const at = useRef(0);
+  const at = useRef({ time: 0, playing: false });
   return (
     <video
       src={src}
@@ -599,10 +612,16 @@ function EvidenceVideo({ src, onFail }: { src: string; onFail: () => void }) {
       muted
       preload="metadata"
       onTimeUpdate={(e) => {
-        at.current = e.currentTarget.currentTime;
+        const v = e.currentTarget;
+        // A new link resets the video to 0 (and pauses it) before its metadata loads: that
+        // update is skipped, so the last real position and play state are kept.
+        if (v.readyState >= 1) at.current = { time: v.currentTime, playing: !v.paused };
       }}
       onLoadedMetadata={(e) => {
-        if (at.current > 0) e.currentTarget.currentTime = at.current;
+        const v = e.currentTarget;
+        const { time, playing } = at.current;
+        if (time > 0) v.currentTime = time;
+        if (playing) void v.play().catch(() => {});
       }}
       onError={onFail}
       className="aspect-square w-full rounded-lg bg-black object-cover"
