@@ -61,6 +61,8 @@ const en = {
   "stop.body": "This post won't be shared.",
   "stop.keep": "Keep posting",
   "stop.stop": "Stop",
+  "tray.list.title": "Your posts",
+  "tray.more": "Other posts",
 
   // S16. Live moment
   "live.row": "Your {kind} is live",
