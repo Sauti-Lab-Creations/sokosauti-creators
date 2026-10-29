@@ -10,6 +10,7 @@ import { recordPostView } from "@/lib/postViews.functions";
 import { noteAttention, SIGNAL } from "@/lib/feed-taste";
 import { publishPostMetricsRefresh } from "@/hooks/use-notifications";
 import { Skeleton } from "@/components/ui/skeleton";
+import { clampFeedRatio, clampGridRatio } from "@/lib/media/feedRatio";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
 
@@ -80,16 +81,11 @@ export function ContentCard({
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
   useWatchTracker(post.id, videoRef, { post, inGrid: true });
-  // The card takes the media's native aspect ratio, so anything within the
-  // caps renders whole with no bars. Grid cards allow 1:2 to 2:1 and
-  // letterbox extremes over a blurred copy. Full-width feed cards use
-  // a 4:5 to 1.91:1 range so a post never exceeds the phone screen, and
-  // media beyond those caps fills the card (object-cover) rather than
-  // showing side bars — a 9:16 phone photo loses a little top and bottom.
-  const MIN_RATIO = isFeed ? 4 / 5 : 1 / 2;
-  const MAX_RATIO = isFeed ? 1.91 : 2;
+  // The card takes the media's native aspect ratio within the caps in
+  // src/lib/media/feedRatio.ts: 4:5 to 1.91:1 for feed cards (the create
+  // flow's stage uses the same clamp), 1:2 to 2:1 for grid cards.
   const EPS = 0.01;
-  const clampRatio = (r: number) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, r));
+  const clampRatio = isFeed ? clampFeedRatio : clampGridRatio;
   const needsBackdrop = (raw: number | undefined, box: number | null) =>
     !!raw && !!box && Math.abs(raw - box) / box > EPS;
   const reportRatio = (r: number) => {

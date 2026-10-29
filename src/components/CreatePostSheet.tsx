@@ -16,6 +16,7 @@ import { captureVideoPoster } from "@/lib/capture-video-poster";
 import { moderateText } from "@/lib/moderation";
 import { publishDeliverable } from "@/lib/collab.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
+import type { CollabContext } from "./create/types";
 
 const MEDIA_EXT_ALLOW = new Set([
   "jpg", "jpeg", "png", "gif", "webp", "heic", "heif",
@@ -26,13 +27,9 @@ const MEDIA_MIME_ALLOW = new Set([
   "video/mp4", "video/quicktime", "video/webm",
 ]);
 
-export type CollabContext = {
-  bookingId: string;
-  campaignCode: string;
-  brandName: string;
-  contentType: "video" | "reel" | "photo" | "post";
-  allowedTypes?: Array<"Video" | "Reel" | "Photo" | "Post">;
-};
+// The booking context lives with the create flow now; re-exported so src/lib/collab/model.ts and
+// older imports keep working.
+export type { CollabContext } from "./create/types";
 
 type PostType = "Video" | "Reel" | "Photo" | "Post";
 type Visibility = "Public" | "Subscribers" | "Private";
