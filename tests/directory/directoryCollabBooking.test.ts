@@ -11,6 +11,10 @@ const state = vi.hoisted(() => ({
   emails: {} as Record<string, string>,
   userLookupFails: false,
   bookings: {} as Record<string, unknown[]>,
+  // Creators whose booking list never answers, and the poller's lists in flight.
+  hang: new Set<string>(),
+  inFlight: 0,
+  maxInFlight: 0,
 }));
 const enqueueAppEmail = vi.hoisted(() =>
   vi.fn(async (_opts: Record<string, unknown>) => ({ ok: true }) as { ok: boolean }),
@@ -37,7 +41,17 @@ vi.mock("@/integrations/supabase/client.server", () => ({
 vi.mock("@/lib/email/enqueue.server", () => ({ enqueueAppEmail }));
 vi.mock("@/lib/payout.server", () => ({ callPayout: async () => ({ account: null }) }));
 vi.mock("@/lib/collab.server", () => ({
-  listBookingsForUser: async (id: string) => ({ bookings: state.bookings[id] ?? [] }),
+  listBookingsForUser: async (id: string) => {
+    state.inFlight++;
+    state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
+    try {
+      if (state.hang.has(id)) await new Promise(() => {});
+      await Promise.resolve();
+      return { bookings: state.bookings[id] ?? [] };
+    } finally {
+      state.inFlight--;
+    }
+  },
 }));
 
 import { handleDirectoryCollabRequest } from "../../src/lib/directory-collab.server";
@@ -107,6 +121,9 @@ beforeEach(() => {
   state.db = db;
   state.emails = { [CREATOR]: ADDRESS };
   state.userLookupFails = false;
+  state.hang = new Set();
+  state.inFlight = 0;
+  state.maxInFlight = 0;
   state.bookings = {
     [CREATOR]: [
       {
@@ -232,14 +249,14 @@ describe("booking.created push: one email per booking, shared claim with the pol
   it("the poller sends nothing for a booking the push already emailed", async () => {
     await created();
     const res = await runPoller();
-    await expect(res.json()).resolves.toEqual({ ok: true, sent: 0 });
+    await expect(res.json()).resolves.toEqual({ ok: true, sent: 0, checked: 1, left: 0 });
     expect(bookingEmails()).toHaveLength(1);
     expect(claims()).toHaveLength(1);
   });
 
   it("the push sends nothing for a booking the poller already emailed", async () => {
     const res = await runPoller();
-    await expect(res.json()).resolves.toEqual({ ok: true, sent: 1 });
+    await expect(res.json()).resolves.toEqual({ ok: true, sent: 1, checked: 1, left: 0 });
     await created();
     expect(bookingEmails()).toHaveLength(1);
     expect(claims()).toHaveLength(1);
@@ -288,5 +305,72 @@ describe("booking.created push: one email per booking, shared claim with the pol
     const res = await created();
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ ok: true, stored: true });
+  });
+});
+
+describe("booking-invites poller: a bounded run that answers inside the scheduler's timeout", () => {
+  const premium = (n: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const id = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+      db.seed("profiles", { id, display_name: `Creator ${i}`, is_premium: true, disabled: false });
+      return id;
+    });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("checks at most five creators at a time and reports every one as checked", async () => {
+    premium(12);
+    const res = await runPoller();
+    await expect(res.json()).resolves.toEqual({ ok: true, sent: 1, checked: 13, left: 0 });
+    expect(state.maxInFlight).toBeGreaterThan(1);
+    expect(state.maxInFlight).toBeLessThanOrEqual(5);
+    expect(bookingEmails()).toHaveLength(1);
+  });
+
+  it("cuts off a booking list that never answers after 8 s and still emails the others", async () => {
+    vi.useFakeTimers();
+    const stuck = premium(3);
+    stuck.forEach((id) => state.hang.add(id));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const pending = runPoller();
+    await vi.advanceTimersByTimeAsync(8_000);
+    const res = await pending;
+    await expect(res.json()).resolves.toEqual({ ok: true, sent: 1, checked: 4, left: 0 });
+    expect(bookingEmails()).toHaveLength(1);
+    expect(warn.mock.calls.filter(([m]) => m === "[booking-invites] list failed")).toHaveLength(3);
+  });
+
+  it("starts no creator after the 20 s budget and leaves the rest for a later run", async () => {
+    vi.useFakeTimers();
+    premium(20).forEach((id) => state.hang.add(id));
+    state.hang.add(CREATOR);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const pending = runPoller();
+    // Five at a time, each cut off at 8 s: starts at 0, 8 and 16 s; at 24 s the budget is spent.
+    await vi.advanceTimersByTimeAsync(24_000);
+    const res = await pending;
+    await expect(res.json()).resolves.toEqual({ ok: true, sent: 0, checked: 15, left: 6 });
+    expect(warn.mock.calls.some(([m]) => String(m).includes("6 creators left"))).toBe(true);
+    expect(claims()).toHaveLength(0);
+  });
+
+  it("answers 401, never 500, for a wrong or non-ASCII token", async () => {
+    const post = (
+      BookingInvitesRoute as unknown as {
+        options: { server: { handlers: { POST: PostHandler } } };
+      }
+    ).options.server.handlers.POST;
+    for (const token of ["wrong", "cron-secrét", "é", `${CRON_SECRET}x`]) {
+      const res = await post({
+        request: new Request("https://creators.test/api/public/cron/booking-invites", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      });
+      expect(res.status).toBe(401);
+    }
+    expect(claims()).toHaveLength(0);
   });
 });
