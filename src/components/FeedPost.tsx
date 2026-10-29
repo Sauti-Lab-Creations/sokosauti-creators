@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Bookmark, Eye, Heart, MessageCircle, Sparkles } from "lucide-react";
+import { Bookmark, Eye, Heart, MessageCircle, MoreHorizontal, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { toggleLike, toggleSave, toggleSubscribe, type FeedPost as FeedPostData } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
@@ -14,6 +14,7 @@ import { noteAttention, SIGNAL } from "@/lib/feed-taste";
 import { ContentCard } from "./ContentCard";
 import { CommentsPanel } from "./CommentsPanel";
 import { KiteShareIcon } from "./KiteShareIcon";
+import { ReportSheet } from "./report/ReportSheet";
 import { VerifiedBadge } from "./VerifiedBadge";
 
 function timeAgo(iso: string) {
@@ -54,6 +55,7 @@ export function FeedPost({ post }: { post: FeedPostData }) {
   const [captionOpen, setCaptionOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [burst, setBurst] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
 
   useEffect(() => { setLiked(likedPostIds.has(post.id)); setLikeDelta(0); }, [likedPostIds, post.id]);
   useEffect(() => { setSaved(savedPostIds.has(post.id)); }, [savedPostIds, post.id]);
@@ -188,6 +190,16 @@ export function FeedPost({ post }: { post: FeedPostData }) {
             </button>
           )
         )}
+        {!isOwn && (
+          <button
+            type="button"
+            onClick={() => setReportOpen(true)}
+            aria-label="Report"
+            className="-mr-2 grid h-11 w-9 shrink-0 place-items-center rounded-full text-muted-foreground active:bg-surface"
+          >
+            <MoreHorizontal className="h-5 w-5" />
+          </button>
+        )}
       </header>
 
       {/* Media, edge to edge */}
@@ -247,6 +259,26 @@ export function FeedPost({ post }: { post: FeedPostData }) {
         )}
         <p className="mt-1 text-xs text-muted-foreground">{timeAgo(post.created_at)}</p>
       </div>
+
+      {reportOpen && (
+        <ReportSheet
+          subjects={[
+            {
+              type: "post",
+              id: post.id,
+              label: "This post",
+              name: post.title || `Post by @${post.creator.handle}`,
+            },
+            {
+              type: "profile",
+              id: post.creator.id,
+              label: `@${post.creator.handle}'s account`,
+              name: post.creator.display_name,
+            },
+          ]}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
 
       {commentsOpen && (
         <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60" onClick={() => setCommentsOpen(false)}>

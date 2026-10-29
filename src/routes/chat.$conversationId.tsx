@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Send, Loader2 } from "lucide-react";
+import { ArrowLeft, Flag, Send, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { ReportSheet } from "@/components/report/ReportSheet";
 import { useSession } from "@/hooks/use-session";
 import { supabase } from "@/integrations/supabase/client";
 import { getConversation, markConversationRead, sendMessage } from "@/lib/chat.functions";
@@ -33,6 +34,7 @@ function ConversationPage() {
   const sendFn = useServerFn(sendMessage);
   const readFn = useServerFn(markConversationRead);
   const [draft, setDraft] = useState("");
+  const [reportOpen, setReportOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -74,7 +76,9 @@ function ConversationPage() {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-    inputRef.current?.focus();
+    // Not while the Report sheet is open: typing there must never land in this chat.
+    if (!reportOpen) inputRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.messages.length]);
 
   const send = useMutation({
@@ -126,7 +130,35 @@ function ConversationPage() {
             </Link>
           )}
         </div>
+        {data && (
+          <button
+            type="button"
+            onClick={() => setReportOpen(true)}
+            aria-label="Report chat"
+            className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground active:bg-surface"
+          >
+            <Flag className="h-4 w-4" />
+          </button>
+        )}
       </header>
+      {reportOpen && data && (
+        <ReportSheet
+          subjects={[
+            { type: "conversation", id: conversationId, label: "This chat", name: name },
+            ...(!data.is_group && peer
+              ? [
+                  {
+                    type: "profile" as const,
+                    id: peer.id,
+                    label: `@${peer.handle}'s account`,
+                    name: peer.display_name,
+                  },
+                ]
+              : []),
+          ]}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
 
       <main className="flex-1 space-y-2 px-4 py-4 pb-28">
         {isLoading && <Loader2 className="mx-auto mt-10 h-5 w-5 animate-spin text-primary" />}

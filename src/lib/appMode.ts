@@ -27,7 +27,7 @@ export const APP_REFERRER = /^android-app:\/\/com\.sokosauti\.creators(\/|$)/;
  * goes to the home feed in app mode.
  */
 export const APP_PATHS =
-  /^\/(?:$|(?:auth|reset-password|account|settings|billing|collaborations|chat|videos|search|c|privacy|terms|unsubscribe|delete-account|~oauth|\.lovable)(?:\/|$))/;
+  /^\/(?:$|(?:auth|reset-password|account|settings|billing|collaborations|chat|videos|search|c|privacy|terms|unsubscribe|delete-account|child-safety|admin|~oauth|\.lovable)(?:\/|$))/;
 export const APP_HOME = "/";
 
 export function detectAppMode(i: {

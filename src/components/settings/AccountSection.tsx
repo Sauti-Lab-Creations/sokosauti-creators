@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { LogOut, PauseCircle, ShieldCheck, Trash2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import {
+  ChevronRight,
+  LifeBuoy,
+  LogOut,
+  PauseCircle,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,6 +19,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ReportSheet } from "@/components/report/ReportSheet";
 import { cn } from "@/lib/utils";
 import { FIELD_INPUT, FIELD_WELL, SectionCard } from "./SettingsPrimitives";
 
@@ -64,6 +74,7 @@ export function AccountSection({
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const close = () => {
     setDialog(null);
@@ -92,7 +103,7 @@ export function AccountSection({
         id="account"
         icon={ShieldCheck}
         title="Account"
-        description="Sessions and access to your account."
+        description="Sessions, safety and access to your account."
       >
         <button
           type="button"
@@ -107,6 +118,34 @@ export function AccountSection({
             </span>
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setReportOpen(true)}
+          className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-surface-elevated px-4 text-left transition hover:brightness-110 active:scale-[0.99] motion-reduce:active:scale-100"
+        >
+          <ShieldAlert className="h-4 w-4 shrink-0 text-foreground/80" aria-hidden />
+          <span className="flex-1">
+            <span className="block text-sm font-semibold">Report a safety concern</span>
+            <span className="block text-xs text-pretty text-muted-foreground">
+              Tell our safety team about abuse, exploitation or a child at risk.
+            </span>
+          </span>
+        </button>
+
+        <Link
+          to="/child-safety"
+          className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-surface-elevated px-4 text-left transition hover:brightness-110 active:scale-[0.99] motion-reduce:active:scale-100"
+        >
+          <LifeBuoy className="h-4 w-4 shrink-0 text-foreground/80" aria-hidden />
+          <span className="flex-1">
+            <span className="block text-sm font-semibold">Child safety standards</span>
+            <span className="block text-xs text-pretty text-muted-foreground">
+              How we keep children safe, and how to report
+            </span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+        </Link>
 
         <button
           type="button"
@@ -200,6 +239,13 @@ export function AccountSection({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {reportOpen && (
+        <ReportSheet
+          subjects={[{ type: "other", id: null }]}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
     </>
   );
 }

@@ -1,4 +1,15 @@
-import { Heart, MessageCircle, ArrowLeft, Bookmark, ChevronDown, Send, Volume2, VolumeX, Reply } from "lucide-react";
+import {
+  Heart,
+  MessageCircle,
+  ArrowLeft,
+  Bookmark,
+  ChevronDown,
+  Flag,
+  Send,
+  Volume2,
+  VolumeX,
+  Reply,
+} from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -13,6 +24,7 @@ import { formatCount } from "@/lib/creator-data";
 import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, toggleCommentLike, listPosts, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
+import { ReportSheet, type ReportSubject } from "./report/ReportSheet";
 import { useWatchTracker } from "@/hooks/use-watch-tracker";
 import { noteAttention, similarity, SIGNAL, tastePayload } from "@/lib/feed-taste";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
@@ -38,6 +50,12 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
   const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
+  const [reporting, setReporting] = useState<ReportSubject[] | null>(null);
+  const reportComment = (c: FeedComment) =>
+    c.user.id === user?.id || c.id.startsWith("temp-")
+      ? undefined
+      : () =>
+          setReporting([{ type: "comment", id: c.id, name: `Comment by ${c.user.display_name}` }]);
   const videoRef = useRef<HTMLVideoElement>(null);
   useWatchTracker(post.id, videoRef, { post, inGrid: false });
 
@@ -209,6 +227,30 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
+          {user?.id !== post.creator.id && (
+            <button
+              onClick={() =>
+                setReporting([
+                  {
+                    type: "post",
+                    id: post.id,
+                    label: "This post",
+                    name: post.title || `Post by @${post.creator.handle}`,
+                  },
+                  {
+                    type: "profile",
+                    id: post.creator.id,
+                    label: `@${post.creator.handle}'s account`,
+                    name: post.creator.display_name,
+                  },
+                ])
+              }
+              aria-label="Report"
+              className="grid h-10 w-10 place-items-center rounded-full bg-surface-elevated text-muted-foreground shadow-card"
+            >
+              <Flag className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* MEDIA */}
@@ -410,6 +452,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                     <li key={c.id} className="space-y-2">
                       <CommentRow
                         c={c}
+                        onReport={reportComment(c)}
                         onLike={() => {
                           if (!user) { toast("Sign in to like"); navigate({ to: "/auth" }); return; }
                           commentLikeMut.mutate(c.id);
@@ -425,6 +468,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                             <CommentRow
                               c={firstReply}
                               compact
+                              onReport={reportComment(firstReply)}
                               onLike={() => {
                                 if (!user) { toast("Sign in to like"); navigate({ to: "/auth" }); return; }
                                 commentLikeMut.mutate(firstReply.id);
@@ -448,6 +492,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                               key={r.id}
                               c={r}
                               compact
+                              onReport={reportComment(r)}
                               onLike={() => {
                                 if (!user) { toast("Sign in to like"); navigate({ to: "/auth" }); return; }
                                 commentLikeMut.mutate(r.id);
@@ -513,6 +558,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
           </div>
         )}
       </div>
+      {reporting && <ReportSheet subjects={reporting} onClose={() => setReporting(null)} />}
     </div>
   );
 }
@@ -541,11 +587,13 @@ function CommentRow({
   c,
   onLike,
   onReply,
+  onReport,
   compact,
 }: {
   c: FeedComment;
   onLike: () => void;
   onReply: () => void;
+  onReport?: () => void;
   compact?: boolean;
 }) {
   const avatarSize = compact ? "h-7 w-7" : "h-8 w-8";
@@ -564,12 +612,19 @@ function CommentRow({
           {c.user.verified && <VerifiedBadge className="h-3 w-3" />}
         </p>
         <p className="whitespace-pre-wrap break-words text-sm">{c.body}</p>
-        <button
-          onClick={onReply}
-          className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground"
-        >
-          <Reply className="h-3 w-3" /> Reply
-        </button>
+        <div className="mt-1 flex items-center gap-4">
+          <button
+            onClick={onReply}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground"
+          >
+            <Reply className="h-3 w-3" /> Reply
+          </button>
+          {onReport && (
+            <button onClick={onReport} className="text-[11px] font-semibold text-muted-foreground">
+              Report
+            </button>
+          )}
+        </div>
       </div>
       <button
         onClick={onLike}

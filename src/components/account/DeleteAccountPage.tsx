@@ -53,10 +53,10 @@ const deleted: Row[] = [
     body: "Your display name, username, profile and cover photos, bio, location, languages, niche and social handles.",
   },
   {
-    // pushToDirectory "deleted". SokoSauti cannot delete a listing that has bookings, so it stays
-    // until premium_expires_at hides it (influencers_public).
+    // pushToDirectory "deleted". SokoSauti cannot delete a listing that has bookings; it hides it
+    // instead (is_verified false, premium_expires_at now), so influencers_public drops it at once.
     title: "Directory listing",
-    body: "We ask SokoSauti to remove your listing from its creator directory. If it can't be removed, for example because you had a collaboration through SokoSauti, the listing is hidden from the directory when your paid Premium period ends, and stays linked to SokoSauti's collaboration and payout records.",
+    body: "We ask SokoSauti to remove your listing from its creator directory. If it can't be removed, for example because you had a collaboration through SokoSauti, SokoSauti hides it from the directory instead, and it stays linked to SokoSauti's collaboration and payout records.",
   },
   {
     title: "Posts",
@@ -113,6 +113,14 @@ const keptForAPeriod: Row[] = [
     title: "Collaboration records",
     period: "7 years",
     body: "Each collaboration you took part in: the brief, dates, deliverables, price and any review. SokoSauti keeps them, linked to your SokoSauti creator listing. The photo and video files you delivered are deleted with your account, so the brand's copy of the collaboration no longer shows them.",
+  },
+  {
+    // content_reports: reporter_id is set to NULL when the reporter's account goes; reports
+    // about an account keep target_owner_id, the snapshot and the private copies in the
+    // safety-evidence bucket (migration 0018); dismissing a report deletes its copies.
+    title: "Safety reports",
+    period: "As long as needed",
+    body: "Reports you sent stay, without your name. Reports about your account or your content stay, with a private copy of the reported item and its files, for as long as we need them to keep people safe or the law requires. We keep reports about child sexual abuse or exploitation for the authorities. If we dismiss a report, we delete its copies of the item and its files.",
   },
   {
     title: "Opt-out records",
@@ -225,8 +233,9 @@ export default function DeleteAccountPage() {
                 </li>
                 <li>
                   Scroll down to the <span className={label}>Account</span> section, which lists
-                  Sign out, Disable account and a red <span className={label}>Danger zone</span>.
-                  Tap <span className={label}>Delete account</span> in the Danger zone.
+                  Sign out, the safety options, Disable account and a red{" "}
+                  <span className={label}>Danger zone</span>. Tap{" "}
+                  <span className={label}>Delete account</span> in the Danger zone.
                 </li>
                 <li>
                   Type <span className={label}>DELETE</span> in the box and tap{" "}

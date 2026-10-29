@@ -193,6 +193,12 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { userId, claims } = context;
+    // A suspended account (child safety moderation) cannot start a new paid plan.
+    {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { refuseIfSuspended } = await import("@/lib/reports.server");
+      await refuseIfSuspended(supabaseAdmin as never, userId);
+    }
     const billing: Billing = data.billing;
     if (billing === "yearly" && !YEARLY_ENABLED)
       throw new Error("Yearly billing isn't available yet.");

@@ -216,6 +216,7 @@ describe("appModeScript (root head, before paint)", () => {
       "/privacy",
       "/terms",
       "/delete-account",
+      "/child-safety",
       "/reset-password",
       "/~oauth",
     ]) {

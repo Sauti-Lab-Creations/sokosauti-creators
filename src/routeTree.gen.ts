@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BillingRouteImport } from './routes/billing'
+import { Route as ChildSafetyRouteImport } from './routes/child-safety'
 import { Route as CollaborationsRouteImport } from './routes/collaborations'
 import { Route as DeleteAccountRouteImport } from './routes/delete-account'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -28,6 +29,7 @@ import { Route as CHandleRouteImport } from './routes/c.$handle'
 import { Route as ChatIndexRouteImport } from './routes/chat.index'
 import { Route as ChatConversationIdRouteImport } from './routes/chat.$conversationId'
 import { Route as AuthenticatedAdminBeta50AuditRouteImport } from './routes/_authenticated/admin.beta50-audit'
+import { Route as AuthenticatedAdminReportsRouteImport } from './routes/_authenticated/admin.reports'
 import { Route as ApiPublicDirectoryCollabRouteImport } from './routes/api/public/directory-collab'
 import { Route as ApiPublicStorageCleanupRouteImport } from './routes/api/public/storage-cleanup'
 import { Route as LovableEmailEventsRouteImport } from './routes/lovable/email/events'
@@ -61,6 +63,11 @@ const AuthRoute = AuthRouteImport.update({
 const BillingRoute = BillingRouteImport.update({
   id: '/billing',
   path: '/billing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChildSafetyRoute = ChildSafetyRouteImport.update({
+  id: '/child-safety',
+  path: '/child-safety',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CollaborationsRoute = CollaborationsRouteImport.update({
@@ -134,6 +141,12 @@ const AuthenticatedAdminBeta50AuditRoute =
     path: '/admin/beta50-audit',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedAdminReportsRoute =
+  AuthenticatedAdminReportsRouteImport.update({
+    id: '/admin/reports',
+    path: '/admin/reports',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const ApiPublicDirectoryCollabRoute =
   ApiPublicDirectoryCollabRouteImport.update({
     id: '/api/public/directory-collab',
@@ -196,6 +209,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof AccountRoute
   '/auth': typeof AuthRoute
   '/billing': typeof BillingRoute
+  '/child-safety': typeof ChildSafetyRoute
   '/collaborations': typeof CollaborationsRoute
   '/delete-account': typeof DeleteAccountRoute
   '/privacy': typeof PrivacyRoute
@@ -210,6 +224,7 @@ export interface FileRoutesByFullPath {
   '/chat/$conversationId': typeof ChatConversationIdRoute
   '/chat/': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
+  '/admin/reports': typeof AuthenticatedAdminReportsRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
   '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
   '/lovable/email/events': typeof LovableEmailEventsRoute
@@ -226,6 +241,7 @@ export interface FileRoutesByTo {
   '/account': typeof AccountRoute
   '/auth': typeof AuthRoute
   '/billing': typeof BillingRoute
+  '/child-safety': typeof ChildSafetyRoute
   '/collaborations': typeof CollaborationsRoute
   '/delete-account': typeof DeleteAccountRoute
   '/privacy': typeof PrivacyRoute
@@ -240,6 +256,7 @@ export interface FileRoutesByTo {
   '/chat/$conversationId': typeof ChatConversationIdRoute
   '/chat': typeof ChatIndexRoute
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
+  '/admin/reports': typeof AuthenticatedAdminReportsRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
   '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
   '/lovable/email/events': typeof LovableEmailEventsRoute
@@ -258,6 +275,7 @@ export interface FileRoutesById {
   '/account': typeof AccountRoute
   '/auth': typeof AuthRoute
   '/billing': typeof BillingRoute
+  '/child-safety': typeof ChildSafetyRoute
   '/collaborations': typeof CollaborationsRoute
   '/delete-account': typeof DeleteAccountRoute
   '/privacy': typeof PrivacyRoute
@@ -272,6 +290,7 @@ export interface FileRoutesById {
   '/chat/$conversationId': typeof ChatConversationIdRoute
   '/chat/': typeof ChatIndexRoute
   '/_authenticated/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
+  '/_authenticated/admin/reports': typeof AuthenticatedAdminReportsRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
   '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
   '/lovable/email/events': typeof LovableEmailEventsRoute
@@ -290,6 +309,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/auth'
     | '/billing'
+    | '/child-safety'
     | '/collaborations'
     | '/delete-account'
     | '/privacy'
@@ -304,6 +324,7 @@ export interface FileRouteTypes {
     | '/chat/$conversationId'
     | '/chat/'
     | '/admin/beta50-audit'
+    | '/admin/reports'
     | '/api/public/directory-collab'
     | '/api/public/storage-cleanup'
     | '/lovable/email/events'
@@ -320,6 +341,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/auth'
     | '/billing'
+    | '/child-safety'
     | '/collaborations'
     | '/delete-account'
     | '/privacy'
@@ -334,6 +356,7 @@ export interface FileRouteTypes {
     | '/chat/$conversationId'
     | '/chat'
     | '/admin/beta50-audit'
+    | '/admin/reports'
     | '/api/public/directory-collab'
     | '/api/public/storage-cleanup'
     | '/lovable/email/events'
@@ -351,6 +374,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/auth'
     | '/billing'
+    | '/child-safety'
     | '/collaborations'
     | '/delete-account'
     | '/privacy'
@@ -365,6 +389,7 @@ export interface FileRouteTypes {
     | '/chat/$conversationId'
     | '/chat/'
     | '/_authenticated/admin/beta50-audit'
+    | '/_authenticated/admin/reports'
     | '/api/public/directory-collab'
     | '/api/public/storage-cleanup'
     | '/lovable/email/events'
@@ -383,6 +408,7 @@ export interface RootRouteChildren {
   AccountRoute: typeof AccountRoute
   AuthRoute: typeof AuthRoute
   BillingRoute: typeof BillingRoute
+  ChildSafetyRoute: typeof ChildSafetyRoute
   CollaborationsRoute: typeof CollaborationsRoute
   DeleteAccountRoute: typeof DeleteAccountRoute
   PrivacyRoute: typeof PrivacyRoute
@@ -443,6 +469,13 @@ declare module '@tanstack/react-router' {
       path: '/billing'
       fullPath: '/billing'
       preLoaderRoute: typeof BillingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/child-safety': {
+      id: '/child-safety'
+      path: '/child-safety'
+      fullPath: '/child-safety'
+      preLoaderRoute: typeof ChildSafetyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/collaborations': {
@@ -543,6 +576,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminBeta50AuditRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/reports': {
+      id: '/_authenticated/admin/reports'
+      path: '/admin/reports'
+      fullPath: '/admin/reports'
+      preLoaderRoute: typeof AuthenticatedAdminReportsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/api/public/directory-collab': {
       id: '/api/public/directory-collab'
       path: '/api/public/directory-collab'
@@ -618,10 +658,12 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminBeta50AuditRoute: typeof AuthenticatedAdminBeta50AuditRoute
+  AuthenticatedAdminReportsRoute: typeof AuthenticatedAdminReportsRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminBeta50AuditRoute: AuthenticatedAdminBeta50AuditRoute,
+  AuthenticatedAdminReportsRoute: AuthenticatedAdminReportsRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
@@ -633,6 +675,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccountRoute: AccountRoute,
   AuthRoute: AuthRoute,
   BillingRoute: BillingRoute,
+  ChildSafetyRoute: ChildSafetyRoute,
   CollaborationsRoute: CollaborationsRoute,
   DeleteAccountRoute: DeleteAccountRoute,
   PrivacyRoute: PrivacyRoute,

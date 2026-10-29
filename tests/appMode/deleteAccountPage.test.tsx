@@ -198,7 +198,7 @@ describe("the page", () => {
     expect(t).not.toContain("Your profile is removed from the SokoSauti creator directory.");
     expect(t).toContain("We ask SokoSauti to remove your listing from its creator directory.");
     expect(t).toContain(
-      "If it can't be removed, for example because you had a collaboration through SokoSauti, the listing is hidden from the directory when your paid Premium period ends, and stays linked to SokoSauti's collaboration and payout records.",
+      "If it can't be removed, for example because you had a collaboration through SokoSauti, SokoSauti hides it from the directory instead, and it stays linked to SokoSauti's collaboration and payout records.",
     );
     // "Straight away" covers the database only; files and the directory follow shortly after.
     expect(t).toContain("we delete the data below. It leaves our database straight away.");

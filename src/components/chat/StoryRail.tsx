@@ -1,13 +1,14 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Plus, X, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
+import { Plus, X, Loader2, ChevronLeft, ChevronRight, Flag } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { createStory, listStories, markStorySeen, type StoryGroup } from "@/lib/chat.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { ReportSheet } from "@/components/report/ReportSheet";
 
 const IMAGE_EXT = new Set(["jpg", "jpeg", "png", "gif", "webp", "heic"]);
 const VIDEO_EXT = new Set(["mp4", "webm", "mov", "m4v"]);
@@ -115,6 +116,8 @@ export function StoryRail() {
 
 function StoryViewer({ group, onClose }: { group: StoryGroup; onClose: () => void }) {
   const [i, setI] = useState(0);
+  const [reportOpen, setReportOpen] = useState(false);
+  const { user } = useSession();
   const qc = useQueryClient();
   const seenFn = useServerFn(markStorySeen);
   const story = group.stories[i];
@@ -154,7 +157,17 @@ function StoryViewer({ group, onClose }: { group: StoryGroup; onClose: () => voi
             {group.user.display_name.slice(0, 1).toUpperCase()}
           </span>
         )}
-        <span className="text-sm font-semibold">@{group.user.handle}</span>
+        <span className="flex-1 text-sm font-semibold">@{group.user.handle}</span>
+        {user?.id !== group.user.id && (
+          <button
+            type="button"
+            onClick={() => setReportOpen(true)}
+            aria-label="Report story"
+            className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground"
+          >
+            <Flag className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       <div className="relative flex-1 overflow-hidden">
@@ -172,6 +185,25 @@ function StoryViewer({ group, onClose }: { group: StoryGroup; onClose: () => voi
       </div>
 
       {story.caption && <p className="px-5 pb-8 pt-3 text-center text-sm text-foreground/90">{story.caption}</p>}
+      {reportOpen && (
+        <ReportSheet
+          subjects={[
+            {
+              type: "story",
+              id: story.id,
+              label: "This story",
+              name: `Story by @${group.user.handle}`,
+            },
+            {
+              type: "profile",
+              id: group.user.id,
+              label: `@${group.user.handle}'s account`,
+              name: group.user.display_name,
+            },
+          ]}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
     </div>
   );
 }

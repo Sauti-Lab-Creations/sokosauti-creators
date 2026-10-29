@@ -188,7 +188,7 @@ describe("legal pages", () => {
       "SokoSauti's records of your collaborations, their payments and your payouts stay linked to your SokoSauti creator listing.",
     );
     expect(t).toMatch(
-      /Your SokoSauti creator listing ?, if SokoSauti can't remove it[^.]*\. It is hidden from the creator directory when your paid Premium period ends\./,
+      /Your SokoSauti creator listing ?, if SokoSauti can't remove it[^.]*\. SokoSauti hides it from the creator directory instead\./,
     );
     expect(t).toMatch(/Hosting backups:[^.]*for up to 30 days after you delete your account/);
     expect(t).toContain("Opt-out records:");

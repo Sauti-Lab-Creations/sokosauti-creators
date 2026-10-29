@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { BillingView, type BillingViewProps } from "../../src/components/billing/BillingView";
 import type { PremiumRow } from "../../src/components/billing/premium-status";
 import { CollabsNotPremium } from "../../src/components/collab/CollabsStates";
@@ -69,6 +69,13 @@ afterEach(() => {
 
 const NOW = new Date("2026-10-19T12:00:00.000Z");
 const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000).toISOString();
+// The cards compare dates with the real clock: freeze it at NOW so the fixtures don't age.
+beforeAll(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 function row(over: Partial<PremiumRow> = {}): PremiumRow {
   return {
