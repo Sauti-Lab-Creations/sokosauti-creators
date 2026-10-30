@@ -25,6 +25,7 @@ import {
   type PlanKey,
 } from "@/lib/billing/pricing";
 import { CURRENCY_CHANNELS } from "@/lib/billing/payment-methods";
+import { withCancelledReference } from "@/lib/billing/checkout-return";
 import { isDowngrade, periodEnd } from "@/lib/billing/plan-lifecycle";
 import {
   listingGaps as listingGapsOf,
@@ -172,6 +173,17 @@ export function safeCancelUrl(url: string | null | undefined): string | null {
 }
 
 /**
+ * `metadata.cancel_action` for a checkout: safeCancelUrl's URL with the
+ * checkout's reference added (`cancelled_ref`), or null for the popup. The
+ * cancel return verifies that reference, because cancelling Paystack's page
+ * does not stop an M-Pesa prompt already approved or a transfer already sent.
+ */
+export function cancelActionUrl(url: string | null | undefined, reference: string): string | null {
+  const safe = safeCancelUrl(url);
+  return safe ? withCancelledReference(safe, reference) : null;
+}
+
+/**
  * The verify result for a transaction Paystack does not report as 'success':
  * 'not_successful' only when it definitely did not go through, 'pending' for
  * every other status (ongoing, pending, processing, queued, ...).
@@ -275,7 +287,7 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
     }
 
     const reference = premiumReference(billing, new Date());
-    const cancelAction = safeCancelUrl(data.cancel_url);
+    const cancelAction = cancelActionUrl(data.cancel_url, reference);
     const { initializeTransaction } = await import("@/lib/paystack.server");
     let init: { access_code: string; reference: string; authorization_url: string };
     try {

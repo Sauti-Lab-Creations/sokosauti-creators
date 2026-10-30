@@ -144,6 +144,24 @@ describe("billing page (/billing) in the Android app", () => {
     expect(page).toContain("Payments are processed by Paystack.");
   });
 
+  it("keeps the cancel return's reference through the router, so the page can verify it", () => {
+    const validate = BillingRoute.options.validateSearch as (
+      s: Record<string, unknown>,
+    ) => Record<string, unknown>;
+    expect(
+      validate({ checkout: "cancelled", cancelled_ref: "SSC-PREMIUM-MONTHLY-20261030-ABC" }),
+    ).toMatchObject({ checkout: "cancelled", cancelled_ref: "SSC-PREMIUM-MONTHLY-20261030-ABC" });
+    // The cancel branch verifies before it says anything, and never says
+    // "Nothing was charged" on its own (the copy lives in CANCELLED_TOAST).
+    const src = readFileSync(
+      fileURLToPath(new URL("../../src/routes/billing.tsx", import.meta.url)),
+      "utf8",
+    );
+    expect(src).toContain("checkCancelledReturn(back.reference,");
+    expect(src).toContain("cancelled_ref: undefined,");
+    expect(src).not.toContain('"Nothing was charged."');
+  });
+
   it("under Play Billing shows Premium's status only, with nothing to buy", () => {
     h.appMode = true;
     h.purchases = "play_billing";

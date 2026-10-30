@@ -321,6 +321,14 @@ describe("APP_PATHS keeps every sign-up and payment page in the app", () => {
     expect(
       runScript({ pathname: "/billing", search: "?checkout=cancelled", stored: "android" }).replace,
     ).not.toHaveBeenCalled();
+    // The cancel URL carries the checkout's reference, which /billing verifies.
+    expect(
+      runScript({
+        pathname: "/billing",
+        search: "?checkout=cancelled&cancelled_ref=SSC-PREMIUM-MONTHLY-20261030-ABC",
+        stored: "android",
+      }).replace,
+    ).not.toHaveBeenCalled();
   });
 });
 

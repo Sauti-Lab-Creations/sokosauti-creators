@@ -22,7 +22,11 @@ import {
   verifyPremiumPayment,
   type ChangeError,
 } from "@/lib/billing.functions";
-import { readCheckoutReturn } from "@/lib/billing/checkout-return";
+import {
+  CANCELLED_TOAST,
+  checkCancelledReturn,
+  readCheckoutReturn,
+} from "@/lib/billing/checkout-return";
 import { periodEnd } from "@/lib/billing/plan-lifecycle";
 import { YEARLY_ENABLED, type Billing } from "@/lib/billing/pricing";
 
@@ -30,6 +34,8 @@ type BillingSearch = {
   reference?: string;
   trxref?: string;
   checkout?: string;
+  /** The checkout's reference on the hosted page's cancel URL (startPremiumCheckout). */
+  cancelled_ref?: string;
   plan?: string;
   billing?: string;
 };
@@ -44,6 +50,7 @@ export const Route = createFileRoute("/billing")({
     reference: text(s.reference),
     trxref: text(s.trxref),
     checkout: text(s.checkout),
+    cancelled_ref: text(s.cancelled_ref),
     plan: text(s.plan),
     billing: text(s.billing),
   }),
@@ -233,7 +240,10 @@ function BillingPage() {
   // Back from Paystack's hosted page (phones and the Android app): verify
   // server-side so Premium applies even when the relayed webhook is late,
   // retrying once before giving up. `?checkout=cancelled` is the hosted page's
-  // cancel button (startPremiumCheckout's cancel_action): nothing to verify.
+  // cancel button (startPremiumCheckout's cancel_action, with the checkout's
+  // reference as `cancelled_ref`): cancelling the page does not stop an M-Pesa
+  // prompt already approved or a transfer already sent, so that reference is
+  // verified once before the page says whether anything was charged.
   const handledReference = useRef(false);
   useEffect(() => {
     const back = readCheckoutReturn(search);
@@ -253,14 +263,30 @@ function BillingPage() {
           reference: undefined,
           trxref: undefined,
           checkout: undefined,
+          cancelled_ref: undefined,
         }),
         replace: true,
       });
     if (back.kind === "cancelled") {
-      toast("Checkout cancelled", { description: "Nothing was charged." });
-      // A transfer finished before the cancel still applies through the webhook.
-      refresh();
-      clear();
+      void (async () => {
+        const { outcome, verified } = await checkCancelledReturn(back.reference, (reference) =>
+          verifyFn({ data: { reference } }),
+        );
+        refresh();
+        if (outcome === "paid") {
+          // Paid before the cancel (an approved M-Pesa prompt, a sent transfer).
+          const paid = paymentOutcome(verified, readOnly);
+          toast.success(paid.title, { description: paid.description });
+          if (!paid.settled) window.setTimeout(() => refresh(), 3000);
+        } else {
+          const { title, description } = CANCELLED_TOAST[outcome];
+          toast(title, { description });
+          // Still processing at Paystack, or unknown: the webhook applies a
+          // payment that completes later, so look again in a few seconds.
+          if (outcome === "unconfirmed") window.setTimeout(() => refresh(), 5000);
+        }
+        clear();
+      })();
       return;
     }
     if (back.kind === "received") {
@@ -305,7 +331,7 @@ function BillingPage() {
     })();
     // refresh is stable; the ref guards re-runs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.reference, search.trxref, search.checkout, user]);
+  }, [search.reference, search.trxref, search.checkout, search.cancelled_ref, user]);
 
   // Straight to Paystack's checkout, which offers every payment method for
   // the currency. A card Paystack can charge again is subscribed for the next

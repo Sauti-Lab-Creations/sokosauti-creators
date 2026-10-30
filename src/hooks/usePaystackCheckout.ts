@@ -121,9 +121,10 @@ function openPaystack(
 /**
  * Opens Paystack's checkout for Premium straight away: the popup on a wide
  * screen, the hosted page on a phone and in the Android app (which returns to
- * /billing?checkout=success&reference=…, or /billing?checkout=cancelled from
- * its cancel button). After the popup reports success the payment is verified
- * server-side, so the plan applies even when the relayed webhook is late.
+ * /billing?checkout=success&reference=…, or
+ * /billing?checkout=cancelled&cancelled_ref=… from its cancel button, which
+ * /billing verifies too). After the popup reports success the payment is
+ * verified server-side, so the plan applies even when the relayed webhook is late.
  */
 export function usePaystackCheckout() {
   const startFn = useServerFn(startPremiumCheckout);
