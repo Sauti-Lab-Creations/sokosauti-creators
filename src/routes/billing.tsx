@@ -14,7 +14,7 @@ import {
 } from "@/components/billing/premium-status";
 import { usePremiumBilling } from "@/hooks/usePremiumBilling";
 import { usePaystackCheckout, type VerifiedCheckout } from "@/hooks/usePaystackCheckout";
-import { useAppMode } from "@/lib/appMode";
+import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 import { useBillingCurrency } from "@/lib/billing-currency";
 import {
   changePremium,
@@ -22,6 +22,7 @@ import {
   verifyPremiumPayment,
   type ChangeError,
 } from "@/lib/billing.functions";
+import { readCheckoutReturn } from "@/lib/billing/checkout-return";
 import { periodEnd } from "@/lib/billing/plan-lifecycle";
 import { YEARLY_ENABLED, type Billing } from "@/lib/billing/pricing";
 
@@ -75,11 +76,12 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 /**
  * What to tell the buyer once Paystack has confirmed a Premium payment. In the
- * Android app the page is read-only, so the text names no action to take.
+ * Android app under Play Billing (`readOnly`) the page is read-only, so the
+ * text names no action to take.
  */
 function paymentOutcome(
   verified: VerifiedCheckout | null,
-  appMode = false,
+  readOnly = false,
 ): {
   title: string;
   description: string;
@@ -97,13 +99,13 @@ function paymentOutcome(
         : "";
       return {
         title: "You're on Premium",
-        description: `Renews automatically${next ? ` on ${formatPlanDate(next)}` : ""}${card}.${appMode ? "" : " Cancel any time here."}`,
+        description: `Renews automatically${next ? ` on ${formatPlanDate(next)}` : ""}${card}.${readOnly ? "" : " Cancel any time here."}`,
         settled: true,
       };
     }
     return {
       title: "You're on Premium",
-      description: appMode
+      description: readOnly
         ? `Active until ${end ?? "the end of the period"}.`
         : `Active until ${end ?? "the end of the period"}. Renew here before then to keep it.`,
       settled: true,
@@ -156,8 +158,9 @@ function BillingPage() {
   const [needEmail, setNeedEmail] = useState(false);
   const [billingEmail, setBillingEmail] = useState("");
   const { openCheckout, loading: checkoutLoading } = usePaystackCheckout();
-  // The Android app shows the status only: no plan change, renewal or checkout.
-  const appMode = useAppMode();
+  // The Android app under Play Billing (APP_PURCHASES = "play_billing") shows the status
+  // only: no plan change, renewal or checkout. Today the app shows the whole page.
+  const readOnly = useAppHidesPurchases();
   const changeFn = useServerFn(changePremium);
   const manageFn = useServerFn(premiumManageLink);
   const verifyFn = useServerFn(verifyPremiumPayment);
@@ -185,7 +188,7 @@ function BillingPage() {
   // plan decides what happens, so this waits for the row to load.
   const handledPlanParam = useRef(false);
   useEffect(() => {
-    if (appMode) return;
+    if (readOnly) return;
     if (!search.plan && !search.billing) {
       handledPlanParam.current = false;
       return;
@@ -225,15 +228,16 @@ function BillingPage() {
       replace: true,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, subscription, listingGaps, search.plan, search.billing, appMode]);
+  }, [loaded, subscription, listingGaps, search.plan, search.billing, readOnly]);
 
-  // Back from Paystack's hosted page: verify server-side so Premium applies
-  // even when the relayed webhook is late, retrying once before giving up.
+  // Back from Paystack's hosted page (phones and the Android app): verify
+  // server-side so Premium applies even when the relayed webhook is late,
+  // retrying once before giving up. `?checkout=cancelled` is the hosted page's
+  // cancel button (startPremiumCheckout's cancel_action): nothing to verify.
   const handledReference = useRef(false);
   useEffect(() => {
-    const reference = search.reference || search.trxref;
-    const flagged = search.checkout === "success";
-    if (!reference && !flagged) {
+    const back = readCheckoutReturn(search);
+    if (!back) {
       handledReference.current = false;
       return;
     }
@@ -252,12 +256,20 @@ function BillingPage() {
         }),
         replace: true,
       });
-    if (!reference) {
+    if (back.kind === "cancelled") {
+      toast("Checkout cancelled", { description: "Nothing was charged." });
+      // A transfer finished before the cancel still applies through the webhook.
+      refresh();
+      clear();
+      return;
+    }
+    if (back.kind === "received") {
       toast.success("Payment received", { description: "Your Premium updates in a moment." });
       refresh();
       clear();
       return;
     }
+    const { reference } = back;
 
     setConfirming(true);
     void (async () => {
@@ -283,7 +295,7 @@ function BillingPage() {
       refresh();
       setConfirming(false);
       if (result.ok) {
-        const outcome = paymentOutcome(result.verified, appMode);
+        const outcome = paymentOutcome(result.verified, readOnly);
         toast.success(outcome.title, { description: outcome.description });
         if (!outcome.settled) window.setTimeout(() => refresh(), 3000);
       } else {
@@ -492,12 +504,12 @@ function BillingPage() {
       ) : null,
   };
 
-  // The Android app: Premium's status only, read-only, with no plans below it.
-  if (appMode) {
+  // The Android app under Play Billing: Premium's status only, read-only, with no plans below it.
+  if (readOnly) {
     return (
       <AppShell title="Premium">
         <div className="space-y-5 pt-1">
-          <BillingView {...viewProps} section="status" appMode />
+          <BillingView {...viewProps} section="status" readOnly />
         </div>
       </AppShell>
     );

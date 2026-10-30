@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { PremiumRow } from "../../src/components/billing/premium-status";
 import { appModeStatus, APP_COLLABS_NOT_AVAILABLE } from "../../src/lib/appModeText";
 
-// The Premium status line in the Android app: the same facts as the web card,
-// with nothing to press and no words that steer to paying.
+// The Premium status line in the Android app under Play Billing
+// (APP_PURCHASES = "play_billing"): the same facts as the web card, with
+// nothing to press and no words that steer to paying. Today the app shows the
+// web's card instead (tests/appMode/purchaseSurfaces.test.tsx).
 
 const NOW = new Date("2026-10-19T12:00:00.000Z");
 const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000).toISOString();

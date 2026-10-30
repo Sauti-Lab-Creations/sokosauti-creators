@@ -77,6 +77,23 @@ these `profileGaps` too, so /billing shows a renewing creator "Your directory
 listing is on hold" with the same checklist (no button is held), and the
 Settings Premium card says the same.
 
+## Hosted checkout and the Android app
+
+Phones and the Android app (a Trusted Web Activity, whose user agent always
+says Android) get Paystack's hosted page, not the popup
+(`shouldUseHostedCheckout` in `usePaystackCheckout`). The page sends two URLs
+on its own origin, which `startPremiumCheckout` keeps only on an allowed origin
+(`safeCallbackUrl`, `safeCancelUrl`): `callback_url`
+`/billing?checkout=success` (Paystack adds `trxref` and `reference`; the page
+verifies, retries once after 3 s, then leaves it to the webhook relay) and,
+for the hosted page only, `metadata.cancel_action` `/billing?checkout=cancelled`
+(the page says nothing was charged and clears the query). Both land in the
+same tab, so the app keeps app mode (sessionStorage) and `/billing` is in its
+`APP_PATHS`. M-Pesa's STK push and 3-D Secure finish on Paystack's page before
+it redirects; a bank transfer can finish after the page is closed and is
+applied by the webhook only. Whether the app shows any of this is
+`APP_PURCHASES` (`src/lib/appPurchases.ts`; see AGENTS.md).
+
 ## Shared merchant account: ownership markers
 
 One Paystack merchant serves both apps, and Paystack keys customers by email,
@@ -129,6 +146,7 @@ code, or names a subscription code held by a `premium_subscriptions` row.
 | `src/lib/billing/pricing.ts`                                      | Price table, currencies, plan names, metadata and reference markers. Pure.                                                                      |
 | `src/lib/billing/plan-lifecycle.ts`                               | Port of SokoSauti's `plan-lifecycle.ts` (upgrade / downgrade, periods, renewal). Pure.                                                          |
 | `src/lib/billing/payment-methods.ts`                              | Channels per currency and their labels. Pure.                                                                                                   |
+| `src/lib/billing/checkout-return.ts`                              | Hosted checkout return URLs (`?checkout=success`, `?checkout=cancelled`) and how /billing reads them. Pure.                                     |
 | `src/lib/billing/listing-readiness.ts`                            | The directory profile rule a new Premium must meet, and the start-or-renewal decision. Pure.                                                  |
 | `src/lib/billing/listing-readiness.server.ts`                     | The profile gate as the Paystack start path runs it.                                                                                            |
 | `src/lib/billing/fulfill-rules.ts`                                | Fulfilment rules (metadata fallback, expected amount, stale guard, renewal terms, notBefore, billing inference) and the ownership checks. Pure. |

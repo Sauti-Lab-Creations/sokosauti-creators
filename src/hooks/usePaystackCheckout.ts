@@ -6,6 +6,7 @@ import {
   verifyPremiumPayment,
   type VerifyPremiumResult,
 } from "@/lib/billing.functions";
+import { checkoutReturnUrls } from "@/lib/billing/checkout-return";
 import type { Billing, Currency } from "@/lib/billing/pricing";
 
 // Paystack Inline v2: https://js.paystack.co/v2/inline.js
@@ -86,8 +87,15 @@ function warmupPaystack(): void {
   void loadPaystackScript().catch(() => undefined);
 }
 
-/** Phones and in-app browsers get Paystack's hosted page; the popup is cramped there. */
-function shouldUseHostedCheckout(): boolean {
+/**
+ * Phones and in-app browsers get Paystack's hosted page; the popup is cramped
+ * there. The creators Android app (a Trusted Web Activity in Chrome) always
+ * matches: its user agent says Android. The hosted page leaves the app's
+ * origin, so the TWA shows its Custom Tab bar over Paystack; the callback and
+ * cancel URLs bring the buyer back to /billing in the same tab, where app
+ * mode (sessionStorage) is still on.
+ */
+export function shouldUseHostedCheckout(): boolean {
   if (typeof window === "undefined") return false;
   const ua = navigator.userAgent || "";
   return (
@@ -112,9 +120,10 @@ function openPaystack(
 
 /**
  * Opens Paystack's checkout for Premium straight away: the popup on a wide
- * screen, the hosted page on a phone (which returns to /billing?reference=…).
- * After the popup reports success the payment is verified server-side, so the
- * plan applies even when the relayed webhook is late.
+ * screen, the hosted page on a phone and in the Android app (which returns to
+ * /billing?checkout=success&reference=…, or /billing?checkout=cancelled from
+ * its cancel button). After the popup reports success the payment is verified
+ * server-side, so the plan applies even when the relayed webhook is late.
  */
 export function usePaystackCheckout() {
   const startFn = useServerFn(startPremiumCheckout);
@@ -144,12 +153,14 @@ export function usePaystackCheckout() {
         const hosted = shouldUseHostedCheckout();
         // A failed script load falls back to the hosted page.
         if (!hosted) await loadPaystackScript().catch(() => undefined);
+        // The hosted page replaces this one, so its cancel button needs a way back here.
+        const leavesPage = hosted || typeof window.PaystackPop !== "function";
         const res = await startFn({
           data: {
             billing: opts.billing,
             currency: opts.currency,
             billing_email: opts.billingEmail?.trim() || null,
-            callback_url: `${window.location.origin}/billing?checkout=success`,
+            ...checkoutReturnUrls(window.location.origin, leavesPage),
           },
         });
         if (res.kind === "need_email") return { kind: "need_email" };

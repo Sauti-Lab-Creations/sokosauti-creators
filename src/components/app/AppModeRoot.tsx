@@ -22,6 +22,7 @@ import {
   subscribeWebHandoff,
   useAppMode,
 } from "@/lib/appMode";
+import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 
 /** Keeps same-site links inside the app tab (decision: `sameSiteRewrite`). */
 function useSameSiteLinkGuard() {
@@ -50,15 +51,19 @@ function WebHandoffSheet() {
   const [copied, setCopied] = useState(false);
   const { pathname, searchStr: search } = useLocation();
   const copyRef = useRef<HTMLButtonElement>(null);
+  // Link-outs exist only while the app hides purchases (APP_PURCHASES "play_billing").
+  const linksOut = useAppHidesPurchases();
 
   // A `?source=web` page loaded inside the app: the intent fell back in
   // place (no Chrome), so offer the link to copy, and drop `source=web`.
   // The sheet opens once the page has loaded: opening it marks the rest of
   // the page aria-hidden, which must not land on markup still hydrating.
+  // While the app signs people up itself ("web_checkout"), the page simply
+  // shows here: no sheet, only the parameter goes.
   useEffect(() => {
     const params = new URLSearchParams(search);
     if (params.get("source") !== "web") return;
-    const linkOut = parseLinkOut(pathname, search);
+    const linkOut = linksOut ? parseLinkOut(pathname, search) : null;
     if (linkOut) {
       const open = () => window.setTimeout(() => requestWebHandoff(linkOut), 300);
       if (document.readyState === "complete") open();
@@ -71,7 +76,7 @@ function WebHandoffSheet() {
       "",
       `${pathname}${rest ? `?${rest}` : ""}${window.location.hash}`,
     );
-  }, [pathname, search]);
+  }, [pathname, search, linksOut]);
 
   useEffect(() => setCopied(false), [target]);
 

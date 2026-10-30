@@ -9,7 +9,7 @@ import { useBillingCurrency } from "@/lib/billing-currency";
 import { settingsGapsHint } from "@/lib/billing/listing-readiness";
 import { PRICING } from "@/lib/billing/pricing";
 import { myDirectoryListingStatus } from "@/lib/paystack.functions";
-import { useAppMode } from "@/lib/appMode";
+import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 import { appModeStatus } from "@/lib/appModeText";
 import { cn } from "@/lib/utils";
 
@@ -25,12 +25,14 @@ const BENEFITS = [
  * the one thing that matters right now (listing held, renewal due, and so on).
  * Plans and payments live on /billing.
  *
- * In the Android app (src/lib/appMode.ts) nothing here buys: a Free account
- * sees no card (not even a loading placeholder), and a Premium account sees
- * its read-only status with no link to the billing page.
+ * In the Android app it is the web's card while the app takes payments
+ * (`APP_PURCHASES = "web_checkout"`, src/lib/appPurchases.ts). Under
+ * "play_billing" nothing here buys: a Free account sees no card (not even a
+ * loading placeholder), and a Premium account sees its read-only status with
+ * no link to the billing page.
  */
 export function PaystackUpgradeCard() {
-  const appMode = useAppMode();
+  const readOnly = useAppHidesPurchases();
   const { subscription, currencies, profileGaps, loading } = usePremiumBilling();
   const [currency] = useBillingCurrency(subscription, currencies);
   const listingFn = useServerFn(myDirectoryListingStatus);
@@ -42,8 +44,8 @@ export function PaystackUpgradeCard() {
   });
 
   if (loading) {
-    // The app shows nothing until the plan is known: a Free account never gets a card.
-    if (appMode) return null;
+    // Read-only, nothing shows until the plan is known: a Free account never gets a card.
+    if (readOnly) return null;
     return (
       <div className="grid h-40 place-items-center rounded-3xl bg-surface ring-1 ring-inset ring-border/60">
         <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden />
@@ -54,7 +56,7 @@ export function PaystackUpgradeCard() {
     );
   }
 
-  const status = appMode
+  const status = readOnly
     ? appModeStatus(subscription, new Date())
     : describeStatus(subscription, new Date(), currency);
   const warning = status.tone === "warning";
@@ -109,7 +111,7 @@ export function PaystackUpgradeCard() {
             )
           )}
 
-          {!appMode && (
+          {!readOnly && (
             <Link
               to="/billing"
               className="inline-flex items-center gap-1 rounded-full bg-black/40 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-black/50"
@@ -122,8 +124,8 @@ export function PaystackUpgradeCard() {
     );
   }
 
-  // The app shows no invitation to buy Premium.
-  if (appMode) return null;
+  // Read-only (the app under Play Billing): no invitation to buy Premium.
+  if (readOnly) return null;
 
   // The free state is an invitation, not a second copy of the page: the benefits, the
   // price and one action. The listing gaps are already in the meter at the top.

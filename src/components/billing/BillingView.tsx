@@ -89,11 +89,13 @@ export interface BillingViewProps {
   /** The checklist's link to Settings (a router Link on the page). */
   completeProfile?: ReactNode;
   /**
-   * The Android app (src/lib/appMode.ts): the status is read-only, with no
-   * button, no checklist for a checkout and no plan cards. The page passes
-   * `section="status"`; this view never shows a way to pay.
+   * The Android app under Play Billing (`APP_PURCHASES = "play_billing"`,
+   * src/lib/appPurchases.ts): the status is read-only, with no button, no
+   * checklist for a checkout and no plan cards. The page passes
+   * `section="status"`; this view then never shows a way to pay. Today the
+   * app takes payments like the web and the page never sets it.
    */
-  appMode?: boolean;
+  readOnly?: boolean;
 }
 
 /**
@@ -105,19 +107,19 @@ export function BillingView(props: BillingViewProps) {
   const { subscription, currency, setCurrency, currencies, billing, setBilling, busy } = props;
   const section = props.section ?? "all";
   const now = props.now ? new Date(props.now) : new Date();
-  const appMode = !!props.appMode;
+  const readOnly = !!props.readOnly;
   const showStatus = section !== "plans";
-  const showPlans = !appMode && section !== "status";
+  const showPlans = !readOnly && section !== "status";
 
   const isPremium = subscription?.plan === "premium";
-  // The app's status is read-only: its line only, with no action.
-  const status: StatusInfo = appMode
+  // The read-only status (the app under Play Billing): its line only, with no action.
+  const status: StatusInfo = readOnly
     ? { ...appModeStatus(subscription, now), actions: [] }
     : describeStatus(subscription, now, currency);
-  const gaps = appMode ? [] : (props.listingGaps ?? []);
+  const gaps = readOnly ? [] : (props.listingGaps ?? []);
   const blocked = gaps.length > 0;
   /** A renewal with gaps: nothing is held, but the listing is not being sent. */
-  const heldGaps = blocked || appMode ? [] : (props.profileGaps ?? []);
+  const heldGaps = blocked || readOnly ? [] : (props.profileGaps ?? []);
 
   /** Status actions that open a Paystack checkout, which a new Premium may only do with a complete profile. */
   const opensCheckout = (action: StatusAction) =>
@@ -240,7 +242,7 @@ export function BillingView(props: BillingViewProps) {
             )}
           </section>
 
-          {!appMode && (
+          {!readOnly && (
             <>
               <ListingReadinessCard gaps={gaps} action={props.completeProfile} />
               <ListingReadinessCard gaps={heldGaps} action={props.completeProfile} variant="held" />

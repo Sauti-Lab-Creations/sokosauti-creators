@@ -1,11 +1,16 @@
 // Pure rules inside the billing server functions: which checkouts skip the
-// directory-profile gate, and what verify reports for a payment Paystack
-// does not call 'success'.
+// directory-profile gate, what verify reports for a payment Paystack
+// does not call 'success', and where the hosted checkout returns to.
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 
-import { renewsPremium, unsuccessfulReason } from "../../src/lib/billing.functions";
+import {
+  renewsPremium,
+  safeCallbackUrl,
+  safeCancelUrl,
+  unsuccessfulReason,
+} from "../../src/lib/billing.functions";
 
 const NOW = new Date("2026-10-19T12:00:00.000Z");
 const free = { plan: "free", previous_plan: null, previous_plan_ended_at: null };
@@ -50,6 +55,34 @@ describe("unsuccessfulReason (verify)", () => {
       undefined,
     ]) {
       expect(unsuccessfulReason(s)).toBe("pending");
+    }
+  });
+});
+
+describe("hosted checkout return URLs (callback_url, metadata.cancel_action)", () => {
+  it("keeps the page's own callback on the creators origins, else the production one", () => {
+    expect(safeCallbackUrl("https://creators.sokosauti.com/billing?checkout=success")).toBe(
+      "https://creators.sokosauti.com/billing?checkout=success",
+    );
+    expect(safeCallbackUrl("https://sokosauti-creators.lovable.app/billing?checkout=success")).toBe(
+      "https://sokosauti-creators.lovable.app/billing?checkout=success",
+    );
+    for (const bad of [null, undefined, "", "not a url", "https://evil.example/billing"]) {
+      expect(safeCallbackUrl(bad)).toBe("https://creators.sokosauti.com/billing?checkout=success");
+    }
+  });
+
+  it("sets a cancel URL only when the page asks for one, on the same origins", () => {
+    // The popup closes itself: no cancel_action.
+    expect(safeCancelUrl(null)).toBeNull();
+    expect(safeCancelUrl(undefined)).toBeNull();
+    expect(safeCancelUrl("")).toBeNull();
+    // The hosted page (phones, the Android app) comes back to the app's own /billing.
+    expect(safeCancelUrl("https://creators.sokosauti.com/billing?checkout=cancelled")).toBe(
+      "https://creators.sokosauti.com/billing?checkout=cancelled",
+    );
+    for (const bad of ["not a url", "https://evil.example/billing?checkout=cancelled"]) {
+      expect(safeCancelUrl(bad)).toBe("https://creators.sokosauti.com/billing?checkout=cancelled");
     }
   });
 });
