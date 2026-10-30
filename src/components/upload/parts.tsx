@@ -14,11 +14,14 @@ import { CHECK_MS, FILL, type BarTone } from "./uploadUi";
  */
 export function Thumb({
   url,
+  filter,
   kind,
   className,
   target,
 }: {
   url: string | null;
+  /** The post's look as a CSS filter, until the baked cover replaces the picked photo. */
+  filter?: string;
   kind: PostKind;
   className?: string;
   target?: UploadTarget;
@@ -39,6 +42,7 @@ export function Thumb({
           draggable={false}
           onError={() => setBroken(url)}
           className="h-full w-full object-cover"
+          style={filter ? { filter } : undefined}
         />
       ) : (
         <span className="grid h-full w-full place-items-center text-muted-foreground">

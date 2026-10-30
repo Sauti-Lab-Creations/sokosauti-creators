@@ -8,6 +8,7 @@ import {
   creatorOf,
   failCodeFor,
   fitsCategory,
+  jobThumb,
   localPost,
   localRatio,
   profileShareUrl,
@@ -278,5 +279,33 @@ describe("the Stop dialog", () => {
     expect(stopTarget([job({ id: "a", status: "live" })], "a")).toBeNull();
     expect(stopTarget([uploading], null)).toBeNull();
     expect(stopTarget([], "a")).toBeNull();
+  });
+});
+
+describe("a job's thumbnail (create-v3 5.10)", () => {
+  const usiku = {
+    look: "usiku" as const,
+    strength: 100,
+    light: { brightness: 0, contrast: 0, saturation: 0, warmth: 0, fade: 0, vignette: 0 },
+  };
+
+  it("shows the picked photo with its look until the baked cover takes over", () => {
+    const looked = job({}, draft({ media: [photo()], edit: usiku }));
+    expect(jobThumb(looked)).toEqual({
+      url: "blob:thumb",
+      filter: "contrast(0.98) brightness(0.93) saturate(0.88) hue-rotate(-4deg)",
+    });
+    const baked = { ...looked, local: { cover: "blob:baked", slides: [], width: 4, height: 5 } };
+    // The baked cover already holds the look: no filter on top.
+    expect(jobThumb(baked)).toEqual({ url: "blob:baked" });
+  });
+
+  it("never filters a video's cover, a GIF or a post without a look", () => {
+    expect(jobThumb(job())).toEqual({ url: "blob:thumb" });
+    expect(jobThumb(job({}, draft({ media: [photo({ gif: true })], edit: usiku })))).toEqual({
+      url: "blob:thumb",
+    });
+    expect(jobThumb(job({}, draft({ media: [photo()] })))).toEqual({ url: "blob:thumb" });
+    expect(jobThumb(job({ draft: null, thumbUrl: null }))).toEqual({ url: null });
   });
 });

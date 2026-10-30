@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
 import { t } from "./copy";
 import { useConnectionType } from "./hooks";
 import { BarFill, Thumb } from "./parts";
-import { barTone, failCodeFor, stopTarget } from "./uploadUi";
+import { barTone, failCodeFor, jobThumb, stopTarget } from "./uploadUi";
 
 export type UploadTrayProps = {
   open: boolean;
@@ -274,7 +274,7 @@ function JobDetail({
   return (
     <div className="pt-1">
       <div className="flex items-center gap-4">
-        <Thumb url={job.thumbUrl} kind={job.kind} className="h-20 w-16 rounded-md" />
+        <Thumb {...jobThumb(job)} kind={job.kind} className="h-20 w-16 rounded-md" />
         <div className="min-w-0 flex-1">
           <div
             role="progressbar"
@@ -359,7 +359,7 @@ function JobListRow({ job, onOpen }: { job: Job; onOpen: () => void }) {
       onClick={onOpen}
       className={cn("flex h-16 w-full items-center gap-3 rounded-md text-left", FOCUS)}
     >
-      <Thumb url={job.thumbUrl} kind={job.kind} className="h-[50px] w-10 rounded-[10px]" />
+      <Thumb {...jobThumb(job)} kind={job.kind} className="h-[50px] w-10 rounded-[10px]" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px] font-semibold leading-5">{rowTitle(job)}</span>
         {sub ? (

@@ -34,6 +34,16 @@ export type TrackEvents = {
   delete_fail: { code: string };
   /** Share or Copy link from Post options. */
   share: { surface: string };
+  /** The Edit layer opened (create-v3 5.3) on a tab. */
+  edit_open: { tab: string; kind: string };
+  /** A look chosen, or its strength let go of. */
+  look_set: { look: string; strength: number };
+  /** A Light slider let go of. */
+  light_set: { tool: string };
+  /** Crop › Rotate. */
+  rotate: Record<string, never>;
+  /** A post's edits baked into its files: how long, and how (ctx, cpu, or a rotation only). */
+  bake_done: { kind: string; ms: number; path: string };
 };
 
 export type TrackEvent = keyof TrackEvents;

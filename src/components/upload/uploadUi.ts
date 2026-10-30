@@ -6,6 +6,7 @@
 import type { CSSProperties } from "react";
 import { collabUnsentStatus } from "@/components/create/collabLabels";
 import { profileLinkFor } from "@/lib/collab/share";
+import { cssFilter, opsFor } from "@/lib/create/looks";
 import { newPostInput } from "@/lib/create/postFields";
 import { paidLabel } from "@/lib/paidLabel";
 import type { FeedPost } from "@/lib/posts.functions";
@@ -53,6 +54,21 @@ export const RELEASE_LOCAL_MS = 5000;
 /** Whether a post with this topic shows under home's filter chip ("All" shows everything). */
 export function fitsCategory(category: string, topic: string | null): boolean {
   return category === "All" || topic === category;
+}
+
+/**
+ * A job's thumbnail: the prepared cover once the files are baked (create-v3 5.10: its crop, turn
+ * and look, as it posts), else the picked photo's preview with the look as a CSS filter (so the
+ * colours don't jump when the baked cover arrives), or the video's cover.
+ */
+export function jobThumb(job: Pick<Job, "local" | "thumbUrl" | "draft">): {
+  url: string | null;
+  filter?: string;
+} {
+  if (job.local?.cover) return { url: job.local.cover };
+  const first = job.draft?.media[0];
+  const ops = first?.type === "photo" && !first.gif ? opsFor(job.draft?.edit).ops : [];
+  return ops.length ? { url: job.thumbUrl, filter: cssFilter(ops) } : { url: job.thumbUrl };
 }
 
 /**

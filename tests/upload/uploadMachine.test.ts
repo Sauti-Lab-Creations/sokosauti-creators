@@ -2,6 +2,7 @@
 // fake transport, fake server calls, a fake network and a fake clock.
 import { describe, expect, it, vi } from "vitest";
 import type { Draft } from "../../src/components/create/types";
+import { readTracked } from "../../src/lib/analytics/track";
 import { PhotoBlackError } from "../../src/lib/create/blackGuard";
 import type { NewPostInput } from "../../src/lib/create/postFields";
 import type { DeliverableCheck, DeliverablePayload } from "../../src/lib/upload/deliver";
@@ -544,7 +545,66 @@ describe("the upload manager", () => {
       creatorName: "Amina Wanjiru",
     });
     await until(() => h.manager.getJob(night)?.status === "live");
-    expect(asked).toEqual([{ black: false }, { black: true }]);
+    expect(asked).toEqual([
+      { black: false, rotation: 0, look: null },
+      { black: true, rotation: 0, look: null },
+    ]);
+  });
+
+  it("bakes the post's look and each photo's rotation into every JPEG, and leaves a GIF as it is", async () => {
+    const log = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => log.get(k) ?? null,
+      setItem: (k: string, v: string) => void log.set(k, v),
+      removeItem: (k: string) => void log.delete(k),
+    });
+    const h = harness();
+    const asked: Array<{ key: string; opts: unknown }> = [];
+    h.deps.compressPhoto = async (file, _crop, _ratio, opts) => {
+      asked.push({ key: (file as File).name, opts });
+      return { blob: new Blob([new Uint8Array(500)], { type: "image/jpeg" }), filter: "cpu" };
+    };
+    const id = h.manager.enqueue({
+      draft: draft({
+        media: [
+          photo({ key: "a", file: new File([new Uint8Array(9000)], "a.jpg"), rotation: 90 }),
+          photo({
+            key: "g",
+            gif: true,
+            mime: "image/gif",
+            file: new File([new Uint8Array(9000)], "g.gif"),
+          }),
+          photo({ key: "c", file: new File([new Uint8Array(9000)], "c.jpg") }),
+        ],
+        edit: {
+          look: "usiku",
+          strength: 50,
+          light: { brightness: 0, contrast: 12, saturation: 0, warmth: 0, fade: 0, vignette: 0 },
+        },
+        caption: "",
+      }),
+      wasFirstPost: false,
+      creatorName: "Amina Wanjiru",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    const look = {
+      ops: [
+        { fn: "contrast", v: 0.99 },
+        { fn: "brightness", v: 0.965 },
+        { fn: "saturate", v: 0.94 },
+        { fn: "hue-rotate", v: -2 },
+        { fn: "contrast", v: 1.03 },
+      ],
+      vignette: 0.2,
+    };
+    expect(asked).toEqual([
+      { key: "a.jpg", opts: { black: false, rotation: 90, look } },
+      { key: "c.jpg", opts: { black: false, rotation: 0, look } },
+    ]);
+    expect(readTracked().filter((e) => e.event === "bake_done")).toEqual([
+      expect.objectContaining({ props: { kind: "photo", ms: expect.any(Number), path: "cpu" } }),
+    ]);
+    vi.unstubAllGlobals();
   });
 
   it("bakes every photo of a carousel at photo 1's shape, and keeps the baked files for JustPosted", async () => {

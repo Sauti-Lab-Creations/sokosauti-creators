@@ -6,10 +6,11 @@
 // The app's instance uses the browser's (browserDeps.ts).
 import { useSyncExternalStore } from "react";
 import { FEED_FRAMES } from "@/components/create/flags";
-import type { CropRect, DeliverableType, Draft } from "@/components/create/types";
+import type { CropRect, DeliverableType, Draft, Rotation } from "@/components/create/types";
 import { track } from "@/lib/analytics/track";
 import { isPhotoBlack } from "@/lib/create/blackGuard";
-import { aspectRatio } from "@/lib/create/compressImage";
+import { aspectRatio, type BakeLook } from "@/lib/create/compressImage";
+import { isIdentity, opsFor } from "@/lib/create/looks";
 import { draftPhotoRatio } from "@/lib/media/frames";
 import { clearCreateSession, clearSavedDraft, writeJustPosted } from "@/lib/create/persist";
 import { newPostInput, saveLastTopic, type NewPostInput } from "@/lib/create/postFields";
@@ -101,9 +102,12 @@ export type UploadDeps = {
     file: Blob,
     crop: CropRect | null,
     ratio: number,
-    /** `black`: the creator posts a photo whose preview was black anyway (create-v3 2.6). */
-    opts?: { black?: boolean },
-  ): Promise<{ blob: Blob; width?: number; height?: number }>;
+    /**
+     * `black`: the creator posts a photo whose preview was black anyway (create-v3 2.6).
+     * `rotation` and `look`: Crop › Rotate and the post's look and light, baked in (5.10).
+     */
+    opts?: { black?: boolean; rotation?: Rotation; look?: BakeLook | null },
+  ): Promise<{ blob: Blob; width?: number; height?: number; filter?: "ctx" | "cpu" }>;
   placeholderCover(name: string): Promise<Blob>;
   net: NetEnv;
   clock: {
@@ -709,6 +713,11 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
         const photos = draft.media.filter((m) => m.type === "photo");
         // One shape for every photo (create-v3 1.4 item 3): R from photo 1, as the stage showed.
         const postR = draftPhotoRatio(draft);
+        // One look and light for every photo (5.4), baked into each JPEG (V-1). GIFs post as they are.
+        const look: BakeLook | null = isIdentity(draft.edit) ? null : opsFor(draft.edit);
+        const bakeStart = deps.clock.now();
+        let cpu = false;
+        let edited = false;
         for (let i = 0; i < photos.length; i++) {
           if (signal.aborted) throw abortError();
           update(job.id, { type: "PREPARING", index: i, count: photos.length });
@@ -719,12 +728,16 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
             if (i === 0) size = { width: p.width, height: p.height };
             continue;
           }
-          let made: { blob: Blob; width?: number; height?: number };
+          let made: { blob: Blob; width?: number; height?: number; filter?: "ctx" | "cpu" };
           try {
             const ratio = FEED_FRAMES ? postR : aspectRatio(draft.aspect, p.width, p.height);
             made = await deps.compressPhoto(p.file, draft.crops[p.key] ?? null, ratio, {
               black: !!p.black,
+              rotation: p.rotation ?? 0,
+              look,
             });
+            if (made.filter === "cpu") cpu = true;
+            if (look || p.rotation) edited = true;
           } catch (e) {
             // Still black on the software canvas: never posted by mistake (create-v3 2.6).
             const detail = isPhotoBlack(e) ? "photoBlack" : undefined;
@@ -732,6 +745,13 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
           }
           out.push({ role, blob: made.blob, mime: "image/jpeg", ext: "jpg" });
           if (i === 0) size = { width: made.width ?? 0, height: made.height ?? 0 };
+        }
+        if (edited) {
+          track("bake_done", {
+            kind: "photo",
+            ms: Math.round(deps.clock.now() - bakeStart),
+            path: look ? (cpu ? "cpu" : "ctx") : "rotate",
+          });
         }
       }
       if (!out.length) throw new UploadError("bad_file", "Nothing to post");
