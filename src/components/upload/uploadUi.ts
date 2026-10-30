@@ -7,6 +7,7 @@ import type { CSSProperties } from "react";
 import { collabUnsentStatus } from "@/components/create/collabLabels";
 import { profileLinkFor } from "@/lib/collab/share";
 import { newPostInput } from "@/lib/create/postFields";
+import { paidLabel } from "@/lib/paidLabel";
 import type { FeedPost } from "@/lib/posts.functions";
 import type { UploadErrorCode } from "@/lib/upload/errors";
 import {
@@ -259,6 +260,18 @@ export function localPost(job: Job, creator: LocalCreator, now = Date.now()): Fe
     trailer_url: input.trailer_url,
     slides: input.slides,
     collab_brand: input.collab_brand,
+    // Brand work shows the verified label at once, as the server will (booked from the check).
+    paid: draft.collab
+      ? {
+          kind: "booked",
+          brand: {
+            username: draft.collab.brandUsername ?? null,
+            name: draft.collab.brandName,
+            handle: null,
+          },
+          since: new Date(job.liveAt ?? now).toISOString(),
+        }
+      : paidLabel(input.collab_brand, null),
     location: input.location ?? null,
     video_normalized: input.video_normalized,
     created_at: new Date(job.liveAt ?? now).toISOString(),

@@ -270,7 +270,7 @@ describe("problems on a Post tap (S5-d)", () => {
       error: true,
     });
     expect(problemView({ code: "paidBrand" }, d).message).toBe(
-      "Add the brand's name, or turn off Paid partnership.",
+      "Add the brand's name, or turn off Brand deal.",
     );
     expect(problemView({ code: "fieldLink", field: "brand" }, d)).toMatchObject({
       target: "brand",

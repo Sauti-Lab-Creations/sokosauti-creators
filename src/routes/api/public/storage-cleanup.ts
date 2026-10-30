@@ -1,5 +1,6 @@
-// Worker that empties storage_cleanup_queue (migration 0016): the files of deleted creator accounts.
-// Served at /api/public/storage-cleanup. Requires the bearer token that migration 0016 created in
+// Worker that empties storage_cleanup_queue (migration 0016): the files of deleted creator accounts
+// and of settled booked posts (0021), after the booked posts' withdraw outbox. Served at
+// /api/public/storage-cleanup. Requires the bearer token that migration 0016 created in
 // Vault (storage_cleanup_secret) and its cron job sends. The database checks it
 // (storage_cleanup_token_valid, service_role only, as SHA-256 digests), so the app's environment holds
 // no copy: any other token, of any length or encoding, gets 401, and a failed check 503.
@@ -33,12 +34,17 @@ export const Route = createFileRoute("/api/public/storage-cleanup")({
           return new Response("Unauthorized", { status: 401 });
         }
 
-        const { runStorageCleanup } = await import("@/lib/storage-cleanup.server");
+        const { runStorageCleanup, runBookedPostSteps } =
+          await import("@/lib/storage-cleanup.server");
         try {
+          // Booked posts first (the withdraw outbox, then the release that queues settled files).
+          const { withdrawDeliverableFor } = await import("@/lib/collab.server");
+          const booked = await runBookedPostSteps(db, withdrawDeliverableFor);
           const result = await runStorageCleanup(db);
           const line =
             `[storage-cleanup] scanned=${result.scanned} removed=${result.removed} ` +
-            `referenced=${result.referenced} kept=${result.kept}`;
+            `referenced=${result.referenced} kept=${result.kept} withdrawn=${booked.withdrawn} ` +
+            `withdraw_failed=${booked.withdrawFailed} released=${booked.released}`;
           if (result.kept > 0) {
             console.error(`${line} (rows kept for a retry)`);
             return Response.json({ ok: false, ...result }, { status: 500 });

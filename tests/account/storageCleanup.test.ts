@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   vaultSecret: null as string | null,
   rpcCalls: [] as string[],
   rpcFails: false,
+  // frozen_booked_media (migration 0021): null = not applied, "fails", or the paths booked posts hold.
+  frozen: null as Set<string> | "fails" | null,
   removeCalls: [] as Array<{ bucket: string; paths: string[] }>,
   stored: new Map<string, Set<string>>(),
   flags: {
@@ -109,7 +111,7 @@ class Db {
   }
 }
 
-type Result = { data: unknown; error: { message: string } | null };
+type Result = { data: unknown; error: { message: string; code?: string } | null };
 
 class Query implements PromiseLike<Result> {
   private op: "select" | "update" | "delete" = "select";
@@ -170,7 +172,24 @@ class Query implements PromiseLike<Result> {
       .then(onfulfilled, onrejected);
   }
 
+  // The outbox's filters (post_bookings, which only exists once 0021 is applied).
+  not(_col: string, _op: string, _value: unknown) {
+    return this;
+  }
+  is(_col: string, _value: unknown) {
+    return this;
+  }
+  lt(_col: string, _value: unknown) {
+    return this;
+  }
+
   private exec(): Result {
+    if (!(this.table in this.db.tables)) {
+      return {
+        data: null,
+        error: { code: "PGRST205", message: `Could not find the table 'public.${this.table}'` },
+      };
+    }
     const all = this.db.tables[this.table] ?? [];
     const matching = all.filter((r) => this.filters.every((f) => f(r)));
     switch (this.op) {
@@ -254,15 +273,29 @@ function setup(
   h.vaultSecret = SECRET;
   h.rpcCalls = [];
   h.rpcFails = false;
+  h.frozen = null;
   h.admin = Object.assign(db.client(), { storage: fakeStorage(), rpc: tokenCheck });
   return db;
 }
 
 // storage_cleanup_token_valid (migration 0016): true only for the Vault secret; false for an empty or
 // over-long token or when there is no secret.
-async function tokenCheck(fn: string, args: { _token?: string }) {
+async function tokenCheck(fn: string, args: { _token?: string; p_names?: string[] }) {
   h.rpcCalls.push(fn);
-  if (fn !== "storage_cleanup_token_valid") return { data: null, error: { message: `no ${fn}` } };
+  if (fn === "frozen_booked_media" && h.frozen !== null) {
+    if (h.frozen === "fails") return { data: null, error: { message: "db down" } };
+    return {
+      data: (args.p_names ?? []).filter((p) => (h.frozen as Set<string>).has(p)),
+      error: null,
+    };
+  }
+  // Before migration 0021: PostgREST doesn't know the booked-post functions.
+  if (fn !== "storage_cleanup_token_valid") {
+    return {
+      data: null,
+      error: { code: "PGRST202", message: `Could not find the function public.${fn}` },
+    };
+  }
   if (h.rpcFails) return { data: null, error: { message: "connection refused" } };
   const token = args._token ?? "";
   const ok =
@@ -728,6 +761,64 @@ describe("storage cleanup worker: a file a post still uses is never removed", ()
         last_error: "reference check failed: posts lookup down",
         next_attempt_at: new Date(NOW + 20 * MIN).toISOString(),
       }),
+    ]);
+  });
+});
+
+describe("storage cleanup worker: a booked post's files (migration 0021)", () => {
+  const booked = `${CREATOR}/1700000000000-ab12c.mp4`;
+  const loose = `${CREATOR}/posts/a.jpg`;
+
+  it("keeps a file a booked post holds until its delivery is settled, and drops its row", async () => {
+    const db = setup(
+      [row("q1", "creator-media", booked, DUE), row("q2", "creator-media", loose, DUE)],
+      [
+        ["creator-media", booked],
+        ["creator-media", loose],
+      ],
+    );
+    h.frozen = new Set([booked]);
+    const res = await POST({ request: request(SECRET) });
+    await expect(res.json()).resolves.toMatchObject({
+      ok: true,
+      removed: 1,
+      referenced: 1,
+      kept: 0,
+    });
+    expect(h.removeCalls).toEqual([{ bucket: "creator-media", paths: [loose] }]);
+    expect([...h.stored.get("creator-media")!]).toEqual([booked]);
+    expect(db.tables.storage_cleanup_queue).toEqual([]);
+    expect(log.warn).toHaveBeenCalledWith(
+      `[storage-cleanup] kept creator-media/${booked}: a booked post holds it`,
+    );
+  });
+
+  it("removes nothing when the booked-media check fails, and keeps every row for a retry", async () => {
+    const db = setup([row("q1", "creator-media", loose, DUE)], [["creator-media", loose]]);
+    h.frozen = "fails";
+    const res = await POST({ request: request(SECRET) });
+    expect(res.status).toBe(500);
+    expect(h.removeCalls).toEqual([]);
+    expect(db.tables.storage_cleanup_queue).toMatchObject([
+      { id: "q1", attempts: 1, last_error: "booked media check failed: db down" },
+    ]);
+  });
+
+  it("before 0021 is applied the pass works as it did: nothing is frozen, the booked steps do nothing", async () => {
+    const db = setup([row("q1", "creator-media", loose, DUE)], [["creator-media", loose]]);
+    const res = await POST({ request: request(SECRET) });
+    await expect(res.json()).resolves.toEqual({
+      ok: true,
+      scanned: 1,
+      removed: 1,
+      referenced: 0,
+      kept: 0,
+    });
+    expect(db.tables.storage_cleanup_queue).toEqual([]);
+    expect(h.rpcCalls).toEqual([
+      "storage_cleanup_token_valid",
+      "release_booked_files",
+      "frozen_booked_media",
     ]);
   });
 });

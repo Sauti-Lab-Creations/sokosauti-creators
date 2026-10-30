@@ -36,11 +36,20 @@ export type Breakdown = Partial<
     { count: number; unit_rate: number; submitted?: number }
   >
 >;
+/** Who booked, as SokoSauti names them (bookings.list `brand`, SokoSauti phase 1a). */
+export type BookingBrand = {
+  user_id: string | null;
+  username: string | null;
+  business_name: string | null;
+  logo_url: string | null;
+};
+
 export type Booking = {
   id: string;
   brand_user_id: string;
   brand_name?: string | null;
   brand_logo_url?: string | null;
+  brand?: BookingBrand | null;
   brief: string;
   deliverables_description?: string | null;
   budget: number;
@@ -378,10 +387,23 @@ export function collabContextFor(publishFor: Booking): CollabContext {
   const toPost = (t: DType): "Video" | "Reel" | "Photo" | "Post" =>
     t === "reel" ? "Reel" : t === "video" ? "Video" : t === "post" ? "Post" : "Photo";
   const allowed = Array.from(new Set(remaining.map(toPost)));
+  // The brand as SokoSauti names it (an older relay sends only brand_name, "Brand" when unnamed).
+  const brand = publishFor.brand && typeof publishFor.brand === "object" ? publishFor.brand : null;
+  const username =
+    typeof brand?.username === "string" && /^[a-z0-9_]{3,30}$/.test(brand.username)
+      ? brand.username
+      : null;
   const collab: CollabContext = {
     bookingId: publishFor.id,
     campaignCode: `SS-${publishFor.id.slice(0, 8).toUpperCase()}`,
-    brandName: publishFor.brand_name ?? "Brand",
+    // With `brand`, the relay's brand_name is only its fallback ("Brand" for a brand with no name).
+    brandName: brand
+      ? brand.business_name?.trim() ||
+        (username ? `@${username}` : publishFor.brand_name || "Brand")
+      : publishFor.brand_name || "Brand",
+    brandUsername: username,
+    brandUserId: brand?.user_id ?? null,
+    brandLogoUrl: brand?.logo_url ?? publishFor.brand_logo_url ?? null,
     contentType: firstType,
     allowedTypes: allowed.length ? allowed : undefined,
   };

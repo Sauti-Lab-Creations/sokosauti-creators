@@ -1461,6 +1461,9 @@ async function suspendAccount(
       })
       .eq("id", owner),
   );
+  // Booked posts go as moderation removals (the withdraw outbox tells SokoSauti; nothing frozen).
+  const { markRemovedByModeration } = await import("@/lib/booked-posts.server");
+  await markRemovedByModeration(admin, { creatorId: owner }, report.reason === "child_safety");
   await check(admin.from("posts").delete().eq("creator_id", owner));
   await check(admin.from("stories").delete().eq("user_id", owner));
   await check(admin.from("comments").delete().eq("user_id", owner));
@@ -1607,6 +1610,16 @@ async function actUnderLease(
             .eq("id", report.target_id!),
         );
       } else {
+        if (report.target_type === "post") {
+          // A booked post: SokoSauti hears a moderation withdraw (the outbox) and its files are
+          // never frozen for the brand.
+          const { markRemovedByModeration } = await import("@/lib/booked-posts.server");
+          await markRemovedByModeration(
+            admin,
+            { postId: report.target_id! },
+            report.reason === "child_safety",
+          );
+        }
         await check(admin.from(table!).delete().eq("id", report.target_id!));
       }
       await renew();

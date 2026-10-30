@@ -356,6 +356,11 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
     `[directory-collab] ${event} booking=${bookingId} ref=${String(row.contract_ref ?? "-")}`,
   );
 
+  // Booked posts follow the booking (AD-SPEC 1.3): paid on release; a refund or a cancellation
+  // takes their "Paid partnership" label away. Never fails the delivery (logged).
+  const { applyBookingEvent } = await import("@/lib/booked-posts.server");
+  await applyBookingEvent(supabaseAdmin as never, String(bookingId), event);
+
   // New booking request → email the creator once. The claim row in
   // booking_invite_emails is shared with the booking-invites poller: whichever
   // path inserts it sends, the other skips.

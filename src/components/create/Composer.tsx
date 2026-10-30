@@ -637,7 +637,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
 
   if (!draft) return null;
 
-  const brief = draft.collab ? collabBrief(draft.collab, draft.kind) : null;
+  const brief = draft.collab ? collabBrief(draft.collab, draft.kind, me.handle) : null;
   const barClass = cn(
     "absolute inset-0 border-b border-hairline bg-surface transition-opacity duration-150 motion-reduce:transition-none",
     stageHidden ? "opacity-100" : "opacity-0",
@@ -858,6 +858,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         <div className="mt-6">
           <PostSettings
             draft={draft}
+            you={me.handle}
             firstTopic={draft.topic}
             city={me.city}
             onEdit={(patch) => edit(patch)}

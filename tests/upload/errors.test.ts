@@ -100,10 +100,40 @@ describe("classifyError", () => {
     expect(isTransient(named("NetworkError"))).toBe(true);
   });
 
-  it("every booking refusal stops the post as unfunded", () => {
-    for (const reason of ["unfunded", "refunded", "released", "not_found"] as const) {
-      expect(blockCode(reason)).toBe("unfunded");
+  it("every booking refusal stops the post: unfunded, a full format, or closed", () => {
+    expect(blockCode("unfunded")).toBe("unfunded");
+    expect(blockCode("type_full")).toBe("type_full");
+    for (const reason of ["refunded", "released", "ended", "not_found", "unavailable"] as const) {
+      expect(blockCode(reason)).toBe("booking_closed");
     }
+  });
+
+  it("maps createPost's booked-post refusals by their message", () => {
+    const err = (message: string) => new Error(message);
+    expect(classifyError(err("Uploads for this booking are closed. Nothing was posted."))).toBe(
+      "booking_closed",
+    );
+    expect(
+      classifyError(
+        err("This booking already has every post of this kind it booked. Nothing was posted."),
+      ),
+    ).toBe("type_full");
+    expect(classifyError(err("Brands must fund this campaign before you can upload."))).toBe(
+      "unfunded",
+    );
+    expect(classifyError(err("This post uses a file that isn't yours."))).toBe("bad_file");
+    // Couldn't reach SokoSauti: tried again by itself, like any request with no answer.
+    expect(
+      classifyError(
+        err("We couldn't check your booking. Nothing was posted. Try again in a minute."),
+      ),
+    ).toBe("network");
+    expect(
+      classifyError(
+        err("We couldn't check your booking. Nothing was posted. Try again in a minute."),
+        false,
+      ),
+    ).toBe("offline");
   });
 });
 
@@ -120,6 +150,19 @@ describe("every code has its copy and actions", () => {
     }
     for (const action of copy.actions) expect(failActionLabel(action, ctx)).toBeTruthy();
     expect(typeof RETRYABLE[code]).toBe("boolean");
+  });
+
+  it("a closed booking and a full format send the creator to Collabs", () => {
+    expect(failureCopy("booking_closed", ctx)).toEqual({
+      title: "Uploads for this booking are closed",
+      body: "Safaricom's booking ended or was refunded. Nothing was posted.",
+      actions: ["openCollabs", "stop"],
+    });
+    expect(failureCopy("type_full", ctx)).toEqual({
+      title: "Safaricom already has every reel they booked",
+      body: "Nothing was posted. Check the booking in Collabs.",
+      actions: ["openCollabs", "stop"],
+    });
   });
 
   it("matches the spec's table", () => {

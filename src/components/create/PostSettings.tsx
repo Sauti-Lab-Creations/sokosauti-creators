@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { AlertCircle, Check, ChevronRight, Handshake, Lock, MapPin, X } from "lucide-react";
+import { AlertCircle, Check, ChevronRight, Handshake, MapPin, ShieldCheck, X } from "lucide-react";
 import { haptic } from "@/lib/android/haptics";
 import { topicOrder } from "@/lib/create/postFields";
 import { MAX_LOCATION_LENGTH } from "@/lib/posts.shared";
@@ -47,6 +47,7 @@ function FieldError({ id, text }: { id: string; text: string }) {
  */
 export function PostSettings({
   draft,
+  you = null,
   firstTopic,
   city,
   onEdit,
@@ -56,6 +57,8 @@ export function PostSettings({
   locationError,
 }: {
   draft: Draft;
+  /** The creator's handle, for the locked label "@brand × @you". */
+  you?: string | null;
   /** The topic the composer opened with: its chip leads (the order doesn't jump while choosing). */
   firstTopic: string | null;
   /** The profile's city: the first location chip. */
@@ -80,7 +83,7 @@ export function PostSettings({
         />
       )}
       {draft.collab ? (
-        <LockedPaidRow draft={draft} />
+        <LockedPaidRow draft={draft} you={you} />
       ) : (
         <PaidRow paid={draft.paid} onEdit={onEdit} inputRef={brandRef} error={brandError} />
       )}
@@ -338,13 +341,13 @@ function PaidRow({
   );
 }
 
-/** A booked post: the label is added for the brand and can't be changed. */
-function LockedPaidRow({ draft }: { draft: Draft }) {
+/** A booked post: SokoSauti adds the verified label for the brand and it can't be changed. */
+function LockedPaidRow({ draft, you }: { draft: Draft; you: string | null }) {
   if (!draft.collab) return null;
-  const copy = collabLocked(draft.collab);
+  const copy = collabLocked(draft.collab, you);
   return (
     <div className="flex min-h-14 items-center gap-4 p-4">
-      <Lock className={ICON} strokeWidth={ICON_STROKE} aria-hidden />
+      <ShieldCheck className={cn(ICON, "text-primary")} strokeWidth={ICON_STROKE} aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="text-[15px] leading-5">{copy.title}</p>
         <p className="text-[13px] leading-[18px] text-muted-foreground">{copy.sub}</p>

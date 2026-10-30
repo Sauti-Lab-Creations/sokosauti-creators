@@ -173,7 +173,7 @@ describe("the Live card (S16-b)", () => {
     });
     expect(liveCard(job({ status: "live", collab: collab() }))).toEqual({
       title: "Delivered to Safaricom",
-      sub: "SS-5A000001 · Live on your profile",
+      sub: "SS-5A000001 · Waiting for Safaricom to approve",
       view: { to: "/collaborations" },
       sendAgain: false,
     });

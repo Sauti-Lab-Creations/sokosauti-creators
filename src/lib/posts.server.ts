@@ -8,10 +8,19 @@
 //
 // The insert names its columns one by one, so an input that is not a column (or a column this
 // build does not write yet, like location before migration 0020 is applied) never reaches it.
+//
+// A post for a brand booking (booking_id and content_type) is a booked post (AD-SPEC phase 1b):
+// SokoSauti's relay confirms the booking first (deliverable.check: funded, in its period, a slot of
+// that format free) and names the brand; then create_booked_post (migration 0021) writes the post and
+// its post_bookings row in one transaction, with the service role, so it shows "@brand × @creator ·
+// Paid partnership" from the start. The client's collab_brand is never used for it. A refusal posts
+// nothing (unfunded, booking_closed, type_full, check_unreachable, bad_file: the create flow's
+// codes). Before 0021 is applied the post is made the plain way, with SokoSauti's brand name.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { LOCATION_ENABLED } from "@/components/create/flags";
+import type { CheckedBooking, DeliverableType } from "@/lib/booked-posts.server";
 import { containsLink, sanitizeText } from "@/lib/moderation";
 import type { CreatePostInput } from "@/lib/posts.functions";
 import { MAX_LOCATION_LENGTH } from "@/lib/posts.shared";
@@ -20,7 +29,19 @@ import { MAX_LOCATION_LENGTH } from "@/lib/posts.shared";
 export interface CreatedPost {
   id: string;
   duplicate?: boolean;
+  /** A booked post: its campaign and the brand SokoSauti named. */
+  booked?: { campaignCode: string; brandName: string | null; brandUsername: string | null };
 }
+
+/** The booked formats a post type can be (Reel → reel, Video → video, Photo → photo or post). */
+const FITS: Record<string, readonly DeliverableType[]> = {
+  Reel: ["reel"],
+  Video: ["video"],
+  Photo: ["photo", "post"],
+};
+
+/** The refusal for a post whose type isn't the booked format. */
+export const WRONG_TYPE_FOR_BOOKING = "This post isn't the kind of post the booking asked for.";
 
 /**
  * The refusal for a link in any text field. The phone maps "Links aren't allowed" to
@@ -36,13 +57,28 @@ export { MAX_LOCATION_LENGTH };
 const UNIQUE_VIOLATION = "23505";
 
 export interface CreatePostDeps {
-  /** Writes the mention notifications (service role). Loaded only when someone is mentioned. */
+  /** The service role: mention notifications and the booked path. Loaded when needed. */
   admin?: SupabaseClient;
+  /** SokoSauti's booking check for the booked path (bookingForPost in collab.server.ts). */
+  bookingFor?: (
+    userId: string,
+    bookingId: string,
+    contentType: DeliverableType,
+  ) => Promise<CheckedBooking | null>;
+}
+
+async function adminOf(deps: CreatePostDeps): Promise<SupabaseClient> {
+  return (
+    deps.admin ??
+    ((await import("@/integrations/supabase/client.server"))
+      .supabaseAdmin as unknown as SupabaseClient)
+  );
 }
 
 /**
- * Inserts the creator's post with their own client (RLS and the suspension triggers apply), then
- * notifies the creators it mentions. `data` is createPost's parsed input.
+ * Inserts the creator's post with their own client (RLS and the suspension triggers apply), or for
+ * a booking through create_booked_post, then notifies the creators it mentions. `data` is
+ * createPost's parsed input.
  */
 export async function createPostForUser(
   supabase: SupabaseClient,
@@ -82,23 +118,96 @@ export async function createPostForUser(
       ? { location: location ? sanitizeText(location).slice(0, MAX_LOCATION_LENGTH) : null }
       : {}),
   };
+
+  let created: CreatedPost;
+  if (data.booking_id && data.content_type) {
+    created = await createBooked(supabase, userId, data, row, deps);
+  } else {
+    created = await insertPlain(supabase, userId, data.id, row);
+  }
+  if (!created.duplicate) await notifyMentions(supabase, userId, created.id, data, deps);
+  return created;
+}
+
+/** The plain insert, with the creator's own client. A retry of the same id is a duplicate. */
+async function insertPlain(
+  supabase: SupabaseClient,
+  userId: string,
+  id: string | undefined,
+  row: Record<string, unknown>,
+): Promise<CreatedPost> {
   const { data: inserted, error } = await supabase.from("posts").insert(row).select("id").single();
   if (error) {
-    if (error.code === UNIQUE_VIOLATION && data.id) {
+    if (error.code === UNIQUE_VIOLATION && id) {
       const { data: existing } = await supabase
         .from("posts")
         .select("id,creator_id")
-        .eq("id", data.id)
+        .eq("id", id)
         .maybeSingle();
       if ((existing as { creator_id?: string } | null)?.creator_id === userId) {
-        return { id: data.id, duplicate: true };
+        return { id, duplicate: true };
       }
     }
     throw error;
   }
-  const id = (inserted as { id: string }).id;
+  return { id: (inserted as { id: string }).id };
+}
 
-  // Notify tagged creators (@handle mentions) in the caption or title.
+/** The booked path (see the top of this file). */
+async function createBooked(
+  supabase: SupabaseClient,
+  userId: string,
+  data: CreatePostInput,
+  row: Record<string, unknown>,
+  deps: CreatePostDeps,
+): Promise<CreatedPost> {
+  const contentType = data.content_type as DeliverableType;
+  const { BookingRefusal } = await import("@/lib/booked-posts.server");
+  if (!FITS[data.type]?.includes(contentType)) throw new Error(WRONG_TYPE_FOR_BOOKING);
+  // Every file in the creator's own folder: the brand receives these, and they are frozen.
+  const files = [data.cover_url, data.media_url, data.trailer_url, ...(data.slides ?? [])].filter(
+    (f): f is string => !!f,
+  );
+  if (files.some((f) => !f.startsWith(`${userId}/`))) throw new BookingRefusal("bad_file");
+
+  const bookingFor = deps.bookingFor ?? (await import("@/lib/collab.server")).bookingForPost;
+  const booking = await bookingFor(userId, data.booking_id!, contentType);
+  // A SokoSauti that answered from its booking list named no brand: posted as before.
+  if (!booking) return await insertPlain(supabase, userId, data.id, row);
+
+  const id = data.id ?? crypto.randomUUID();
+  const { createBookedPost } = await import("@/lib/booked-posts.server");
+  const made = await createBookedPost(
+    await adminOf(deps),
+    { ...row, id, creator_id: userId },
+    booking,
+    contentType,
+  );
+  const booked = {
+    campaignCode: booking.campaignCode,
+    brandName: booking.brand.business_name,
+    brandUsername: booking.brand.username,
+  };
+  if (made) return { id: made.id, duplicate: made.duplicate || undefined, booked };
+  // Migration 0021 isn't applied: the plain post, with SokoSauti's name for the brand rather than
+  // the creator's text.
+  const brandName =
+    booking.brand.business_name ?? (booking.brand.username ? `@${booking.brand.username}` : null);
+  return await insertPlain(supabase, userId, id, {
+    ...row,
+    id,
+    collab_brand: brandName ?? row.collab_brand,
+  });
+}
+
+/** Notifies the creators a post's caption or title mentions (@handle). Never fails the post. */
+async function notifyMentions(
+  supabase: SupabaseClient,
+  userId: string,
+  id: string,
+  data: CreatePostInput,
+  deps: CreatePostDeps,
+): Promise<void> {
   try {
     const text = `${data.caption ?? ""}\n${data.title ?? ""}`;
     const handles = Array.from(
@@ -112,8 +221,7 @@ export async function createPostForUser(
       const targets = ((mentioned ?? []) as Array<{ id: string }>).filter((p) => p.id !== userId);
       if (targets.length > 0) {
         const preview = (data.caption || data.title || "").slice(0, 140);
-        const admin =
-          deps.admin ?? (await import("@/integrations/supabase/client.server")).supabaseAdmin;
+        const admin = await adminOf(deps);
         await admin.from("notifications").insert(
           targets.map((p) => ({
             user_id: p.id,
@@ -128,6 +236,4 @@ export async function createPostForUser(
   } catch (e) {
     console.error("mention notify failed", e);
   }
-
-  return { id };
 }

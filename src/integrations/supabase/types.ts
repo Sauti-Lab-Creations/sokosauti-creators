@@ -816,6 +816,113 @@ export type Database = {
           },
         ]
       }
+      post_bookings: {
+        Row: {
+          attempts: number
+          booking_id: string
+          booking_state: string
+          brand_logo_url: string | null
+          brand_name: string | null
+          brand_user_id: string | null
+          brand_username: string | null
+          campaign_code: string
+          content_type: string
+          created_at: string
+          creator_id: string
+          deliverable_id: string | null
+          delivered_at: string | null
+          delivery_status: string
+          ends_at: string | null
+          files: string[]
+          files_by_role: Json
+          files_released_at: string | null
+          last_error: string | null
+          live_media_changed_at: string | null
+          notice_attempts: number
+          notice_sent_at: string | null
+          paid_at: string | null
+          post_id: string
+          removed_at: string | null
+          removed_reason: string | null
+          review_status: string
+          reviewed_at: string | null
+          updated_at: string
+          verified_at: string
+        }
+        Insert: {
+          attempts?: number
+          booking_id: string
+          booking_state?: string
+          brand_logo_url?: string | null
+          brand_name?: string | null
+          brand_user_id?: string | null
+          brand_username?: string | null
+          campaign_code: string
+          content_type: string
+          created_at?: string
+          creator_id: string
+          deliverable_id?: string | null
+          delivered_at?: string | null
+          delivery_status?: string
+          ends_at?: string | null
+          files: string[]
+          files_by_role: Json
+          files_released_at?: string | null
+          last_error?: string | null
+          live_media_changed_at?: string | null
+          notice_attempts?: number
+          notice_sent_at?: string | null
+          paid_at?: string | null
+          post_id: string
+          removed_at?: string | null
+          removed_reason?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          updated_at?: string
+          verified_at?: string
+        }
+        Update: {
+          attempts?: number
+          booking_id?: string
+          booking_state?: string
+          brand_logo_url?: string | null
+          brand_name?: string | null
+          brand_user_id?: string | null
+          brand_username?: string | null
+          campaign_code?: string
+          content_type?: string
+          created_at?: string
+          creator_id?: string
+          deliverable_id?: string | null
+          delivered_at?: string | null
+          delivery_status?: string
+          ends_at?: string | null
+          files?: string[]
+          files_by_role?: Json
+          files_released_at?: string | null
+          last_error?: string | null
+          live_media_changed_at?: string | null
+          notice_attempts?: number
+          notice_sent_at?: string | null
+          paid_at?: string | null
+          post_id?: string
+          removed_at?: string | null
+          removed_reason?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          updated_at?: string
+          verified_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_bookings_creator_id_fkey"
+            columns: ["creator_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       posts: {
         Row: {
           caption: string | null
@@ -1454,11 +1561,42 @@ export type Database = {
       apply_premium_to_profile: { Args: { _user_id: string }; Returns: boolean }
       approved_verified_count: { Args: never; Returns: number }
       beta50_slots_remaining: { Args: never; Returns: number }
+      bind_booked_post: {
+        Args: {
+          p_booking_id: string
+          p_brand_logo_url?: string | null
+          p_brand_name?: string | null
+          p_brand_user_id?: string | null
+          p_brand_username?: string | null
+          p_campaign_code: string
+          p_content_type: string
+          p_creator_id: string
+          p_ends_at?: string | null
+          p_post_id: string
+          p_slots_left: number | null
+        }
+        Returns: Json
+      }
       cancel_premium: { Args: { _user_id: string }; Returns: boolean }
       claim_beta50_slot: { Args: { _user_id: string }; Returns: string }
       claim_report_action: {
         Args: { _report_id: string; _seconds: number; _token: string }
         Returns: string
+      }
+      create_booked_post: {
+        Args: {
+          p_booking_id: string
+          p_brand_logo_url?: string | null
+          p_brand_name?: string | null
+          p_brand_user_id?: string | null
+          p_brand_username?: string | null
+          p_campaign_code: string
+          p_content_type: string
+          p_ends_at?: string | null
+          p_post: Json
+          p_slots_left: number | null
+        }
+        Returns: Json
       }
       creator_deletion_blocker: { Args: { _user_id: string }; Returns: Json }
       delete_brand_copy: { Args: { _user_id: string }; Returns: Json }
@@ -1512,6 +1650,7 @@ export type Database = {
         Args: { _report_id: string; _seconds: number; _token: string }
         Returns: undefined
       }
+      frozen_booked_media: { Args: { p_names: string[] }; Returns: string[] }
       has_follow_link: { Args: { _a: string; _b: string }; Returns: boolean }
       has_role: {
         Args: {
@@ -1523,6 +1662,7 @@ export type Database = {
       increment_post_views:
         | { Args: { _post_id: string }; Returns: undefined }
         | { Args: { _anon_key?: string; _post_id: string }; Returns: undefined }
+      is_booked_media: { Args: { p_name: string }; Returns: boolean }
       is_conversation_member: {
         Args: { _conversation_id: string; _user_id: string }
         Returns: boolean
@@ -1555,6 +1695,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      release_booked_files: { Args: { p_limit?: number }; Returns: number }
       release_report_action: {
         Args: { _report_id: string; _token: string }
         Returns: undefined

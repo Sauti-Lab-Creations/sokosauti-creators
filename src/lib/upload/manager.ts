@@ -5,7 +5,7 @@
 // comes in through `UploadDeps`, so tests drive it with fakes (tests/upload/uploadMachine.test.ts).
 // The app's instance uses the browser's (browserDeps.ts).
 import { useSyncExternalStore } from "react";
-import type { CropRect, Draft } from "@/components/create/types";
+import type { CropRect, DeliverableType, Draft } from "@/components/create/types";
 import { track } from "@/lib/analytics/track";
 import { aspectRatio } from "@/lib/create/compressImage";
 import { clearCreateSession, clearSavedDraft, writeJustPosted } from "@/lib/create/persist";
@@ -77,7 +77,10 @@ export type UploadDeps = {
    */
   userId(): Promise<string | null>;
   transport: Transport;
-  checkDeliverable(bookingId: string): Promise<DeliverableCheck>;
+  checkDeliverable(
+    bookingId: string,
+    contentType?: DeliverableType | null,
+  ): Promise<DeliverableCheck>;
   validate(path: string): Promise<unknown>;
   createPost(input: NewPostInput): Promise<{ id: string; duplicate?: boolean }>;
   /**
@@ -653,7 +656,10 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     if (signal.aborted) return;
     if (job.collab) {
       // Nothing is uploaded and nothing goes public for a booking that can't take it (R10).
-      const res = await deps.checkDeliverable(job.collab.bookingId);
+      const res = await deps.checkDeliverable(
+        job.collab.bookingId,
+        job.contentType ?? job.collab.contentType,
+      );
       if (signal.aborted) return;
       if (!res.ok) {
         update(job.id, { type: "FAIL", code: blockCode(res.reason) });
