@@ -45,3 +45,20 @@ export const POST_MENU: boolean = true;
 
 /** "Edit caption" in Post options (v3b, 3.7). Off: the row is hidden. */
 export const CAPTION_EDIT: boolean = false;
+
+/**
+ * The tools row under the stage and the Edit layer (create-v3 5.2 and 5.3): Looks, Light, Crop and
+ * Preview for photos, Cover and Preview for a video. Off brings back the stage's Adjust and Cover
+ * pills and the Adjust layer.
+ */
+export const EDIT_TOOLS: boolean = true;
+
+/**
+ * Looks and Light for photos (5.4 and 5.5), baked into the posted JPEGs. A kill switch: off, the
+ * Edit layer opens on Crop only. Turned on after D2 (ctx.filter on phones, else the CPU path) and
+ * D8 (skin tones).
+ */
+export const PHOTO_LOOKS: boolean = true;
+
+/** Rotate in Crop (5.6). A kill switch: off, there is no Rotate button. */
+export const PHOTO_ROTATE: boolean = true;

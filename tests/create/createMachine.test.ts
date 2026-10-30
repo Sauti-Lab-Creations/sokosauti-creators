@@ -5,6 +5,7 @@ import {
   CLOSED,
   LAUNCHER,
   backLayers,
+  editTabs,
   findProblem,
   pickerFor,
   step,
@@ -488,13 +489,13 @@ describe("editing", () => {
     expect((flow as ComposingFlow).draft.contentType).toBe("video");
   });
 
-  it("OPEN_LAYER pushes a layer entry for menus, Adjust, Cover and Preview only", () => {
-    for (const layer of ["typeMenu", "aspectMenu", "adjust", "preview"] as const) {
+  it("OPEN_LAYER pushes a layer entry for menus, Edit, Cover and Preview only", () => {
+    for (const layer of ["typeMenu", "aspectMenu", "edit", "preview"] as const) {
       const { flow } = run(composer, [{ type: "OPEN_LAYER", layer }]);
       expect(flow).toMatchObject({ layer });
       expect(backLayers(flow).at(-1)).toBe(layer);
     }
-    const adjust = run(composer, [{ type: "OPEN_LAYER", layer: "adjust" }]).flow;
+    const adjust = run(composer, [{ type: "OPEN_LAYER", layer: "edit" }]).flow;
     expect(themeFor(adjust)).toBe("#000000");
     expect(themeFor(adjust, { appBar: true })).toBe("#000000");
     for (const layer of ["discard", "mixed", "ack"] as const) {
@@ -502,9 +503,9 @@ describe("editing", () => {
     }
   });
 
-  it("Adjust and the aspect menu are for photos; Cover for a video this phone can show", () => {
+  it("Edit and the aspect menu are for photos; Cover for a video this phone can show", () => {
     const vid = composingFrom({ draft: draft({ kind: "Reel", media: [video()] }) });
-    expect(run(vid, [{ type: "OPEN_LAYER", layer: "adjust" }]).flow).toBe(vid);
+    expect(run(vid, [{ type: "OPEN_LAYER", layer: "edit" }]).flow).toBe(vid);
     expect(run(vid, [{ type: "OPEN_LAYER", layer: "cover" }]).flow).toMatchObject({
       layer: "cover",
     });
@@ -608,6 +609,173 @@ describe("editing", () => {
       { type: "FILES", files: [FILE] },
     ]).flow;
     expect(run(reading, [{ type: "EDIT", patch: { caption: "x" } }]).flow).toBe(reading);
+  });
+});
+
+describe("the Edit layer (create-v3 5.3 to 5.6)", () => {
+  const photos = () => [
+    photo({ key: "a", width: 3000, height: 2000 }),
+    photo({ key: "b", width: 3000, height: 4000 }),
+  ];
+  const carousel = () =>
+    composingFrom({ draft: draft({ media: photos(), aspect: "original", dirty: false }) });
+
+  it("opens on a tab with one history entry; tabs push none and Back keeps the changes", () => {
+    const start = carousel();
+    const opened = run(start, [{ type: "EDIT_OPEN", tab: "looks" }]);
+    expect(opened.flow).toMatchObject({ layer: "edit", editTab: "looks" });
+    expect(backLayers(opened.flow)).toEqual(["launcher", "composer", "edit"]);
+    expect(themeFor(opened.flow)).toBe("#000000");
+    expect(opened.effects).toEqual([
+      { type: "track", event: "edit_open", props: { tab: "looks", kind: "Photo" } },
+    ]);
+    const tabbed = run(opened.flow, [
+      { type: "EDIT_TAB", tab: "light" },
+      { type: "EDIT_TAB", tab: "crop" },
+    ]);
+    expect(tabbed.flow).toMatchObject({ layer: "edit", editTab: "crop" });
+    expect(backLayers(tabbed.flow)).toEqual(["launcher", "composer", "edit"]);
+    const looked = run(tabbed.flow, [{ type: "SET_LOOK", look: "jua" }, { type: "BACK" }]);
+    expect(looked.flow).toMatchObject({ layer: null });
+    expect((looked.flow as ComposingFlow).draft.edit?.look).toBe("jua");
+  });
+
+  it("is for photos: a video, a GIF-only post or an empty stage doesn't open it", () => {
+    const vid = composingFrom({ draft: draft({ kind: "Reel", media: [video()] }) });
+    expect(run(vid, [{ type: "EDIT_OPEN", tab: "looks" }]).flow).toBe(vid);
+    const gif = composingFrom({ draft: draft({ media: [photo({ gif: true })] }) });
+    expect(editTabs(gif.draft)).toEqual(["crop"]);
+    // Looks and Light need a photo that isn't a GIF: the layer opens on Crop instead.
+    expect(run(gif, [{ type: "EDIT_OPEN", tab: "looks" }]).flow).toMatchObject({
+      editTab: "crop",
+    });
+    const empty = composingFrom({ empty: true, draft: draft({ media: [] }) });
+    expect(run(empty, [{ type: "EDIT_OPEN", tab: "crop" }]).flow).toBe(empty);
+  });
+
+  it("every edit sets dirty and arms the guard once", () => {
+    const start = carousel();
+    const events: CreateEvent[] = [
+      { type: "SET_LOOK", look: "usiku" },
+      { type: "SET_STRENGTH", n: 70 },
+      { type: "SET_LIGHT", tool: "contrast", value: 12 },
+      { type: "RESET_LIGHT" },
+    ];
+    for (const e of events) {
+      const s = run(
+        start,
+        e.type === "RESET_LIGHT" ? [{ type: "SET_LIGHT", tool: "fade", value: 5 }, e] : [e],
+      );
+      expect((s.flow as ComposingFlow).draft.dirty).toBe(true);
+      expect(types(s.effects).filter((t) => t === "armGuard")).toHaveLength(1);
+    }
+  });
+
+  it("a new look starts at full strength; strength and light are held in range", () => {
+    const { flow, effects } = run(carousel(), [
+      { type: "SET_LOOK", look: "usiku" },
+      { type: "SET_STRENGTH", n: 140 },
+      { type: "SET_STRENGTH", n: 70.4 },
+      { type: "SET_LIGHT", tool: "warmth", value: -30 },
+      { type: "SET_LIGHT", tool: "contrast", value: 12 },
+      { type: "SET_LOOK", look: "jua" },
+    ]);
+    const d = (flow as ComposingFlow).draft;
+    expect(d.edit).toEqual({
+      look: "jua",
+      strength: 100,
+      light: { brightness: 0, contrast: 12, saturation: 0, warmth: 0, fade: 0, vignette: 0 },
+    });
+    // 140 is held at 100 and Warmth at 0, which they already were: nothing to record.
+    expect(tracked(effects)).toEqual(["look_set", "look_set", "light_set", "look_set"]);
+    // The same value again changes nothing.
+    expect(run(flow, [{ type: "SET_LOOK", look: "jua" }]).flow).toBe(flow);
+    const reset = run(flow, [{ type: "RESET_LIGHT" }]).flow as ComposingFlow;
+    expect(reset.draft.edit?.light.contrast).toBe(0);
+    expect(run(reset, [{ type: "RESET_LIGHT" }]).flow).toBe(reset);
+  });
+
+  it("a new draft starts at Original, and new media starts the look over", () => {
+    const { flow } = toComposer();
+    expect((flow as ComposingFlow).draft.edit).toEqual({
+      look: "original",
+      strength: 100,
+      light: { brightness: 0, contrast: 0, saturation: 0, warmth: 0, fade: 0, vignette: 0 },
+    });
+    const looked = run(flow, [{ type: "SET_LOOK", look: "soko" }]).flow;
+    const replaced = run(looked, [
+      { type: "PICK", intent: "replace" },
+      { type: "FILES", files: [FILE] },
+      { type: "INSPECTED", outcome: ok({ media: [photo({ key: "z" })] }), seed: SEED },
+    ]).flow as ComposingFlow;
+    expect(replaced.draft.edit?.look).toBe("original");
+  });
+
+  it("ROTATE turns the photo, frees its old preview and centres its crop again", () => {
+    const start = composingFrom({
+      draft: draft({
+        media: photos(),
+        aspect: "4:5",
+        crops: { a: { x: 10, y: 0, w: 1600, h: 2000 }, b: { x: 0, y: 100, w: 3000, h: 3750 } },
+      }),
+    });
+    const { flow, effects } = run(start, [
+      {
+        type: "ROTATE",
+        key: "b",
+        rotation: 90,
+        width: 4000,
+        height: 3000,
+        previewUrl: "blob:turned-b",
+      },
+    ]);
+    const d = (flow as ComposingFlow).draft;
+    expect(d.media[1]).toMatchObject({
+      key: "b",
+      rotation: 90,
+      width: 4000,
+      height: 3000,
+      previewUrl: "blob:turned-b",
+    });
+    expect(d.crops).toEqual({ a: { x: 10, y: 0, w: 1600, h: 2000 } });
+    expect(d.dirty).toBe(true);
+    expect(effects).toContainEqual({ type: "revoke", urls: ["blob:preview-b"] });
+    expect(tracked(effects)).toContain("rotate");
+    // 4:5 doesn't follow photo 1, so nothing else is refit and nothing is said.
+    expect(types(effects)).not.toContain("shapeSnack");
+  });
+
+  it("turning photo 1 at Original changes R: the others are refit and the snackbar says so", () => {
+    const start = composingFrom({
+      draft: draft({
+        media: photos(),
+        aspect: "original",
+        crops: { b: { x: 0, y: 1000, w: 3000, h: 2000 } },
+      }),
+    });
+    // Photo 1 was 3:2 (R 1.5); turned it is 2:3, so R becomes 0.8 (Home's tallest).
+    const { flow, effects } = run(start, [
+      {
+        type: "ROTATE",
+        key: "a",
+        rotation: 90,
+        width: 2000,
+        height: 3000,
+        previewUrl: "blob:turned-a",
+      },
+    ]);
+    const d = (flow as ComposingFlow).draft;
+    expect(d.crops.b.w / d.crops.b.h).toBeCloseTo(0.8, 2);
+    expect(types(effects)).toContain("shapeSnack");
+  });
+
+  it("a ROTATE for a photo that has gone only frees the preview it made", () => {
+    const start = carousel();
+    const { flow, effects } = run(start, [
+      { type: "ROTATE", key: "gone", rotation: 90, width: 1, height: 1, previewUrl: "blob:x" },
+    ]);
+    expect(flow).toBe(start);
+    expect(effects).toEqual([{ type: "revoke", urls: ["blob:x"] }]);
   });
 });
 

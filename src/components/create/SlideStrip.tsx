@@ -46,8 +46,8 @@ export function SlideStrip({
   onAdd,
 }: {
   photos: PickedPhoto[];
-  /** The crops and aspect the thumbnails are cut with. */
-  draft: Pick<Draft, "aspect" | "crops">;
+  /** The crops and aspect the thumbnails are cut with, and the look they show. */
+  draft: Pick<Draft, "aspect" | "crops" | "edit">;
   /** The post's shape R: every thumbnail's box. */
   ratio: number;
   selected: number;

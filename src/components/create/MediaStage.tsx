@@ -28,11 +28,12 @@ import {
   stageWidth,
   visibleRect,
 } from "./composerLogic";
-import { FEED_FRAMES } from "./flags";
-import type { Draft, PickedPhoto, Rejection } from "./types";
+import { cssFilter, opsFor, vignetteBackground } from "@/lib/create/looks";
+import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
+import type { Draft, LookEdit, PickedPhoto, Rejection } from "./types";
 
 /** The layers the stage opens. */
-export type StageLayer = "preview" | "cover" | "adjust" | "aspectMenu";
+export type StageLayer = "preview" | "cover" | "edit" | "aspectMenu";
 
 /**
  * Holds the flow's one <video> while `active` (spec 2.5 rule 3): the element is moved in here, and
@@ -135,10 +136,11 @@ const asideWhen = (hidden: boolean) =>
 /**
  * The stage (spec S5 item 3): the media exactly as the feed card will show it. Reels and photos
  * fill a box clamped to 4:5 to 1.91:1; a Video shows whole between 9:16 and 16:9. Photos are
- * cropped to the chosen aspect (or the creator's Adjust frame) and swiped with embla. Chips show
- * the length and size, the slide count and the aspect; pills open Cover and Adjust; a tap elsewhere
- * opens the full preview. While the pick is read it is a pulsing skeleton (S3); with nothing usable
- * it is the empty booking placeholder (S5-h) or the card that says why (S1-d copy).
+ * cropped to the chosen aspect (or the creator's frame), with the post's look, and swiped with
+ * embla. Chips show the length and size, the slide count and the aspect; a tap elsewhere opens the
+ * full preview. With EDIT_TOOLS the Cover and Adjust pills move to the tools row (create-v3 5.2).
+ * While the pick is read it is a pulsing skeleton (S3); with nothing usable it is the empty
+ * booking placeholder (S5-h) or the card that says why (S1-d copy).
  */
 export function MediaStage({
   draft,
@@ -306,7 +308,7 @@ export function MediaStage({
                       })
                     : formatSize(first.bytes)}
                 </span>
-                {!preparing && (
+                {!preparing && !EDIT_TOOLS && (
                   <button
                     type="button"
                     onClick={(e) => onOpen("cover", e.currentTarget)}
@@ -500,7 +502,7 @@ function PhotoStage({
             </span>
           )}
         </div>
-        {!shown.gif && (
+        {!shown.gif && !EDIT_TOOLS && (
           <div
             inert={!!menu}
             className={cn(
@@ -511,7 +513,7 @@ function PhotoStage({
           >
             <button
               type="button"
-              onClick={(e) => onOpen("adjust", e.currentTarget)}
+              onClick={(e) => onOpen("edit", e.currentTarget)}
               className={cn(PILL, "pointer-events-auto")}
             >
               <Crop className="h-4 w-4 shrink-0" aria-hidden />
@@ -528,6 +530,9 @@ function PhotoStage({
  * One photo inside a box of `ratio`, showing exactly the frame that will post. It fades in over
  * 200 ms. Without a preview (the phone couldn't make one) it says so on the surface colour, never a
  * blank dark block (create-v3 2.4); the post still bakes from the original.
+ *
+ * The post's look shows as a CSS filter on the image and its vignette as an overlay on the box
+ * (create-v3 5.10): a preview only, the bake makes the file. GIFs post as they are, so never.
  */
 export function SlideImage({
   photo,
@@ -535,13 +540,22 @@ export function SlideImage({
   ratio,
   compact = false,
   className,
+  look = true,
+  edit,
+  animate = false,
 }: {
   photo: PickedPhoto;
-  draft: Pick<Draft, "aspect" | "crops">;
+  draft: Pick<Draft, "aspect" | "crops" | "edit">;
   ratio: number;
   /** A small tile (strip, switcher): the icon only. */
   compact?: boolean;
   className?: string;
+  /** False shows the original (Compare). */
+  look?: boolean;
+  /** The edit to show instead of the draft's (a slider being dragged, a look tile). */
+  edit?: LookEdit;
+  /** The filter eases over 150 ms as it changes (the Edit layer, normal tier). */
+  animate?: boolean;
 }) {
   if (!photo.previewUrl) {
     return (
@@ -582,14 +596,30 @@ export function SlideImage({
   // the box cut the middle.
   const crop = photoCrop(photo, FEED_FRAMES ? ratio : draft.aspect, draft.crops);
   const rect = visibleRect(crop, ratio);
+  const shown = look ? opsFor(edit ?? draft.edit) : null;
+  const filter = shown && shown.ops.length ? cssFilter(shown.ops) : undefined;
+  const vignette = shown ? vignetteBackground(shown.vignette) : null;
   return (
-    <img
-      src={photo.previewUrl}
-      alt=""
-      draggable={false}
-      className={cn("absolute max-w-none select-none duration-200 animate-in fade-in-0", className)}
-      style={imageBox(rect, photo.width, photo.height)}
-    />
+    <>
+      <img
+        src={photo.previewUrl}
+        alt=""
+        draggable={false}
+        className={cn(
+          "absolute max-w-none select-none duration-200 animate-in fade-in-0",
+          animate && "transition-[filter] duration-150 motion-reduce:transition-none",
+          className,
+        )}
+        style={{ ...imageBox(rect, photo.width, photo.height), filter }}
+      />
+      {vignette && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{ background: vignette }}
+        />
+      )}
+    </>
   );
 }
 

@@ -53,7 +53,7 @@
 export const BACK_STATE_KEY = "__create";
 
 /** Layers inside the composer that a tap opens and back closes. */
-export const COMPOSER_LAYERS = ["typeMenu", "aspectMenu", "adjust", "cover", "preview"] as const;
+export const COMPOSER_LAYERS = ["typeMenu", "aspectMenu", "edit", "cover", "preview"] as const;
 export type ComposerLayer = (typeof COMPOSER_LAYERS)[number];
 
 /** Layers that own a history entry, bottom first. */

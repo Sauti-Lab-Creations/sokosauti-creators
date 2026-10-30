@@ -18,11 +18,14 @@ export type Intent = "upload" | "record" | "photo" | "brand" | "append" | "repla
 /** What the post is: `posts.type`. A Photo is one photo or a carousel of up to 10. */
 export type PostKind = "Reel" | "Video" | "Photo";
 
-/** A layer over the composer. The first five get their own history entry (spec 2.3). */
+/**
+ * A layer over the composer. The first five get their own history entry (spec 2.3). "edit" is the
+ * Edit layer (create-v3 5.3), or the Adjust layer with EDIT_TOOLS off: one entry, whatever its tab.
+ */
 export type Layer =
   | "typeMenu"
   | "aspectMenu"
-  | "adjust"
+  | "edit"
   | "cover"
   | "preview"
   | "discard"

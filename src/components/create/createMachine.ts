@@ -16,27 +16,33 @@ import {
   contentTypeFor,
 } from "@/lib/create/inferType";
 import type { DraftSeed } from "@/lib/create/persist";
+import { DEFAULT_EDIT, NO_LIGHT, editOf, lightChanged, lightRange } from "@/lib/create/looks";
 import { linkMatch } from "@/lib/create/postFields";
 import { chooseMixed, mediaUrls, type PickOutcome } from "@/lib/create/validatePicked";
 import { differs, draftPhotoRatio, refitCrop } from "@/lib/media/frames";
 import { containsLink } from "@/lib/moderation";
-import { FEED_FRAMES } from "./flags";
+import { EDIT_TOOLS, FEED_FRAMES, PHOTO_LOOKS, PHOTO_ROTATE } from "./flags";
 import type {
   CollabContext,
   ComposerFrom,
   ComposingFlow,
   CreateMe,
   Draft,
+  EditTab,
   Flow,
   Intent,
   LauncherFlow,
   Layer,
+  LightTool,
+  LookId,
   PickNote,
   PickedMedia,
+  PickedPhoto,
   PickingFlow,
   Problem,
   ReadingFlow,
   Rejection,
+  Rotation,
 } from "./types";
 
 /** The hidden inputs AppShell mounts (S2), one per accept and capture combination. */
@@ -85,6 +91,29 @@ export type CreateEvent =
   | { type: "EDIT"; patch: DraftPatch; view?: boolean }
   | { type: "OPEN_LAYER"; layer: Layer }
   | { type: "CLOSE_LAYER" }
+  /** The tools row (create-v3 5.2): the Edit layer, on a tab. One history entry for the layer. */
+  | { type: "EDIT_OPEN"; tab: EditTab }
+  /** Another tab inside the Edit layer: no history entry (R8). */
+  | { type: "EDIT_TAB"; tab: EditTab }
+  /** A look for every photo; a new look starts at full strength. */
+  | { type: "SET_LOOK"; look: LookId }
+  /** The look's strength, 0 to 100, committed when the slider is let go. */
+  | { type: "SET_STRENGTH"; n: number }
+  | { type: "SET_LIGHT"; tool: LightTool; value: number }
+  | { type: "RESET_LIGHT" }
+  /**
+   * Crop › Rotate (5.6): the photo turned a quarter clockwise, with its new preview made by the
+   * composer. Its crop starts again centred; when it is photo 1 at Original the others are refit.
+   */
+  | {
+      type: "ROTATE";
+      key: string;
+      rotation: Rotation;
+      width: number;
+      height: number;
+      previewUrl: string | null;
+      black?: boolean;
+    }
   /** Android back, from the back stack (never straight from popstate), or the app bar's arrow. */
   | { type: "BACK" }
   | { type: "DISCARD" }
@@ -181,6 +210,7 @@ export function newDraft(seed: DraftSeed, intent: Intent, collab: CollabContext 
     media: [],
     aspect: "4:5",
     crops: {},
+    edit: DEFAULT_EDIT,
     coverAt: null,
     coverBlob: null,
     caption,
@@ -198,7 +228,10 @@ export function newDraft(seed: DraftSeed, intent: Intent, collab: CollabContext 
   };
 }
 
-/** The draft with the picked media: its kind, notes and content_type; crops and cover start over. */
+/**
+ * The draft with the picked media: its kind, notes and content_type; crops, the look and the cover
+ * start over.
+ */
 function withMedia(draft: Draft, outcome: Extract<PickOutcome, { status: "ok" }>): Draft {
   return {
     ...draft,
@@ -209,6 +242,7 @@ function withMedia(draft: Draft, outcome: Extract<PickOutcome, { status: "ok" }>
       ? (outcome.contentType ?? contentTypeFor(outcome.kind, draft.collab))
       : null,
     crops: {},
+    edit: DEFAULT_EDIT,
     coverAt: null,
     coverBlob: null,
   };
@@ -312,7 +346,7 @@ export function themeFor(flow: Flow, opts: { appBar?: boolean } = {}): string {
     return THEME_COLORS.launcher;
   }
   if (flow.s === "composing") {
-    if (flow.layer === "adjust" || flow.layer === "cover" || flow.layer === "preview") {
+    if (flow.layer === "edit" || flow.layer === "cover" || flow.layer === "preview") {
       return THEME_COLORS.media;
     }
     if (flow.layer === "discard" || flow.layer === "mixed" || flow.layer === "ack") {
@@ -405,6 +439,108 @@ function refitCrops(
     draft: { ...after, crops },
     snack: photos > 1 && after.aspect === "original" && differs(to, from),
   };
+}
+
+/**
+ * The Edit layer's tabs for a draft (create-v3 5.3): Looks and Light while PHOTO_LOOKS is on and
+ * the post has a photo that isn't a GIF, Crop for any photo. Videos get theirs in v3b and v3c.
+ */
+export function editTabs(draft: Pick<Draft, "media">): EditTab[] {
+  const photos = draft.media.filter((m): m is PickedPhoto => m.type === "photo");
+  if (!photos.length) return [];
+  const looks = PHOTO_LOOKS && EDIT_TOOLS && photos.some((p) => !p.gif);
+  return looks ? ["looks", "light", "crop"] : ["crop"];
+}
+
+/** A change the Edit layer made: the new draft, dirty, with its guard and analytics. */
+function edited(flow: ComposingFlow, next: Draft, extra: CreateEffect[] = []): Step {
+  const draft: Draft = { ...next, dirty: true };
+  return {
+    flow: { ...flow, draft, problem: null },
+    effects: [...extra, ...dirtied(flow.draft, draft)],
+  };
+}
+
+/** Crop › Rotate: the turned photo in, its old preview out, its crop centred again. */
+function rotated(flow: ComposingFlow, e: Extract<CreateEvent, { type: "ROTATE" }>): Step {
+  const before = flow.draft;
+  const i = before.media.findIndex((m) => m.key === e.key);
+  const old = before.media[i];
+  // The photo went (removed while its preview was made): its new preview goes too.
+  if (!PHOTO_ROTATE || !old || old.type !== "photo" || old.gif) {
+    return { flow, effects: e.previewUrl ? revoke([e.previewUrl]) : [] };
+  }
+  const photo: PickedPhoto = {
+    ...old,
+    rotation: e.rotation,
+    width: e.width,
+    height: e.height,
+    previewUrl: e.previewUrl,
+  };
+  if (e.black) photo.black = true;
+  else delete photo.black;
+  const media = before.media.map((m, k) => (k === i ? photo : m));
+  const crops = { ...before.crops };
+  delete crops[e.key];
+  const refit = refitCrops(before, { ...before, media, crops }, false);
+  const urls = old.previewUrl && old.previewUrl !== e.previewUrl ? [old.previewUrl] : [];
+  return edited(flow, refit.draft, [
+    ...revoke(urls),
+    ...(refit.snack ? [{ type: "shapeSnack" } as const] : []),
+    { type: "track", event: "rotate", props: {} },
+  ]);
+}
+
+/** The Edit layer's events (create-v3 5.3 to 5.6), or null when the event is another kind. */
+function editStep(flow: ComposingFlow, event: CreateEvent): Step | null {
+  const same: Step = { flow, effects: [] };
+  const draft = flow.draft;
+  const look = editOf(draft.edit);
+  switch (event.type) {
+    case "EDIT_OPEN": {
+      if (flow.empty || flow.layer) return same;
+      const tabs = editTabs(draft);
+      if (!tabs.length) return same;
+      const tab = tabs.includes(event.tab) ? event.tab : tabs[tabs.length - 1];
+      return {
+        flow: { ...flow, layer: "edit", editTab: tab },
+        effects: [{ type: "track", event: "edit_open", props: { tab, kind: draft.kind } }],
+      };
+    }
+    case "EDIT_TAB":
+      if (flow.layer !== "edit" || !editTabs(draft).includes(event.tab)) return same;
+      return { flow: { ...flow, editTab: event.tab }, effects: [] };
+    case "SET_LOOK": {
+      if (!PHOTO_LOOKS || event.look === look.look) return same;
+      const next = { ...look, look: event.look, strength: 100 };
+      return edited(flow, { ...draft, edit: next }, [
+        { type: "track", event: "look_set", props: { look: event.look, strength: 100 } },
+      ]);
+    }
+    case "SET_STRENGTH": {
+      const n = Math.round(Math.min(100, Math.max(0, event.n)));
+      if (!PHOTO_LOOKS || n === look.strength) return same;
+      return edited(flow, { ...draft, edit: { ...look, strength: n } }, [
+        { type: "track", event: "look_set", props: { look: look.look, strength: n } },
+      ]);
+    }
+    case "SET_LIGHT": {
+      const { min, max } = lightRange(event.tool);
+      const value = Math.round(Math.min(max, Math.max(min, event.value)));
+      if (!PHOTO_LOOKS || value === look.light[event.tool]) return same;
+      const light = { ...look.light, [event.tool]: value };
+      return edited(flow, { ...draft, edit: { ...look, light } }, [
+        { type: "track", event: "light_set", props: { tool: event.tool } },
+      ]);
+    }
+    case "RESET_LIGHT":
+      if (!PHOTO_LOOKS || !lightChanged(look.light)) return same;
+      return edited(flow, { ...draft, edit: { ...look, light: NO_LIGHT } });
+    case "ROTATE":
+      return rotated(flow, event);
+    default:
+      return null;
+  }
 }
 
 function dirtied(before: Draft, after: Draft): CreateEffect[] {
@@ -719,6 +855,9 @@ function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv)
     return { flow: s.flow, effects: [...dropped, ...s.effects] };
   }
 
+  const editing = editStep(flow, event);
+  if (editing) return editing;
+
   switch (event.type) {
     case "PICK": {
       // From the composer: more photos, different media, or media for an empty stage.
@@ -782,7 +921,9 @@ function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv)
       // The discard sheet opens through BACK; the mixed dialog and acknowledgement open themselves.
       if (layer === "mixed" || layer === "ack" || layer === "discard" || flow.empty) return same;
       const first = draft.media[0];
-      if ((layer === "adjust" || layer === "aspectMenu") && first?.type !== "photo") return same;
+      if ((layer === "edit" || layer === "aspectMenu") && first?.type !== "photo") return same;
+      // Straight to the layer (EDIT_TOOLS off: today's Adjust) opens on Crop.
+      if (layer === "edit") return { flow: { ...flow, layer, editTab: "crop" }, effects: [] };
       const video = first?.type === "video" ? first : null;
       if ((layer === "cover" || layer === "preview") && video && !video.previewable) return same;
       if (layer === "cover" && !video) return same;
@@ -795,7 +936,7 @@ function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv)
       return { flow: { ...flow, layer: null }, effects: [] };
 
     case "BACK": {
-      // A layer closes first (Adjust and Cover keep their changes; on the discard sheet back means
+      // A layer closes first (Edit and Cover keep their changes; on the discard sheet back means
       // Keep editing; on the acknowledgement it cancels the post and stays).
       if (flow.layer) return { flow: { ...flow, layer: null }, effects: [] };
       if (draft.dirty) return { flow: { ...flow, layer: "discard" }, effects: [] };
