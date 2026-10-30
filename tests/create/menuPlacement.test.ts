@@ -1,7 +1,7 @@
 // Where a menu goes (create-v3 1.4 item 4): 16 px inside the screen, under its anchor, or over it
 // near the bottom, and never taller than the room it has.
 import { describe, expect, it } from "vitest";
-import { menuPlacement } from "../../src/components/create/TypeMenu";
+import { menuPlacement } from "../../src/components/create/menuPlacement";
 
 const anchor = (left: number, top: number, h = 36) => ({ left, top, bottom: top + h, width: 80 });
 

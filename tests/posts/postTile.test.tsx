@@ -3,13 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  PostTile,
-  tileA11y,
-  tileDate,
-  tileKind,
-  type TilePost,
-} from "../../src/components/posts/PostTile";
+import { PostTile } from "../../src/components/posts/PostTile";
+import { tileA11y, tileDate, tileKind, type TilePost } from "../../src/components/posts/tileLabels";
 
 const base: TilePost = {
   id: "p1",

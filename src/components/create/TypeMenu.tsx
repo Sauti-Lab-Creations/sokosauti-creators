@@ -6,10 +6,10 @@ import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
 import { formatDuration, t } from "./copy";
 import { LOW_TIER_MS, STATE_LAYER, usePresence } from "./composerHooks";
+import { menuPlacement, type MenuAnchor } from "./menuPlacement";
 import type { Draft, PostKind } from "./types";
 
-/** Where a menu hangs from: its anchor's box on screen. */
-export type MenuAnchor = { left: number; top: number; bottom: number; width: number };
+export type { MenuAnchor };
 
 /** One menu row: a title, a subtitle, and whether it is the current choice. */
 export type MenuItem = {
@@ -22,34 +22,6 @@ export type MenuItem = {
   action?: boolean;
   onSelect: () => void;
 };
-
-/** The menu keeps this far from every edge of the screen. */
-const EDGE = 16;
-
-/**
- * Where a menu of `width` × `height` goes under (or over) its anchor on a vw × vh screen
- * (create-v3 1.4 item 4): left clamped 16 px inside the screen; below the anchor unless it would
- * end within 16 px of the bottom and there is more room above, where it opens upwards; never
- * taller than the room it has (it scrolls inside).
- */
-export function menuPlacement(
-  anchor: MenuAnchor | null,
-  width: number,
-  height: number,
-  vw: number,
-  vh: number,
-): { left: number; top: number; maxHeight: number; above: boolean } {
-  if (!anchor) return { left: EDGE, top: 64, maxHeight: Math.max(0, vh - 64 - EDGE), above: false };
-  const left = Math.max(EDGE, Math.min(anchor.left, vw - width - EDGE));
-  const below = anchor.bottom + 4;
-  const roomBelow = vh - below - EDGE;
-  const roomAbove = anchor.top - 4 - EDGE;
-  if (height > roomBelow && roomAbove > roomBelow) {
-    const h = Math.min(height, roomAbove);
-    return { left, top: anchor.top - 4 - h, maxHeight: roomAbove, above: true };
-  }
-  return { left, top: below, maxHeight: Math.max(0, roomBelow), above: false };
-}
 
 /**
  * A Material 3 menu (spec S6 and S7): #1E1A16, radius 16, items at least 56 tall, scaling from its

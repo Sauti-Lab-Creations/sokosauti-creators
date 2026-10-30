@@ -1101,9 +1101,11 @@ export const myPosts = createServerFn({ method: "GET" })
       throw new Error("Failed to load posts");
     }
     // The slides are only counted (never signed): the grid shows covers.
-    const rows = ((data ?? []) as Array<
-      Omit<MyPost, "paid" | "booking" | "slideCount"> & { slides?: string[] | null }
-    >).map(({ slides, ...p }) => ({ ...p, slideCount: Array.isArray(slides) ? slides.length : 0 }));
+    const rows = (
+      (data ?? []) as Array<
+        Omit<MyPost, "paid" | "booking" | "slideCount"> & { slides?: string[] | null }
+      >
+    ).map(({ slides, ...p }) => ({ ...p, slideCount: Array.isArray(slides) ? slides.length : 0 }));
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { ownerBookings } = await import("@/lib/booked-posts.server");
     const [signed, labels, bookings] = await Promise.all([

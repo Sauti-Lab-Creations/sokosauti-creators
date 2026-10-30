@@ -138,7 +138,13 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const noteSize = (w: number, h: number) => {
     if (w > 0 && h > 0) setMediaSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
   };
-  const frameKind: FrameKind = isReel ? "Reel" : isVideo ? "Video" : post.type === "Write" ? "Write" : "Photo";
+  const frameKind: FrameKind = isReel
+    ? "Reel"
+    : isVideo
+      ? "Video"
+      : post.type === "Write"
+        ? "Write"
+        : "Photo";
   const frame = detailFrame(frameKind, mediaSize?.w ?? 0, mediaSize?.h ?? 0);
 
   const { data: mediaData } = useQuery({
@@ -297,7 +303,13 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
         </div>
 
         {/* MEDIA */}
-        <div className={FEED_FRAMES ? "mx-3 flex justify-center" : "relative mx-3 overflow-hidden rounded-2xl bg-black"}>
+        <div
+          className={
+            FEED_FRAMES
+              ? "mx-3 flex justify-center"
+              : "relative mx-3 overflow-hidden rounded-2xl bg-black"
+          }
+        >
           <div
             className={
               FEED_FRAMES
@@ -327,7 +339,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 disableRemotePlayback
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 className="h-full w-full object-contain"
-                onLoadedMetadata={(e) => noteSize(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
+                onLoadedMetadata={(e) =>
+                  noteSize(e.currentTarget.videoWidth, e.currentTarget.videoHeight)
+                }
                 onContextMenu={(e) => e.preventDefault()}
               />
             ) : hasSlides ? (
@@ -345,7 +359,12 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 >
                   {slides.map((src, i) => (
                     <img key={i} src={src} alt={`${post.title} ${i + 1}`} draggable={false}
-                      onLoad={i === 0 ? (e) => noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight) : undefined}
+                      onLoad={
+                        i === 0
+                          ? (e) =>
+                              noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+                          : undefined
+                      }
                       className="h-full w-full shrink-0 object-contain" />
                   ))}
                 </div>
@@ -361,7 +380,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 src={post.cover_url}
                 alt={post.title}
                 draggable={false}
-                onLoad={(e) => noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
+                onLoad={(e) =>
+                  noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+                }
                 className="h-full w-full object-contain"
               />
             )}

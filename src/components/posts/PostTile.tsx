@@ -12,53 +12,18 @@ import { TilePaidChip } from "@/components/PaidLabel";
 import { haptic } from "@/lib/android/haptics";
 import { tileFrame, tileSize } from "@/lib/media/frames";
 import { saveData, thumb } from "@/lib/media/thumb";
-import { labelOf, type PaidLabel } from "@/lib/paidLabel";
+import { labelOf } from "@/lib/paidLabel";
 import { getPostById, type FeedPost } from "@/lib/posts.functions";
 import { cn } from "@/lib/utils";
 import { t } from "./copy";
+import { tileA11y, type TilePost } from "./tileLabels";
+
+export type { TilePost };
 
 /** A press held this long on the owner's tile opens Post options. */
 export const TILE_LONG_PRESS_MS = 500;
 /** Moving this far before then makes the press a scroll. */
 const SLOP_PX = 8;
-
-/** What a tile needs of a post (MyPost, or a public profile's posts_list row). */
-export type TilePost = {
-  id: string;
-  type: string;
-  title: string;
-  cover_url: string;
-  created_at: string;
-  collab_brand: string | null;
-  paid?: PaidLabel;
-  /** A carousel's photo count (absent from an older server: no badge). */
-  slideCount?: number;
-};
-
-/** The tile's kind word: Photo, Post (a carousel or Write), Reel or Video. */
-export function tileKind(post: Pick<TilePost, "type" | "slideCount">): string {
-  if (post.type === "Reel" || post.type === "Video") return post.type;
-  if (post.type === "Write" || (post.slideCount ?? 0) > 1) return "Post";
-  return "Photo";
-}
-
-/** "3 Nov", the tile's date. */
-export function tileDate(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? ""
-    : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-}
-
-/** The tile's spoken name: "Reel, 3 Nov, paid partnership. Open". */
-export function tileA11y(post: TilePost): string {
-  const label = labelOf(post);
-  return t("tile.a11y", {
-    kind: tileKind(post),
-    date: tileDate(post.created_at),
-    paid: label?.kind === "booked" ? t("tile.paid") : "",
-  });
-}
 
 const BADGE = "h-4 w-4 text-white drop-shadow-[0_1px_2px_rgb(0_0_0/0.6)]";
 
