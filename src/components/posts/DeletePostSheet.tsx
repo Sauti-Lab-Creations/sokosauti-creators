@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { AlertCircle, Heart, Loader2, MessageCircle } from "lucide-react";
-import { BTN_DANGER, SEGMENT_ON, SKELETON } from "@/components/collab/ui";
+import { BTN_DANGER, SEGMENT_ON } from "@/components/collab/ui";
 import { useBackToClose } from "@/components/collab/useBackToClose";
 import { STATE_LAYER } from "@/components/create/composerHooks";
 import { ComposerModal } from "@/components/m3/Modal";
@@ -27,6 +27,9 @@ import { usePostActions, usePostManage } from "./usePostActions";
 export const DELETE_TIMEOUT_MS = 10_000;
 /** The longest the sheet waits for a booked post's check before it says what it can't know. */
 export const CHECK_CAP_MS = 3_000;
+
+/** A line of words still to come: visible on the sheet's surface; it pulses on the normal tier only. */
+const LINE = "mt-2 block h-3.5 rounded-md bg-foreground/10";
 
 /** Keep has focus as the sheet opens: a neutral ring next to the red Delete (as DiscardSheet). */
 const KEEP_FOCUS =
@@ -203,11 +206,11 @@ export function DeletePostSheet({
             </p>
             <span
               aria-hidden
-              className={cn("mt-2 block h-3.5 w-full", SKELETON, lowTier && "animate-none")}
+              className={cn(LINE, "w-full", !lowTier && "motion-safe:animate-pulse")}
             />
             <span
               aria-hidden
-              className={cn("mt-2 block h-3.5 w-2/3", SKELETON, lowTier && "animate-none")}
+              className={cn(LINE, "w-2/3", !lowTier && "motion-safe:animate-pulse")}
             />
           </>
         ) : (
