@@ -57,7 +57,14 @@ export type JobPaths = { cover?: string; media?: string; slides: string[] };
 /** What each prepared file is for. Photos: the first is "cover", the rest "slide". */
 export type FileRole = "cover" | "media" | "slide";
 
-/** A post being uploaded. Serialisable apart from `draft` (which holds the files). */
+/**
+ * The prepared files as the phone holds them (create-v3 1.4 item 13): object URLs of the baked
+ * cover and slides with the cover's pixel size, so JustPosted's card has its final shape at first
+ * paint. A video's cover is its full frame, sized as the clip.
+ */
+export type LocalMedia = { cover: string; slides: string[]; width: number; height: number };
+
+/** A post being uploaded. Serialisable apart from `draft` and `local` (which hold the files). */
 export type Job = {
   id: string;
   /**
@@ -81,6 +88,8 @@ export type Job = {
   draft: Draft | null;
   /** A local object URL for the row and pill thumbnail, or null. */
   thumbUrl: string | null;
+  /** The prepared files as object URLs, once prepared, while the job holds them; else null. */
+  local: LocalMedia | null;
   status: JobStatus;
   /** The status to go back to after reconnecting, waiting or pausing. */
   resume: JobStatus | null;
@@ -128,7 +137,7 @@ export type JobEvent =
   | { type: "START" }
   | { type: "CHECKED" }
   | { type: "PREPARING"; index: number; count: number }
-  | { type: "PREPARED"; totalBytes: number; count: number }
+  | { type: "PREPARED"; totalBytes: number; count: number; local?: LocalMedia | null }
   | { type: "FILE"; index: number }
   /** Bytes sent of the whole post; null when the transport can't tell (D2 fallback). */
   | { type: "PROGRESS"; sentBytes: number | null; etaSeconds?: number | null }
@@ -235,6 +244,7 @@ export function newJob(input: {
     topic: draft.topic,
     draft,
     thumbUrl: input.thumbUrl,
+    local: null,
     status: "queued",
     resume: null,
     sentBytes: 0,
@@ -310,6 +320,7 @@ export function reduceJob(job: Job, e: JobEvent): Job {
       return settle(job, {
         status: "uploading",
         preparing: null,
+        local: e.local ?? job.local,
         totalBytes: e.totalBytes,
         file: { index: 0, count: e.count },
         // A retried job keeps the files it already sent.
@@ -479,10 +490,10 @@ export function shouldNotify(before: Job | undefined, after: Job, lastAt: number
 }
 
 /** What sessionStorage keeps of a job (2.4): enough to explain it after the app was closed. */
-export type JobSummary = Omit<Job, "draft" | "thumbUrl">;
+export type JobSummary = Omit<Job, "draft" | "thumbUrl" | "local">;
 
 export function summarize(job: Job): JobSummary {
-  const { draft: _draft, thumbUrl: _thumb, ...rest } = job;
+  const { draft: _draft, thumbUrl: _thumb, local: _local, ...rest } = job;
   return rest;
 }
 
@@ -512,6 +523,7 @@ export function restoreJob(summary: JobSummary): Job | null {
     createSent: summary.createSent === true || summary.status === "creating",
     draft: null,
     thumbUrl: null,
+    local: null,
   };
   if (job.status === "live" || job.status === "cancelled") return null;
   if (job.status === "live_unsent" || job.status === "delivering") {

@@ -113,19 +113,7 @@ export function AppShell({
   // The dock's height, for what floats above it (the upload pill, the snackbar), and how far it is
   // moved off screen while hidden.
   const navRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const nav = navRef.current;
-    if (!nav) return;
-    const root = document.documentElement;
-    const write = () => root.style.setProperty("--dock-h", `${nav.offsetHeight}px`);
-    write();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(write);
-    observer?.observe(nav);
-    return () => {
-      observer?.disconnect();
-      root.style.removeProperty("--dock-h");
-    };
-  }, []);
+  useDockHeight(navRef);
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--dock-shift", dockVisible ? "0px" : "calc(var(--dock-h, 0px) + 7rem)");
@@ -313,10 +301,32 @@ export function AppShell({
   );
 }
 
-/** Standalone bottom nav for fullscreen pages (e.g. the video reel) that don't use AppShell. */
+/** Writes the dock's height to `--dock-h`, for what floats above it (the upload pill, the snackbar). */
+function useDockHeight(navRef: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const root = document.documentElement;
+    const write = () => root.style.setProperty("--dock-h", `${nav.offsetHeight}px`);
+    write();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(write);
+    observer?.observe(nav);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty("--dock-h");
+    };
+  }, [navRef]);
+}
+
+/**
+ * Standalone bottom nav for fullscreen pages (e.g. the video reel) that don't use AppShell. It
+ * writes `--dock-h` too, so the page's own RootSnackbar sits above it.
+ */
 export function BottomNav({ dark = false }: { dark?: boolean }) {
   const { pathname } = useLocation();
   const chatUnread = useChatUnread();
+  const navRef = useRef<HTMLElement>(null);
+  useDockHeight(navRef);
   const items: NavItemDef[] = [
     HOME_NAV,
     VIDEOS_NAV,
@@ -326,6 +336,7 @@ export function BottomNav({ dark = false }: { dark?: boolean }) {
   ];
   return (
     <nav
+      ref={navRef}
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2"
     >

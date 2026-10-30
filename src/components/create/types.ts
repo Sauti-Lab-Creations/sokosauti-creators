@@ -81,6 +81,11 @@ export type PickedPhoto = {
   previewUrl: string | null;
   /** GIFs post unchanged: no crop, no Adjust. */
   gif: boolean;
+  /**
+   * The preview still looked black after a second try on the main thread (create-v3 2.6): the
+   * stage shows it with a note. Absent when it looked fine.
+   */
+  black?: boolean;
 };
 
 /** A picked video, read by a metadata-only <video>. */

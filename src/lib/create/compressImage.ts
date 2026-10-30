@@ -4,7 +4,7 @@
 // compress.worker.ts and falls back to the main thread when the phone has no OffscreenCanvas.
 // GIFs never come here: they post unchanged.
 import type { Aspect, CropRect } from "@/components/create/types";
-import { clampFeedRatio } from "@/lib/media/feedRatio";
+import { centerCrop, clampCrop, postRatio } from "@/lib/media/frames";
 import type { DecodedImage } from "./inspect";
 
 /** The longest edge of a posted photo. */
@@ -14,35 +14,12 @@ export const PHOTO_QUALITY = 0.85;
 /** JPEG quality of the stage preview. */
 export const PREVIEW_QUALITY = 0.8;
 
-/** Width over height of the frame for `aspect`; "original" is the photo's own shape, clamped to the feed. */
+/** Width over height of the frame for `aspect`; "original" is the photo's own shape, clamped to Home. */
 export function aspectRatio(aspect: Aspect, width: number, height: number): number {
-  if (aspect === "4:5") return 4 / 5;
-  if (aspect === "1:1") return 1;
-  return width > 0 && height > 0 ? clampFeedRatio(width / height) : 4 / 5;
+  return postRatio(aspect, { width, height });
 }
 
-/** The largest crop of `ratio` centred in a `width` × `height` image: the default framing. */
-export function centerCrop(width: number, height: number, ratio: number): CropRect {
-  if (width <= 0 || height <= 0) return { x: 0, y: 0, w: width, h: height };
-  let w = width;
-  let h = width / ratio;
-  if (h > height) {
-    h = height;
-    w = height * ratio;
-  }
-  w = Math.round(w);
-  h = Math.round(h);
-  return { x: Math.round((width - w) / 2), y: Math.round((height - h) / 2), w, h };
-}
-
-/** Keeps a crop inside the image, at least 1 px each way. */
-export function clampCrop(c: CropRect, width: number, height: number): CropRect {
-  const w = Math.max(1, Math.min(Math.round(c.w), width));
-  const h = Math.max(1, Math.min(Math.round(c.h), height));
-  const x = Math.max(0, Math.min(Math.round(c.x), width - w));
-  const y = Math.max(0, Math.min(Math.round(c.y), height - h));
-  return { x, y, w, h };
-}
+export { centerCrop, clampCrop };
 
 /** Scales a size down (never up) so its long edge is at most `max`. */
 export function fitLongEdge(width: number, height: number, max: number) {

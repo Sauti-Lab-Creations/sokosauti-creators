@@ -12,6 +12,7 @@ import {
   type DraftSeed,
 } from "@/lib/create/persist";
 import { linkMatch } from "@/lib/create/postFields";
+import { postRatio, ratioName } from "@/lib/media/frames";
 import {
   mediaUrls,
   pickNoteText,
@@ -43,6 +44,7 @@ import {
   readingEdits,
   readingPostLabel,
   readingTitle,
+  stageRatio,
   titleA11y,
   titleText,
   type TypedWhileReading,
@@ -69,6 +71,7 @@ import {
   useCreate,
 } from "./createStore";
 import { DiscardSheet } from "./DiscardSheet";
+import { FEED_FRAMES } from "./flags";
 import { FirstPostAck } from "./FirstPostAck";
 import { FullPreview } from "./FullPreview";
 import { GuidelinesLink } from "./GuidelinesLink";
@@ -450,6 +453,8 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
           handlers.current.showSnack(
             "reason" in note ? rejectionCopy(note).title : pickNoteText(note),
           );
+        } else if (effect.type === "shapeSnack") {
+          handlers.current.showSnack(t("snack.shape"));
         } else if (effect.type === "handoff")
           handlers.current.runHandoff(effect.draft, effect.from);
       }),
@@ -790,6 +795,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
             canPlay={!layer && !preparing}
             preparing={making}
             lowTier={lowTier}
+            menu={layer === "aspectMenu" || layer === "typeMenu" ? layer : null}
             boxRef={stageRef}
             onOpen={openLayer}
             onPick={pickForStage}
@@ -822,6 +828,8 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
           <div className="mt-3">
             <SlideStrip
               photos={photos}
+              draft={draft}
+              ratio={stageRatio(draft)}
               selected={shownSlide}
               adding={reading?.intent === "append"}
               lowTier={lowTier}
@@ -931,8 +939,12 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         aspect={draft.aspect}
         anchor={anchor}
         lowTier={lowTier}
+        carouselRatio={
+          FEED_FRAMES && photos.length > 1 ? ratioName(postRatio("original", photos[0])) : null
+        }
         onPick={(aspect) => {
-          if (aspect !== draft.aspect) edit({ aspect, crops: {} });
+          // The machine refits each crop at the new shape (FEED_FRAMES); before, they reset.
+          if (aspect !== draft.aspect) edit(FEED_FRAMES ? { aspect } : { aspect, crops: {} });
           closeLayer();
         }}
         onClose={closeLayer}
@@ -963,6 +975,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         <FullPreview
           open={layer === "preview"}
           draft={draft}
+          me={me}
           slide={shownSlide}
           video={video}
           lowTier={lowTier}

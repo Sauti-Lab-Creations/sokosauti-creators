@@ -86,11 +86,22 @@ const en = {
   "stage.aspect": "{aspect}",
   "stage.aspect.a11y": "Photo shape: {aspect}. Change",
   "stage.count": "{i}/{n}",
+  "stage.dest.home": "Home feed",
+  "stage.dest.videos": "Videos tab",
+  "stage.noPreview": "Preview not available",
   "stage.a11y": "Preview your {kind}. Double-tap to see it full screen",
   "stage.slide.a11y": "Photo {i} of {n}",
 
   // S5. Stage notes
-  "note.reelCrop": "The home feed shows a 4:5 crop of your reel. Tap to see the full frame.",
+  "note.reelCrop":
+    "Home shows the middle of your reel at 4:5. People can tap Full to see all of it.",
+  "note.carouselShape":
+    "Every photo uses photo 1's shape ({ratio}). Tap Crop to choose what shows in each.",
+  "note.gifShape": "GIFs post as they are, so Home shows the middle of photo {i}.",
+  "note.videoLandscape":
+    "Videos plays this full screen. A landscape video fills the width, with your caption below it.",
+  "note.photoBlack":
+    "This photo looks completely black. If that's not right, choose another photo.",
   "note.photoCrop":
     "Some of this photo is outside the feed frame. Tap Adjust to choose what shows.",
   "note.overReel": "Over 90 seconds, so this posts as a Video in the Videos tab.",
@@ -181,11 +192,12 @@ const en = {
   // S7. Aspect menu and Adjust
   "aspect.menu.a11y": "Photo shape",
   "aspect.45": "4:5",
-  "aspect.45.sub": "Best for the feed",
+  "aspect.45.sub": "Portrait · fills the most of Home",
   "aspect.11": "1:1",
   "aspect.11.sub": "Square",
   "aspect.orig": "Original",
-  "aspect.orig.sub": "As shot, trimmed to the feed's limits",
+  "aspect.orig.sub": "Your photo's own shape, within Home's limits",
+  "aspect.orig.subCarousel": "Photo 1's shape ({ratio}), for every photo",
   "adjust.title": "Adjust",
   "adjust.done": "Done",
   "adjust.reset": "Reset",
@@ -203,11 +215,18 @@ const en = {
   "cover.hint": "Drag to choose your cover",
   "cover.done": "Done",
   "cover.a11y": "Cover at {time}",
+  "cover.profile": "On your profile",
 
   // S9. Full preview
   "preview.a11y": "Full-screen preview",
-  "preview.feedView": "Feed view",
-  "preview.feedView.a11y": "Show what the home feed shows",
+  "preview.homeView": "Home view",
+  "preview.homeView.a11y": "Show what Home shows",
+  "preview.fullFrame": "Full frame",
+  "preview.homeWindow": "Home shows this part",
+  "preview.videosView": "Videos view",
+  "preview.videosView.a11y": "Show how the Videos tab plays it",
+  "preview.clean": "Clean",
+  "preview.noCaption": "Your caption",
   "preview.close.a11y": "Close preview",
   "preview.soundOn.a11y": "Turn sound on",
   "preview.soundOff.a11y": "Turn sound off",
@@ -227,6 +246,7 @@ const en = {
 
   // S17. Snackbar
   "snack.removed": "Photo removed",
+  "snack.shape": "Every photo now uses photo 1's shape.",
   "snack.undo": "Undo",
 
   // 4.3. A pick that doesn't fit the booking

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { ArrowLeft } from "lucide-react";
 import { haptic } from "@/lib/android/haptics";
 import { THEME_COLORS, pushThemeColor } from "@/lib/android/themeColor";
-import { aspectRatio } from "@/lib/create/compressImage";
 import { cn } from "@/lib/utils";
 import { FOCUS, SEGMENT_ON } from "@/components/collab/ui";
 import { t } from "./copy";
@@ -15,8 +14,10 @@ import {
   panCrop,
   photoCrop,
   savedCrop,
+  slideRatio,
   zoomCrop,
 } from "./composerLogic";
+import { FEED_FRAMES } from "./flags";
 import { LOW_TIER_MS, STATE_LAYER, usePresence } from "./composerHooks";
 import type { DraftPatch } from "./createMachine";
 import { M3Menu, type MenuAnchor } from "./TypeMenu";
@@ -24,21 +25,26 @@ import type { Aspect, CropRect, Draft, PickedPhoto } from "./types";
 
 const ASPECTS: Aspect[] = ["4:5", "1:1", "original"];
 
-function aspectSub(a: Aspect): string {
+/** A row's subtitle; in a carousel, Original names photo 1's shape ("3:2"), used for every photo. */
+function aspectSub(a: Aspect, carouselRatio: string | null): string {
   if (a === "4:5") return t("aspect.45.sub");
   if (a === "1:1") return t("aspect.11.sub");
-  return t("aspect.orig.sub");
+  return carouselRatio
+    ? t("aspect.orig.subCarousel", { ratio: carouselRatio })
+    : t("aspect.orig.sub");
 }
 
 /**
  * The aspect menu (spec S7), from the stage's aspect chip: 4:5, 1:1 or Original for every slide.
- * A choice resets each crop to the centre and ticks.
+ * A choice refits each crop around its centre (create-v3 1.4 item 3; it used to reset them) and
+ * ticks.
  */
 export function AspectMenu({
   open,
   aspect,
   anchor,
   lowTier,
+  carouselRatio = null,
   onPick,
   onClose,
 }: {
@@ -46,6 +52,8 @@ export function AspectMenu({
   aspect: Aspect;
   anchor: MenuAnchor | null;
   lowTier: boolean;
+  /** In a carousel: photo 1's own shape at Original ("3:2"), else null. */
+  carouselRatio?: string | null;
   onPick: (aspect: Aspect) => void;
   onClose: () => void;
 }) {
@@ -60,7 +68,7 @@ export function AspectMenu({
       items={ASPECTS.map((a) => ({
         key: a,
         title: aspectName(a),
-        sub: aspectSub(a),
+        sub: aspectSub(a, carouselRatio),
         checked: a === aspect,
         onSelect: () => {
           haptic("tick");
@@ -170,8 +178,9 @@ function AdjustScreen({
   if (!photo) return null;
   const W = photo.width;
   const H = photo.height;
-  const ratio = aspectRatio(draft.aspect, W, H);
-  const crop = live ?? photoCrop(photo, draft.aspect, draft.crops);
+  // The window is R for every photo (create-v3 1.4 item 3): what is framed here is what posts.
+  const ratio = slideRatio(draft, photo);
+  const crop = live ?? photoCrop(photo, ratio, draft.crops);
   const win = fitWindow(canvas.w, canvas.h, ratio);
   const winLeft = (canvas.w - win.w) / 2;
   const winTop = (canvas.h - win.h) / 2;
@@ -456,7 +465,8 @@ function AdjustScreen({
                 onClick={() => {
                   if (a === draft.aspect) return;
                   haptic("tick");
-                  onEdit({ aspect: a, crops: {} });
+                  // The machine refits each crop at the new shape (FEED_FRAMES); before, they reset.
+                  onEdit(FEED_FRAMES ? { aspect: a } : { aspect: a, crops: {} });
                 }}
                 className={cn(
                   "relative flex-1 rounded-xl text-sm font-semibold",

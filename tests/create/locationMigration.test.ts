@@ -33,14 +33,16 @@ const snapshot = (n: string) =>
     prevId: string;
   } & Record<string, unknown>;
 
-describe("flags (owner decisions, 29 Oct 2026)", () => {
-  it("ships P1 only: no contest, no location until 0020 is applied", () => {
+describe("flags (owner decisions, 29 and 30 Oct 2026)", () => {
+  it("ships P1 only: no contest, no location until 0020 is applied; v3a frames and 4:5 tiles", () => {
     expect({ ...flags }).toEqual({
       CREATE_V2: true,
       CONTEST_ENABLED: false,
       LOCATION_ENABLED: false,
       PLUS_HOLD_TO_UPLOAD: true,
       COMMUNITY_GATE: true,
+      FEED_FRAMES: true,
+      GRID_45: true,
     });
   });
 });

@@ -93,8 +93,8 @@ describe("the stage is the feed render (S5 item 3)", () => {
     expect(stageRatio(draft({ media: [gif], aspect: "4:5" }))).toBe(1.91);
   });
 
-  it("takes the skeleton's shape from the picked files while reading (S3)", () => {
-    expect(readingRatio([{ type: "video/mp4" }])).toBeCloseTo(9 / 16);
+  it("reads any pick on a 4:5 skeleton (S3, create-v3 1.4 item 10)", () => {
+    expect(readingRatio([{ type: "video/mp4" }])).toBe(0.8);
     expect(readingRatio([{ type: "image/jpeg" }, { type: "image/png" }])).toBe(0.8);
   });
 

@@ -8,19 +8,23 @@ import type { Aspect, CropRect, Draft, PickedPhoto, PostKind, Problem } from "./
 import { aspectRatio, centerCrop, clampCrop } from "@/lib/create/compressImage";
 import { MAX_PHOTOS } from "@/lib/create/inferType";
 import { clampFeedRatio } from "@/lib/media/feedRatio";
+import { VIDEO_STAGE_MAX, VIDEO_STAGE_MIN, draftPhotoRatio, stageFrame } from "@/lib/media/frames";
+import { FEED_FRAMES } from "./flags";
+import type { PaidLabel } from "@/lib/paidLabel";
 import { MAX_CAPTION_LENGTH } from "@/lib/posts.shared";
 
-// ---- the stage (S5 item 3) ----
+// ---- the stage (S5 item 3; create-v3 1.2: thin wrappers over src/lib/media/frames.ts) ----
 
-/** A Video's stage shows it whole between 9:16 and 16:9 (object-contain). */
-export const VIDEO_MIN_RATIO = 9 / 16;
-export const VIDEO_MAX_RATIO = 16 / 9;
+/** A Video's stage shows it whole from 9:20 (9:16 before FEED_FRAMES) to 16:9 (object-contain). */
+export const VIDEO_MIN_RATIO = FEED_FRAMES ? VIDEO_STAGE_MIN : 9 / 16;
+export const VIDEO_MAX_RATIO = VIDEO_STAGE_MAX;
 
 /** The stage's height cap: past it the stage narrows to keep its shape, centred. */
 export const STAGE_MAX_HEIGHT = "min(56dvh, 520px)";
 
-/** Width over height of the stage box for a draft: what the feed card will be. */
+/** Width over height of the stage box for a draft: what the Home card (or Videos) will show. */
 export function stageRatio(draft: Pick<Draft, "kind" | "media" | "aspect">): number {
+  if (FEED_FRAMES) return stageFrame(draft).ratio;
   const first = draft.media[0];
   if (!first) return 4 / 5;
   if (first.type === "video") {
@@ -37,8 +41,22 @@ export function stageRatio(draft: Pick<Draft, "kind" | "media" | "aspect">): num
   return aspectRatio(draft.aspect, first.width, first.height);
 }
 
-/** The skeleton's shape while the pick is read (S3): 9:16 for a video, 4:5 for photos. */
+/**
+ * The ratio a photo is framed and baked at: R, photo 1's shape, for every photo of the post
+ * (FEED_FRAMES); before, each photo kept its own shape at Original.
+ */
+export function slideRatio(
+  draft: Pick<Draft, "media" | "aspect">,
+  photo: Pick<PickedPhoto, "width" | "height">,
+): number {
+  return FEED_FRAMES
+    ? draftPhotoRatio(draft)
+    : aspectRatio(draft.aspect, photo.width, photo.height);
+}
+
+/** The skeleton's shape while the pick is read (S3): 4:5 for any pick (9:16 for a video before). */
 export function readingRatio(files: readonly Pick<File, "type">[]): number {
+  if (FEED_FRAMES) return 4 / 5;
   return files.some((f) => f.type.startsWith("video/")) ? 9 / 16 : 4 / 5;
 }
 
@@ -59,16 +77,17 @@ export function stageFit(kind: PostKind): "cover" | "contain" {
   return kind === "Video" ? "contain" : "cover";
 }
 
-/** A photo's crop at this aspect: the creator's own from Adjust, else centred. */
+/**
+ * A photo's crop: the creator's own from Adjust, else centred at `ratio` (R), or at an aspect's
+ * own ratio for the photo.
+ */
 export function photoCrop(
   photo: Pick<PickedPhoto, "key" | "width" | "height">,
-  aspect: Aspect,
+  ratio: Aspect | number,
   crops: Record<string, CropRect>,
 ): CropRect {
-  return (
-    crops[photo.key] ??
-    centerCrop(photo.width, photo.height, aspectRatio(aspect, photo.width, photo.height))
-  );
+  const r = typeof ratio === "number" ? ratio : aspectRatio(ratio, photo.width, photo.height);
+  return crops[photo.key] ?? centerCrop(photo.width, photo.height, r);
 }
 
 /**
@@ -113,6 +132,26 @@ export function photoCount(draft: Pick<Draft, "media">): number {
 /** The post as a noun: "reel", "video", "photo" or "4 photos". */
 export function draftNoun(draft: Pick<Draft, "kind" | "media">): string {
   return kindNoun(draft.kind, photoCount(draft));
+}
+
+/**
+ * The paid label the post will show (the Videos view, 1.4 item 9): brand work is a booked
+ * partnership, the creator's own Brand deal shows their words, otherwise nothing.
+ */
+export function draftLabel(draft: Pick<Draft, "collab" | "paid">, now = new Date()): PaidLabel {
+  if (draft.collab) {
+    return {
+      kind: "booked",
+      brand: {
+        username: draft.collab.brandUsername ?? null,
+        name: draft.collab.brandName,
+        handle: null,
+      },
+      since: now.toISOString(),
+    };
+  }
+  const brand = draft.paid.on ? draft.paid.brand.trim() : "";
+  return brand ? { kind: "deal", brand } : null;
 }
 
 /** The app bar title (S5 item 1). */
@@ -324,6 +363,15 @@ export const CAPTION_TOP_PX = 64;
 
 /** A thumbnail is 64 wide with an 8 gap: one slot. */
 export const STRIP_SLOT_PX = 72;
+
+/**
+ * A strip thumbnail's height: the post's shape R across 64 px, kept between 34 and 80 (4:5 is
+ * 64×80), so every thumbnail shows the frame that will post (create-v3 1.4 item 7).
+ */
+export function stripThumbHeight(ratio: number): number {
+  if (!FEED_FRAMES || !(ratio > 0)) return 80;
+  return Math.max(34, Math.min(80, Math.round(64 / ratio)));
+}
 
 /** `list` with the item at `from` moved to `to`. */
 export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {

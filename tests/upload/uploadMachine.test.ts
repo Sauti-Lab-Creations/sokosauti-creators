@@ -240,6 +240,7 @@ function harness() {
   const removed: string[] = [];
   const sleeps: number[] = [];
   const compressed: string[] = [];
+  const ratios: number[] = [];
   const timers: Array<{ fn: () => void; at: number; done: boolean }> = [];
   const storage = memoryStorage();
   let online = true;
@@ -324,9 +325,14 @@ function harness() {
     async remove(paths) {
       removed.push(...paths);
     },
-    async compressPhoto(file) {
+    async compressPhoto(file, _crop, ratio) {
       compressed.push((file as File).name);
-      return { blob: new Blob([new Uint8Array(500)], { type: "image/jpeg" }) };
+      ratios.push(ratio);
+      return {
+        blob: new Blob([new Uint8Array(500)], { type: "image/jpeg" }),
+        width: 1440,
+        height: Math.round(1440 / ratio),
+      };
     },
     placeholderCover: async () => new Blob([new Uint8Array(300)], { type: "image/jpeg" }),
     net,
@@ -385,6 +391,7 @@ function harness() {
     removed,
     sleeps,
     compressed,
+    ratios,
     storage,
     events,
     setOnline: (v: boolean) => (online = v),
@@ -507,6 +514,40 @@ describe("the upload manager", () => {
       title: "Photo by Amina Wanjiru",
       cover_url: h.puts[0].path,
       slides: h.puts.map((p) => p.path),
+    });
+  });
+
+  it("bakes every photo of a carousel at photo 1's shape, and keeps the baked files for JustPosted", async () => {
+    const h = harness();
+    // Original: photo 1 is 3:2, photo 2 is 9:16. Both post at 3:2 (create-v3 1.4 item 3).
+    const media = [
+      photo({
+        key: "a",
+        width: 3000,
+        height: 2000,
+        file: new File([new Uint8Array(9000)], "a.jpg"),
+      }),
+      photo({
+        key: "b",
+        width: 1080,
+        height: 1920,
+        file: new File([new Uint8Array(9000)], "b.jpg"),
+      }),
+    ];
+    const id = h.manager.enqueue({
+      draft: draft({ media, aspect: "original", caption: "" }),
+      wasFirstPost: false,
+      creatorName: "Amina Wanjiru",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(h.ratios).toHaveLength(2);
+    expect(h.ratios[0]).toBeCloseTo(1.5);
+    expect(h.ratios[1]).toBeCloseTo(1.5);
+    expect(h.manager.getJob(id)?.local).toEqual({
+      cover: "blob:thumb",
+      slides: ["blob:thumb", "blob:thumb"],
+      width: 1440,
+      height: 960,
     });
   });
 

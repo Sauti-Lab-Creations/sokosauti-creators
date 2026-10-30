@@ -5,9 +5,11 @@
 // comes in through `UploadDeps`, so tests drive it with fakes (tests/upload/uploadMachine.test.ts).
 // The app's instance uses the browser's (browserDeps.ts).
 import { useSyncExternalStore } from "react";
+import { FEED_FRAMES } from "@/components/create/flags";
 import type { CropRect, DeliverableType, Draft } from "@/components/create/types";
 import { track } from "@/lib/analytics/track";
 import { aspectRatio } from "@/lib/create/compressImage";
+import { draftPhotoRatio } from "@/lib/media/frames";
 import { clearCreateSession, clearSavedDraft, writeJustPosted } from "@/lib/create/persist";
 import { newPostInput, saveLastTopic, type NewPostInput } from "@/lib/create/postFields";
 import { extForMime } from "@/lib/media/sniff";
@@ -21,6 +23,7 @@ import {
 import { UploadError, blockCode, classifyError, isAbort } from "./errors";
 import { concurrencyFor, mustWaitForWifi, type NetEnv } from "./netPolicy";
 import type { Transport } from "./transportXhr";
+import type { LocalMedia } from "./uploadMachine";
 import {
   DELIVER_TRIES,
   MAX_AUTO_RETRIES,
@@ -93,7 +96,11 @@ export type UploadDeps = {
   publicUrl(path: string): string;
   /** Best-effort delete of stored paths (Stop posting, Discard, leftovers). */
   remove(paths: string[]): Promise<void>;
-  compressPhoto(file: Blob, crop: CropRect | null, ratio: number): Promise<{ blob: Blob }>;
+  compressPhoto(
+    file: Blob,
+    crop: CropRect | null,
+    ratio: number,
+  ): Promise<{ blob: Blob; width?: number; height?: number }>;
   placeholderCover(name: string): Promise<Blob>;
   net: NetEnv;
   clock: {
@@ -398,7 +405,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   function cleanUp(job: Job, bringBack: boolean): Promise<void> {
     if (!job.createSent) return removeStored(job);
     // Its local media was let go with the job.
-    const base: Job = { ...job, draft: null, thumbUrl: null };
+    const base: Job = { ...job, draft: null, thumbUrl: null, local: null };
     const putBack = (back: Job) => {
       jobs.set(job.id, back);
       persist();
@@ -677,8 +684,11 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       return;
     }
     let files = prepared.get(job.id);
+    let local: LocalMedia | null = null;
     if (!files) {
       const out: PreparedFile[] = [];
+      // The cover's pixel size: JustPosted's card has its final shape at first paint.
+      let size = { width: 0, height: 0 };
       const first = draft.media[0];
       if (first?.type === "video") {
         // The cover is the one the composer captured, or the branded placeholder: never the .mp4.
@@ -690,8 +700,11 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
           mime: first.mime,
           ext: extForMime(first.mime) ?? "mp4",
         });
+        size = { width: first.width, height: first.height };
       } else {
         const photos = draft.media.filter((m) => m.type === "photo");
+        // One shape for every photo (create-v3 1.4 item 3): R from photo 1, as the stage showed.
+        const postR = draftPhotoRatio(draft);
         for (let i = 0; i < photos.length; i++) {
           if (signal.aborted) throw abortError();
           update(job.id, { type: "PREPARING", index: i, count: photos.length });
@@ -699,25 +712,44 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
           const role: FileRole = i === 0 ? "cover" : "slide";
           if (p.gif) {
             out.push({ role, blob: p.file, mime: "image/gif", ext: "gif" });
+            if (i === 0) size = { width: p.width, height: p.height };
             continue;
           }
-          let blob: Blob;
+          let made: { blob: Blob; width?: number; height?: number };
           try {
-            const ratio = aspectRatio(draft.aspect, p.width, p.height);
-            ({ blob } = await deps.compressPhoto(p.file, draft.crops[p.key] ?? null, ratio));
+            const ratio = FEED_FRAMES ? postR : aspectRatio(draft.aspect, p.width, p.height);
+            made = await deps.compressPhoto(p.file, draft.crops[p.key] ?? null, ratio);
           } catch {
             throw new UploadError("bad_file", "Couldn't prepare the photo");
           }
-          out.push({ role, blob, mime: "image/jpeg", ext: "jpg" });
+          out.push({ role, blob: made.blob, mime: "image/jpeg", ext: "jpg" });
+          if (i === 0) size = { width: made.width ?? 0, height: made.height ?? 0 };
         }
       }
       if (!out.length) throw new UploadError("bad_file", "Nothing to post");
       files = out;
       prepared.set(job.id, files);
+      local = localMedia(job.id, files, size);
     }
     if (signal.aborted) return;
     const totalBytes = files.reduce((n, f) => n + f.blob.size, 0);
-    update(job.id, { type: "PREPARED", totalBytes, count: files.length });
+    update(job.id, { type: "PREPARED", totalBytes, count: files.length, local });
+  }
+
+  /**
+   * Object URLs of the prepared images (create-v3 1.4 item 13), owned by the job and let go with
+   * its other local URLs once JustPosted has the server's copy.
+   */
+  function localMedia(
+    id: string,
+    files: PreparedFile[],
+    size: { width: number; height: number },
+  ): LocalMedia | null {
+    const images = files.filter((f) => f.role !== "media");
+    if (!images.length || !deps.urls?.create) return null;
+    const urls = images.map((f) => deps.urls.create(f.blob));
+    owned.set(id, [...(owned.get(id) ?? []), ...urls]);
+    return { cover: urls[0], slides: urls, width: size.width, height: size.height };
   }
 
   async function upload(job: Job, signal: AbortSignal) {

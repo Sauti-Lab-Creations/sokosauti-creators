@@ -18,7 +18,9 @@ import {
 import type { DraftSeed } from "@/lib/create/persist";
 import { linkMatch } from "@/lib/create/postFields";
 import { chooseMixed, mediaUrls, type PickOutcome } from "@/lib/create/validatePicked";
+import { differs, draftPhotoRatio, refitCrop } from "@/lib/media/frames";
 import { containsLink } from "@/lib/moderation";
+import { FEED_FRAMES } from "./flags";
 import type {
   CollabContext,
   ComposerFrom,
@@ -113,6 +115,8 @@ export type CreateEffect =
   | TrackEffect
   /** A snackbar: a rejected append or replace pick, or a kind switched for the brief (S5-f). */
   | { type: "snack"; note: Rejection | PickNote }
+  /** "Every photo now uses photo 1's shape.": a carousel's R moved by more than 1 %. */
+  | { type: "shapeSnack" }
   | { type: "revoke"; urls: string[] }
   /** sessionStorage `sokosauti.create.pending`: set before a picker opens, cleared after. */
   | { type: "pending"; value: { intent: Intent; bookingId?: string } | null }
@@ -372,6 +376,34 @@ function pick(
       { type: "pending", value: collab ? { intent, bookingId: collab.bookingId } : { intent } },
       { type: "openPicker", intent, picker },
     ],
+  };
+}
+
+/**
+ * One shape per carousel (create-v3 1.4 item 3): when R changes (the aspect, photo 1 at Original
+ * after a reorder or a removal) every saved crop is refit around its centre at the same zoom, unless
+ * the edit set the crops itself. A carousel at Original whose R moved by more than 1 % says so.
+ */
+function refitCrops(
+  before: Draft,
+  after: Draft,
+  setCrops: boolean,
+): { draft: Draft; snack: boolean } {
+  if (!FEED_FRAMES || setCrops) return { draft: after, snack: false };
+  const from = draftPhotoRatio(before);
+  const to = draftPhotoRatio(after);
+  if (from === to) return { draft: after, snack: false };
+  // A removed photo's crop is kept as it was, so Undo puts it back where R is its own again.
+  const crops: Draft["crops"] = { ...after.crops };
+  for (const m of after.media) {
+    const crop = after.crops[m.key];
+    if (m.type !== "photo" || m.gif || !crop) continue;
+    crops[m.key] = refitCrop(crop, m.width, m.height, from, to);
+  }
+  const photos = after.media.filter((m) => m.type === "photo").length;
+  return {
+    draft: { ...after, crops },
+    snack: photos > 1 && after.aspect === "original" && differs(to, from),
   };
 }
 
@@ -727,10 +759,11 @@ function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv)
         });
         if (!ok) delete patch.kind;
       }
-      const next: Draft = { ...draft, ...patch };
+      const refit = refitCrops(draft, { ...draft, ...patch }, "crops" in patch);
+      const next: Draft = refit.draft;
       if (patch.kind && draft.collab) next.contentType = contentTypeFor(patch.kind, draft.collab);
       if (!event.view) next.dirty = true;
-      const effects: CreateEffect[] = [];
+      const effects: CreateEffect[] = refit.snack ? [{ type: "shapeSnack" }] : [];
       if (patch.kind && patch.kind !== draft.kind) {
         effects.push({
           type: "track",

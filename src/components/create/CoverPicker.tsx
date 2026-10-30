@@ -14,11 +14,13 @@ import {
   filmstripFrame,
   filmstripTimes,
 } from "@/lib/create/cover";
+import { HOME_MIN, VIDEO_STAGE_MAX, VIDEO_STAGE_MIN, differs, tileFrame } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS, SEGMENT_ON } from "@/components/collab/ui";
 import { formatDuration, t } from "./copy";
 import { coverKeyStep, positionOf, stageFit, stageRatio, timeAt } from "./composerLogic";
 import { LOW_TIER_MS, STATE_LAYER, seekFrame, usePresence, whenVideoReady } from "./composerHooks";
+import { FEED_FRAMES } from "./flags";
 import { Skeleton, VideoSlot } from "./MediaStage";
 import type { Draft } from "./types";
 
@@ -30,6 +32,21 @@ const WAIT_MS = 60;
 
 /** The still that covers the preview while the strip is still being made: its longest edge. */
 const STILL_EDGE = 560;
+
+/** The "On your profile" tile: 48×60, drawn at twice that. */
+const TILE_W = 48;
+
+/**
+ * The cover box's shape (create-v3 1.4 item 8): the whole frame, as the cover is captured, kept
+ * between 9:20 and 16:9; before FEED_FRAMES, the stage's shape.
+ */
+export function coverBoxRatio(draft: Pick<Draft, "kind" | "media" | "aspect">): number {
+  const clip = draft.media[0];
+  if (!FEED_FRAMES || clip?.type !== "video" || !(clip.width > 0 && clip.height > 0)) {
+    return stageRatio(draft);
+  }
+  return Math.min(VIDEO_STAGE_MAX, Math.max(VIDEO_STAGE_MIN, clip.width / clip.height));
+}
 
 /**
  * The cover picker (spec S8): a full-screen layer on black. The flow's video shows the chosen time
@@ -266,7 +283,11 @@ function CoverScreen({
     onTime(at);
   };
 
-  const ratio = stageRatio(draft);
+  const ratio = coverBoxRatio(draft);
+  const fit = FEED_FRAMES ? "contain" : stageFit(draft.kind);
+  // A Reel taller than Home's 4:5: the part Home shows is outlined, the rest dimmed.
+  const homeWindow =
+    FEED_FRAMES && draft.kind === "Reel" && ratio < HOME_MIN && differs(ratio, HOME_MIN);
   const pos = positionOf(time, stripW, duration);
   const selectorLeft = Math.max(0, Math.min(stripW - SELECTOR_W, pos - SELECTOR_W / 2));
   const fade = lowTier
@@ -316,8 +337,20 @@ function CoverScreen({
 
       <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 pt-6">
         <div
-          className="relative w-[280px] max-w-full shrink-0 overflow-hidden rounded-xl bg-surface"
-          style={{ aspectRatio: `${ratio}`, maxHeight: "50dvh" }}
+          className={cn(
+            "relative shrink-0 overflow-hidden rounded-xl",
+            FEED_FRAMES ? "bg-black" : "w-[280px] max-w-full bg-surface",
+          )}
+          // The box keeps the clip's shape at every screen height: no max-height, so it never
+          // distorts (it was 280×422 for 9:16 at 844 tall).
+          style={
+            FEED_FRAMES
+              ? {
+                  aspectRatio: `${ratio}`,
+                  width: `min(280px, 100%, calc(min(50dvh, 420px) * ${Number(ratio.toFixed(4))}))`,
+                }
+              : { aspectRatio: `${ratio}`, maxHeight: "50dvh" }
+          }
         >
           {coverUrl && !ready && (
             <img
@@ -325,14 +358,14 @@ function CoverScreen({
               alt=""
               className={cn(
                 "absolute inset-0 h-full w-full",
-                stageFit(draft.kind) === "cover" ? "object-cover" : "object-contain",
+                fit === "cover" ? "object-cover" : "object-contain",
               )}
             />
           )}
           <VideoSlot
             video={video}
             active={open}
-            fit={stageFit(draft.kind)}
+            fit={fit}
             className={cn("h-full w-full", !ready && "opacity-0")}
           />
           <canvas
@@ -340,13 +373,32 @@ function CoverScreen({
             aria-hidden
             className={cn(
               "pointer-events-none absolute inset-0 h-full w-full",
-              stageFit(draft.kind) === "cover" ? "object-cover" : "object-contain",
+              fit === "cover" ? "object-cover" : "object-contain",
               !still && "invisible",
             )}
           />
+          {homeWindow && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2"
+              style={{
+                aspectRatio: `${HOME_MIN}`,
+                // The 1 px white/80 frame and the dimmed outside in one shadow list.
+                boxShadow: "0 0 0 1px rgb(255 255 255 / 0.8), 0 0 0 9999px rgb(0 0 0 / 0.5)",
+              }}
+            >
+              <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-black/70 px-2 py-0.5 text-[12px] font-semibold leading-4 text-white ring-1 ring-inset ring-white/30">
+                {t("preview.homeWindow")}
+              </span>
+            </div>
+          )}
         </div>
 
-        <div className="mt-8 w-full max-w-[358px]">
+        {FEED_FRAMES && (
+          <ProfileTile video={video} coverUrl={coverUrl} timeRef={timeRef} ready={ready} />
+        )}
+
+        <div className={cn(FEED_FRAMES ? "mt-6" : "mt-8", "w-full max-w-[358px]")}>
           <div
             ref={stripRef}
             className="relative h-16 w-full touch-none select-none"
@@ -440,6 +492,87 @@ function CoverScreen({
           {t("cover.done")}
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * "On your profile" (1.4 item 8): the 4:5 grid cut of the chosen cover, 48×60, so the creator sees
+ * what their profile tile will be. Drawn from the video each time it lands on the chosen frame (the
+ * filmstrip's own seeks are skipped); the current cover until then.
+ */
+function ProfileTile({
+  video,
+  coverUrl,
+  timeRef,
+  ready,
+}: {
+  video: HTMLVideoElement | null;
+  coverUrl: string | null;
+  timeRef: { current: number };
+  ready: boolean;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [drawn, setDrawn] = useState(false);
+  const tile = tileFrame().ratio;
+  const tileH = Math.round(TILE_W / tile);
+
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!video || !c) return;
+    const draw = () => {
+      if (!ready || !video.videoWidth || Math.abs(video.currentTime - timeRef.current) > 0.15) {
+        return;
+      }
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      // The centred cut at the tile's shape, as the grid's object-cover shows it.
+      const sw = vw / vh > tile ? vh * tile : vw;
+      const sh = vw / vh > tile ? vh : vw / tile;
+      c.width = TILE_W * 2;
+      c.height = tileH * 2;
+      try {
+        c.getContext("2d")?.drawImage(
+          video,
+          (vw - sw) / 2,
+          (vh - sh) / 2,
+          sw,
+          sh,
+          0,
+          0,
+          c.width,
+          c.height,
+        );
+        setDrawn(true);
+      } catch {
+        // A frame the canvas can't read: the cover stays.
+      }
+    };
+    draw();
+    video.addEventListener("seeked", draw);
+    video.addEventListener("loadeddata", draw);
+    return () => {
+      video.removeEventListener("seeked", draw);
+      video.removeEventListener("loadeddata", draw);
+    };
+  }, [video, timeRef, ready, tile, tileH]);
+
+  return (
+    <div className="mt-3 flex items-center gap-3">
+      <div
+        className="relative shrink-0 overflow-hidden rounded-md bg-surface ring-1 ring-inset ring-white/15"
+        style={{ width: TILE_W, height: tileH }}
+      >
+        {coverUrl && !drawn && (
+          <img src={coverUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        )}
+        <canvas
+          ref={canvasRef}
+          aria-hidden
+          className={cn("absolute inset-0 h-full w-full", !drawn && "invisible")}
+        />
+      </div>
+      <p className="text-[13px] leading-[18px] text-muted-foreground">{t("cover.profile")}</p>
     </div>
   );
 }

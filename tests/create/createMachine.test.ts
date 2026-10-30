@@ -422,6 +422,63 @@ describe("editing", () => {
     expect((toReel.flow as ComposingFlow).draft.kind).toBe("Video");
   });
 
+  describe("one shape per carousel (create-v3 1.4 item 3)", () => {
+    const wide = photo({ key: "w", width: 3000, height: 2000 });
+    const tall = photo({ key: "t", width: 1080, height: 1920 });
+    const square = photo({ key: "s", width: 2000, height: 2000 });
+    const crops = {
+      w: { x: 300, y: 200, w: 1200, h: 800 },
+      t: { x: 100, y: 500, w: 540, h: 360 },
+    };
+    const at = (aspect: "4:5" | "1:1" | "original", media = [wide, tall, square]) =>
+      composingFrom({ draft: draft({ media, aspect, crops, dirty: true }) });
+    const after = (f: Flow) => (f as ComposingFlow).draft;
+
+    it("refits every saved crop around its centre when the aspect changes, instead of resetting", () => {
+      const { flow, effects } = run(at("original"), [{ type: "EDIT", patch: { aspect: "4:5" } }]);
+      const d = after(flow);
+      expect(Object.keys(d.crops).sort()).toEqual(["t", "w"]);
+      for (const k of ["w", "t"] as const) {
+        const c = d.crops[k];
+        expect(c.w / c.h).toBeCloseTo(0.8, 1);
+        expect(c.x + c.w / 2).toBeCloseTo(crops[k].x + crops[k].w / 2, -1);
+        expect(c.y + c.h / 2).toBeCloseTo(crops[k].y + crops[k].h / 2, -1);
+      }
+      // Choosing an aspect is the creator's own: no snackbar.
+      expect(types(effects)).not.toContain("shapeSnack");
+    });
+
+    it("a reorder at Original that makes another photo first moves R, refits and says so", () => {
+      const { flow, effects } = run(at("original"), [
+        { type: "EDIT", patch: { media: [tall, wide, square] } },
+      ]);
+      expect(after(flow).crops.w.w / after(flow).crops.w.h).toBeCloseTo(0.8, 1);
+      expect(effects).toContainEqual({ type: "shapeSnack" });
+    });
+
+    it("removing photo 1 at Original refits the rest, and keeps the removed photo's crop for Undo", () => {
+      const { flow, effects } = run(at("original"), [
+        { type: "EDIT", patch: { media: [tall, square] } },
+      ]);
+      expect(after(flow).crops.t.w / after(flow).crops.t.h).toBeCloseTo(0.8, 1);
+      expect(after(flow).crops.w).toEqual(crops.w);
+      expect(effects).toContainEqual({ type: "shapeSnack" });
+    });
+
+    it("leaves crops alone when R stays, or when the edit sets them itself", () => {
+      const same = run(at("4:5"), [{ type: "EDIT", patch: { media: [tall, wide, square] } }]);
+      expect(after(same.flow).crops).toEqual(crops);
+      expect(types(same.effects)).not.toContain("shapeSnack");
+      const reset = run(at("original"), [{ type: "EDIT", patch: { aspect: "1:1", crops: {} } }]);
+      expect(after(reset.flow).crops).toEqual({});
+    });
+
+    it("a single photo never shows the snackbar", () => {
+      const { effects } = run(at("original", [wide]), [{ type: "EDIT", patch: { media: [tall] } }]);
+      expect(types(effects)).not.toContain("shapeSnack");
+    });
+  });
+
   it("a collab's content_type follows a type change", () => {
     const c = collab({ allowedTypes: ["Reel", "Video"] });
     const d = composingFrom({
