@@ -81,3 +81,81 @@ export async function brandInternalEmail(brandUserId: string): Promise<string> {
   const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `brand-${hex.slice(0, 40)}@brand.sokosauti.com`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Ad Manager messages (AD-SPEC 4.1, 4.3). Each one goes on its own signed X-Sync path inside a
+// bound envelope: X-Sync signs only the timestamp and the body, with one secret both ways, so the
+// body names the path it is for, the direction and a one-time request id. The names match
+// SokoSauti's src/lib/server/shared/creatorsSync.ts.
+
+/** This app's receiver for SokoSauti's ad messages (src/routes/api/public/sokosauti/ads.ts). */
+export const SOKOSAUTI_ADS_PATH = "/api/public/sokosauti/ads";
+/** SokoSauti's receiver for this app's ad messages (asset.blocked, assets.known, brand.hold). */
+export const CREATORS_ADS_PATH = "/api/public/creators/ads";
+
+export type AdsDirection = "sokosauti>creators" | "creators>sokosauti";
+
+/** The bound envelope around an ad message. A retry builds a new one (a new request id). */
+export function adsEnvelope(
+  route: string,
+  dir: AdsDirection,
+  action: string,
+  fields: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return { ...fields, v: 1, route, dir, request_id: crypto.randomUUID(), action };
+}
+
+export interface SokoSautiCall {
+  /** The HTTP status, or 0 when nothing came back (not configured, network error, timeout). */
+  status: number;
+  /** The answer's JSON object, or null. */
+  json: Record<string, unknown> | null;
+  error?: "not_configured" | "network" | "timeout";
+}
+
+/**
+ * One signed ad message to SokoSauti's /api/public/creators/ads that reads the answer. Never throws.
+ */
+export async function callSokoSautiAds(
+  action: string,
+  fields: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<SokoSautiCall> {
+  const secret = process.env["SOKOSAUTI_SYNC_SECRET"] ?? process.env["CREATORS_SYNC_SECRET"];
+  if (!secret) return { status: 0, json: null, error: "not_configured" };
+  const rawBody = JSON.stringify(
+    adsEnvelope(CREATORS_ADS_PATH, "creators>sokosauti", action, fields),
+  );
+  const timestamp = Date.now().toString();
+  const signature = await hmacHex(secret, `${timestamp}.${rawBody}`);
+  let response: Response;
+  try {
+    response = await fetch(`${sokosautiBaseUrl()}${CREATORS_ADS_PATH}`, {
+      method: "POST",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        "content-type": "application/json",
+        "X-Sync-Timestamp": timestamp,
+        "X-Sync-Signature": `sha256=${signature}`,
+      },
+      body: rawBody,
+    });
+  } catch (error) {
+    const name = (error as Error)?.name;
+    return {
+      status: 0,
+      json: null,
+      error: name === "TimeoutError" || name === "AbortError" ? "timeout" : "network",
+    };
+  }
+  let json: Record<string, unknown> | null = null;
+  try {
+    const parsed: unknown = JSON.parse(await response.text());
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      json = parsed as Record<string, unknown>;
+    }
+  } catch {
+    /* not JSON: the status says enough */
+  }
+  return { status: response.status, json };
+}

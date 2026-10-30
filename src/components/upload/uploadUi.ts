@@ -7,6 +7,7 @@ import type { CSSProperties } from "react";
 import { collabUnsentStatus } from "@/components/create/collabLabels";
 import { profileLinkFor } from "@/lib/collab/share";
 import { newPostInput } from "@/lib/create/postFields";
+import { paidLabel } from "@/lib/paidLabel";
 import type { FeedPost } from "@/lib/posts.functions";
 import type { UploadErrorCode } from "@/lib/upload/errors";
 import {
@@ -259,6 +260,24 @@ export function localPost(job: Job, creator: LocalCreator, now = Date.now()): Fe
     trailer_url: input.trailer_url,
     slides: input.slides,
     collab_brand: input.collab_brand,
+    // Brand work shows the verified label at once when createPost wrote its booking, as the server
+    // will. Without one (0021 not applied yet, or an older SokoSauti answer) the server shows no
+    // verified label either: the brand it names, in neutral words, until the server copy loads.
+    paid: draft.collab
+      ? job.post?.booked
+        ? {
+            kind: "booked",
+            brand: {
+              username: draft.collab.brandUsername ?? null,
+              name: draft.collab.brandName,
+              handle: null,
+            },
+            since: new Date(job.liveAt ?? now).toISOString(),
+          }
+        : input.collab_brand?.trim()
+          ? { kind: "deal", brand: input.collab_brand.trim(), fromBooking: true }
+          : null
+      : paidLabel(input.collab_brand, null),
     location: input.location ?? null,
     video_normalized: input.video_normalized,
     created_at: new Date(job.liveAt ?? now).toISOString(),

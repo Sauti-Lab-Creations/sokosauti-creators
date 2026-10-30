@@ -62,8 +62,54 @@ describe("the collab model", () => {
       bookingId: b!.id,
       campaignCode: `SS-${b!.id.slice(0, 8).toUpperCase()}`,
       brandName: "Safari Sips",
+      brandUsername: null,
+      brandUserId: null,
+      brandLogoUrl: null,
       contentType: "reel",
       allowedTypes: ["Reel", "Video"],
+    });
+  });
+
+  it("takes the brand as SokoSauti names it (bookings.list `brand`), never the literal Brand", () => {
+    const [b] = asBookings(
+      relayList(
+        relayBooking({
+          status: "in_progress",
+          brand_name: "Brand",
+          brand: {
+            user_id: "brand-1",
+            username: "kilimofresh",
+            business_name: "Kilimo Fresh Ltd",
+            logo_url: "https://cdn.test/k.png",
+          },
+          deliverables_breakdown: { reel: { count: 1, unit_rate: 5 } },
+        }),
+      ),
+    );
+    expect(collabContextFor(b!)).toMatchObject({
+      brandName: "Kilimo Fresh Ltd",
+      brandUsername: "kilimofresh",
+      brandUserId: "brand-1",
+      brandLogoUrl: "https://cdn.test/k.png",
+    });
+    const [unnamed] = asBookings(
+      relayList(
+        relayBooking({
+          status: "in_progress",
+          brand_name: "Brand",
+          brand: {
+            user_id: "brand-2",
+            username: "duka_la_mama",
+            business_name: null,
+            logo_url: null,
+          },
+          deliverables_breakdown: { reel: { count: 1, unit_rate: 5 } },
+        }),
+      ),
+    );
+    expect(collabContextFor(unnamed!)).toMatchObject({
+      brandName: "@duka_la_mama",
+      brandUsername: "duka_la_mama",
     });
   });
 

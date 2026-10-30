@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
@@ -7,6 +8,8 @@ import { rankFeed, type WatchStats } from "@/lib/feed-rank";
 import { cookieTops, TOPS_COOKIE } from "@/lib/feed-taste";
 import { LOCATION_ENABLED } from "@/components/create/flags";
 import { MAX_CAPTION_LENGTH, MAX_LOCATION_LENGTH, MAX_TITLE_LENGTH } from "@/lib/posts.shared";
+import type { PaidLabel } from "@/lib/paidLabel";
+import type { DeleteOutcome, OwnerBooking } from "@/lib/booked-posts.server";
 
 export type FeedPost = {
   id: string;
@@ -21,7 +24,13 @@ export type FeedPost = {
   media_url: string | null;
   trailer_url: string | null;
   slides: string[];
+  /** The creator's own brand text. Shown only through `paid` (kept for open tabs of older builds). */
   collab_brand: string | null;
+  /**
+   * What the post says about money (src/lib/paidLabel.ts): booked (server-verified, from
+   * post_bookings), a Brand deal (the creator's own text) or nothing. Absent from an older server.
+   */
+  paid?: PaidLabel;
   /** Where the post was made ("Nairobi"); null until LOCATION_ENABLED (migration 0020). */
   location?: string | null;
   video_normalized: boolean;
@@ -98,6 +107,23 @@ type FeedPostRow = {
   watch_skips?: number;
 };
 
+/**
+ * The posts' labels (src/lib/booked-posts.server.ts labelsFor). A post_bookings that can't be read
+ * (migration 0021 not applied, or a failed read) leaves only the creators' own Brand deal labels.
+ */
+async function paidLabels(
+  posts: Array<{
+    id: string;
+    collab_brand: string | null;
+    creator_id?: string | null;
+    creator?: { id?: string | null } | null;
+  }>,
+): Promise<Map<string, PaidLabel>> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { labelsFor } = await import("@/lib/booked-posts.server");
+  return await labelsFor(supabaseAdmin as unknown as SupabaseClient, posts);
+}
+
 function isPlayableVideoPath(value: unknown): value is string {
   return typeof value === "string" && /\.(mp4|m4v|mov|webm|m3u8)(\?|$)/i.test(value);
 }
@@ -145,6 +171,7 @@ export const listPosts = createServerFn({ method: "GET" })
   const lm = count(likes as any, "post_id");
   const cm = count(comments as any, "post_id");
   const sm = count(subs as any, "creator_id");
+  const labels = await paidLabels(feedRows);
 
   const mapped = feedRows.map((p: any): FeedPost => ({
     id: p.id,
@@ -160,6 +187,7 @@ export const listPosts = createServerFn({ method: "GET" })
     trailer_url: resolveMedia(p.trailer_url, signed),
     slides: ((p.slides as string[]) ?? []).map((s) => resolveMedia(s, signed)).filter((u): u is string => !!u),
     collab_brand: p.collab_brand,
+    paid: labels.get(p.id) ?? null,
     location: p.location ?? null,
     video_normalized: !!p.video_normalized,
     created_at: p.created_at,
@@ -223,6 +251,7 @@ export const getPostById = createServerFn({ method: "GET" })
       supabaseAdmin.from("subscriptions").select("creator_id", { count: "exact", head: true }).eq("creator_id", (p as any).creator?.id ?? "00000000-0000-0000-0000-000000000000"),
       signMany([p.cover_url, p.trailer_url, ...(((p as any).slides as string[]) ?? [])]),
     ]);
+    const labels = await paidLabels([p]);
     return {
       id: p.id,
       type: (p as any).type,
@@ -237,6 +266,7 @@ export const getPostById = createServerFn({ method: "GET" })
       trailer_url: resolveMedia((p as any).trailer_url, signed),
       slides: (((p as any).slides as string[]) ?? []).map((s) => resolveMedia(s, signed)).filter((u): u is string => !!u),
       collab_brand: (p as any).collab_brand,
+      paid: labels.get(p.id) ?? null,
       location: p.location ?? null,
       video_normalized: !!(p as any).video_normalized,
       created_at: (p as any).created_at,
@@ -290,7 +320,7 @@ const mediaPath = z
     message: "Media must be an internal storage path, not an external URL",
   });
 
-export const CreateSchema = z.object({
+const CreateFields = z.object({
   // Made on the phone when the composer opens and sent with every retry: the post's id, so a retry
   // after a lost response never makes a second post (src/lib/posts.server.ts).
   id: z.string().uuid().optional(),
@@ -312,6 +342,15 @@ export const CreateSchema = z.object({
   // Where the post was made ("Westlands"). Saved only while LOCATION_ENABLED (migration 0020);
   // accepted and dropped before that.
   location: z.string().trim().min(1).max(MAX_LOCATION_LENGTH).nullable().optional(),
+  // A post for a brand booking (the create flow's brand work): SokoSauti confirms the booking and
+  // names the brand, and the post carries the verified label (src/lib/posts.server.ts).
+  booking_id: z.string().uuid().optional(),
+  content_type: z.enum(["photo", "reel", "video", "post"]).optional(),
+});
+
+export const CreateSchema = CreateFields.refine((d) => !d.booking_id || !!d.content_type, {
+  message: "A booked post needs its content type",
+  path: ["content_type"],
 });
 
 /** createPost's input after parsing. */
@@ -385,7 +424,21 @@ export const replaceMyPostMedia = createServerFn({ method: "POST" })
         video_normalized: true,
       } as any)
       .eq("id", data.post_id);
-    if (error) throw error;
+    if (error) {
+      // A booked post the brand already approved keeps the file it reviewed (migration 0021's
+      // guard): the post is marked done so the worker doesn't re-encode it again, and the new file
+      // goes.
+      if (!/booked_post_locked/.test(error.message ?? "")) throw error;
+      await supabase
+        .from("posts")
+        .update({ video_normalized: true })
+        .eq("id", data.post_id)
+        .eq("video_normalized", false);
+      if (new RegExp(`^${userId}/\\d+-norm\\.mp4$`).test(data.media_url)) {
+        await supabase.storage.from("creator-media").remove([data.media_url]);
+      }
+      return { ok: true, kept: true };
+    }
     return { ok: true };
   });
 
@@ -656,21 +709,25 @@ export const markCommunityVideoUnprocessable = createServerFn({ method: "POST" }
     return { ok: true };
   });
 
+// Never refused (AD-SPEC O3). A booked post (post_bookings) is deleted by the server and SokoSauti is
+// told: before the brand approved it, the delivery is withdrawn and its slot reopens; after, the
+// post goes and the brand keeps what it approved. Any other post is deleted as before.
 export const deletePost = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
-  .handler(async ({ data, context }) => {
+  .handler(async ({ data, context }): Promise<{ ok: true } & DeleteOutcome> => {
     const { supabase, userId } = context;
-    const { data: post, error: gErr } = await supabase
-      .from("posts")
-      .select("id,creator_id")
-      .eq("id", data.post_id)
-      .maybeSingle();
-    if (gErr) throw gErr;
-    if (!post || post.creator_id !== userId) throw new Error("Not authorized");
-    const { error } = await supabase.from("posts").delete().eq("id", data.post_id);
-    if (error) throw error;
-    return { ok: true };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { deleteOwnPost } = await import("@/lib/booked-posts.server");
+    const { withdrawDeliverableFor } = await import("@/lib/collab.server");
+    const outcome = await deleteOwnPost(
+      supabase as unknown as SupabaseClient,
+      supabaseAdmin as unknown as SupabaseClient,
+      userId,
+      data.post_id,
+      withdrawDeliverableFor,
+    );
+    return { ok: true, ...outcome };
   });
 
 export const toggleLike = createServerFn({ method: "POST" })
@@ -932,9 +989,22 @@ export const myProfile = createServerFn({ method: "GET" })
     };
   });
 
+/** One of the creator's own posts, for the Account grid and its delete dialog. */
+export type MyPost = {
+  id: string;
+  type: string;
+  title: string;
+  cover_url: string;
+  collab_brand: string | null;
+  created_at: string;
+  paid: PaidLabel;
+  /** The booking, for a booked post (owner only): its delivery and review state. */
+  booking: OwnerBooking | null;
+};
+
 export const myPosts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .handler(async ({ context }): Promise<MyPost[]> => {
     const { supabase, userId } = context;
     const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
     const { data, error } = await supabase
@@ -946,8 +1016,43 @@ export const myPosts = createServerFn({ method: "GET" })
       console.error("myPosts failed", error);
       throw new Error("Failed to load posts");
     }
-    const signed = await signMany((data ?? []).map((p: any) => p.cover_url));
-    return (data ?? []).map((p: any) => ({ ...p, cover_url: resolveMedia(p.cover_url, signed) ?? "" }));
+    const rows = (data ?? []) as Array<Omit<MyPost, "paid" | "booking">>;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { ownerBookings } = await import("@/lib/booked-posts.server");
+    const [signed, labels, bookings] = await Promise.all([
+      signMany(rows.map((p) => p.cover_url)),
+      paidLabels(rows.map((p) => ({ ...p, creator_id: userId }))),
+      ownerBookings(
+        supabaseAdmin as unknown as SupabaseClient,
+        userId,
+        rows.map((p) => p.id),
+      ),
+    ]);
+    return rows.map((p) => ({
+      ...p,
+      cover_url: resolveMedia(p.cover_url, signed) ?? "",
+      paid: labels.get(p.id) ?? null,
+      booking: bookings.get(p.id) ?? null,
+    }));
+  });
+
+/**
+ * The delete dialog's booking for one of the creator's posts, checked with SokoSauti just now
+ * (refreshOwnerBooking): a brand's review reaches this app only through the Collabs reconcile.
+ */
+export const myPostBooking = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<{ booking: OwnerBooking | null; fresh: boolean }> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { refreshOwnerBooking } = await import("@/lib/booked-posts.server");
+    const { listBookingsForUser } = await import("@/lib/collab.server");
+    return await refreshOwnerBooking(
+      supabaseAdmin as unknown as SupabaseClient,
+      context.userId,
+      data.post_id,
+      listBookingsForUser,
+    );
   });
 
 export const myInteractions = createServerFn({ method: "GET" })
@@ -1017,7 +1122,10 @@ export const searchAll = createServerFn({ method: "POST" })
     ]);
 
     const rows = postRows ?? [];
-    const signed = await signMany(rows.flatMap((p: any) => [p.cover_url, p.trailer_url, ...((p.slides as string[]) ?? [])]));
+    const [signed, labels] = await Promise.all([
+      signMany(rows.flatMap((p) => [p.cover_url, p.trailer_url, ...(p.slides ?? [])])),
+      paidLabels(rows),
+    ]);
     const posts: FeedPost[] = rows.map((p: any) => ({
       id: p.id,
       type: p.type,
@@ -1032,6 +1140,7 @@ export const searchAll = createServerFn({ method: "POST" })
       trailer_url: resolveMedia(p.trailer_url, signed),
       slides: ((p.slides as string[]) ?? []).map((s: string) => resolveMedia(s, signed)).filter((u: string | null): u is string => !!u),
       collab_brand: p.collab_brand,
+      paid: labels.get(p.id) ?? null,
       location: p.location ?? null,
       video_normalized: !!p.video_normalized,
       created_at: p.created_at,

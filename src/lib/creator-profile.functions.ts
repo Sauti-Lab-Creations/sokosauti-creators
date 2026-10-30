@@ -1,6 +1,8 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { PaidLabel } from "@/lib/paidLabel";
 
 export type PublicCreator = {
   id: string;
@@ -24,6 +26,8 @@ export type PublicCreator = {
     title: string;
     cover_url: string;
     collab_brand: string | null;
+    /** The tile's chip and the "Brand work" filter (src/lib/paidLabel.ts). */
+    paid: PaidLabel;
     created_at: string;
   }[];
 };
@@ -76,6 +80,14 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
     const views = (posts ?? []).reduce((s: number, x: any) => s + (x.views ?? 0), 0);
     const has_videos = (posts ?? []).some((x: any) => x.type === "video" || x.type === "reel");
     const signed = await signMany((posts ?? []).map((x: any) => x.cover_url));
+    const { labelsFor } = await import("@/lib/booked-posts.server");
+    const labels = await labelsFor(
+      supabaseAdmin as unknown as SupabaseClient,
+      ((posts ?? []) as Array<{ id: string; collab_brand: string | null }>).map((x) => ({
+        ...x,
+        creator_id: p.id,
+      })),
+    );
 
     return {
       id: p.id,
@@ -99,6 +111,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
         title: x.title,
         cover_url: resolveMedia(x.cover_url, signed) ?? "",
         collab_brand: x.collab_brand,
+        paid: labels.get(x.id) ?? null,
         created_at: x.created_at,
       })),
     };

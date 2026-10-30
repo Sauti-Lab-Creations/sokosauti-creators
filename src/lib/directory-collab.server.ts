@@ -83,9 +83,13 @@ function brandUserIdOf(body: Record<string, unknown>): string | null {
 }
 
 /**
- * brand.deleted: removes this app's copy of the brand. Idempotent: a repeat of a delivery
- * that already took effect finds no brand copy and answers 200. A missing or invalid
- * brand_user_id answers 400; any other failure answers 500 so SokoSauti retries the delivery.
+ * brand.deleted: removes this app's copy of the brand, then purges the brand's Ad Manager copies
+ * (AD-SPEC 4.2: brand_account_deleted; one under a report hold stays for the moderator). The account
+ * goes first: SokoSauti sends this once, with two short attempts, and a brand with many copies could
+ * use them up before the account is reached, while the copies have a backstop (its hourly
+ * assets.known reconcile) and the account has none. Idempotent: a repeat of a delivery that already
+ * took effect finds no brand and no copy and answers 200. A missing or invalid brand_user_id answers
+ * 400; any other failure answers 500 so SokoSauti retries the delivery.
  */
 async function brandDeletedResponse(brandUserId: string | null): Promise<Response> {
   if (!brandUserId) {
@@ -97,10 +101,20 @@ async function brandDeletedResponse(brandUserId: string | null): Promise<Respons
   }
   try {
     const { removeBrandCopy } = await import("@/lib/account-deletion.server");
+    const { purgeBrandCopies } = await import("@/lib/brand-ads.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const status = await removeBrandCopy(supabaseAdmin as never, brandUserId);
-    console.log(`[directory-collab] brand.deleted brand=${brandUserId} ${status}`);
-    return Response.json({ ok: true, event: "brand.deleted", brand_user_id: brandUserId, status });
+    const ads = await purgeBrandCopies(supabaseAdmin as never, brandUserId);
+    console.log(
+      `[directory-collab] brand.deleted brand=${brandUserId} ${status} ad_copies_purged=${ads.purged} ad_copies_held=${ads.held}`,
+    );
+    return Response.json({
+      ok: true,
+      event: "brand.deleted",
+      brand_user_id: brandUserId,
+      status,
+      ad_copies: ads,
+    });
   } catch (e) {
     console.error(
       "[directory-collab] brand.deleted failed",
@@ -355,6 +369,11 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
   console.log(
     `[directory-collab] ${event} booking=${bookingId} ref=${String(row.contract_ref ?? "-")}`,
   );
+
+  // Booked posts follow the booking (AD-SPEC 1.3): paid on release; a refund or a cancellation
+  // takes their "Paid partnership" label away. Never fails the delivery (logged).
+  const { applyBookingEvent } = await import("@/lib/booked-posts.server");
+  await applyBookingEvent(supabaseAdmin as never, String(bookingId), event);
 
   // New booking request → email the creator once. The claim row in
   // booking_invite_emails is shared with the booking-invites poller: whichever

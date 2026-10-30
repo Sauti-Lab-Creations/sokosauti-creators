@@ -4,6 +4,7 @@
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { compressPhoto } from "@/lib/create/compressImage";
+import type { DeliverableType } from "@/components/create/types";
 import { placeholderCover } from "@/lib/create/cover";
 import type { DeliverableCheck } from "./deliver";
 import type { UploadDeps, WakeLockEnv } from "./manager";
@@ -12,12 +13,16 @@ import { BUCKET, browserTransport } from "./transportXhr";
 
 /**
  * Asks the server whether the booking can take a delivery now (checkDeliverable, POST
- * `{ bookingId }`). A definite no is an answer; a relay or network failure throws, and the job
- * classifies it like any other error, so nothing is uploaded either way.
+ * `{ bookingId, contentType? }`; with the format, a full one is refused too). A definite no is an
+ * answer; a relay or network failure throws, and the job classifies it like any other error, so
+ * nothing is uploaded either way.
  */
-async function checkDeliverable(bookingId: string): Promise<DeliverableCheck> {
+async function checkDeliverable(
+  bookingId: string,
+  contentType?: DeliverableType | null,
+): Promise<DeliverableCheck> {
   const { checkDeliverable: check } = await import("@/lib/collab.functions");
-  return await check({ data: { bookingId } });
+  return await check({ data: { bookingId, ...(contentType ? { contentType } : {}) } });
 }
 
 /** A small authenticated GET: resolves when the server answered at all, rejects when it didn't. */

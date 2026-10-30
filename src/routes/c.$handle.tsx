@@ -30,6 +30,8 @@ import {
 import { getMessagingRule, startDirectConversation } from "@/lib/chat.functions";
 import { getPostById, type FeedPost } from "@/lib/posts.functions";
 import { PostDetailSheet } from "@/components/PostDetailSheet";
+import { BrandWorkChips, TilePaidChip } from "@/components/PaidLabel";
+import { labelOf, type PaidLabel } from "@/lib/paidLabel";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/c/$handle")({
@@ -77,7 +79,15 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function CreatorPostTile({ post }: { post: { id: string; cover_url: string; title: string; collab_brand: string | null } }) {
+type TilePost = {
+  id: string;
+  cover_url: string;
+  title: string;
+  paid?: PaidLabel;
+  collab_brand: string | null;
+};
+
+function CreatorPostTile({ post }: { post: TilePost }) {
   const getFn = useServerFn(getPostById);
   const [openPost, setOpenPost] = useState<FeedPost | null>(null);
   const [opening, setOpening] = useState(false);
@@ -102,11 +112,7 @@ function CreatorPostTile({ post }: { post: { id: string; cover_url: string; titl
         className="group relative aspect-square w-full overflow-hidden bg-surface active:scale-[0.98]"
       >
         <img src={post.cover_url} alt={post.title} className="h-full w-full object-cover" onContextMenu={(e) => e.preventDefault()} draggable={false} />
-        {post.collab_brand && (
-          <span className="absolute left-1 top-1 rounded-full bg-primary px-1.5 py-0.5 text-[8px] font-bold uppercase text-primary-foreground">
-            Collab
-          </span>
-        )}
+        <TilePaidChip label={labelOf(post)} />
         {opening && (
           <span className="absolute inset-0 grid place-items-center bg-background/60">
             <Loader2 className="h-4 w-4 animate-spin text-foreground" />
@@ -134,6 +140,7 @@ function CreatorProfilePage() {
   const ruleFn = useServerFn(getMessagingRule);
   const [followersOpen, setFollowersOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [filter, setFilter] = useState<"all" | "brand">("all");
 
   // Preview gives us identity (always allowed) so we can resolve the
   // creator id and decide whether to load full metrics.
@@ -167,6 +174,7 @@ function CreatorProfilePage() {
     queryFn: () => getFn({ data: { handle } }),
     enabled: !!preview && canSeeFull,
   });
+  const brandWork = (creator?.posts_list ?? []).filter((p) => labelOf(p)?.kind === "booked");
 
   const followMut = useMutation({
     mutationFn: () => followFn({ data: { creator_id: preview!.id } }),
@@ -326,9 +334,13 @@ function CreatorProfilePage() {
               </div>
             </section>
             <section>
+              <BrandWorkChips count={brandWork.length} value={filter} onChange={setFilter} />
               {creator && creator.posts_list.length > 0 ? (
                 <div className="grid grid-cols-3 gap-0.5">
-                  {creator.posts_list.map((p) => (
+                  {(filter === "brand" && brandWork.length > 0
+                    ? brandWork
+                    : creator.posts_list
+                  ).map((p) => (
                     <CreatorPostTile key={p.id} post={p} />
                   ))}
                 </div>

@@ -10,6 +10,10 @@ const h = vi.hoisted(() => ({
   vaultSecret: null as string | null,
   rpcCalls: [] as string[],
   rpcFails: false,
+  // frozen_booked_media (migration 0021): null = not applied, "fails", or the paths booked posts hold.
+  frozen: null as Set<string> | "fails" | null,
+  // brand_ad_paths_in_use (migration 0023): null = not applied, "fails", or the paths live copies list.
+  inUse: null as Set<string> | "fails" | null,
   removeCalls: [] as Array<{ bucket: string; paths: string[] }>,
   stored: new Map<string, Set<string>>(),
   flags: {
@@ -109,7 +113,7 @@ class Db {
   }
 }
 
-type Result = { data: unknown; error: { message: string } | null };
+type Result = { data: unknown; error: { message: string; code?: string } | null };
 
 class Query implements PromiseLike<Result> {
   private op: "select" | "update" | "delete" = "select";
@@ -170,7 +174,24 @@ class Query implements PromiseLike<Result> {
       .then(onfulfilled, onrejected);
   }
 
+  // The outbox's filters (post_bookings, which only exists once 0021 is applied).
+  not(_col: string, _op: string, _value: unknown) {
+    return this;
+  }
+  is(_col: string, _value: unknown) {
+    return this;
+  }
+  lt(_col: string, _value: unknown) {
+    return this;
+  }
+
   private exec(): Result {
+    if (!(this.table in this.db.tables)) {
+      return {
+        data: null,
+        error: { code: "PGRST205", message: `Could not find the table 'public.${this.table}'` },
+      };
+    }
     const all = this.db.tables[this.table] ?? [];
     const matching = all.filter((r) => this.filters.every((f) => f(r)));
     switch (this.op) {
@@ -254,15 +275,37 @@ function setup(
   h.vaultSecret = SECRET;
   h.rpcCalls = [];
   h.rpcFails = false;
+  h.frozen = null;
+  h.inUse = null;
   h.admin = Object.assign(db.client(), { storage: fakeStorage(), rpc: tokenCheck });
   return db;
 }
 
 // storage_cleanup_token_valid (migration 0016): true only for the Vault secret; false for an empty or
 // over-long token or when there is no secret.
-async function tokenCheck(fn: string, args: { _token?: string }) {
+async function tokenCheck(fn: string, args: { _token?: string; p_names?: string[] }) {
   h.rpcCalls.push(fn);
-  if (fn !== "storage_cleanup_token_valid") return { data: null, error: { message: `no ${fn}` } };
+  if (fn === "frozen_booked_media" && h.frozen !== null) {
+    if (h.frozen === "fails") return { data: null, error: { message: "db down" } };
+    return {
+      data: (args.p_names ?? []).filter((p) => (h.frozen as Set<string>).has(p)),
+      error: null,
+    };
+  }
+  if (fn === "brand_ad_paths_in_use" && h.inUse !== null) {
+    if (h.inUse === "fails") return { data: null, error: { message: "db down" } };
+    return {
+      data: (args.p_names ?? []).filter((p) => (h.inUse as Set<string>).has(p)),
+      error: null,
+    };
+  }
+  // Before migrations 0021 and 0023: PostgREST doesn't know their functions.
+  if (fn !== "storage_cleanup_token_valid") {
+    return {
+      data: null,
+      error: { code: "PGRST202", message: `Could not find the function public.${fn}` },
+    };
+  }
   if (h.rpcFails) return { data: null, error: { message: "connection refused" } };
   const token = args._token ?? "";
   const ok =
@@ -728,6 +771,109 @@ describe("storage cleanup worker: a file a post still uses is never removed", ()
         last_error: "reference check failed: posts lookup down",
         next_attempt_at: new Date(NOW + 20 * MIN).toISOString(),
       }),
+    ]);
+  });
+});
+
+describe("storage cleanup worker: a booked post's files (migration 0021)", () => {
+  const booked = `${CREATOR}/1700000000000-ab12c.mp4`;
+  const loose = `${CREATOR}/posts/a.jpg`;
+
+  it("keeps a file a booked post holds until its delivery is settled, and drops its row", async () => {
+    const db = setup(
+      [row("q1", "creator-media", booked, DUE), row("q2", "creator-media", loose, DUE)],
+      [
+        ["creator-media", booked],
+        ["creator-media", loose],
+      ],
+    );
+    h.frozen = new Set([booked]);
+    const res = await POST({ request: request(SECRET) });
+    await expect(res.json()).resolves.toMatchObject({
+      ok: true,
+      removed: 1,
+      referenced: 1,
+      kept: 0,
+    });
+    expect(h.removeCalls).toEqual([{ bucket: "creator-media", paths: [loose] }]);
+    expect([...h.stored.get("creator-media")!]).toEqual([booked]);
+    expect(db.tables.storage_cleanup_queue).toEqual([]);
+    expect(log.warn).toHaveBeenCalledWith(
+      `[storage-cleanup] kept creator-media/${booked}: a booked post holds it`,
+    );
+  });
+
+  it("removes nothing when the booked-media check fails, and keeps every row for a retry", async () => {
+    const db = setup([row("q1", "creator-media", loose, DUE)], [["creator-media", loose]]);
+    h.frozen = "fails";
+    const res = await POST({ request: request(SECRET) });
+    expect(res.status).toBe(500);
+    expect(h.removeCalls).toEqual([]);
+    expect(db.tables.storage_cleanup_queue).toMatchObject([
+      { id: "q1", attempts: 1, last_error: "booked media check failed: db down" },
+    ]);
+  });
+
+  it("before 0021 is applied the pass works as it did: nothing is frozen, the booked steps do nothing", async () => {
+    const db = setup([row("q1", "creator-media", loose, DUE)], [["creator-media", loose]]);
+    const res = await POST({ request: request(SECRET) });
+    await expect(res.json()).resolves.toEqual({
+      ok: true,
+      scanned: 1,
+      removed: 1,
+      referenced: 0,
+      kept: 0,
+    });
+    expect(db.tables.storage_cleanup_queue).toEqual([]);
+    expect(h.rpcCalls).toEqual([
+      "storage_cleanup_token_valid",
+      "release_booked_files",
+      "frozen_booked_media",
+    ]);
+  });
+});
+
+describe("storage cleanup worker: brands' ad copies (migration 0023)", () => {
+  const brand = "c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1";
+  const live = `${brand}/e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7/media-0-0a1b2c3d.mp4`;
+  const purged = `${brand}/e8e8e8e8-e8e8-4e8e-8e8e-e8e8e8e8e8e8/cover-0-0a1b2c3d.jpg`;
+
+  it("removes a purged copy's file and keeps one a live copy still lists, without asking posts", async () => {
+    const db = setup(
+      [row("q1", "brand-ads", live, DUE), row("q2", "brand-ads", purged, DUE)],
+      [
+        ["brand-ads", live],
+        ["brand-ads", purged],
+      ],
+    );
+    h.inUse = new Set([live]);
+    const res = await POST({ request: request(SECRET) });
+    await expect(res.json()).resolves.toEqual({
+      ok: true,
+      scanned: 2,
+      removed: 1,
+      referenced: 1,
+      kept: 0,
+    });
+    expect(h.removeCalls).toEqual([{ bucket: "brand-ads", paths: [purged] }]);
+    expect([...h.stored.get("brand-ads")!]).toEqual([live]);
+    expect(db.tables.storage_cleanup_queue).toEqual([]);
+    expect(db.postLookups).toEqual([]);
+    expect(h.rpcCalls).toContain("brand_ad_paths_in_use");
+    expect(h.rpcCalls).not.toContain("frozen_booked_media");
+    expect(log.warn).toHaveBeenCalledWith(
+      `[storage-cleanup] kept brand-ads/${live}: a brand's copy holds it`,
+    );
+  });
+
+  it("removes nothing from brand-ads when the copy check fails, and keeps the rows for a retry", async () => {
+    const db = setup([row("q1", "brand-ads", purged, DUE)], [["brand-ads", purged]]);
+    h.inUse = "fails";
+    const res = await POST({ request: request(SECRET) });
+    expect(res.status).toBe(500);
+    expect(h.removeCalls).toEqual([]);
+    expect(db.tables.storage_cleanup_queue).toMatchObject([
+      { id: "q1", attempts: 1, last_error: "brand ad copy check failed: db down" },
     ]);
   });
 });

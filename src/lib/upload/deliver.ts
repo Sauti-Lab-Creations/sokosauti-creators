@@ -39,7 +39,10 @@ export type Delivery = {
 
 /** The server calls a delivery makes. */
 export type DeliverDeps = {
-  checkDeliverable(bookingId: string): Promise<DeliverableCheck>;
+  checkDeliverable(
+    bookingId: string,
+    contentType?: DeliverableType | null,
+  ): Promise<DeliverableCheck>;
   publishDeliverable(payload: DeliverablePayload): Promise<unknown>;
   /** The public URL of a stored path. */
   publicUrl(path: string): string;

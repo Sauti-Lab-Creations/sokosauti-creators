@@ -3,7 +3,7 @@
 // saved, and nothing is asked that can be worked out.
 import { kindLabel, t } from "@/components/create/copy";
 import { LOCATION_ENABLED } from "@/components/create/flags";
-import type { Draft, PickedMedia, PostKind } from "@/components/create/types";
+import type { DeliverableType, Draft, PickedMedia, PostKind } from "@/components/create/types";
 import { INDUSTRIES, POST_TOPICS, type PostTopic } from "@/lib/creator-data";
 import { containsLink } from "@/lib/moderation";
 import { MAX_LOCATION_LENGTH, MAX_TITLE_LENGTH } from "@/lib/posts.shared";
@@ -167,6 +167,12 @@ export type NewPostInput = {
   collab_brand: string | null;
   video_normalized: boolean;
   location?: string;
+  /**
+   * Brand work: the booking and its format. The server checks the booking with SokoSauti and makes
+   * a booked post (the verified label), ignoring collab_brand.
+   */
+  booking_id?: string;
+  content_type?: DeliverableType;
 };
 
 /**
@@ -174,7 +180,7 @@ export type NewPostInput = {
  * computed HD, the paths by kind, and the paid label. A video is sent as uploaded
  * (`video_normalized: false`); the background normaliser takes it from there. A carousel sends
  * every slide; a single photo sends none. Location is sent only while LOCATION_ENABLED and when the
- * composer set one, cut to the column's limit.
+ * composer set one, cut to the column's limit. Brand work also sends its booking and format.
  */
 export function newPostInput(
   draft: Draft,
@@ -204,5 +210,11 @@ export function newPostInput(
     collab_brand: brand,
     video_normalized: !video,
     ...(location ? { location } : {}),
+    ...(draft.collab
+      ? {
+          booking_id: draft.collab.bookingId,
+          content_type: draft.contentType ?? draft.collab.contentType,
+        }
+      : {}),
   };
 }

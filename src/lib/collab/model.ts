@@ -36,11 +36,54 @@ export type Breakdown = Partial<
     { count: number; unit_rate: number; submitted?: number }
   >
 >;
+/** Who booked, as SokoSauti names them (bookings.list `brand`, SokoSauti phase 1a). */
+export type BookingBrand = {
+  user_id: string | null;
+  username: string | null;
+  business_name: string | null;
+  logo_url: string | null;
+};
+
+/**
+ * The brand ad licence a booking carries (bookings.list `ad_terms`, SokoSauti phase 2): the version
+ * the brand's booking sheet showed, its months and its text, and when the creator agreed. Null when
+ * the booking carries none (sent before the licence, or by a SokoSauti that doesn't send it): then
+ * the old one-tap accept stays.
+ */
+export type AdTerms = {
+  version: string;
+  months: number;
+  summary: string;
+  creatorAcceptedAt: string | null;
+};
+
+export function adTermsOf(v: Json | undefined): AdTerms | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const version = typeof v.version === "string" && /^v\d{1,3}$/.test(v.version) ? v.version : null;
+  const months =
+    typeof v.months === "number" && Number.isInteger(v.months) && v.months >= 1 && v.months <= 60
+      ? v.months
+      : null;
+  // SokoSauti's ad_licence_terms keeps 40 to 1,500 characters; anything else isn't its licence.
+  const summary =
+    typeof v.summary === "string" && v.summary.trim().length >= 40 && v.summary.length <= 1500
+      ? v.summary.trim()
+      : null;
+  if (!version || !months || !summary) return null;
+  return {
+    version,
+    months,
+    summary,
+    creatorAcceptedAt: typeof v.creator_accepted_at === "string" ? v.creator_accepted_at : null,
+  };
+}
+
 export type Booking = {
   id: string;
   brand_user_id: string;
   brand_name?: string | null;
   brand_logo_url?: string | null;
+  brand?: BookingBrand | null;
   brief: string;
   deliverables_description?: string | null;
   budget: number;
@@ -60,6 +103,12 @@ export type Booking = {
   updated_at?: string | null;
   cancel_reason?: string | null;
   cancelled_by?: string | null;
+  /** The brand ad licence to agree to when accepting, or null (the old one-tap accept). */
+  ad_terms: AdTerms | null;
+  /** SokoSauti's raw licence version on the booking (kept from bookings.list), when it sent it. */
+  ad_licence_version?: string | null;
+  /** SokoSauti couldn't read the licence of a booking that carries one (bookings.list). */
+  ad_terms_unavailable?: boolean;
 };
 
 export const DELIVERABLE_TYPES = ["photo", "reel", "video", "post"] as const;
@@ -247,6 +296,7 @@ export function asBookings(j: Json): Booking[] {
         status: (STATUS_LABEL as Record<string, string>)[String(b.status)]
           ? (b.status as Booking["status"])
           : "pending",
+        ad_terms: adTermsOf(b.ad_terms),
       };
     });
 }
@@ -378,10 +428,23 @@ export function collabContextFor(publishFor: Booking): CollabContext {
   const toPost = (t: DType): "Video" | "Reel" | "Photo" | "Post" =>
     t === "reel" ? "Reel" : t === "video" ? "Video" : t === "post" ? "Post" : "Photo";
   const allowed = Array.from(new Set(remaining.map(toPost)));
+  // The brand as SokoSauti names it (an older relay sends only brand_name, "Brand" when unnamed).
+  const brand = publishFor.brand && typeof publishFor.brand === "object" ? publishFor.brand : null;
+  const username =
+    typeof brand?.username === "string" && /^[a-z0-9_]{3,30}$/.test(brand.username)
+      ? brand.username
+      : null;
   const collab: CollabContext = {
     bookingId: publishFor.id,
     campaignCode: `SS-${publishFor.id.slice(0, 8).toUpperCase()}`,
-    brandName: publishFor.brand_name ?? "Brand",
+    // With `brand`, the relay's brand_name is only its fallback ("Brand" for a brand with no name).
+    brandName: brand
+      ? brand.business_name?.trim() ||
+        (username ? `@${username}` : publishFor.brand_name || "Brand")
+      : publishFor.brand_name || "Brand",
+    brandUsername: username,
+    brandUserId: brand?.user_id ?? null,
+    brandLogoUrl: brand?.logo_url ?? publishFor.brand_logo_url ?? null,
     contentType: firstType,
     allowedTypes: allowed.length ? allowed : undefined,
   };

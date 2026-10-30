@@ -9,9 +9,14 @@ import { t as tu } from "@/components/upload/copy";
 /** A brand name in a title or button is cut at 18 characters. */
 export const BRAND_SHORT = 18;
 
-/** The brand as copy names it. */
+/** The brand as copy names it: "@kilimofresh" when SokoSauti gave its username, else its name. */
 export function brandOf(collab: CollabContext): string {
-  return collab.brandName;
+  return collab.brandUsername ? `@${collab.brandUsername}` : collab.brandName;
+}
+
+/** "@kilimofresh × @amina": the label fans see on the post (AD-SPEC 2.1). */
+export function collabPair(collab: CollabContext, you: string | null | undefined): string {
+  return you ? `${brandOf(collab)} × @${you}` : brandOf(collab);
 }
 
 /** "Reel for Safaricom": the launcher's brand work card and the brief card's line. */
@@ -48,15 +53,16 @@ export function collabTitle(collab: CollabContext, kind: PostKind): string {
   });
 }
 
-/** The brief card (S5 item 2): its line and meta. */
+/** The brief card (S5 item 2): its line and meta. `you` is the creator's handle. */
 export function collabBrief(
   collab: CollabContext,
   kind: PostKind,
+  you?: string | null,
 ): { eyebrow: string; line: string; meta: string } {
   return {
     eyebrow: t("brief.eyebrow"),
     line: t("brief.line", { type: kindLabel(kind), brand: brandOf(collab) }),
-    meta: t("brief.meta", { code: collab.campaignCode }),
+    meta: t("brief.meta", { code: collab.campaignCode, pair: collabPair(collab, you) }),
   };
 }
 
@@ -65,10 +71,13 @@ export function collabUnfunded(collab: CollabContext): string {
   return t("brief.unfunded", { brand: brandOf(collab) });
 }
 
-/** The locked paid partnership row. */
-export function collabLocked(collab: CollabContext): { title: string; sub: string } {
+/** The locked paid partnership row: the label as fans will see it. */
+export function collabLocked(
+  collab: CollabContext,
+  you?: string | null,
+): { title: string; sub: string } {
   return {
-    title: t("paid.locked", { brand: brandOf(collab) }),
+    title: t("paid.locked", { pair: collabPair(collab, you) }),
     sub: t("paid.lockedSub", { code: collab.campaignCode }),
   };
 }
@@ -122,7 +131,7 @@ export function collabUnsentStatus(collab: CollabContext, where: "row" | "pill" 
 export function collabLive(collab: CollabContext): { title: string; sub: string } {
   return {
     title: tu("live.title.collab", { brand: brandOf(collab) }),
-    sub: tu("live.sub.collab", { code: collab.campaignCode }),
+    sub: tu("live.sub.collab", { code: collab.campaignCode, brand: brandOf(collab) }),
   };
 }
 

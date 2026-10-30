@@ -1,7 +1,7 @@
 // Why a post didn't go up, in the creator's terms (spec 5.8). Every storage, validation, server and
 // network error maps to one code; each code has its own copy and actions in the tray, so raw RLS or
 // `account_suspended` text is never shown.
-import { collabLiveUnsent, collabUnfundedFailure } from "@/components/create/collabLabels";
+import { brandOf, collabLiveUnsent, collabUnfundedFailure } from "@/components/create/collabLabels";
 import { kindNoun } from "@/components/create/copy";
 import type { CollabContext, DeliverableBlock, PostKind } from "@/components/create/types";
 import { kindPlural, t } from "@/components/upload/copy";
@@ -16,6 +16,10 @@ export type UploadErrorCode =
   | "suspended"
   | "auth"
   | "unfunded"
+  /** The booking was refunded, settled, ended or can't be found: nothing was posted. */
+  | "booking_closed"
+  /** The brand already has every post of this format it booked: nothing was posted. */
+  | "type_full"
   | "relay"
   | "unknown"
   /** The app was closed before the post finished (5.10): the files are gone from memory. */
@@ -35,6 +39,8 @@ export const UPLOAD_ERROR_CODES: readonly UploadErrorCode[] = [
   "suspended",
   "auth",
   "unfunded",
+  "booking_closed",
+  "type_full",
   "relay",
   "unknown",
   "killed",
@@ -55,6 +61,8 @@ export const RETRYABLE: Record<UploadErrorCode, boolean> = {
   suspended: false,
   auth: true,
   unfunded: false,
+  booking_closed: false,
+  type_full: false,
   relay: false,
   unknown: true,
   killed: false,
@@ -77,10 +85,15 @@ export class UploadError extends Error {
 export function blockCode(reason: DeliverableBlock): UploadErrorCode {
   switch (reason) {
     case "unfunded":
+      return "unfunded";
+    case "type_full":
+      return "type_full";
     case "refunded":
     case "released":
+    case "ended":
     case "not_found":
-      return "unfunded";
+    case "unavailable":
+      return "booking_closed";
   }
 }
 
@@ -166,6 +179,12 @@ export function classifyError(e: unknown, online = true): UploadErrorCode {
     return "bad_file";
   }
   if (/links? (aren't|are not) allowed/i.test(msg)) return "moderation";
+  // createPost's booked-post refusals (src/lib/booked-posts.server.ts REFUSAL_MESSAGE).
+  if (/must fund this campaign/i.test(msg)) return "unfunded";
+  if (/uploads for this booking are closed/i.test(msg)) return "booking_closed";
+  if (/already has every post of this kind/i.test(msg)) return "type_full";
+  if (/couldn't check your booking/i.test(msg)) return online ? "network" : "offline";
+  if (/uses a file that isn't yours/i.test(msg)) return "bad_file";
   if (isTransient(e)) return online ? "network" : "offline";
   return "unknown";
 }
@@ -256,6 +275,22 @@ export function failureCopy(
       return {
         title: ctx.collab ? collabUnfundedFailure(ctx.collab) : t("fail.unknown.title"),
         body: t("fail.unfunded.body"),
+        actions: ["openCollabs", "stop"],
+      };
+    case "booking_closed":
+      return {
+        title: t("fail.closed.title"),
+        body: ctx.collab
+          ? t("fail.closed.body", { brand: brandOf(ctx.collab) })
+          : t("fail.closed.body.plain"),
+        actions: ["openCollabs", "stop"],
+      };
+    case "type_full":
+      return {
+        title: ctx.collab
+          ? t("fail.full.title", { brand: brandOf(ctx.collab), kind: kindNoun(ctx.kind) })
+          : t("fail.closed.title"),
+        body: t("fail.full.body"),
         actions: ["openCollabs", "stop"],
       };
     case "relay": {

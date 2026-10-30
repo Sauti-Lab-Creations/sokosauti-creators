@@ -21,6 +21,7 @@ import {
   type DirectoryView,
   type LinkView,
 } from "@/components/collab/BookingPageCard";
+import { AcceptSheet } from "@/components/collab/AcceptSheet";
 import { CollabCard, DeclineDialog, DoneList } from "@/components/collab/CollabCard";
 import { CollabDetailSheet } from "@/components/collab/CollabDetailSheet";
 import {
@@ -60,6 +61,13 @@ import {
   upsertRateCard,
   type Json,
 } from "@/lib/collab.functions";
+import {
+  acceptSheetView,
+  needsAgreement,
+  termsMissing,
+  TERMS_UNAVAILABLE,
+} from "@/lib/collab/acceptTerms";
+import { LICENCE_REQUIRED } from "@/lib/collab.shared";
 import { accountLabel, formatMoney, relativeUpdated } from "@/lib/collab/format";
 import {
   EMPTY_RATE_ROW,
@@ -127,6 +135,7 @@ type CreatorProfile = ListingProfile & {
 
 type Sheet =
   | { kind: "detail"; id: string }
+  | { kind: "accept"; id: string }
   | { kind: "rates"; focus?: DType }
   | { kind: "payout" }
   | { kind: "how" }
@@ -389,12 +398,24 @@ function PremiumCollabs({
   const acct: AcctState = acctView === "loading" ? "error" : acctView;
   const account = payoutAcct.data?.account ?? null;
 
-  // Accept / decline: moved from the old BookingCard (same server call and invalidation).
+  // Accept / decline: moved from the old BookingCard (same server call and invalidation). An accept
+  // from the Accept sheet carries the licence version it showed ("Accept and agree").
   const statusMut = useMutation({
-    mutationFn: async (v: { booking: Booking; status: "accepted" | "declined" }) =>
-      statusFn({ data: { booking_id: v.booking.id, status: v.status } }),
+    mutationFn: async (v: {
+      booking: Booking;
+      status: "accepted" | "declined";
+      adTerms?: string;
+    }) =>
+      statusFn({
+        data: {
+          booking_id: v.booking.id,
+          status: v.status,
+          ...(v.adTerms ? { ad_terms: v.adTerms } : {}),
+        },
+      }),
     onSuccess: (_r, v) => {
       qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
+      setSheet((s) => (s?.kind === "accept" && s.id === v.booking.id ? null : s));
       const name = brandName(v.booking, escrowRowFor(v.booking, escrowState)) ?? "the brand";
       if (v.status === "declined") toast.success("Invite declined.");
       else if (acctView === "absent") {
@@ -403,7 +424,17 @@ function PremiumCollabs({
         });
       } else toast.success(`Invite accepted. Uploads open once ${name} pays in.`);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error, v) => {
+      toast.error(e.message);
+      // The terms may have changed (licence_changed): the sheet shows the booking's current ones.
+      if (v.adTerms) qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
+      // A one-tap accept of a booking that carries the licence (licence_required): reloaded, and
+      // the Accept sheet opens once its terms are there.
+      if (!v.adTerms && e.message === LICENCE_REQUIRED) {
+        qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
+        setSheet({ kind: "accept", id: v.booking.id });
+      }
+    },
   });
 
   // The list waits for the bookings, one attempt at the pushed escrow state (it
@@ -454,6 +485,15 @@ function PremiumCollabs({
   useEffect(() => {
     if (detailGone) setSheet(null);
   }, [detailGone]);
+  // The Accept sheet closes once its invite has no terms left to agree to (accepted, gone).
+  const acceptItem =
+    sheet?.kind === "accept"
+      ? (items.find((i) => i.b.id === sheet.id && needsAgreement(i.b)) ?? null)
+      : null;
+  const acceptGone = sheet?.kind === "accept" && !acceptItem && dataReady;
+  useEffect(() => {
+    if (acceptGone) setSheet(null);
+  }, [acceptGone]);
 
   // Announce the moment a campaign becomes funded so the creator knows uploads opened.
   // Seeded only once the bookings and the pushed escrow state have loaded, so a
@@ -528,7 +568,13 @@ function PremiumCollabs({
   const onAction = (b: Booking, action: CollabAction) => {
     switch (action) {
       case "accept":
-        if (!statusMut.isPending) statusMut.mutate({ booking: b, status: "accepted" });
+        // A booking with the brand ad licence opens the Accept sheet; any other is one tap. One
+        // whose licence terms didn't load is neither: reloaded, so it can be agreed to.
+        if (needsAgreement(b)) setSheet({ kind: "accept", id: b.id });
+        else if (termsMissing(b)) {
+          toast.error(TERMS_UNAVAILABLE);
+          qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
+        } else if (!statusMut.isPending) statusMut.mutate({ booking: b, status: "accepted" });
         break;
       case "decline":
         if (!statusMut.isPending) setDeclineFor(b);
@@ -847,6 +893,27 @@ function PremiumCollabs({
         onOpenChange={(o) => !o && setSheet(null)}
       />
       <HowPayoutsSheet open={sheet?.kind === "how"} onOpenChange={(o) => !o && setSheet(null)} />
+      <AcceptSheet
+        open={!!acceptItem}
+        onOpenChange={(o) => !o && setSheet(null)}
+        view={
+          acceptItem && needsAgreement(acceptItem.b)
+            ? acceptSheetView(acceptItem.b, profile.handle)
+            : null
+        }
+        logo={acceptItem ? cardView(acceptItem, viewCtx) : null}
+        pending={
+          !!acceptItem && statusMut.isPending && statusMut.variables?.booking.id === acceptItem.b.id
+        }
+        onAccept={() => {
+          if (!acceptItem || !needsAgreement(acceptItem.b) || statusMut.isPending) return;
+          statusMut.mutate({
+            booking: acceptItem.b,
+            status: "accepted",
+            adTerms: acceptItem.b.ad_terms.version,
+          });
+        }}
+      />
       <DeclineDialog
         open={!!declineFor}
         brand={

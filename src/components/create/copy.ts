@@ -75,7 +75,7 @@ const en = {
   // S5. Collab brief card
   "brief.eyebrow": "BOOKED VIA SOKOSAUTI",
   "brief.line": "{type} for {brand}",
-  "brief.meta": "{code} · Paid partnership label added",
+  "brief.meta": "{code} · Shows “Paid partnership” with {pair}",
   "brief.unfunded": "{brand} hasn't funded this booking yet. You can deliver once it's paid.",
   "brief.back": "Back to Collabs",
 
@@ -130,13 +130,13 @@ const en = {
   "location.clear.a11y": "Remove location",
 
   // S5. Settings: paid partnership
-  "paid.label": "Paid partnership",
-  "paid.sub.off": "Turn on if a brand paid you or sent you something.",
-  "paid.sub.on": "Adds a “Paid · {brand}” label",
+  "paid.label": "Brand deal",
+  "paid.sub.off": "Turn on if a brand paid you or sent you something outside SokoSauti.",
+  "paid.sub.on": "Shows “Brand deal · {brand}” on your post",
   "paid.brand": "Brand name",
-  "paid.locked": "Paid partnership with {brand}",
-  "paid.lockedSub": "Booked via SokoSauti · {code}",
-  "paid.missing": "Add the brand's name, or turn off Paid partnership.",
+  "paid.locked": "{pair}",
+  "paid.lockedSub": "Paid partnership · Booked on SokoSauti · {code}",
+  "paid.missing": "Add the brand's name, or turn off Brand deal.",
   "field.linkError": "Links can't be posted here.",
 
   // S5. Footer

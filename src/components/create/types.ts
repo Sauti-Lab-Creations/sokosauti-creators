@@ -44,6 +44,11 @@ export type CollabContext = {
   bookingId: string;
   campaignCode: string;
   brandName: string;
+  /** The brand's SokoSauti username (lower case), shown as "@kilimofresh"; null without one. */
+  brandUsername?: string | null;
+  /** The brand's SokoSauti user id (bookings.list `brand.user_id`). */
+  brandUserId?: string | null;
+  brandLogoUrl?: string | null;
   contentType: DeliverableType;
   allowedTypes?: Array<AllowedType>;
 };

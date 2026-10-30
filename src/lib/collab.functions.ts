@@ -90,16 +90,20 @@ export const publishDeliverable = createServerFn({ method: "POST" })
     return await publishDeliverableForUser(context.userId, data);
   });
 
-// Whether the creator may deliver for this booking now. The create flow asks before it uploads
-// anything for a brand post, and again before it delivers, so a "Paid · brand" post never goes
-// public on a booking that isn't funded. A definite no is an answer ({ ok: false, reason,
-// message }); a relay or network failure is an error the caller retries.
-const CheckDeliverableSchema = z.object({ bookingId: z.string().uuid() });
+// Whether the creator may deliver for this booking now (SokoSauti's deliverable.check). The create
+// flow asks before it uploads anything for a brand post, and again before it delivers, so a booked
+// post never goes public on a booking that isn't funded or has no slot left for its format. A
+// definite no is an answer ({ ok: false, reason, message }); a relay or network failure is an
+// error the caller retries.
+const CheckDeliverableSchema = z.object({
+  bookingId: z.string().uuid(),
+  contentType: z.enum(["photo", "reel", "video", "post"]).optional(),
+});
 
 export const checkDeliverable = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => CheckDeliverableSchema.parse(d))
   .handler(async ({ data, context }) => {
     const { checkDeliverableForUser } = await import("@/lib/collab.server");
-    return await checkDeliverableForUser(context.userId, data.bookingId);
+    return await checkDeliverableForUser(context.userId, data.bookingId, data.contentType ?? null);
   });

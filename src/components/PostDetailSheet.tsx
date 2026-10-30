@@ -25,6 +25,8 @@ import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, ad
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
 import { ReportSheet, type ReportSubject } from "./report/ReportSheet";
+import { DetailPaidRow } from "./PaidLabel";
+import { labelOf } from "@/lib/paidLabel";
 import { useWatchTracker } from "@/hooks/use-watch-tracker";
 import { noteAttention, similarity, SIGNAL, tastePayload } from "@/lib/feed-taste";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
@@ -423,11 +425,12 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
             </button>
           )}
 
-          {post.collab_brand && (
-            <span className="inline-flex rounded-full bg-[oklch(0.55_0.22_295)]/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[oklch(0.55_0.22_295)]">
-              Collab · {post.collab_brand}
-            </span>
-          )}
+          <DetailPaidRow
+            label={labelOf(post)}
+            creatorHandle={post.creator.handle}
+            postId={post.id}
+            postName={post.title || `Post by @${post.creator.handle}`}
+          />
         </div>
 
         {/* Explore more */}

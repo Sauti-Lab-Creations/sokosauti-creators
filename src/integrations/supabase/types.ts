@@ -64,6 +64,92 @@ export type Database = {
         }
         Relationships: []
       }
+      brand_ad_copies: {
+        Row: {
+          asset_id: string
+          booking_id: string
+          copy_attempts: number
+          created_at: string
+          creator_deleted_at: string | null
+          creator_id: string | null
+          deliverable_id: string
+          files: Json
+          hold_until: string | null
+          known_checked_at: string | null
+          last_error: string | null
+          media_kind: string
+          notice_attempts: number
+          notice_reason: string | null
+          notice_report_id: string | null
+          notice_sent_at: string | null
+          purged_at: string | null
+          purged_reason: string | null
+          sokosauti_brand_user_id: string
+          source_paths: string[]
+          source_post_id: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          asset_id: string
+          booking_id: string
+          copy_attempts?: number
+          created_at?: string
+          creator_deleted_at?: string | null
+          creator_id?: string | null
+          deliverable_id: string
+          files?: Json
+          hold_until?: string | null
+          known_checked_at?: string | null
+          last_error?: string | null
+          media_kind: string
+          notice_attempts?: number
+          notice_reason?: string | null
+          notice_report_id?: string | null
+          notice_sent_at?: string | null
+          purged_at?: string | null
+          purged_reason?: string | null
+          sokosauti_brand_user_id: string
+          source_paths: string[]
+          source_post_id?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          asset_id?: string
+          booking_id?: string
+          copy_attempts?: number
+          created_at?: string
+          creator_deleted_at?: string | null
+          creator_id?: string | null
+          deliverable_id?: string
+          files?: Json
+          hold_until?: string | null
+          known_checked_at?: string | null
+          last_error?: string | null
+          media_kind?: string
+          notice_attempts?: number
+          notice_reason?: string | null
+          notice_report_id?: string | null
+          notice_sent_at?: string | null
+          purged_at?: string | null
+          purged_reason?: string | null
+          sokosauti_brand_user_id?: string
+          source_paths?: string[]
+          source_post_id?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "brand_ad_copies_creator_id_fkey"
+            columns: ["creator_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       brand_identities: {
         Row: {
           brand_username: string
@@ -816,6 +902,113 @@ export type Database = {
           },
         ]
       }
+      post_bookings: {
+        Row: {
+          attempts: number
+          booking_id: string
+          booking_state: string
+          brand_logo_url: string | null
+          brand_name: string | null
+          brand_user_id: string | null
+          brand_username: string | null
+          campaign_code: string
+          content_type: string
+          created_at: string
+          creator_id: string
+          deliverable_id: string | null
+          delivered_at: string | null
+          delivery_status: string
+          ends_at: string | null
+          files: string[]
+          files_by_role: Json
+          files_released_at: string | null
+          last_error: string | null
+          live_media_changed_at: string | null
+          notice_attempts: number
+          notice_sent_at: string | null
+          paid_at: string | null
+          post_id: string
+          removed_at: string | null
+          removed_reason: string | null
+          review_status: string
+          reviewed_at: string | null
+          updated_at: string
+          verified_at: string
+        }
+        Insert: {
+          attempts?: number
+          booking_id: string
+          booking_state?: string
+          brand_logo_url?: string | null
+          brand_name?: string | null
+          brand_user_id?: string | null
+          brand_username?: string | null
+          campaign_code: string
+          content_type: string
+          created_at?: string
+          creator_id: string
+          deliverable_id?: string | null
+          delivered_at?: string | null
+          delivery_status?: string
+          ends_at?: string | null
+          files: string[]
+          files_by_role: Json
+          files_released_at?: string | null
+          last_error?: string | null
+          live_media_changed_at?: string | null
+          notice_attempts?: number
+          notice_sent_at?: string | null
+          paid_at?: string | null
+          post_id: string
+          removed_at?: string | null
+          removed_reason?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          updated_at?: string
+          verified_at?: string
+        }
+        Update: {
+          attempts?: number
+          booking_id?: string
+          booking_state?: string
+          brand_logo_url?: string | null
+          brand_name?: string | null
+          brand_user_id?: string | null
+          brand_username?: string | null
+          campaign_code?: string
+          content_type?: string
+          created_at?: string
+          creator_id?: string
+          deliverable_id?: string | null
+          delivered_at?: string | null
+          delivery_status?: string
+          ends_at?: string | null
+          files?: string[]
+          files_by_role?: Json
+          files_released_at?: string | null
+          last_error?: string | null
+          live_media_changed_at?: string | null
+          notice_attempts?: number
+          notice_sent_at?: string | null
+          paid_at?: string | null
+          post_id?: string
+          removed_at?: string | null
+          removed_reason?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          updated_at?: string
+          verified_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_bookings_creator_id_fkey"
+            columns: ["creator_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       posts: {
         Row: {
           caption: string | null
@@ -1311,6 +1504,24 @@ export type Database = {
           },
         ]
       }
+      sync_request_log: {
+        Row: {
+          received_at: string
+          request_id: string
+          route: string
+        }
+        Insert: {
+          received_at?: string
+          request_id: string
+          route: string
+        }
+        Update: {
+          received_at?: string
+          request_id?: string
+          route?: string
+        }
+        Relationships: []
+      }
       subscriptions: {
         Row: {
           created_at: string
@@ -1454,11 +1665,43 @@ export type Database = {
       apply_premium_to_profile: { Args: { _user_id: string }; Returns: boolean }
       approved_verified_count: { Args: never; Returns: number }
       beta50_slots_remaining: { Args: never; Returns: number }
+      bind_booked_post: {
+        Args: {
+          p_booking_id: string
+          p_brand_logo_url?: string | null
+          p_brand_name?: string | null
+          p_brand_user_id?: string | null
+          p_brand_username?: string | null
+          p_campaign_code: string
+          p_content_type: string
+          p_creator_id: string
+          p_ends_at?: string | null
+          p_post_id: string
+          p_slots_left: number | null
+        }
+        Returns: Json
+      }
+      brand_ad_paths_in_use: { Args: { p_names: string[] }; Returns: string[] }
       cancel_premium: { Args: { _user_id: string }; Returns: boolean }
       claim_beta50_slot: { Args: { _user_id: string }; Returns: string }
       claim_report_action: {
         Args: { _report_id: string; _seconds: number; _token: string }
         Returns: string
+      }
+      create_booked_post: {
+        Args: {
+          p_booking_id: string
+          p_brand_logo_url?: string | null
+          p_brand_name?: string | null
+          p_brand_user_id?: string | null
+          p_brand_username?: string | null
+          p_campaign_code: string
+          p_content_type: string
+          p_ends_at?: string | null
+          p_post: Json
+          p_slots_left: number | null
+        }
+        Returns: Json
       }
       creator_deletion_blocker: { Args: { _user_id: string }; Returns: Json }
       delete_brand_copy: { Args: { _user_id: string }; Returns: Json }
@@ -1512,6 +1755,15 @@ export type Database = {
         Args: { _report_id: string; _seconds: number; _token: string }
         Returns: undefined
       }
+      fail_brand_ad_copy: {
+        Args: { p_asset: string; p_error: string }
+        Returns: string
+      }
+      finish_brand_ad_copy: {
+        Args: { p_asset: string; p_files: Json }
+        Returns: string
+      }
+      frozen_booked_media: { Args: { p_names: string[] }; Returns: string[] }
       has_follow_link: { Args: { _a: string; _b: string }; Returns: boolean }
       has_role: {
         Args: {
@@ -1523,6 +1775,7 @@ export type Database = {
       increment_post_views:
         | { Args: { _post_id: string }; Returns: undefined }
         | { Args: { _anon_key?: string; _post_id: string }; Returns: undefined }
+      is_booked_media: { Args: { p_name: string }; Returns: boolean }
       is_conversation_member: {
         Args: { _conversation_id: string; _user_id: string }
         Returns: boolean
@@ -1530,6 +1783,16 @@ export type Database = {
       is_handle_available: { Args: { _handle: string }; Returns: boolean }
       is_suspended: { Args: { _user_id: string }; Returns: boolean }
       paystack_event_keep_payload: { Args: { _payload: Json }; Returns: Json }
+      purge_brand_ad_copy: {
+        Args: {
+          p_asset: string
+          p_moderator?: boolean
+          p_notice?: string | null
+          p_reason: string
+          p_report?: string | null
+        }
+        Returns: string[]
+      }
       queue_account_storage: { Args: { _user_id: string }; Returns: Json }
       record_post_view: {
         Args: { _anon_key?: string; _post_id: string; _viewer_id?: string }
@@ -1555,6 +1818,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      release_booked_files: { Args: { p_limit?: number }; Returns: number }
       release_report_action: {
         Args: { _report_id: string; _token: string }
         Returns: undefined
@@ -1563,6 +1827,20 @@ export type Database = {
       revoke_user_sessions: { Args: { _user_id: string }; Returns: number }
       settle_my_premium: { Args: never; Returns: Json }
       settle_premium_periods: { Args: { _user_id?: string }; Returns: Json }
+      start_brand_ad_copy: {
+        Args: {
+          p_asset: string
+          p_booking: string
+          p_brand: string
+          p_creator: string
+          p_deliverable: string
+          p_files: Json
+          p_media_kind: string
+          p_post: string | null
+          p_sources: string[]
+        }
+        Returns: Json
+      }
       storage_cleanup_token_valid: {
         Args: { _token: string }
         Returns: boolean

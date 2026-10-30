@@ -194,6 +194,26 @@ describe("JustPosted's local post (S16-a)", () => {
     expect(localPost(job({}, paid), CREATOR)?.collab_brand).toBe("Tusker");
   });
 
+  it("labels brand work Paid partnership only when createPost wrote its booking", () => {
+    const d = draft({ kind: "Reel", media: [video()], collab: collab() });
+    const booked = localPost(job({ post: { title: "t", caption: "", booked: true } }, d), CREATOR);
+    expect(booked?.paid).toMatchObject({ kind: "booked", brand: { name: "Safaricom" } });
+    // Posted the plain way (0021 not applied, or no brand in SokoSauti's answer): what the server
+    // will show, the brand in neutral words, never a shield it didn't confirm.
+    for (const post of [
+      { title: "t", caption: "", booked: false },
+      { title: "t", caption: "" },
+    ]) {
+      expect(localPost(job({ post }, d), CREATOR)?.paid).toEqual({
+        kind: "deal",
+        brand: "Safaricom",
+        fromBooking: true,
+      });
+    }
+    const paid = draft({ media: [photo()], paid: { on: true, brand: "Tusker" } });
+    expect(localPost(job({}, paid), CREATOR)?.paid).toEqual({ kind: "deal", brand: "Tusker" });
+  });
+
   it("is null once the job no longer holds its media", () => {
     expect(localPost({ ...job(), draft: null }, CREATOR)).toBeNull();
     const noPreview = draft({ media: [photo({ previewUrl: null })] });
