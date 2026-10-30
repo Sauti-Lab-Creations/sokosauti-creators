@@ -472,7 +472,7 @@ export function step(flow: Flow, event: CreateEvent, env: MachineEnv): Step {
     case "picking":
       return pickingStep(flow, event, env);
     case "reading":
-      return readingStep(flow, event);
+      return readingStep(flow, event, env);
     case "composing":
       return composingStep(flow, event, env);
     case "handoff":
@@ -594,8 +594,16 @@ function pickingStep(flow: PickingFlow, event: CreateEvent, env: MachineEnv): St
   return { flow: reading, effects: [{ type: "pending", value: null }] };
 }
 
-function readingStep(flow: ReadingFlow, event: CreateEvent): Step {
+function readingStep(flow: ReadingFlow, event: CreateEvent, env: MachineEnv): Step {
   if (event.type === "BACK") return { flow: flow.composer ?? LAUNCHER, effects: [] };
+  // Adding or replacing media: what is typed while the pick is read goes into the composer at
+  // once, so Back (or a rejected pick) keeps it and nothing is applied twice.
+  if (event.type === "EDIT" && flow.composer) {
+    const s = composingStep(flow.composer, event, env);
+    return s.flow.s === "composing"
+      ? { flow: { ...flow, composer: s.flow }, effects: s.effects }
+      : { flow, effects: [] };
+  }
   if (event.type !== "INSPECTED") return { flow, effects: [] };
   const { outcome } = event;
   if (outcome.status === "rejected") {

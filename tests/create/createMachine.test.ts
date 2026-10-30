@@ -515,6 +515,43 @@ describe("editing", () => {
     });
     expect(effects).toContainEqual({ type: "revoke", urls: [old.url] });
   });
+
+  it("typed while added photos are read: kept by Back, by a rejected pick and by the photos", () => {
+    const reading = run(composer, [
+      { type: "PICK", intent: "append" },
+      { type: "FILES", files: [FILE] },
+      { type: "EDIT", patch: { caption: "Z more" } },
+    ]);
+    expect(reading.flow).toMatchObject({
+      s: "reading",
+      composer: { draft: { caption: "Z more" } },
+    });
+    expect(reading.effects).toContainEqual({ type: "armGuard" });
+    // Back: the composer as it is now, with what was typed.
+    const back = run(reading.flow, [{ type: "BACK" }]).flow as ComposingFlow;
+    expect(back).toMatchObject({ s: "composing", draft: { caption: "Z more", dirty: true } });
+    // A later edit is the one that stays: nothing typed earlier comes back over it.
+    const later = run(back, [
+      { type: "EDIT", patch: { caption: "Z final" } },
+      { type: "PICK", intent: "append" },
+      { type: "FILES", files: [FILE] },
+      { type: "INSPECTED", outcome: ok({ media: [photo({ key: "x" })] }), seed: SEED },
+    ]).flow as ComposingFlow;
+    expect(later.draft).toMatchObject({ caption: "Z final" });
+    expect(later.draft.media.map((m) => m.key)).toEqual(["a", "x"]);
+    // A rejected pick keeps it too.
+    const refused = run(reading.flow, [{ type: "INSPECTED", outcome: rejected, seed: SEED }]);
+    expect((refused.flow as ComposingFlow).draft.caption).toBe("Z more");
+  });
+
+  it("with no composer yet, an edit while reading waits for the draft (the composer keeps it)", () => {
+    const reading = run(CLOSED, [
+      { type: "OPEN", source: "fab" },
+      { type: "PICK", intent: "upload" },
+      { type: "FILES", files: [FILE] },
+    ]).flow;
+    expect(run(reading, [{ type: "EDIT", patch: { caption: "x" } }]).flow).toBe(reading);
+  });
 });
 
 describe("back", () => {

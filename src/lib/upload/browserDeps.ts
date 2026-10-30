@@ -1,6 +1,7 @@
 // The upload manager's real dependencies: Supabase storage and auth, the server functions, photo
 // compression, the network and the screen wake lock. Server functions are imported when first
 // called, so tests can import the manager without them.
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { compressPhoto } from "@/lib/create/compressImage";
 import { placeholderCover } from "@/lib/create/cover";
@@ -78,8 +79,17 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 export function browserUploadDeps(): UploadDeps {
   return {
     async userId() {
-      const { data } = await supabase.auth.getSession();
-      return data.session?.user.id ?? null;
+      const { data, error } = await supabase.auth.getSession();
+      if (data.session) return data.session.user.id;
+      // The expired token's refresh got no answer (offline, a link that isn't working yet, a 5xx):
+      // the session can't be read, which is not a sign-out. The step waits like any request that
+      // got no answer.
+      if (isAuthRetryableFetchError(error)) {
+        throw Object.assign(new Error("Network error: the session couldn't be refreshed"), {
+          name: "NetworkError",
+        });
+      }
+      return null;
     },
     transport: browserTransport(),
     checkDeliverable,
@@ -123,8 +133,12 @@ export function browserUploadDeps(): UploadDeps {
     },
     random: () => Math.random().toString(36).slice(2, 7).padEnd(5, "0"),
     onSignedIn(cb) {
+      // A refreshed token counts too: after a refresh that failed offline, the session comes back
+      // with TOKEN_REFRESHED rather than SIGNED_IN.
       const { data } = supabase.auth.onAuthStateChange((event, session) => {
-        if (event === "SIGNED_IN" && session) cb(session.user.id);
+        if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && session) {
+          cb(session.user.id);
+        }
       });
       return () => data.subscription.unsubscribe();
     },

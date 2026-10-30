@@ -52,8 +52,6 @@ import type { CollabContext, ComposingFlow, LauncherFlow, ReadingFlow } from "./
 
 const Composer = lazy(loadComposer);
 
-/** The recovery check (S1-e) runs once per page load: a renderer kill starts a new one. */
-let booted = false;
 /** CreateFlow instances mounted (one per AppShell). */
 let shells = 0;
 /** The page the flow was opened on, and what had focus then (the + or Collabs' Upload). */
@@ -97,17 +95,17 @@ export function CreateFlow() {
   });
 
   // After Android closed the app mid-pick: the upload summary comes back, and the launcher opens
-  // with its recovery banner. Waits for the session, so a signed-in creator never sees sign-in.
-  // The history entries the closed page left are that launcher's; when the flow stays closed they
-  // come off, so back works at once (after the back stack was made, which adopted them).
+  // with its recovery banner (S1-e, once per page load). Waits for the session, so a signed-in
+  // creator never sees sign-in; a session that couldn't be read at first (a refresh that failed
+  // offline) boots it again when it comes back. The history entries the closed page left are that
+  // launcher's; when the flow stays closed they come off, so back works at once (after the back
+  // stack was made, which adopted them).
+  const meId = me?.id ?? null;
   useEffect(() => {
     if (!ready) return;
-    if (!booted) {
-      booted = true;
-      bootCreate();
-    }
+    bootCreate();
     if (getCreateFlow().s === "closed") dropStale();
-  }, [ready, dropStale]);
+  }, [ready, meId, dropStale]);
 
   // History follows every change at once, inside the tap that made it (the hook's own sync runs a
   // frame later). Opening also notes where focus returns and which page the flow belongs to.

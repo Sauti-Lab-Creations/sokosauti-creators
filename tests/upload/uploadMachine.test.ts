@@ -7,6 +7,8 @@ import type { DeliverableCheck, DeliverablePayload } from "../../src/lib/upload/
 import { UploadError, failureCopy } from "../../src/lib/upload/errors";
 import {
   JOBS_KEY,
+  SIGN_OUT_WAIT_MS,
+  STEP_END_WAIT_MS,
   createUploadManager,
   liveQueryKeys,
   storagePath,
@@ -732,7 +734,7 @@ describe("the upload manager", () => {
     expect(h.manager.getJob(a)?.status).toBe("live");
   });
 
-  it("Stop posting aborts the file, deletes what was sent and drops the job", async () => {
+  it("Stop posting aborts the file, drops the job, then deletes what was sent and the file it was sending", async () => {
     const h = harness();
     let signal: AbortSignal | null = null;
     h.putScript.push("ok", (req) => {
@@ -747,8 +749,10 @@ describe("the upload manager", () => {
     await until(() => h.puts.length === 2);
     h.manager.cancel(id);
     expect(signal!.aborted).toBe(true);
-    expect(h.removed).toEqual([h.puts[0].path]);
     expect(h.manager.getJob(id)).toBeUndefined();
+    // The video may have been stored as the abort landed: it goes too, once its request ended.
+    await until(() => h.removed.length === 2, "removed");
+    expect(h.removed).toEqual([h.puts[0].path, h.puts[1].path]);
     await h.manager.idle();
     expect(h.created).toEqual([]);
   });
@@ -869,7 +873,7 @@ describe("the upload manager", () => {
     expect(h.events.map((e) => e.type)).toEqual(["failed", "live"]);
   });
 
-  it("…and a post the server doesn't have, or no answer, decides whether the files go", async () => {
+  it("…and a post the server doesn't have goes; with no answer it waits, checking, and finishes once the server says", async () => {
     const gone = harness();
     gone.createScript.push(new Error("Internal error"));
     const a = gone.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
@@ -888,7 +892,32 @@ describe("the upload manager", () => {
     await until(() => silent.lookedUp.length > 0, "looked up");
     await new Promise((r) => setTimeout(r, 0));
     expect(silent.removed).toEqual([]);
-    expect(silent.manager.getJob(b)).toBeUndefined();
+    // Not dropped: it says it is checking (only Discard), and is asked again once back online.
+    expect(silent.manager.getJob(b)).toMatchObject({
+      status: "failed",
+      createSent: true,
+      error: { code: "killed", retryable: false },
+    });
+    expect(silent.manager.getJob(b)?.draft).toBeNull();
+    expect(silent.waiting("wake")).toBe(1);
+    silent.setFound(null);
+    silent.release("wake");
+    await until(() => silent.manager.getJob(b) === undefined, "discarded");
+    expect(silent.lookedUp).toHaveLength(2);
+    expect(silent.removed).toEqual(silent.puts.map((p) => p.path));
+
+    // The server had it after all: it comes back live, files kept.
+    const late = harness();
+    late.createScript.push(new Error("Internal error"));
+    late.setFound("error");
+    const c = late.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => late.manager.getJob(c)?.status === "failed", "failed");
+    late.manager.cancel(c);
+    await until(() => late.waiting("wake") === 1, "asking again on wake");
+    late.setFound({ title: "Reel by A", caption: "Sunday market" });
+    late.release("wake");
+    await until(() => late.manager.getJob(c)?.status === "live", "live");
+    expect(late.removed).toEqual([]);
   });
 
   it("closed while creating: on restore the server is asked, and a live post shows as live", async () => {
@@ -1077,7 +1106,9 @@ describe("posts and the signed-in creator", () => {
       const ending = h.manager.endSession().then(() => (ended = true));
       expect(h.manager.getJob(id)).toBeUndefined();
       expect(h.puts[1].signal.aborted).toBe(true);
-      expect(h.removed).toEqual([h.puts[0].path]);
+      // Once the video's request has ended: the cover, and the video in case it was stored.
+      await until(() => h.removed.length === 2, "deleting");
+      expect(h.removed).toEqual([h.puts[0].path, h.puts[1].path]);
       // Sign-out waits for the delete (the session must still be there for it).
       await new Promise((r) => setTimeout(r, 0));
       expect(ended).toBe(false);
@@ -1110,14 +1141,21 @@ describe("posts and the signed-in creator", () => {
     }
   });
 
-  it("a post whose createPost was sent is let go at sign-out, its files kept", async () => {
+  it("a post being created gets a few seconds to finish at sign-out, then is let go with its files", async () => {
     const h = harness();
     h.deps.createPost = () => new Promise(() => {});
     const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
     await until(() => h.manager.getJob(id)?.status === "creating", "creating");
-    await h.manager.endSession();
+    let ended = false;
+    const ending = h.manager.endSession().then(() => (ended = true));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ended).toBe(false);
+    h.advance(SIGN_OUT_WAIT_MS);
+    await ending;
     expect(h.manager.getJobs()).toEqual([]);
     expect(h.removed).toEqual([]);
+    // Not a booking: nothing is kept for the next sign-in.
+    expect(JSON.parse(h.storage.getItem(JOBS_KEY) ?? "null")).toEqual([]);
   });
 
   it("after a reload only the signed-in creator's posts come back", async () => {
@@ -1215,5 +1253,341 @@ describe("closed while creating, and the answer never came", () => {
     h.release("wake");
     await until(() => next.getJobs()[0]?.status === "live", "live");
     expect(h.lookedUp).toEqual([d.id, d.id]);
+  });
+});
+
+// ---------- the session coming and going around a post ----------
+
+/** A promise the test settles by hand. */
+function held<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const bookingDraft = () => reelDraft({ collab: collab(), contentType: "reel" });
+
+/** A summary storage of a booking post that went live but didn't reach the brand (Send again). */
+async function liveUnsentSummary(): Promise<{ saved: string; id: string }> {
+  const first = harness();
+  first.publishScript.push("fail");
+  const id = first.manager.enqueue({
+    draft: bookingDraft(),
+    wasFirstPost: false,
+    creatorName: "A",
+  });
+  await until(() => first.manager.getJob(id)?.status === "live_unsent", "live but not sent");
+  return { saved: first.storage.getItem(JOBS_KEY)!, id };
+}
+
+const storedIds = (h: ReturnType<typeof harness>) =>
+  (JSON.parse(h.storage.getItem(JOBS_KEY) ?? "[]") as Array<{ id: string }>).map((s) => s.id);
+
+describe("a session that can't be read yet, or comes back later", () => {
+  it("a summary the boot couldn't claim comes back at sign-in, and nothing written meanwhile overwrites it", async () => {
+    const { saved, id } = await liveUnsentSummary();
+    // Reopened hours later offline: the token expired and its refresh failed, so the boot saw no
+    // session.
+    const h = harness();
+    h.storage.setItem(JOBS_KEY, saved);
+    h.setUser(null);
+    h.manager.restore(null);
+    expect(h.manager.getJobs()).toEqual([]);
+    // Anything written before the session is back keeps the summary.
+    h.advance(60_000);
+    const next = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(next)?.status === "failed", "failed");
+    expect(storedIds(h)).toEqual([id, next]);
+    // The session comes back: the post is shown again, with Send again.
+    h.signIn("user-1");
+    expect(h.manager.getJob(id)).toMatchObject({ status: "live_unsent", error: { code: "relay" } });
+    await until(() => h.manager.getJob(next)?.status === "live", "the new post");
+    expect(storedIds(h)).toEqual(expect.arrayContaining([id, next]));
+    h.manager.sendAgain(id);
+    await until(() => h.manager.getJob(id)?.status === "live", "sent");
+    expect(h.published).toHaveLength(1);
+  });
+
+  it("another creator's sign-in drops the summary that waited, as at boot", async () => {
+    const { saved } = await liveUnsentSummary();
+    const h = harness();
+    h.storage.setItem(JOBS_KEY, saved);
+    h.setUser(null);
+    h.manager.restore(null);
+    h.signIn("user-2");
+    expect(h.manager.getJobs()).toEqual([]);
+    expect(storedIds(h)).toEqual([]);
+  });
+
+  it("offline with no readable session, a step waits for the network instead of asking to sign in", async () => {
+    const h = harness();
+    const v = held<unknown>();
+    h.deps.validate = (path) => {
+      h.validated.push(path);
+      return v.promise;
+    };
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.validated.length === 1, "validating");
+    // Offline long enough for the token to expire: the refresh can't reach the server.
+    h.setUser(null);
+    h.setOnline(false);
+    v.resolve({ contentType: "x" });
+    await until(() => h.manager.getJob(id)?.status === "waiting_network", "waiting");
+    expect(h.manager.getJob(id)?.error).toBeNull();
+    expect(h.created).toEqual([]);
+    // Back online, the session refreshed: it carries on as one post.
+    h.setUser("user-1");
+    h.setOnline(true);
+    h.deps.validate = async () => ({ contentType: "x" });
+    h.release("network");
+    await until(() => h.manager.getJob(id)?.status === "live", "live");
+    expect(h.created).toHaveLength(1);
+  });
+
+  it("online with no session, it is still a sign-out (auth)", async () => {
+    const h = harness();
+    h.setUser(null);
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "failed", "failed");
+    expect(h.manager.getJob(id)?.error?.code).toBe("auth");
+  });
+});
+
+describe("a booking post that is live stays live whatever happens to the session", () => {
+  it("Send again with no session leaves it live but not sent, and it sends once the creator is back", async () => {
+    const { saved, id } = await liveUnsentSummary();
+    const h = harness();
+    h.storage.setItem(JOBS_KEY, saved);
+    h.manager.restore("user-1");
+    h.setUser(null);
+    h.manager.sendAgain(id);
+    await h.manager.idle();
+    expect(h.manager.getJob(id)).toMatchObject({ status: "live_unsent", error: { code: "relay" } });
+    expect(h.events.map((e) => e.type)).not.toContain("failed");
+    expect(h.published).toEqual([]);
+    // Nothing to wait for with no session: it says so at once.
+    expect(h.sleeps).toEqual([]);
+    h.signIn("user-1");
+    h.manager.sendAgain(id);
+    await until(() => h.manager.getJob(id)?.status === "live", "sent");
+    expect(h.published).toHaveLength(1);
+    expect(h.lookedUp).toEqual([]);
+  });
+
+  it("a sign-out while it is delivered lets that step end: live but not sent, never auth", async () => {
+    const h = harness();
+    const pub = held<unknown>();
+    h.deps.publishDeliverable = (payload) => {
+      h.published.push(payload);
+      return pub.promise;
+    };
+    const id = h.manager.enqueue({ draft: bookingDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.published.length === 1, "publishing");
+    h.signOut();
+    expect(h.manager.getJob(id)?.status).toBe("delivering");
+    pub.reject(new Error("JWT expired"));
+    await h.manager.idle();
+    expect(h.manager.getJob(id)).toMatchObject({ status: "live_unsent", error: { code: "relay" } });
+    expect(h.events.map((e) => e.type)).toEqual(["unsent"]);
+  });
+
+  it("a session that ends just after the post was created: live but not sent", async () => {
+    const h = harness();
+    const made = held<void>();
+    h.deps.createPost = async (input) => {
+      h.created.push(input);
+      await made.promise;
+      return { id: input.id };
+    };
+    const id = h.manager.enqueue({ draft: bookingDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.created.length === 1, "creating");
+    h.setUser(null);
+    made.resolve();
+    await h.manager.idle();
+    expect(h.manager.getJob(id)).toMatchObject({ status: "live_unsent", error: { code: "relay" } });
+    expect(h.published).toEqual([]);
+  });
+
+  it("another account's session never sends it or shows it as live here", async () => {
+    const h = harness();
+    const made = held<void>();
+    h.deps.createPost = async (input) => {
+      h.created.push(input);
+      await made.promise;
+      return { id: input.id };
+    };
+    const id = h.manager.enqueue({ draft: bookingDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.created.length === 1, "creating");
+    h.setUser("user-2");
+    made.resolve();
+    await h.manager.idle();
+    expect(h.manager.getJob(id)?.error?.code).toBe("other_account");
+    expect(h.events.map((e) => e.type)).not.toContain("unsent");
+    expect(h.published).toEqual([]);
+  });
+
+  it("Retry on a booking post that was created goes back to its brand step only", () => {
+    const created = job(
+      {
+        status: "failed",
+        error: { code: "auth", retryable: true },
+        post: { title: "Reel by A", caption: "Sunday market" },
+        createSent: true,
+      },
+      draft({ collab: collab() }),
+    );
+    expect(reduceJob(created, { type: "RETRY" }).status).toBe("delivering");
+    const notYet = { ...created, post: null };
+    expect(reduceJob(notYet, { type: "RETRY" }).status).toBe("queued");
+  });
+});
+
+describe("signing out while a booking post is created or delivered", () => {
+  it("the step finishes first, so the brand gets the post", async () => {
+    const h = harness();
+    const made = held<void>();
+    h.deps.createPost = async (input) => {
+      h.created.push(input);
+      await made.promise;
+      return { id: input.id };
+    };
+    h.manager.enqueue({ draft: bookingDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.created.length === 1, "creating");
+    let ended = false;
+    const ending = h.manager.endSession().then(() => (ended = true));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ended).toBe(false);
+    made.resolve();
+    await ending;
+    expect(h.published).toHaveLength(1);
+    expect(h.manager.getJobs()).toEqual([]);
+    expect(storedIds(h)).toEqual([]);
+  });
+
+  it("not delivered in time: its summary stays for the creator's next sign-in, with Send again", async () => {
+    const h = harness();
+    h.deps.publishDeliverable = (payload) => {
+      h.published.push(payload);
+      return new Promise(() => {});
+    };
+    const id = h.manager.enqueue({ draft: bookingDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.published.length === 1, "publishing");
+    const ending = h.manager.endSession();
+    h.advance(SIGN_OUT_WAIT_MS);
+    await ending;
+    expect(h.manager.getJobs()).toEqual([]);
+    expect(storedIds(h)).toEqual([id]);
+    h.signOut();
+    h.signIn("user-1");
+    expect(h.manager.getJob(id)).toMatchObject({ status: "live_unsent", error: { code: "relay" } });
+  });
+
+  it("…but another creator's sign-in drops it, and so does deleting the account", async () => {
+    const h = harness();
+    h.publishScript.push("fail");
+    const id = h.manager.enqueue({ draft: bookingDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "live_unsent", "live but not sent");
+    await h.manager.endSession();
+    expect(storedIds(h)).toEqual([id]);
+    h.signIn("user-2");
+    expect(h.manager.getJobs()).toEqual([]);
+    expect(storedIds(h)).toEqual([]);
+
+    const gone = harness();
+    gone.publishScript.push("fail");
+    const g = gone.manager.enqueue({
+      draft: bookingDraft(),
+      wasFirstPost: false,
+      creatorName: "A",
+    });
+    await until(() => gone.manager.getJob(g)?.status === "live_unsent", "live but not sent");
+    await gone.manager.endSession({ forget: true });
+    expect(storedIds(gone)).toEqual([]);
+  });
+});
+
+describe("a file stored just as its post is stopped", () => {
+  it("is deleted with the job, after its request ended", async () => {
+    const h = harness();
+    const sent = held<void>();
+    // The video's bytes are all sent and storage keeps it: the abort lands too late to stop it.
+    h.putScript.push("ok", () => sent.promise);
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.puts.length === 2, "sending the video");
+    expect(h.manager.cancel(id)).toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    // Nothing is deleted while that request is still out.
+    expect(h.removed).toEqual([]);
+    sent.resolve();
+    await until(() => h.removed.length === 2, "deleted");
+    expect(h.removed).toEqual([h.puts[0].path, h.puts[1].path]);
+  });
+
+  it("a request that doesn't end holds the delete for a second at most", async () => {
+    const h = harness();
+    h.putScript.push("ok", () => new Promise<void>(() => {}));
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.puts.length === 2, "sending the video");
+    h.manager.cancel(id);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.removed).toEqual([]);
+    h.advance(STEP_END_WAIT_MS);
+    await until(() => h.removed.length === 2, "deleted");
+  });
+
+  it("…and at sign-out", async () => {
+    const h = harness();
+    const sent = held<void>();
+    h.putScript.push("ok", () => sent.promise);
+    h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.puts.length === 2, "sending the video");
+    const ending = h.manager.endSession();
+    sent.resolve();
+    await ending;
+    expect(h.removed).toEqual([h.puts[0].path, h.puts[1].path]);
+  });
+});
+
+describe("feed playback with two posts", () => {
+  it("a post queued behind one that is paused or waiting for Wi-Fi doesn't stop the feed", async () => {
+    const h = harness();
+    h.setType("cellular");
+    const a = h.manager.enqueue({
+      draft: reelDraft({ waitForWifi: true }),
+      wasFirstPost: false,
+      creatorName: "A",
+    });
+    await until(() => h.manager.getJob(a)?.status === "waiting_wifi", "waiting for Wi-Fi");
+    const b = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    expect(h.manager.getJob(b)?.status).toBe("queued");
+    expect(h.manager.hasActiveJob()).toBe(true);
+    expect(h.manager.hasWorkingJob()).toBe(false);
+
+    const p = harness();
+    p.putScript.push("ok", "net", "net", "net", "net");
+    const c = p.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => p.manager.getJob(c)?.status === "paused", "paused");
+    const d = p.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    expect(p.manager.getJob(d)?.status).toBe("queued");
+    expect(p.manager.hasWorkingJob()).toBe(false);
+    // Retry: the first post works again, and so the feed waits.
+    p.manager.retry(c);
+    expect(p.manager.hasWorkingJob()).toBe(true);
+  });
+
+  it("a queued post with nothing waiting ahead of it counts: it starts next", async () => {
+    const h = harness();
+    h.putScript.push("ok", hanging);
+    const a = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.puts.length === 2, "uploading");
+    h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    expect(h.manager.hasWorkingJob()).toBe(true);
+    // The first is stopped: the queued one is about to run.
+    h.manager.cancel(a);
+    expect(h.manager.hasWorkingJob()).toBe(true);
   });
 });

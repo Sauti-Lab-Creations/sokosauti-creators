@@ -587,20 +587,46 @@ describe("entries a reloaded page left behind", () => {
     expect(t.history.exited).toBe(true);
   });
 
-  it("a touch, or a back, before the flow has booted takes them off too", () => {
+  it("a touch before the flow has booted takes them off too", () => {
     const touched = setup({ armed: false, stale: 3 });
     touched.stack.sync([]);
     touched.tap();
     touched.settle();
     expect(touched.history.gos).toEqual([-3]);
     expect(touched.history.index).toBe(0);
+  });
 
+  it("a back before the flow has booted takes only its own entry; a flow that stays closed drops the rest", () => {
     const backed = setup({ armed: false, stale: 3 });
     backed.stack.sync([]);
     backed.androidBack();
-    expect(backed.history.index).toBe(0);
+    expect(backed.history.index).toBe(2);
+    expect(backed.history.gos).toEqual([]);
     expect(backed.backs).toEqual([]);
     expect(backed.routerSaw()).toBe(0);
+    backed.stack.dropStale();
+    backed.settle();
+    expect(backed.history.gos).toEqual([-2]);
+    expect(backed.history.index).toBe(0);
+    expect(backed.routerSaw()).toBe(0);
+    backed.history.userBack();
+    backed.settle();
+    expect(backed.history.exited).toBe(true);
+  });
+
+  it("…and the recovery launcher that opens after it still closes on the next back", () => {
+    const t = setup({ armed: false, stale: 2 });
+    t.stack.sync([]);
+    t.androidBack();
+    expect(t.history.index).toBe(1);
+    // The session resolved: the recovery launcher reuses the entry that is left.
+    t.stack.sync(["launcher"]);
+    expect(t.history.pushes).toBe(0);
+    t.androidBack();
+    expect(t.backs.map((b) => b.layer)).toEqual(["launcher"]);
+    expect(t.history.index).toBe(0);
+    expect(t.routerSaw()).toBe(0);
+    expect(t.history.exited).toBe(false);
   });
 
   it("a page whose current entry has no mark adopts nothing", () => {

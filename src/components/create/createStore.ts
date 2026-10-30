@@ -195,14 +195,22 @@ export function closeCreate(): void {
   dispatchCreate({ type: "CLOSE" });
 }
 
+/** Whose session the boot ran for: undefined before it ran, null when there was none to read. */
+let bootedFor: string | null | undefined;
+
 /**
  * On AppShell mount, once the session is known: the signed-in creator's upload summary comes back
  * (a post cut off by Android closing the app shows as failed), and a picker or camera they had
- * open opens the launcher with its recovery banner (S1-e).
+ * open opens the launcher with its recovery banner (S1-e). Runs once per page load for a creator.
+ * With no session (signed out, or its refresh failed offline) the summary and the pending pick
+ * wait: call it again when the creator's session is known, and they come back then.
  */
 export function bootCreate(): void {
   const owner = env.me?.id ?? null;
+  if (bootedFor !== undefined && (bootedFor !== null || owner === null)) return;
+  bootedFor = owner;
   uploadActions.restore(owner);
+  if (!owner) return;
   const pending = takePending(Date.now(), owner);
   if (pending && flow.s === "closed") {
     dispatchCreate({ type: "OPEN", source: "recovery", banner: recoveryBanner(pending) });

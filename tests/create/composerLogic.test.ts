@@ -12,6 +12,7 @@ import {
   coverKeyStep,
   cropZoom,
   draftNoun,
+  editsFor,
   fitWindow,
   handoffTarget,
   imageBox,
@@ -464,5 +465,15 @@ describe("a caption typed while the pick is read", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("belongs to the pick it was typed for: a read that ended without the draft leaks into no other", () => {
+    const first = [new File(["a"], "a.jpg")];
+    const second = [new File(["b"], "b.jpg")];
+    const typed = { files: first, patch: { caption: "Sunday market" } };
+    expect(editsFor(typed, first)).toEqual({ caption: "Sunday market" });
+    expect(editsFor(typed, second)).toEqual({});
+    expect(editsFor(typed, null)).toEqual({});
+    expect(editsFor(typed, second)).toBe(editsFor({ files: null, patch: {} }, first));
   });
 });

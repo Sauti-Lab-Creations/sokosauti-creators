@@ -149,6 +149,19 @@ export function readingEdits(seed: Draft | null, buffer: Partial<Draft>): Draft 
   return { ...seed, ...buffer };
 }
 
+/** What was typed while a fresh pick was read, and the pick it was typed for. */
+export type TypedWhileReading = { files: readonly File[] | null; patch: Partial<Draft> };
+
+const NOTHING_TYPED: Partial<Draft> = Object.freeze({});
+
+/**
+ * The edits waiting for the pick being read now: none when it is another pick, or none is read (a
+ * read that ended without INSPECTED, after Back, never leaks into the next one).
+ */
+export function editsFor(typed: TypedWhileReading, files: readonly File[] | null): Partial<Draft> {
+  return files && typed.files === files ? typed.patch : NOTHING_TYPED;
+}
+
 /** A best guess at the kind while the pick is read: videos are usually reels. */
 export function readingKind(files: readonly Pick<File, "type">[]): PostKind {
   return files.some((f) => f.type.startsWith("video/")) ? "Reel" : "Photo";

@@ -45,8 +45,9 @@
 // discards the tab while the flow is open, Chrome reloads the page on the flow's top entry and
 // keeps every entry under it, marks and all. The new stack adopts them (their token and depth):
 // the recovery launcher reuses them, so its first back closes it; if the flow stays closed, they
-// come off with one swallowed pop once it has booted (`dropStale`), at the first touch or at the
-// first back, so back never does nothing.
+// come off with one swallowed pop once it has booted (`dropStale`), or at the first touch. A back
+// while the page is still booting takes off only the entry it popped, so the recovery launcher
+// that may follow still has the rest.
 
 /** The key of our mark in history.state. */
 export const BACK_STATE_KEY = "__create";
@@ -297,7 +298,9 @@ export function createBackStack(o: BackStackOptions): BackStack {
     e.stopImmediatePropagation();
     depth = currentDepth();
     armed = false;
-    // A back before the flow used a reloaded page's entries: the rest come off now.
+    // A back before the flow has booted on a reloaded page's entries takes only the one it popped:
+    // the rest wait for the boot (the recovery launcher reuses them, or dropStale takes them off).
+    if (stale && layers.length === 0) return;
     stale = false;
     const closed = closeTop();
     trim();

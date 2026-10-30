@@ -33,6 +33,7 @@ import {
   CAPTION_TOP_PX,
   PROBLEM_TOP_PX,
   draftNoun,
+  editsFor,
   handoffTarget,
   insertAtCaret,
   moveItem,
@@ -44,6 +45,7 @@ import {
   readingTitle,
   titleA11y,
   titleText,
+  type TypedWhileReading,
 } from "./composerLogic";
 import {
   EASE_ACCEL,
@@ -191,8 +193,10 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
   if (reading && !reading.composer && seedRef.current?.files !== reading.files) {
     seedRef.current = { files: reading.files, seed: draftSeed({ me, collab: reading.collab }) };
   }
-  // Caption and settings stay editable while the pick is read; the edits wait here.
-  const [buffer, setBuffer] = useState<DraftPatch>({});
+  // Caption and settings stay editable while a fresh pick is read; the edits wait here, for that
+  // pick only. With a composer (adding or replacing media) they go to it at once (EDIT).
+  const [typed, setTyped] = useState<TypedWhileReading>({ files: null, patch: {} });
+  const buffer: DraftPatch = editsFor(typed, reading && !reading.composer ? reading.files : null);
   const seedDraft =
     reading && !reading.composer && seedRef.current
       ? newDraft(seedRef.current.seed, reading.intent, reading.collab)
@@ -277,10 +281,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         ...(edits.paid !== undefined ? { paid: edits.paid } : {}),
       };
       dispatchCreate({ type: "INSPECTED", outcome, seed: withEdits });
-      setBuffer({});
-      if (r.composer && Object.keys(edits).length) {
-        dispatchCreate({ type: "EDIT", patch: edits });
-      }
+      setTyped({ files: null, patch: {} });
     })();
     return () => {
       cancelled = true;
@@ -288,8 +289,9 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
   }, [readingFiles, readingRef, bufferRef, meRef]);
 
   const edit = (patch: DraftPatch, view = false) => {
-    if (reading) {
-      setBuffer((b) => ({ ...b, ...patch }));
+    if (reading && !reading.composer) {
+      const files = reading.files;
+      setTyped((b) => ({ files, patch: { ...editsFor(b, files), ...patch } }));
       return;
     }
     dispatchCreate({ type: "EDIT", patch, view });

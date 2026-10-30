@@ -397,7 +397,8 @@ function SettingsPage() {
   // dialog open and shows that message in it, rather than in a toast that times out.
   const onDelete = async () => {
     await deleteFn();
-    await uploadActions.endSession();
+    // The account is gone: nothing of its posts is kept for a next sign-in.
+    await uploadActions.endSession({ forget: true });
     await supabase.auth.signOut();
     qc.clear();
     toast("Account deleted");

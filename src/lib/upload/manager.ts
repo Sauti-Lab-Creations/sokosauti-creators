@@ -30,6 +30,7 @@ import {
   estimateEta,
   holdsWakeLock,
   isActive,
+  isWaiting,
   isWorking,
   newJob,
   reduceJob,
@@ -48,8 +49,18 @@ export const JOBS_KEY = "sokosauti.create.jobs.v1";
 /** A live job's local URLs are revoked after this long if nothing released them sooner. */
 export const LIVE_URLS_MS = 5 * 60 * 1000;
 
-/** Sign-out waits this long at most for a stopped post's files to be deleted. */
+/**
+ * Sign-out waits this long at most: for a stopped post's files to be deleted, and for a post being
+ * created or delivered to finish that step.
+ */
 export const SIGN_OUT_WAIT_MS = 3000;
+
+/**
+ * A stopped step's requests get this long to end before its files are deleted anyway. An aborted
+ * XHR ends at once, and a file whose signed URL was still being fetched is never sent after the
+ * abort, so this only bounds the wait (sign-out still has time to delete within SIGN_OUT_WAIT_MS).
+ */
+export const STEP_END_WAIT_MS = 1000;
 
 /** The screen wake lock, where the browser has one. */
 export type WakeLockEnv = {
@@ -60,7 +71,10 @@ export type WakeLockEnv = {
 
 /** Everything the manager does to the outside world. */
 export type UploadDeps = {
-  /** The signed-in creator's id, for storage paths; null when signed out. */
+  /**
+   * The signed-in creator's id, for storage paths; null when signed out. Rejects like a request
+   * that got no answer when the session can't be read (its refresh didn't reach the server).
+   */
   userId(): Promise<string | null>;
   transport: Transport;
   checkDeliverable(bookingId: string): Promise<DeliverableCheck>;
@@ -92,8 +106,9 @@ export type UploadDeps = {
   /** Five random characters for storage paths. */
   random(): string;
   /**
-   * Subscribes to sign-in with the creator's id: their own posts that failed with `auth` resume,
-   * and another creator's are let go. Returns the unsubscribe.
+   * Subscribes to sign-in (or a refreshed session) with the creator's id: their own posts that
+   * failed with `auth` resume, another creator's are let go, and a summary waiting for a session
+   * comes back. Returns the unsubscribe.
    */
   onSignedIn?(cb: (userId: string) => void): () => void;
   /** Subscribes to sign-out (here, in another tab, or the session ended); returns the unsubscribe. */
@@ -143,17 +158,22 @@ export type UploadManager = {
    */
   takeDraft(id: string): Draft | null;
   /**
-   * Brings back the job summary after Android closed the app (call once on AppShell mount, once the
-   * session is known): only `ownerId`'s posts; another creator's summaries are dropped.
+   * Brings back the job summary after Android closed the app (call on AppShell mount, once the
+   * session is known): only `ownerId`'s posts; another creator's summaries are dropped. With no
+   * owner (signed out, or the session couldn't be read) nothing is shown, and the summary stays in
+   * storage until a creator's session is known (the next restore, sign-in or refreshed session).
    */
   restore(ownerId: string | null): void;
   /**
    * Sign-out, called before the session is cleared: the creator's posts that aren't live yet are
    * stopped and their files deleted while the session can still do it (a post whose createPost was
-   * sent may be live, so it is let go with its files), and the saved summary, caption, pending pick
-   * and JustPosted are cleared. Resolves once the deletes answered, or after SIGN_OUT_WAIT_MS.
+   * sent may be live, so it is let go with its files). A post being created or delivered first
+   * gets to finish that step. The saved summary, caption, pending pick and JustPosted are cleared,
+   * except the summary of a booking post that is (or may be) live and hasn't reached the brand:
+   * it comes back for its creator's next sign-in with Send again (not with `forget`, for an account
+   * that is gone). Resolves once all that answered, or after SIGN_OUT_WAIT_MS.
    */
-  endSession(): Promise<void>;
+  endSession(opts?: { forget?: boolean }): Promise<void>;
   /** The jobs as last published to the UI, oldest first (progress at most 4 times a second). */
   getJobs(): Job[];
   /** One job as it is now, unthrottled. */
@@ -162,7 +182,10 @@ export type UploadManager = {
   onEvent(listener: (e: UploadEvent) => void): () => void;
   /** Any job still working or waiting. */
   hasActiveJob(): boolean;
-  /** Any job using the network or the CPU now (isWorking): not paused or waiting. */
+  /**
+   * Any job using the network or the CPU now (isWorking), or queued with no post ahead of it
+   * paused or waiting for a connection or Wi-Fi.
+   */
   hasWorkingJob(): boolean;
   /** Resolves when no job is running (tests). */
   idle(): Promise<void>;
@@ -195,7 +218,8 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   let cancelNotify: (() => void) | null = null;
   let running = false;
   let idleWaiters: Array<() => void> = [];
-  let current: { id: string; ctl: AbortController } | null = null;
+  /** The step running now; `ended` resolves when it has returned or thrown. */
+  let current: { id: string; ctl: AbortController; ended: Promise<void> } | null = null;
   let seq = 0;
   let lock: { release(): Promise<void> } | null = null;
   let lockPending = false;
@@ -203,6 +227,16 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   const wentLive = new Set<string>();
   /** Jobs restored unsure whether their post went live, waiting to ask the server again. */
   const asking = new Map<string, AbortController>();
+  /** Jobs the creator discarded while the server couldn't say whether they posted. */
+  const discarded = new Set<string>();
+  /**
+   * Summaries no signed-in creator has claimed: read while the session wasn't known (a refresh that
+   * failed offline), or kept at sign-out for a booking post the brand hasn't got. They stay in
+   * storage (persist writes them with the jobs) until a creator's session is known, and restore
+   * then brings back that creator's.
+   */
+  let held: JobSummary[] = [];
+  let waitingForOwner = false;
 
   deps.wakeLock?.onVisibilityChange(() => syncWakeLock());
   deps.onSignedIn?.((userId) => {
@@ -212,12 +246,15 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       if (job.ownerId !== userId) letGo(job.id);
       else if (job.status === "failed" && job.error?.code === "auth") retry(job.id);
     }
+    // The summary was waiting for a session (restore ran signed out, or after a sign-out).
+    if (waitingForOwner) restore(userId);
   });
   deps.onSignedOut?.(() => {
     // The session is gone: a post still working stops where it is and waits for its creator to
-    // sign in again (`auth`); it never carries on under whoever signs in next.
+    // sign in again (`auth`); it never carries on under whoever signs in next. A post being
+    // delivered is live already: its brand step ends by itself (live but not sent, Send again).
     for (const job of [...jobs.values()]) {
-      if (!isActive(job.status)) continue;
+      if (!isActive(job.status) || job.status === "delivering") continue;
       wake(job.id);
       update(job.id, { type: "FAIL", code: "auth" });
     }
@@ -247,7 +284,10 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   function persist() {
     if (!deps.storage) return;
     try {
-      const list: JobSummary[] = [...jobs.values()].map(summarize);
+      const list: JobSummary[] = [
+        ...held.filter((s) => !jobs.has(s.id)),
+        ...[...jobs.values()].map(summarize),
+      ];
       deps.storage.setItem(JOBS_KEY, JSON.stringify(list));
     } catch {
       // Storage blocked or full: a closed app then forgets the job.
@@ -348,25 +388,39 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
    * Cleans up after a job that was let go. A job whose createPost was sent may be live with these
    * very files, so the server is asked first (5.10): no post, the files go; a post, they stay,
    * and with `bringBack` the job comes back as live (live but not sent, for a booking) so the
-   * creator sees it; no answer, they stay.
+   * creator sees it; no answer, they stay, and with `bringBack` (Discard) the job comes back as
+   * checking: asked again when the phone is back, the discard finishes if there is no post.
    */
   function cleanUp(job: Job, bringBack: boolean): Promise<void> {
     if (!job.createSent) return removeStored(job);
+    // Its local media was let go with the job.
+    const base: Job = { ...job, draft: null, thumbUrl: null };
+    const putBack = (back: Job) => {
+      jobs.set(job.id, back);
+      persist();
+      flush();
+    };
     return deps.findPost(job.postId).then(
       (found) => {
         if (!found) return removeStored(job);
         if (!bringBack || jobs.has(job.id)) return;
-        // Its local media was let go with the job.
-        const base: Job = { ...job, draft: null, thumbUrl: null };
         const back = reduceJob(base, { type: "FOUND", at: deps.clock.now(), ...found });
         if (back === base) return;
-        jobs.set(job.id, back);
-        persist();
+        putBack(back);
         onStatus(back);
-        flush();
       },
       () => {
         // No answer: the files stay, so a live post never loses them.
+        if (!bringBack || jobs.has(job.id)) return;
+        putBack({
+          ...base,
+          status: "failed",
+          resume: null,
+          etaSeconds: null,
+          error: { code: "killed", retryable: false },
+        });
+        discarded.add(job.id);
+        askAgainOnWake(job.id);
       },
     );
   }
@@ -381,6 +435,15 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     if (!job || job.status !== "failed" || !job.createSent) return;
     void deps.findPost(job.postId).then(
       (found) => {
+        const now = jobs.get(id);
+        if (!now) return;
+        // Discarded while no answer came: with no post, the discard finishes.
+        if (!found && discarded.has(id)) {
+          dismiss(id);
+          void removeStored(now);
+          return;
+        }
+        discarded.delete(id);
         update(
           id,
           found ? { type: "FOUND", at: deps.clock.now(), ...found } : { type: "NOT_FOUND" },
@@ -409,6 +472,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   function stopAsking(id: string) {
     asking.get(id)?.abort();
     asking.delete(id);
+    discarded.delete(id);
   }
 
   /** Takes a job off the list without touching the server (its files stay). */
@@ -483,7 +547,8 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       const job = jobs.get(id);
       if (!job || !isActive(job.status)) return;
       const ctl = new AbortController();
-      current = { id, ctl };
+      let ended = () => {};
+      current = { id, ctl, ended: new Promise<void>((resolve) => (ended = resolve)) };
       try {
         await stepOnce(job, ctl.signal);
         // Every step moves the job on unless it was woken; anything else would spin.
@@ -495,8 +560,25 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
         if (!ctl.signal.aborted) handleError(id, e);
       } finally {
         if (current?.ctl === ctl) current = null;
+        ended();
       }
     }
+  }
+
+  /**
+   * Resolves once the step running `id` has ended (its requests answered or aborted), or after
+   * STEP_END_WAIT_MS: a stopped post's files are deleted after anything it was sending.
+   */
+  function stepEnded(id: string): Promise<void> {
+    const step = current?.id === id ? current.ended : null;
+    if (!step) return Promise.resolve();
+    return new Promise((resolve) => {
+      const stop = deps.clock.later(resolve, STEP_END_WAIT_MS);
+      void step.then(() => {
+        stop();
+        resolve();
+      });
+    });
   }
 
   function handleError(id: string, e: unknown) {
@@ -556,7 +638,12 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
    */
   async function signedInOwner(job: Job): Promise<string> {
     const uid = await deps.userId();
-    if (!uid) throw new UploadError("auth", "No session");
+    if (!uid) {
+      // Offline, no session is a refresh that couldn't reach the server, not a sign-out: the step
+      // waits for a connection like any request that got no answer.
+      if (!deps.net.online()) throw new UploadError("offline", "No session while offline");
+      throw new UploadError("auth", "No session");
+    }
     if (uid !== job.ownerId) throw new UploadError("other_account", "Another account is signed in");
     return uid;
   }
@@ -677,6 +764,9 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
         const i = todo[next++];
         const f = files[i];
         const path = storagePath(uid, f.role, f.ext, deps.clock.now(), deps.random());
+        // Noted before the first byte: a file stored just as Stop or sign-out lands is still
+        // deleted with the job (FILE_DONE takes it off again).
+        update(id, { type: "ORPHAN", path });
         inflight.set(i, 0);
         update(id, { type: "FILE", index: Math.min(...inflight.keys()) });
         try {
@@ -773,8 +863,6 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       update(job.id, { type: "DELIVER_FAILED", at: deps.clock.now() });
       return;
     }
-    await signedInOwner(job);
-    if (signal.aborted) return;
     const delivery = {
       collab: job.collab,
       postId: job.postId,
@@ -786,14 +874,22 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     };
     for (let attempt = 1; ; attempt++) {
       try {
+        // The post is live: a session that ended or can't be read stops only this step (live but
+        // not sent, Send again), never the post.
+        await signedInOwner(job);
+        if (signal.aborted) return;
         await deliverToBrand(delivery, deps);
         if (signal.aborted) return;
         update(job.id, { type: "DELIVERED", at: deps.clock.now() });
         return;
       } catch (e) {
         if (signal.aborted) return;
-        // Only the booking check is tried again by itself: a publish may have reached the brand.
-        if (e instanceof DeliveryUnsure || attempt >= DELIVER_TRIES) {
+        // Another creator's session: their post is neither sent nor shown as live here.
+        if (e instanceof UploadError && e.code === "other_account") throw e;
+        // Only the checks are tried again by themselves: a publish may have reached the brand, and
+        // with no session at all there is nothing to try until the creator signs in.
+        const signedOut = e instanceof UploadError && e.code === "auth";
+        if (signedOut || e instanceof DeliveryUnsure || attempt >= DELIVER_TRIES) {
           update(job.id, { type: "DELIVER_FAILED", at: deps.clock.now() });
           return;
         }
@@ -851,6 +947,9 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       letGo(id);
       return true;
     }
+    // Cleaned once the request it was sending has ended, so a file stored just as the abort lands
+    // (it is among the orphans) is deleted too.
+    const ended = stepEnded(id);
     update(id, { type: "CANCEL" });
     wake(id);
     stopAsking(id);
@@ -860,7 +959,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     persist();
     flush();
     drive();
-    void cleanUp(job, true);
+    void ended.then(() => cleanUp(job, true));
     return true;
   }
 
@@ -921,21 +1020,38 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     return job.draft;
   }
 
-  function restore(ownerId: string | null) {
-    // Signed out: nothing is shown, and the summary waits for its creator.
-    if (!deps.storage || !ownerId) return;
-    let list: JobSummary[] = [];
+  /** The summaries in storage ([] when there are none or they can't be read). */
+  function readStored(): JobSummary[] {
     try {
-      const raw = deps.storage.getItem(JOBS_KEY);
+      const raw = deps.storage?.getItem(JOBS_KEY);
       const parsed: unknown = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed)) list = parsed as JobSummary[];
+      return Array.isArray(parsed) ? (parsed as JobSummary[]).filter((s) => !!s) : [];
     } catch {
+      return [];
+    }
+  }
+
+  function restore(ownerId: string | null) {
+    if (!deps.storage) return;
+    if (!ownerId) {
+      // Signed out, or the session couldn't be read yet (a refresh that failed offline): nothing
+      // is shown, and the summary stays in storage until a creator's session is known.
+      held = readStored().filter((s) => typeof s.id === "string" && !jobs.has(s.id));
+      waitingForOwner = true;
       return;
     }
+    const seen = new Set<string>();
+    const list = [...held, ...readStored()].filter((s) => {
+      if (typeof s.id !== "string" || seen.has(s.id)) return false;
+      seen.add(s.id);
+      return true;
+    });
+    held = [];
+    waitingForOwner = false;
     let changed = false;
     const unsure: string[] = [];
     for (const summary of list) {
-      if (!summary || typeof summary.id !== "string" || jobs.has(summary.id)) continue;
+      if (jobs.has(summary.id)) continue;
       // Another creator's post stays theirs: not shown here, and dropped from the phone.
       if (summary.ownerId !== ownerId) continue;
       const job = restoreJob(summary);
@@ -951,24 +1067,75 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     unsure.forEach(resolveSent);
   }
 
-  async function endSession(): Promise<void> {
-    const deletes: Promise<void>[] = [];
+  /**
+   * A booking post that is (or may be) live and hasn't reached the brand: what its creator must
+   * still see after signing out, to send it (Send again) or learn that it never posted.
+   */
+  function owesBrand(job: Job): boolean {
+    if (!job.collab || job.error?.code === "other_account") return false;
+    return (
+      job.status === "creating" ||
+      job.status === "delivering" ||
+      job.status === "live_unsent" ||
+      (job.status === "failed" && job.createSent)
+    );
+  }
+
+  async function endSession(opts: { forget?: boolean } = {}): Promise<void> {
+    const waits: Promise<unknown>[] = [];
+    const finishing: string[] = [];
     for (const job of [...jobs.values()]) {
+      // A post being created or delivered may be public already: its step finishes first, while
+      // the session still works, so a booking's brand gets the post.
+      if (job.status === "creating" || job.status === "delivering") {
+        finishing.push(job.id);
+        continue;
+      }
+      // Live (or maybe live) and not sent to the brand: kept for its creator (below).
+      if (owesBrand(job) && !opts.forget) continue;
       // What Stop posting or Discard could end goes the same way: stopped, and its files deleted
-      // (for a failed post whose createPost was sent, only if the server has no such post). A post
-      // being created or delivered, or live, may be public: it is let go with its files. Another
-      // creator's post is let go untouched.
+      // (for a failed post whose createPost was sent, only if the server has no such post) once
+      // what it was sending has ended. A live post is let go with its files. Another creator's
+      // post is let go untouched.
       const clean = canCancel(job) && job.error?.code !== "other_account";
+      const ended = stepEnded(job.id);
       letGo(job.id);
-      if (clean) deletes.push(cleanUp(job, false));
+      if (clean) waits.push(ended.then(() => cleanUp(job, false)));
     }
+    let stopWatching = () => {};
+    if (finishing.length) {
+      const busy = (id: string) => {
+        const status = jobs.get(id)?.status;
+        return status === "creating" || status === "delivering";
+      };
+      waits.push(
+        new Promise<void>((resolve) => {
+          const check = () => {
+            if (!finishing.some(busy)) resolve();
+          };
+          listeners.add(check);
+          stopWatching = () => listeners.delete(check);
+          check();
+        }),
+      );
+    }
+    if (waits.length) {
+      let stopTimer = () => {};
+      await Promise.race([
+        Promise.allSettled(waits),
+        new Promise<void>((resolve) => (stopTimer = deps.clock.later(resolve, SIGN_OUT_WAIT_MS))),
+      ]);
+      stopTimer();
+      stopWatching();
+    }
+    // The summary of what is still owed to a brand stays for its creator's next sign-in; the rest
+    // of the session's posts, its caption, pending pick and JustPosted go.
+    const owed = opts.forget ? [] : [...jobs.values()].filter(owesBrand).map(summarize);
+    for (const id of [...jobs.keys()]) letGo(id);
+    held = owed;
+    waitingForOwner = true;
     persist();
     clearCreateSession();
-    if (!deletes.length) return;
-    await Promise.race([
-      Promise.allSettled(deletes),
-      new Promise<void>((resolve) => deps.clock.later(resolve, SIGN_OUT_WAIT_MS)),
-    ]);
   }
 
   return {
@@ -994,7 +1161,13 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       return () => eventListeners.delete(listener);
     },
     hasActiveJob: () => [...jobs.values()].some((j) => isActive(j.status)),
-    hasWorkingJob: () => [...jobs.values()].some((j) => isWorking(j.status)),
+    hasWorkingJob() {
+      const all = [...jobs.values()];
+      if (all.some((j) => isWorking(j.status))) return true;
+      // One post runs at a time: a queued one starts as soon as the runner reaches it, unless the
+      // post ahead of it is paused or waiting for a connection or Wi-Fi.
+      return all.some((j) => j.status === "queued") && !all.some((j) => isWaiting(j.status));
+    },
     idle() {
       if (!running) return Promise.resolve();
       return new Promise((resolve) => idleWaiters.push(resolve));
@@ -1051,7 +1224,7 @@ export const uploadActions = {
   takeDraft: (id: string) => uploads()?.takeDraft(id) ?? null,
   restore: (ownerId: string | null) => uploads()?.restore(ownerId),
   /** Before signing out (Settings): see UploadManager.endSession. */
-  endSession: () => uploads()?.endSession() ?? Promise.resolve(),
+  endSession: (opts?: { forget?: boolean }) => uploads()?.endSession(opts) ?? Promise.resolve(),
   onEvent: (listener: (e: UploadEvent) => void) => uploads()?.onEvent(listener) ?? (() => {}),
   hasActiveJob: () => uploads()?.hasActiveJob() ?? false,
   hasWorkingJob: () => uploads()?.hasWorkingJob() ?? false,

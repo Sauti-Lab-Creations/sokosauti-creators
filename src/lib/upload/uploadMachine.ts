@@ -201,11 +201,12 @@ export function holdsWakeLock(status: JobStatus): boolean {
 }
 
 /**
- * Using the network or the CPU now, or about to (queued): what pauses feed reels and the video
- * normaliser (2.5). A paused job, or one waiting for a connection or Wi-Fi, uses neither.
+ * Using the network or the CPU now: what pauses feed reels and the video normaliser (2.5). A paused
+ * job, or one waiting for a connection or Wi-Fi, uses neither. A queued job waits its turn: the
+ * manager counts it only when nothing ahead of it is waiting (`hasWorkingJob`).
  */
 export function isWorking(status: JobStatus): boolean {
-  return status === "queued" || holdsWakeLock(status);
+  return holdsWakeLock(status);
 }
 
 /** A new job for a draft that was just posted. */
@@ -409,6 +410,10 @@ export function reduceJob(job: Job, e: JobEvent): Job {
       });
     case "RETRY":
       if (s === "failed" && job.error?.retryable) {
+        // A booking post that was created is live: only its brand step is left to do.
+        if (job.post && job.collab) {
+          return settle(job, { status: "delivering", error: null, attempts: 0 });
+        }
         return settle(job, { status: "queued", error: null, attempts: 0 });
       }
       if (s === "reconnecting" || s === "waiting_network" || s === "paused") {
