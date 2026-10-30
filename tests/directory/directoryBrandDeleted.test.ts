@@ -127,11 +127,42 @@ describe("brand.deleted: removal", () => {
       event: "brand.deleted",
       brand_user_id: BRAND,
       status: "removed",
+      ad_copies: { purged: 0, held: 0 },
     });
     expect(s.order).toEqual(["rpc", "auth"]);
     expect(s.db.rpcCalls).toEqual([{ name: "delete_brand_copy", args: { _user_id: BRAND_USER } }]);
     expect(s.deleteUser).toHaveBeenCalledWith(BRAND_USER);
     expect(s.db.tables.brand_identities).toEqual([]);
+  });
+
+  it("purges the brand's Ad Manager copies first (brand_account_deleted), then removes the brand", async () => {
+    const s = await setup();
+    s.db.seed(
+      "brand_ad_copies",
+      { asset_id: "e7", sokosauti_brand_user_id: BRAND, status: "ready", files: [] },
+      { asset_id: "e8", sokosauti_brand_user_id: "sok-brand-other", status: "ready", files: [] },
+    );
+    s.db.rpcs["purge_brand_ad_copy"] = (args) => {
+      s.order.push(`purge:${String(args.p_asset)}:${String(args.p_reason)}`);
+      return { data: [], error: null };
+    };
+    const res = await handleDirectoryCollabRequest(delivery(DELETED));
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ ad_copies: { purged: 1, held: 0 } });
+    expect(s.order).toEqual(["purge:e7:brand_account_deleted", "rpc", "auth"]);
+  });
+
+  it("answers 500 and removes nothing more when a copy can't be purged, so SokoSauti retries", async () => {
+    const s = await setup();
+    s.db.seed("brand_ad_copies", {
+      asset_id: "e7",
+      sokosauti_brand_user_id: BRAND,
+      status: "ready",
+    });
+    s.db.rpcs["purge_brand_ad_copy"] = () => ({ data: null, error: { message: "db down" } });
+    const res = await handleDirectoryCollabRequest(delivery(DELETED));
+    expect(res.status).toBe(500);
+    expect(s.order).toEqual([]);
   });
 
   it("is idempotent: a repeated delivery answers 200 absent and repeats no delete", async () => {

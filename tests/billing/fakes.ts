@@ -17,6 +17,7 @@ const UNIQUES: Record<string, string[][]> = {
   payment_fulfillments: [["reference"]],
   premium_grants: [["paystack_reference"]],
   booking_invite_emails: [["booking_id"]],
+  sync_request_log: [["request_id"]],
 };
 
 function asTime(v: unknown): number | null {
@@ -225,7 +226,13 @@ class FakeQuery implements PromiseLike<Result> {
     this.filters.push(parseOr(expr));
     return this;
   }
-  order(col: string, opts: { ascending?: boolean } = {}) {
+  /** Only `.not(col, "is", null)`. */
+  not(col: string, op: string, value: unknown) {
+    if (op !== "is" || value !== null) throw new Error(`fake not(): unsupported ${op}`);
+    this.filters.push((r) => r[col] != null);
+    return this;
+  }
+  order(col: string, opts: { ascending?: boolean; nullsFirst?: boolean } = {}) {
     this.orderBy = { col, asc: opts.ascending !== false };
     return this;
   }

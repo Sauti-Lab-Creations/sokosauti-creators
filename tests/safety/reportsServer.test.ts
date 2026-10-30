@@ -64,6 +64,7 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
   const storage: Record<string, Set<string>> = {
     [PUBLIC_BUCKET]: new Set(files[PUBLIC_BUCKET] ?? []),
     [EVIDENCE_BUCKET]: new Set(files[EVIDENCE_BUCKET] ?? []),
+    "brand-ads": new Set(files["brand-ads"] ?? []),
   };
   const bans: Array<{ id: string; ban: string }> = [];
   const rpcs: Array<{ fn: string; args: Row }> = [];
@@ -349,6 +350,21 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
       return { data: { status, action_taken: args._action }, error: null };
     }
     if (fn === "revoke_user_sessions") return { data: 1, error: null };
+    // purge_brand_ad_copy (migration 0023): a moderator's purge is never held.
+    if (fn === "purge_brand_ad_copy") {
+      const c = (db.brand_ad_copies ?? []).find((x) => x.asset_id === args.p_asset);
+      if (!c || c.status === "purged") return { data: [], error: null };
+      const paths = ((c.files as Row[]) ?? []).map((x) => x.path as string);
+      Object.assign(c, {
+        status: "purged",
+        files: [],
+        purged_reason: args.p_reason,
+        notice_reason: args.p_notice,
+        notice_report_id: args.p_report,
+        hold_until: null,
+      });
+      return { data: paths, error: null };
+    }
     if (fn === "account_storage_paths") {
       if (flags.listFails) return { data: null, error: { message: "statement timeout" } };
       const uid = args._user_id as string;
@@ -1125,6 +1141,95 @@ describe("moderation", () => {
     expect(await suspendedIds(f.admin, [OWNER, OTHER])).toEqual(new Set([OWNER]));
     const detail = String((f.db.content_reports![0]!.history as Row[])[0]!.detail);
     expect(detail).toContain("billing stopped");
+  });
+
+  // AD-SPEC 7.4: a brand's Ad Manager copy of the creator's work (migration 0023).
+  const AD = "e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7";
+  const AD_FILE = `c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1/${AD}/media-0-0a1b2c3d.mp4`;
+  const withAdCopy = () => {
+    const s = seed() as ReturnType<typeof seed> & Record<string, Row[]>;
+    s.brand_ad_copies = [
+      {
+        asset_id: AD,
+        sokosauti_brand_user_id: "c1c1c1c1-c1c1-4c1c-8c1c-c1c1c1c1c1c1",
+        creator_id: OWNER,
+        source_post_id: POST,
+        files: [{ role: "media", index: 0, path: AD_FILE, source: POST_FILES[1] }],
+        status: "ready",
+        hold_until: null,
+        notice_reason: null,
+        notice_sent_at: null,
+        notice_attempts: 0,
+      },
+    ];
+    return s;
+  };
+
+  it("remove copies a brand's Ad Manager copy of the post into evidence, then purges it for SokoSauti", async () => {
+    const f = await reported("post", "child_safety", withAdCopy());
+    f.storage["brand-ads"]!.add(AD_FILE);
+    await act(f.admin, f.reportId, "remove");
+    expect(f.storage[EVIDENCE_BUCKET]!.has(evidenceDest(f.reportId, `brand-ads:${AD_FILE}`))).toBe(
+      true,
+    );
+    expect(f.storage["brand-ads"]!.has(AD_FILE)).toBe(false);
+    expect(f.db.brand_ad_copies![0]).toMatchObject({
+      status: "purged",
+      purged_reason: "child_safety",
+      notice_reason: "child_safety",
+      notice_report_id: f.reportId,
+    });
+    // The purge ran before the post row went.
+    const order = f.rpcs.map((r) => r.fn);
+    expect(order).toContain("purge_brand_ad_copy");
+    const detail = String((f.db.content_reports![0]!.history as Row[])[0]!.detail);
+    expect(detail).toContain(
+      "1 brand ad copies copied to evidence and deleted; SokoSauti not told yet",
+    );
+    expect(f.db.content_reports![0]!.evidence_copies).toContain(
+      evidenceDest(f.reportId, `brand-ads:${AD_FILE}`),
+    );
+  });
+
+  it("remove keeps a brand's copy whose evidence copy failed, holds it from every other purge, and says so", async () => {
+    const f = await reported("post", "sexual", withAdCopy());
+    f.storage["brand-ads"]!.add(AD_FILE);
+    f.flags.copyFails.add(AD_FILE);
+    await act(f.admin, f.reportId, "remove");
+    expect(f.storage["brand-ads"]!.has(AD_FILE)).toBe(true);
+    expect(f.db.brand_ad_copies![0]!.status).toBe("ready");
+    expect(Date.parse(String(f.db.brand_ad_copies![0]!.hold_until))).toBeGreaterThan(Date.now());
+    const detail = String((f.db.content_reports![0]!.history as Row[])[0]!.detail);
+    expect(detail).toContain("1 brand ad copies KEPT because their evidence copy failed");
+  });
+
+  it("suspend purges every brand copy of the account (creator_suspended), and holds a suspended brand's ads", async () => {
+    const s = withAdCopy();
+    s.brand_identities = [{ user_id: OWNER, sokosauti_brand_user_id: "sok-brand-1" }];
+    const f = await reported("post", "sexual", s);
+    f.storage["brand-ads"]!.add(AD_FILE);
+    const { d, calls } = deps();
+    d.holdBrandAds = async (id, on) => (calls.push(`hold:${id}:${on}`), true);
+    await act(f.admin, f.reportId, "suspend", {}, d);
+    expect(f.db.brand_ad_copies![0]).toMatchObject({
+      status: "purged",
+      purged_reason: "creator_suspended",
+      notice_reason: "creator_suspended",
+    });
+    expect(f.storage[EVIDENCE_BUCKET]!.has(evidenceDest(f.reportId, `brand-ads:${AD_FILE}`))).toBe(
+      true,
+    );
+    expect(calls).toContain("hold:sok-brand-1:true");
+    const detail = String((f.db.content_reports![0]!.history as Row[])[0]!.detail);
+    expect(detail).toContain("the brand's SokoSauti ads held");
+    expect(detail).toContain("1 brand ad copies copied to evidence and deleted");
+  });
+
+  it("before migration 0023 a takedown is as before: no brand copies, no line in the history", async () => {
+    const f = await reported("post");
+    await act(f.admin, f.reportId, "remove");
+    const detail = String((f.db.content_reports![0]!.history as Row[])[0]!.detail);
+    expect(detail).not.toContain("brand ad");
   });
 
   it("repeating the suspension steps is safe", async () => {

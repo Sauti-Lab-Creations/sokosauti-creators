@@ -109,10 +109,12 @@ const keptForAPeriod: Row[] = [
   },
   {
     // queue_account_storage (migration 0016) removes every file under the account's folder,
-    // including the files a brand's SokoSauti deliverable record points at.
+    // including the files a brand's SokoSauti deliverable record points at. A brand's Ad Manager
+    // copy (brand_ad_copies, migration 0023) is kept until its running ads end, 30 days at most
+    // (owner decision O2), then purged.
     title: "Collaboration records",
     period: "7 years",
-    body: "Each collaboration you took part in: the brief, dates, deliverables, price and any review. SokoSauti keeps them, linked to your SokoSauti creator listing. The photo and video files you delivered are deleted with your account, so the brand's copy of the collaboration no longer shows them.",
+    body: "Each collaboration you took part in: the brief, dates, deliverables, price and any review. SokoSauti keeps them, linked to your SokoSauti creator listing. The photo and video files you delivered are deleted with your account, so the brand's copy of the collaboration no longer shows them. Copies of your delivered work that a brand saved in its SokoSauti Ad Manager are deleted too. Ads already running with them finish, for 30 days at most, and then stop.",
   },
   {
     // content_reports: reporter_id is set to NULL when the reporter's account goes; reports

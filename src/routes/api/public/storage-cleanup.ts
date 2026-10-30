@@ -1,5 +1,6 @@
-// Worker that empties storage_cleanup_queue (migration 0016): the files of deleted creator accounts
-// and of settled booked posts (0021), after the booked posts' withdraw outbox. Served at
+// Worker that empties storage_cleanup_queue (migration 0016): the files of deleted creator accounts,
+// of settled booked posts (0021) and of purged brand ad copies (0023), after the booked posts'
+// withdraw outbox and the brand-ad upkeep; then it goes on with brand copies still copying. Served at
 // /api/public/storage-cleanup. Requires the bearer token that migration 0016 created in
 // Vault (storage_cleanup_secret) and its cron job sends. The database checks it
 // (storage_cleanup_token_valid, service_role only, as SHA-256 digests), so the app's environment holds
@@ -37,14 +38,22 @@ export const Route = createFileRoute("/api/public/storage-cleanup")({
         const { runStorageCleanup, runBookedPostSteps } =
           await import("@/lib/storage-cleanup.server");
         try {
-          // Booked posts first (the withdraw outbox, then the release that queues settled files).
+          // Booked posts first (the withdraw outbox, the brand-ad upkeep, then the release that
+          // queues settled files), then the queue, then the brand copies still copying: the slow
+          // external step goes last, so it never holds up a removal or a notice.
           const { withdrawDeliverableFor } = await import("@/lib/collab.server");
-          const booked = await runBookedPostSteps(db, withdrawDeliverableFor);
+          const { runBrandAdUpkeep, continueCopies } = await import("@/lib/brand-ads.server");
+          const booked = await runBookedPostSteps(db, withdrawDeliverableFor, runBrandAdUpkeep);
           const result = await runStorageCleanup(db);
+          const copies = await continueCopies(db);
+          const ads = booked.brandAds;
           const line =
             `[storage-cleanup] scanned=${result.scanned} removed=${result.removed} ` +
             `referenced=${result.referenced} kept=${result.kept} withdrawn=${booked.withdrawn} ` +
-            `withdraw_failed=${booked.withdrawFailed} released=${booked.released}`;
+            `withdraw_failed=${booked.withdrawFailed} released=${booked.released} ` +
+            `ad_notices=${ads?.noticesSent ?? 0} ad_notices_failed=${ads?.noticesFailed ?? 0} ` +
+            `ad_unknown=${ads?.unknown ?? 0} ad_creator_deleted=${ads?.creatorDeleted ?? 0} ` +
+            `ad_copies_ready=${copies.ready} ad_copies_going=${copies.copying} ad_copies_failed=${copies.failed}`;
           if (result.kept > 0) {
             console.error(`${line} (rows kept for a retry)`);
             return Response.json({ ok: false, ...result }, { status: 500 });

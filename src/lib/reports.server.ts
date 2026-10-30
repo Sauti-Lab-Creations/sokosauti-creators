@@ -446,13 +446,14 @@ const COPIES_PER_RENEWAL = 25;
  * Copies files into the private evidence bucket, skipping sources the report already has a copy
  * of, and making at most `maxNew` new copies; `keepAlive` (the lease's renewal) runs every
  * COPIES_PER_RENEWAL copies and may throw to stop. Otherwise never throws: a report is kept even
- * when a copy fails, and the caller records the failures.
+ * when a copy fails, and the caller records the failures. `sources.bucket` is where the paths are
+ * (creator-media unless named: a brand's ad copy is in brand-ads), copied in-bucket either way.
  */
 export async function copyEvidence(
   admin: SupabaseClient,
   reportId: string,
   have: string[],
-  sources: { paths: string[]; urls?: string[] },
+  sources: { paths: string[]; urls?: string[]; bucket?: string },
   maxNew = Number.POSITIVE_INFINITY,
   keepAlive?: () => Promise<void>,
 ): Promise<CopyResult> {
@@ -467,8 +468,10 @@ export async function copyEvidence(
     tried++;
     if (keepAlive && tried % COPIES_PER_RENEWAL === 0) await keepAlive();
   };
+  const from = sources.bucket ?? PUBLIC_BUCKET;
   for (const path of sources.paths) {
-    const dest = evidenceDest(reportId, path);
+    // Another bucket's file never shares a copy with a creator-media path of the same name.
+    const dest = evidenceDest(reportId, from === PUBLIC_BUCKET ? path : `${from}:${path}`);
     if (copies.has(dest)) {
       copied.add(path);
       continue;
@@ -480,7 +483,7 @@ export async function copyEvidence(
     await tick();
     try {
       const { error } = await admin.storage
-        .from(PUBLIC_BUCKET)
+        .from(from)
         .copy(path, dest, { destinationBucket: EVIDENCE_BUCKET });
       if (error && !/already exists|duplicate/i.test(String(error.message))) throw error;
       copies.add(dest);
@@ -1019,6 +1022,8 @@ export interface SuspensionDeps {
    */
   hideInDirectory(userId: string, reason: HiddenReason): Promise<boolean>;
   stopBilling(userId: string): Promise<{ ok: boolean; subscriptions: number; reason?: string }>;
+  /** brand.hold to SokoSauti for a suspended brand account. True once SokoSauti took it. */
+  holdBrandAds?(brandUserId: string, on: boolean): Promise<boolean>;
 }
 
 const defaultDeps: SuspensionDeps = {
@@ -1030,6 +1035,11 @@ const defaultDeps: SuspensionDeps = {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { stopCreatorBilling } = await import("@/lib/account-deletion.server");
     return stopCreatorBilling(supabaseAdmin as unknown as SupabaseClient, userId);
+  },
+  async holdBrandAds(brandUserId, on) {
+    const { callSokoSautiAds } = await import("@/lib/sokosauti-sync.server");
+    const res = await callSokoSautiAds("brand.hold", { brand_user_id: brandUserId, on }, 8_000);
+    return res.status === 200 && res.json?.ok === true;
   },
 };
 
@@ -1321,6 +1331,105 @@ async function startTakedown(admin: SupabaseClient, report: StoredReport, now: D
   report.takedown_started_at = now.toISOString();
 }
 
+/**
+ * The brands' Ad Manager copies of a post a moderator removes, or of an account being suspended
+ * (AD-SPEC 7.4): each copy's files go into the report's evidence first, copied in-bucket from
+ * brand-ads; then the copy is purged with a notice and SokoSauti is told at once (asset.blocked; the
+ * storage-cleanup cron's outbox repeats what didn't arrive). A copy whose evidence copy failed is
+ * never purged: it is held from every other purge (SokoSauti's asset.delete included) and the history
+ * says to repeat the action. Nothing to do before migration 0023. Never throws: a failure is a line
+ * in the history.
+ */
+async function takeDownBrandCopies(
+  admin: SupabaseClient,
+  report: StoredReport,
+  target: { postId: string } | { creatorId: string },
+  reason: "moderation" | "child_safety" | "creator_suspended",
+  renew: () => Promise<void>,
+): Promise<string[]> {
+  try {
+    const ads = await import("@/lib/brand-ads.server");
+    const copies = await ads.liveCopies(admin, target);
+    if (!copies.length) return [];
+    const purged: string[] = [];
+    let held = 0;
+    for (const c of copies) {
+      const result = await copyEvidence(
+        admin,
+        report.id,
+        report.evidence_copies ?? [],
+        { paths: c.paths, bucket: ads.BRAND_ADS_BUCKET },
+        Number.POSITIVE_INFINITY,
+        renew,
+      );
+      await renew();
+      await saveCopies(admin, report.id, result.copies);
+      report.evidence_copies = result.copies;
+      if (result.failed.length || result.skipped.length) {
+        await ads.holdForEvidence(admin, c.assetId);
+        held += 1;
+        continue;
+      }
+      const paths = await ads.purgeCopy(admin, c.assetId, reason, {
+        notice: reason,
+        moderator: true,
+        reportId: report.id,
+      });
+      await ads.removeNow(admin, paths);
+      purged.push(c.assetId);
+    }
+    const lines: string[] = [];
+    if (purged.length) {
+      const told = await ads.sendBlockedNotices(admin, purged);
+      lines.push(
+        `${purged.length} brand ad copies copied to evidence and deleted; SokoSauti ${
+          told.sent === purged.length
+            ? "told"
+            : "not told yet (the cleanup job retries every 10 minutes)"
+        }`,
+      );
+    }
+    if (held) {
+      lines.push(
+        `${held} brand ad copies KEPT because their evidence copy failed: repeat this action`,
+      );
+    }
+    return lines;
+  } catch (e) {
+    console.error("[reports] brand ad copies not taken down", report.id, e);
+    return ["brand ad copies NOT taken down: repeat this action"];
+  }
+}
+
+/**
+ * A brand's own account here (it signed in from SokoSauti) is being suspended: SokoSauti holds the
+ * brand's ads (brand.hold); its saved copies stay. Nothing for a creator's account.
+ */
+async function holdBrandAds(
+  admin: SupabaseClient,
+  owner: string,
+  deps: SuspensionDeps,
+): Promise<string | null> {
+  try {
+    const { data, error } = await admin
+      .from("brand_identities")
+      .select("sokosauti_brand_user_id")
+      .eq("user_id", owner)
+      .maybeSingle();
+    if (error) throw error;
+    const brandUserId = (data as { sokosauti_brand_user_id?: string | null } | null)
+      ?.sokosauti_brand_user_id;
+    if (!brandUserId) return null;
+    const hold = deps.holdBrandAds ?? defaultDeps.holdBrandAds!;
+    return (await hold(brandUserId, true))
+      ? "the brand's SokoSauti ads held"
+      : "SokoSauti brand ad hold NOT confirmed: repeat the suspension steps";
+  } catch (e) {
+    console.error("[reports] brand ad hold failed", owner, e);
+    return "SokoSauti brand ad hold FAILED: repeat the suspension steps";
+  }
+}
+
 /** Suspends one account. Returns what was done, for the report's history. */
 async function suspendAccount(
   admin: SupabaseClient,
@@ -1380,6 +1489,8 @@ async function suspendAccount(
     console.error("[reports] billing stop failed", owner, e);
     done.push("billing stop FAILED: repeat the suspension steps");
   }
+  const brandHold = await holdBrandAds(admin, owner, deps);
+  if (brandHold) done.push(brandHold);
   await renew();
 
   // Who it is, for a chat member chosen at review time.
@@ -1464,6 +1575,16 @@ async function suspendAccount(
   // Booked posts go as moderation removals (the withdraw outbox tells SokoSauti; nothing frozen).
   const { markRemovedByModeration } = await import("@/lib/booked-posts.server");
   await markRemovedByModeration(admin, { creatorId: owner }, report.reason === "child_safety");
+  // Every brand's copy of the account's work: into evidence, then deleted (SokoSauti is told).
+  done.push(
+    ...(await takeDownBrandCopies(
+      admin,
+      report,
+      { creatorId: owner },
+      report.reason === "child_safety" ? "child_safety" : "creator_suspended",
+      renew,
+    )),
+  );
   await check(admin.from("posts").delete().eq("creator_id", owner));
   await check(admin.from("stories").delete().eq("user_id", owner));
   await check(admin.from("comments").delete().eq("user_id", owner));
@@ -1618,6 +1739,16 @@ async function actUnderLease(
             admin,
             { postId: report.target_id! },
             report.reason === "child_safety",
+          );
+          // The brands' Ad Manager copies of the post: into evidence, then deleted.
+          secured.problems.push(
+            ...(await takeDownBrandCopies(
+              admin,
+              report,
+              { postId: report.target_id! },
+              report.reason === "child_safety" ? "child_safety" : "moderation",
+              renew,
+            )),
           );
         }
         await check(admin.from(table!).delete().eq("id", report.target_id!));

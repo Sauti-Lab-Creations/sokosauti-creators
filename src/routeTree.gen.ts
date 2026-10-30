@@ -34,6 +34,7 @@ import { Route as ApiPublicDirectoryCollabRouteImport } from './routes/api/publi
 import { Route as ApiPublicStorageCleanupRouteImport } from './routes/api/public/storage-cleanup'
 import { Route as LovableEmailEventsRouteImport } from './routes/lovable/email/events'
 import { Route as ApiPublicCronBookingInvitesRouteImport } from './routes/api/public/cron/booking-invites'
+import { Route as ApiPublicSokosautiAdsRouteImport } from './routes/api/public/sokosauti/ads'
 import { Route as ApiPublicSokosautiMessagesRouteImport } from './routes/api/public/sokosauti/messages'
 import { Route as ApiPublicWebhooksPaystackRouteImport } from './routes/api/public/webhooks/paystack'
 import { Route as ApiPublicWebhooksPaystackRelayRouteImport } from './routes/api/public/webhooks/paystack-relay'
@@ -169,6 +170,11 @@ const ApiPublicCronBookingInvitesRoute =
     path: '/api/public/cron/booking-invites',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicSokosautiAdsRoute = ApiPublicSokosautiAdsRouteImport.update({
+  id: '/api/public/sokosauti/ads',
+  path: '/api/public/sokosauti/ads',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicSokosautiMessagesRoute =
   ApiPublicSokosautiMessagesRouteImport.update({
     id: '/api/public/sokosauti/messages',
@@ -229,6 +235,7 @@ export interface FileRoutesByFullPath {
   '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
   '/lovable/email/events': typeof LovableEmailEventsRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
+  '/api/public/sokosauti/ads': typeof ApiPublicSokosautiAdsRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
@@ -261,6 +268,7 @@ export interface FileRoutesByTo {
   '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
   '/lovable/email/events': typeof LovableEmailEventsRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
+  '/api/public/sokosauti/ads': typeof ApiPublicSokosautiAdsRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
@@ -295,6 +303,7 @@ export interface FileRoutesById {
   '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
   '/lovable/email/events': typeof LovableEmailEventsRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
+  '/api/public/sokosauti/ads': typeof ApiPublicSokosautiAdsRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
@@ -329,6 +338,7 @@ export interface FileRouteTypes {
     | '/api/public/storage-cleanup'
     | '/lovable/email/events'
     | '/api/public/cron/booking-invites'
+    | '/api/public/sokosauti/ads'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
@@ -361,6 +371,7 @@ export interface FileRouteTypes {
     | '/api/public/storage-cleanup'
     | '/lovable/email/events'
     | '/api/public/cron/booking-invites'
+    | '/api/public/sokosauti/ads'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
@@ -394,6 +405,7 @@ export interface FileRouteTypes {
     | '/api/public/storage-cleanup'
     | '/lovable/email/events'
     | '/api/public/cron/booking-invites'
+    | '/api/public/sokosauti/ads'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
@@ -426,6 +438,7 @@ export interface RootRouteChildren {
   ApiPublicStorageCleanupRoute: typeof ApiPublicStorageCleanupRoute
   LovableEmailEventsRoute: typeof LovableEmailEventsRoute
   ApiPublicCronBookingInvitesRoute: typeof ApiPublicCronBookingInvitesRoute
+  ApiPublicSokosautiAdsRoute: typeof ApiPublicSokosautiAdsRoute
   ApiPublicSokosautiMessagesRoute: typeof ApiPublicSokosautiMessagesRoute
   ApiPublicWebhooksPaystackRoute: typeof ApiPublicWebhooksPaystackRoute
   ApiPublicWebhooksPaystackRelayRoute: typeof ApiPublicWebhooksPaystackRelayRoute
@@ -611,6 +624,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCronBookingInvitesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/sokosauti/ads': {
+      id: '/api/public/sokosauti/ads'
+      path: '/api/public/sokosauti/ads'
+      fullPath: '/api/public/sokosauti/ads'
+      preLoaderRoute: typeof ApiPublicSokosautiAdsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/sokosauti/messages': {
       id: '/api/public/sokosauti/messages'
       path: '/api/public/sokosauti/messages'
@@ -693,6 +713,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicStorageCleanupRoute: ApiPublicStorageCleanupRoute,
   LovableEmailEventsRoute: LovableEmailEventsRoute,
   ApiPublicCronBookingInvitesRoute: ApiPublicCronBookingInvitesRoute,
+  ApiPublicSokosautiAdsRoute: ApiPublicSokosautiAdsRoute,
   ApiPublicSokosautiMessagesRoute: ApiPublicSokosautiMessagesRoute,
   ApiPublicWebhooksPaystackRoute: ApiPublicWebhooksPaystackRoute,
   ApiPublicWebhooksPaystackRelayRoute: ApiPublicWebhooksPaystackRelayRoute,

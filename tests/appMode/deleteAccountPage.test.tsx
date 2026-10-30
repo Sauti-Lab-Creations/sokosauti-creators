@@ -217,6 +217,10 @@ describe("the page", () => {
       "The photo and video files you delivered are deleted with your account, so the brand's copy of the collaboration no longer shows them.",
     );
     expect(collab).toContain("SokoSauti keeps them, linked to your SokoSauti creator listing.");
+    // Owner decision O2: a brand's Ad Manager copies outlive the account only while their ads run.
+    expect(collab).toContain(
+      "Copies of your delivered work that a brand saved in its SokoSauti Ad Manager are deleted too. Ads already running with them finish, for 30 days at most, and then stop.",
+    );
     expect(t).not.toContain("the content you delivered");
     expect(t).not.toContain("Your account is removed from them");
     expect(t).toContain(

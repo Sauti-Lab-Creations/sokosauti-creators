@@ -4,10 +4,18 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { STORAGE_CLEANUP_BUCKETS } from "../../src/lib/storage-cleanup.server";
+import {
+  ACCOUNT_STORAGE_BUCKETS,
+  STORAGE_CLEANUP_BUCKETS,
+} from "../../src/lib/storage-cleanup.server";
 
 const MIGRATION = readFileSync(
   new URL("../../drizzle/migrations/0016_creator_account_deletion.sql", import.meta.url),
+  "utf8",
+);
+// 0023 widens the queue's bucket CHECK for the brands' ad copies (brand-ads).
+const MIGRATION_0023 = readFileSync(
+  new URL("../../drizzle/migrations/0023_brand_ad_copies.sql", import.meta.url),
   "utf8",
 );
 const DIRECTORY_COLLAB = readFileSync(
@@ -57,19 +65,27 @@ function quotedList(text: string): string[] {
 }
 
 describe("bucket list: the CHECK, the function and the worker agree", () => {
-  it("lists exactly the buckets the worker empties", () => {
-    const check =
-      /storage_cleanup_queue_bucket_id_check\s+CHECK\s*\(bucket_id IN \(([^)]*)\)\)/.exec(
-        MIGRATION,
-      );
+  const checkOf = (sql: string) =>
+    /storage_cleanup_queue_bucket_id_check\s+CHECK\s*\(bucket_id IN \(([^)]*)\)\)/.exec(sql);
+
+  it("lists exactly the buckets the worker empties (the CHECK as 0023 leaves it)", () => {
+    const check = checkOf(MIGRATION_0023);
     expect(check).not.toBeNull();
     expect(quotedList(check![1]!)).toEqual([...STORAGE_CLEANUP_BUCKETS]);
   });
 
-  it("names the same buckets in queue_account_storage", () => {
+  it("0016's CHECK held the account buckets, the ones queue_account_storage names", () => {
+    const check = checkOf(MIGRATION);
+    expect(check).not.toBeNull();
+    expect(quotedList(check![1]!)).toEqual([...ACCOUNT_STORAGE_BUCKETS]);
     const fn = /o\.bucket_id IN \(([^)]*)\)/.exec(functionSource("queue_account_storage"));
     expect(fn).not.toBeNull();
-    expect(quotedList(fn![1]!)).toEqual([...STORAGE_CLEANUP_BUCKETS]);
+    expect(quotedList(fn![1]!)).toEqual([...ACCOUNT_STORAGE_BUCKETS]);
+  });
+
+  it("never queues brand-ads for an account: a brand's copy outlives its creator (O2)", () => {
+    expect(ACCOUNT_STORAGE_BUCKETS).not.toContain("brand-ads");
+    expect(STORAGE_CLEANUP_BUCKETS).toEqual([...ACCOUNT_STORAGE_BUCKETS, "brand-ads"]);
   });
 
   it("keeps the queue unique on bucket and path, and out of reach of the app roles", () => {
