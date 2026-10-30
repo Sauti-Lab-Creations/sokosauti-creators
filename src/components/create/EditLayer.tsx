@@ -10,7 +10,7 @@ import { cssFilter, editOf, lookById, opsFor } from "@/lib/create/looks";
 import { gifSetsShape } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
-import { fitWindow, slideKeyStep, slideRatio, stripThumbHeight } from "./composerLogic";
+import { fitWindow, slideFit, slideKeyStep, slideRatio, stripThumbHeight } from "./composerLogic";
 import { EASE_DECEL, LOW_TIER_MS, STATE_LAYER, usePresence } from "./composerHooks";
 import { t } from "./copy";
 import { editTabs, type DraftPatch } from "./createMachine";
@@ -460,6 +460,7 @@ function EditScreen({
             canReset={!!draft.crops[photo.key] || !!photo.rotation}
             rotating={rotating === photo.key}
             shapeNote={FEED_FRAMES && gifSetsShape(draft) ? t("aspect.gif") : null}
+            whole={slideFit(draft, photo, ratio) === "contain"}
             onAspect={(a) => onEdit(FEED_FRAMES ? { aspect: a } : { aspect: a, crops: {} })}
             onRotate={() => onRotate(photo, (((photo.rotation ?? 0) + 90) % 360) as Rotation)}
             onReset={() => {

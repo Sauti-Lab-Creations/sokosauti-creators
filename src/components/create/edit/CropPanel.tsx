@@ -19,7 +19,8 @@ import { STATE_LAYER } from "@/components/create/composerHooks";
 import { PHOTO_ROTATE } from "@/components/create/flags";
 import type { Aspect, CropRect, PickedPhoto } from "@/components/create/types";
 
-const ASPECTS: Aspect[] = ["4:5", "1:1", "original"];
+/** Original first: the default, and the one that cuts nothing (owner, 30 Oct 2026). */
+const ASPECTS: Aspect[] = ["original", "4:5", "1:1"];
 
 type Gesture = {
   pointers: Map<number, { x: number; y: number }>;
@@ -273,7 +274,7 @@ export function CropCanvas({
   );
 }
 
-/** The photo-shape segmented control: 4:5 | 1:1 | Original, the same as the aspect menu. */
+/** The photo-shape segmented control: Original | 4:5 | 1:1, the same as the aspect menu. */
 export function ShapeControl({
   aspect,
   onAspect,
@@ -326,6 +327,7 @@ export function CropPanel({
   canReset,
   rotating,
   shapeNote = null,
+  whole = false,
   onAspect,
   onRotate,
   onReset,
@@ -336,6 +338,8 @@ export function CropPanel({
   count: number;
   canReset: boolean;
   rotating: boolean;
+  /** The photo posts whole (no crop yet): the window is only an offer until it is moved. */
+  whole?: boolean;
   /** Why the shape can't change (a GIF first keeps its own), shown in the control's place. */
   shapeNote?: string | null;
   onAspect: (a: Aspect) => void;
@@ -351,9 +355,9 @@ export function CropPanel({
       ) : (
         <>
           <ShapeControl aspect={aspect} onAspect={onAspect} />
-          {count > 1 && (
+          {(count > 1 || whole) && (
             <p className="mt-1.5 text-[12px] leading-4 text-muted-foreground">
-              {t("crop.shapeAll")}
+              {whole ? t("crop.whole") : t("crop.shapeAll")}
             </p>
           )}
         </>
