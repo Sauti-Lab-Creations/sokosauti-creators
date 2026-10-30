@@ -370,7 +370,8 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                               noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
                           : undefined
                       }
-                      className={`h-full w-full shrink-0 ${detailSlideFit(src) === "cover" ? "object-cover object-center" : "object-contain"}`} />
+                      className={`h-full w-full shrink-0 ${detailSlideFit(src) === "cover" ? "object-cover object-center" : "object-contain"}`}
+                    />
                   ))}
                 </div>
                 <div className="pointer-events-none absolute left-0 right-0 top-2 flex items-center justify-center gap-1">

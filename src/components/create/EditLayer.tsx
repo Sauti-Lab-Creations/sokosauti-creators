@@ -118,6 +118,7 @@ function EditScreen({
   const titleRef = useRef<HTMLHeadingElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
+  const slidesRef = useRef<HTMLDivElement>(null);
   const [canvas, setCanvas] = useState({ w: 0, h: 0 });
 
   useEffect(() => pushThemeColor(THEME_COLORS.media), []);
@@ -190,7 +191,6 @@ function EditScreen({
   };
 
   // The photo switcher: arrows, Home and End move the choice (and focus), past GIFs.
-  const slidesRef = useRef<HTMLDivElement>(null);
   const onSlideKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const next = slideKeyStep(
       photos.map((p) => !!p.gif),

@@ -151,8 +151,7 @@ class FakeWorker {
   terminate() {}
 }
 
-const previewJob = (file: Blob) =>
-  ({ op: "preview", file, width: 300, quality: 0.8 }) as const;
+const previewJob = (file: Blob) => ({ op: "preview", file, width: 300, quality: 0.8 }) as const;
 
 beforeEach(async () => {
   env.gpuBlack = false;

@@ -129,10 +129,14 @@ export function DeletePostSheet({
   const close = () => {
     if (!deleting) onClose();
   };
-  useBackToClose(open, () => {
-    if (deleting) backed.current = true;
-    else onClose();
-  }, entry);
+  useBackToClose(
+    open,
+    () => {
+      if (deleting) backed.current = true;
+      else onClose();
+    },
+    entry,
+  );
 
   const run = async () => {
     if (deleting || checking || blocked) return;

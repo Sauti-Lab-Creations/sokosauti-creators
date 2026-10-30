@@ -580,9 +580,7 @@ export async function decodePreview(
 ): Promise<DecodedImage> {
   const job: ImageJob = { op: "preview", file, width, quality: PREVIEW_QUALITY, rotation };
   const first = await imageJob(job);
-  const { result, black } = opts.gif
-    ? { result: first, black: false }
-    : await guarded(job, first);
+  const { result, black } = opts.gif ? { result: first, black: false } : await guarded(job, first);
   if (result !== first) track("preview_black", { path: first.path });
   track("preview_made", { path: result.path });
   return { width: result.srcWidth, height: result.srcHeight, preview: result.blob, black };
