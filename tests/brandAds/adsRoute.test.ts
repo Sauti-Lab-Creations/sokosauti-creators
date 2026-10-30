@@ -362,6 +362,60 @@ describe("asset.delete, asset.preview, assets.status and collab.changed", () => 
     ).toEqual({ ok: true, status: "absent" });
   });
 
+  it("a copy that lands after its purge (asset.save stopped waiting) is still removed by the cleanup worker", async () => {
+    // The video's storage.copy goes on after asset.save's budget and lands after the brand deleted it.
+    let land: () => void = () => {};
+    const landed = new Promise<void>((resolve) => (land = resolve));
+    const api = f.admin.storage as unknown as { from: (b: string) => Record<string, unknown> };
+    const from = api.from.bind(api);
+    api.from = (bucket: string) => {
+      const b = from(bucket);
+      const copy = b.copy as (src: string, to: string, o: unknown) => Promise<unknown>;
+      return {
+        ...b,
+        copy: async (src: string, to: string, o: unknown) => {
+          if (src.endsWith("7-norm.mp4")) await landed;
+          return copy(src, to, o);
+        },
+      };
+    };
+    const save = await send("asset.save", saveBody(), { saveBudgetMs: 50 });
+    expect(save.body).toEqual({ ok: true, status: "copying" });
+    const plan = (f.db.rows("brand_ad_copies")[0]!.files as Array<{ path: string }>).map(
+      (x) => x.path,
+    );
+    expect((await send("asset.delete", { asset_id: ASSET, reason: "brand_deleted" })).body).toEqual(
+      {
+        ok: true,
+        status: "purged",
+      },
+    );
+    land();
+    await new Promise((r) => setTimeout(r, 0));
+    const late = [...f.storage.objects["brand-ads"]!];
+    expect(late).toHaveLength(1);
+    expect(late[0]).toMatch(new RegExp(`^${BRAND}/${ASSET}/media-0-[0-9a-f]{8}\\.mp4$`));
+    // removeNow took what was there and left the copying copy's rows queued an hour on.
+    const queued = f.db.rows("storage_cleanup_queue");
+    expect(queued.map((q) => q.path).sort()).toEqual([...plan].sort());
+    expect(plan).toContain(late[0]);
+    expect(
+      queued.every((q) => Date.parse(String(q.next_attempt_at)) > Date.now() + 3_000_000),
+    ).toBe(true);
+    await expect(continueCopies(f.admin, 1_000)).resolves.toEqual({
+      ready: 0,
+      copying: 0,
+      failed: 0,
+    });
+    // An hour later the worker's pass removes the late file and empties the queue.
+    for (const q of queued) q.next_attempt_at = new Date(Date.now() - 1_000).toISOString();
+    const { runStorageCleanup } = await import("../../src/lib/storage-cleanup.server");
+    const pass = await runStorageCleanup(f.admin);
+    expect(pass.removed).toBe(queued.length);
+    expect(f.storage.objects["brand-ads"]!.size).toBe(0);
+    expect(f.db.rows("storage_cleanup_queue")).toEqual([]);
+  });
+
   it("asset.delete answers 409 held_for_report while a report holds the copy", async () => {
     await send("asset.save", saveBody());
     f.db.rows("brand_ad_copies")[0]!.hold_until = new Date(Date.now() + 86_400_000).toISOString();

@@ -351,7 +351,8 @@ export async function purgeCopy(
 
 /**
  * Removes purged files from brand-ads at once; whatever fails stays queued for the cleanup worker.
- * Never throws.
+ * Only queue rows already due are dropped: a copy purged while still copying has its rows queued an
+ * hour on (0023 LATE_COPY), for a storage.copy that lands after the purge. Never throws.
  */
 export async function removeNow(admin: SupabaseClient, paths: string[]): Promise<void> {
   if (!paths.length) return;
@@ -362,7 +363,8 @@ export async function removeNow(admin: SupabaseClient, paths: string[]): Promise
       .from("storage_cleanup_queue")
       .delete()
       .eq("bucket_id", BRAND_ADS_BUCKET)
-      .in("path", paths);
+      .in("path", paths)
+      .lte("next_attempt_at", new Date().toISOString());
   } catch (e) {
     console.warn("[brand-ads] files left to the cleanup worker", paths.length, errorText(e));
   }

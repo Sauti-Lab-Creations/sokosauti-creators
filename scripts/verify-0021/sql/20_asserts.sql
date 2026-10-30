@@ -238,7 +238,16 @@ SELECT zz.ok((SELECT files @> ARRAY['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/5.mov'
 DO $$ BEGIN PERFORM zz.as_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'); END $$;
 SELECT zz.ok(zz.raises($q$UPDATE public.posts SET media_url = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/1900000000000-norm.mp4', trailer_url = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/1900000000000-norm.mp4', video_normalized = true WHERE id = '00000000-0000-4000-8000-000000000005'$q$)
              LIKE '42501%booked_post_locked%', 'T21 a second swap is refused (the normaliser runs once)');
+SELECT zz.ok(zz.raises($q$UPDATE public.posts SET video_normalized = false WHERE id = '00000000-0000-4000-8000-000000000005'$q$)
+             LIKE '42501%booked_post_locked%', 'T21 nor can the flag be set back to false to re-arm it');
+SELECT zz.ok(zz.raises($q$UPDATE public.posts SET media_url = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/1900000000000-norm.mp4', trailer_url = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/1900000000000-norm.mp4', video_normalized = false WHERE id = '00000000-0000-4000-8000-000000000005'$q$)
+             LIKE '42501%booked_post_locked%', 'T21 nor in the same statement as a swap');
 DO $$ BEGIN PERFORM zz.as_owner(); END $$;
+SELECT zz.ok((SELECT video_normalized AND media_url = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/1800000000000-norm.mp4'
+                FROM public.posts WHERE id = :P5)
+             AND (SELECT files_by_role ->> 'media' = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/1800000000000-norm.mp4'
+                    FROM public.post_bookings WHERE post_id = :P5),
+             'T21 the post and files_by_role still hold the one swap');
 DO $$ BEGIN PERFORM zz.as_service(); END $$;
 SELECT zz.ok(zz.raises($q$UPDATE public.posts SET caption = 'scrubbed by a moderator' WHERE id = '00000000-0000-4000-8000-000000000005'$q$) = 'none',
              'T23 the service role still edits (moderation, the server)');
@@ -247,6 +256,33 @@ UPDATE public.post_bookings SET booking_state = 'refunded' WHERE post_id = :P5;
 DO $$ BEGIN PERFORM zz.as_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'); END $$;
 SELECT zz.ok(zz.raises($q$UPDATE public.posts SET caption = 'mine again' WHERE id = '00000000-0000-4000-8000-000000000005'$q$) = 'none',
              'T25 a refunded booking''s post is the creator''s to edit again');
+ROLLBACK;
+
+-- After the brand approved: the reel the normaliser hasn't reached keeps the file SokoSauti
+-- reviewed (the brand's copy is made from files_by_role), and a photo is never swapped to a video.
+BEGIN;
+SELECT public.bind_booked_post(:P5, :A, :K1, 'SS-11111111', 'reel', NULL, 'Kilimo Fresh Ltd') AS _ \gset
+UPDATE public.post_bookings SET review_status = 'approved' WHERE post_id = :P5;
+UPDATE public.posts SET video_normalized = false WHERE id = :P2;
+SELECT public.bind_booked_post(:P2, :A, :K1, 'SS-11111111', 'post', NULL) AS _ \gset
+DO $$ BEGIN PERFORM zz.as_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'); END $$;
+SELECT zz.ok(zz.raises($q$UPDATE public.posts SET media_url = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/1800000000000-norm.mp4', trailer_url = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/1800000000000-norm.mp4', video_normalized = true WHERE id = '00000000-0000-4000-8000-000000000005'$q$)
+             LIKE '42501%booked_post_locked%', 'T21 the normaliser swap is refused once the brand approved the reel');
+SELECT zz.ok(zz.raises($q$UPDATE public.posts SET video_normalized = true WHERE id = '00000000-0000-4000-8000-000000000005'$q$) = 'none',
+             'T21 marking it normalised without a swap still goes through (markMyPostNormalized)');
+SELECT zz.ok(zz.raises($q$UPDATE public.posts SET media_url = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/9-norm.mp4', trailer_url = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/9-norm.mp4', video_normalized = true WHERE id = '00000000-0000-4000-8000-000000000002'$q$)
+             LIKE '42501%booked_post_locked%', 'T21 a booked photo is never swapped to a video, even one marked not normalised');
+DO $$ BEGIN PERFORM zz.as_owner(); END $$;
+UPDATE public.post_bookings SET review_status = 'pending_review' WHERE post_id = :P2;
+DO $$ BEGIN PERFORM zz.as_user('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'); END $$;
+SELECT zz.ok(zz.raises($q$UPDATE public.posts SET media_url = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/9-norm.mp4', trailer_url = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/9-norm.mp4', video_normalized = true WHERE id = '00000000-0000-4000-8000-000000000002'$q$)
+             LIKE '42501%booked_post_locked%', 'T21 nor while it waits for review');
+DO $$ BEGIN PERFORM zz.as_owner(); END $$;
+SELECT zz.ok((SELECT media_url IS NULL FROM public.posts WHERE id = :P2)
+             AND (SELECT files_by_role ->> 'media' FROM public.post_bookings WHERE post_id = :P2) IS NULL
+             AND (SELECT files_by_role ->> 'media' = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/5.mov'
+                    FROM public.post_bookings WHERE post_id = :P5),
+             'T21 neither post nor its files_by_role changed');
 ROLLBACK;
 
 -- 5. guard_booked_post_delete. -------------------------------------------------------------------

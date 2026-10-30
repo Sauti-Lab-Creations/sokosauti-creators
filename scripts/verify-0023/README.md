@@ -45,7 +45,8 @@ with their objects in `creator-media`.
     folder) and `fail_brand_ad_copy` (nothing kept, its files queued, planned again later).
   - T6 `purge_brand_ad_copy`: files queued, the row kept as history, a repeat changes nothing, a report hold refuses
     the brand's and the reconcile's purge but not a moderator's (which goes on the `asset.blocked` outbox with its
-    report), unknown reasons and notices refused.
+    report), unknown reasons and notices refused; LATE_COPY: a ready copy's files are due at once, while those of a
+    copy purged, failed or re-planned while still copying are queued an hour on (a storage.copy that lands late).
   - T7 the queue takes `brand-ads` and no other new bucket; `brand_ad_paths_in_use`.
   - T8 owner decision O2: the creator's account deletion (0016's `delete_creator_account_data`, and the auth user's
     cascade) keeps the brand's copy, sets its creator to NULL and stamps the time; the account's own files are

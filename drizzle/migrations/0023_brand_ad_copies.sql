@@ -29,7 +29,10 @@
 --   fail_brand_ad_copy(uuid, text)     a source file is gone: failed, and what was copied is queued.
 --   purge_brand_ad_copy(...)           queues a copy's files and keeps the row as history. A report hold
 --                                      (hold_until) refuses every purge but a moderator's. notice_reason
---                                      puts it on the asset.blocked outbox to SokoSauti.
+--                                      puts it on the asset.blocked outbox to SokoSauti. A copy purged,
+--                                      failed or re-planned while still copying has its files queued an
+--                                      hour later (LATE_COPY): a storage.copy asset.save stopped waiting
+--                                      for may land after it, and the cleanup worker removes it then.
 --   brand_ad_paths_in_use(text[])      the storage cleanup worker's in-use check for brand-ads: a path a
 --                                      copy that is not purged lists.
 --   queue_deleted_brand_ad_copy()      a row deleted by hand still has its files queued.
@@ -221,11 +224,13 @@ BEGIN
     IF c.status = 'purged' THEN
       RETURN jsonb_build_object('status', 'purged', 'reason', c.purged_reason);
     END IF;
-    -- Copying or failed: the new plan replaces the old one; its stale destinations are queued.
-    INSERT INTO public.storage_cleanup_queue (bucket_id, path)
-      SELECT 'brand-ads', o->>'path' FROM jsonb_array_elements(c.files) o
+    -- Copying or failed: the new plan replaces the old one; its stale destinations are queued (an
+    -- hour on: a copy of them may still land, LATE_COPY below).
+    INSERT INTO public.storage_cleanup_queue (bucket_id, path, next_attempt_at)
+      SELECT 'brand-ads', o->>'path', now() + interval '1 hour' FROM jsonb_array_elements(c.files) o
        WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_files) n WHERE n->>'path' = o->>'path')
-    ON CONFLICT (bucket_id, path) DO NOTHING;
+    ON CONFLICT (bucket_id, path) DO UPDATE SET next_attempt_at = EXCLUDED.next_attempt_at
+      WHERE storage_cleanup_queue.next_attempt_at < EXCLUDED.next_attempt_at;
     UPDATE public.brand_ad_copies
        SET status = 'copying', files = p_files, source_paths = p_sources, media_kind = p_media_kind,
            source_post_id = COALESCE(p_post, source_post_id), copy_attempts = copy_attempts + 1,
@@ -302,9 +307,11 @@ BEGIN
   IF c.status <> 'copying' THEN
     RETURN c.status;
   END IF;
-  INSERT INTO public.storage_cleanup_queue (bucket_id, path)
-    SELECT 'brand-ads', f->>'path' FROM jsonb_array_elements(c.files) f WHERE f ? 'path'
-  ON CONFLICT (bucket_id, path) DO NOTHING;
+  -- An hour on (LATE_COPY): an earlier asset.save's copy of these may still land.
+  INSERT INTO public.storage_cleanup_queue (bucket_id, path, next_attempt_at)
+    SELECT 'brand-ads', f->>'path', now() + interval '1 hour' FROM jsonb_array_elements(c.files) f WHERE f ? 'path'
+  ON CONFLICT (bucket_id, path) DO UPDATE SET next_attempt_at = EXCLUDED.next_attempt_at
+    WHERE storage_cleanup_queue.next_attempt_at < EXCLUDED.next_attempt_at;
   UPDATE public.brand_ad_copies
      SET status = 'failed', files = '[]'::jsonb, last_error = left(COALESCE(p_error, 'failed'), 300),
          updated_at = now()
@@ -317,6 +324,10 @@ ALTER FUNCTION public.fail_brand_ad_copy(uuid, text) OWNER TO postgres;
 -- 5. Purging a copy: queue its files, keep the row as history. Safe to repeat (a purged row answers
 --    no paths). A report hold refuses every purge but a moderator's. p_notice puts the purge on the
 --    asset.blocked outbox (with the report it came from).
+--    LATE_COPY: asset.save and the cron stop waiting for a slow storage.copy, which goes on and lands
+--    later. A copy purged while still copying has its files queued an hour on, so the cleanup worker
+--    removes what lands after the purge; the caller's removal now (removeNow) takes what is there
+--    and leaves those rows queued.
 CREATE OR REPLACE FUNCTION public.purge_brand_ad_copy(
   p_asset uuid,
   p_reason text,
@@ -346,9 +357,16 @@ BEGIN
     RAISE EXCEPTION 'held_for_report' USING ERRCODE = '55006';
   END IF;
   paths := ARRAY(SELECT DISTINCT f->>'path' FROM jsonb_array_elements(c.files) f WHERE f ? 'path');
-  INSERT INTO public.storage_cleanup_queue (bucket_id, path)
-    SELECT 'brand-ads', p FROM unnest(paths) p
-  ON CONFLICT (bucket_id, path) DO NOTHING;
+  IF c.status = 'copying' THEN
+    INSERT INTO public.storage_cleanup_queue (bucket_id, path, next_attempt_at)
+      SELECT 'brand-ads', p, now() + interval '1 hour' FROM unnest(paths) p
+    ON CONFLICT (bucket_id, path) DO UPDATE SET next_attempt_at = EXCLUDED.next_attempt_at
+      WHERE storage_cleanup_queue.next_attempt_at < EXCLUDED.next_attempt_at;
+  ELSE
+    INSERT INTO public.storage_cleanup_queue (bucket_id, path)
+      SELECT 'brand-ads', p FROM unnest(paths) p
+    ON CONFLICT (bucket_id, path) DO NOTHING;
+  END IF;
   UPDATE public.brand_ad_copies
      SET status = 'purged', files = '[]'::jsonb, purged_reason = p_reason, purged_at = now(),
          notice_reason = COALESCE(p_notice, notice_reason),

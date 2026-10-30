@@ -36,20 +36,27 @@ export interface FakeAds {
   missing: Set<string>;
 }
 
-function queue(db: FakeDb, paths: string[]) {
+/** 0023's LATE_COPY: the files of a copy that was still copying are queued an hour on. */
+export const LATE_COPY_MS = 3_600_000;
+
+function queue(db: FakeDb, paths: string[], late = false) {
+  const due = late ? new Date(Date.now() + LATE_COPY_MS).toISOString() : new Date(0).toISOString();
   for (const path of paths) {
-    if (
-      !db.rows("storage_cleanup_queue").some((r) => r.bucket_id === "brand-ads" && r.path === path)
-    ) {
-      db.rows("storage_cleanup_queue").push({
-        id: db.nextId(),
-        bucket_id: "brand-ads",
-        path,
-        attempts: 0,
-        next_attempt_at: new Date(0).toISOString(),
-        queued_at: new Date().toISOString(),
-      });
+    const row = db
+      .rows("storage_cleanup_queue")
+      .find((r) => r.bucket_id === "brand-ads" && r.path === path);
+    if (row) {
+      if (late && String(row.next_attempt_at) < due) row.next_attempt_at = due;
+      continue;
     }
+    db.rows("storage_cleanup_queue").push({
+      id: db.nextId(),
+      bucket_id: "brand-ads",
+      path,
+      attempts: 0,
+      next_attempt_at: due,
+      queued_at: new Date().toISOString(),
+    });
   }
 }
 
@@ -73,6 +80,7 @@ function installCopyFunctions(db: FakeDb) {
       queue(
         db,
         pathsOf(c.files).filter((p) => !next.has(p)),
+        true,
       );
       Object.assign(c, {
         status: "copying",
@@ -131,7 +139,7 @@ function installCopyFunctions(db: FakeDb) {
     const c = find(a.p_asset);
     if (!c) return { data: "absent", error: null };
     if (c.status !== "copying") return { data: c.status, error: null };
-    queue(db, pathsOf(c.files));
+    queue(db, pathsOf(c.files), true);
     Object.assign(c, { status: "failed", files: [], last_error: a.p_error });
     return { data: "failed", error: null };
   };
@@ -141,7 +149,7 @@ function installCopyFunctions(db: FakeDb) {
     if (c.hold_until && Date.parse(String(c.hold_until)) > Date.now() && a.p_moderator !== true)
       return { data: null, error: { code: "55006", message: "held_for_report" } };
     const paths = pathsOf(c.files);
-    queue(db, paths);
+    queue(db, paths, c.status === "copying");
     Object.assign(c, {
       status: "purged",
       files: [],
@@ -260,6 +268,7 @@ export function fakeAds(): FakeAds {
           "in",
           "is",
           "lt",
+          "lte",
           "or",
           "not",
           "order",

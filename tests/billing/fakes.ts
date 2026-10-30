@@ -222,6 +222,10 @@ class FakeQuery implements PromiseLike<Result> {
     this.filters.push((r) => r[col] != null && compare(r[col], value) < 0);
     return this;
   }
+  lte(col: string, value: unknown) {
+    this.filters.push((r) => r[col] != null && compare(r[col], value) <= 0);
+    return this;
+  }
   or(expr: string) {
     this.filters.push(parseOr(expr));
     return this;

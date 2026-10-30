@@ -419,7 +419,21 @@ export const replaceMyPostMedia = createServerFn({ method: "POST" })
         video_normalized: true,
       } as any)
       .eq("id", data.post_id);
-    if (error) throw error;
+    if (error) {
+      // A booked post the brand already approved keeps the file it reviewed (migration 0021's
+      // guard): the post is marked done so the worker doesn't re-encode it again, and the new file
+      // goes.
+      if (!/booked_post_locked/.test(error.message ?? "")) throw error;
+      await supabase
+        .from("posts")
+        .update({ video_normalized: true })
+        .eq("id", data.post_id)
+        .eq("video_normalized", false);
+      if (new RegExp(`^${userId}/\\d+-norm\\.mp4$`).test(data.media_url)) {
+        await supabase.storage.from("creator-media").remove([data.media_url]);
+      }
+      return { ok: true, kept: true };
+    }
     return { ok: true };
   });
 

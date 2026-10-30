@@ -39,8 +39,8 @@ pointing at another creator's file) and their objects in `creator-media`.
   campaign code, a photo as a reel, a file in another folder, a suspended creator, another creator's id, brand fields
   cut or left out, a location dropped while 0020 is missing, no client may call it); `bind_booked_post` (an existing
   carousel, a helper's trailer left out, a foreign cover, a missing post); the edit guard (caption, brand and cover
-  locked; topic, views and watch counters writable; only the creator's own normaliser swap, once, which joins
-  `files` and `files_by_role`; the service role untouched; a refunded booking unlocked); the delete guard (a
+  locked; topic, views and watch counters writable; only the creator's own normaliser swap, once (the flag can't be
+  set back to re-arm it), on a video or reel and not after approval, which joins `files` and `files_by_role`; the service role untouched; a refunded booking unlocked); the delete guard (a
   signed-in delete refused, deletePost's path stamped, a refunded post the creator's to delete, `unknown` otherwise,
   account deletion through 0016 and through the auth user's cascade); frozen files (the storage policies hide frozen
   files from the creator's delete and update, frozen after a delete until settled, never after a moderator's

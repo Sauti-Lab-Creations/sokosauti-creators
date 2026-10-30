@@ -25,8 +25,10 @@
 --                                      title, caption, cover, slides, brand). The one media change let
 --                                      through is the creator's own normaliser swap
 --                                      (<uid>/<digits>-norm.mp4, VideoNormalizerWorker), which is added
---                                      to files and files_by_role. Views, watch counters, category,
---                                      industry and location stay writable.
+--                                      to files and files_by_role: once (video_normalized never goes
+--                                      back to false), on a video or reel, and not once SokoSauti
+--                                      approved it. Views, watch counters, category, industry and
+--                                      location stay writable.
 --   guard_booked_post_delete           BEFORE DELETE on posts: a signed-in request can't delete a live
 --                                      booked post (deletePost does it with the service role, after
 --                                      recording why, so the withdraw reaches SokoSauti). Every delete
@@ -360,13 +362,22 @@ BEGIN
      (OLD.id, OLD.creator_id, OLD.type, OLD.title, OLD.caption, OLD.cover_url, OLD.slides, OLD.collab_brand) THEN
     RAISE EXCEPTION 'booked_post_locked' USING ERRCODE = '42501';
   END IF;
+  -- Normalised stays normalised: setting it back to false would let the swap below run again.
+  IF OLD.video_normalized IS TRUE AND NEW.video_normalized IS DISTINCT FROM TRUE THEN
+    RAISE EXCEPTION 'booked_post_locked' USING ERRCODE = '42501';
+  END IF;
   IF NEW.media_url IS NOT DISTINCT FROM OLD.media_url AND NEW.trailer_url IS NOT DISTINCT FROM OLD.trailer_url THEN
     RETURN NEW;
   END IF;
-  -- The creator's own normaliser swap (replaceMyPostMedia): once, to a file in their own folder.
+  -- The creator's own normaliser swap (replaceMyPostMedia): once, on a video or reel, to a file in
+  -- their own folder, and never after the brand approved what it reviewed (its copy is made from
+  -- files_by_role).
   IF OLD.video_normalized IS FALSE AND NEW.video_normalized IS TRUE
+     AND OLD.type IN ('Video', 'Reel')
      AND NEW.media_url ~ ('^' || OLD.creator_id::text || '/[0-9]+-norm\.mp4$')
-     AND NEW.trailer_url IS NOT DISTINCT FROM NEW.media_url THEN
+     AND NEW.trailer_url IS NOT DISTINCT FROM NEW.media_url
+     AND NOT EXISTS (SELECT 1 FROM public.post_bookings b
+                      WHERE b.post_id = OLD.id AND b.review_status IN ('approved', 'launched')) THEN
     UPDATE public.post_bookings
        SET files = CASE WHEN NEW.media_url = ANY (files) THEN files ELSE files || NEW.media_url END,
            files_by_role = files_by_role || jsonb_build_object('media', NEW.media_url, 'trailer', NEW.trailer_url),

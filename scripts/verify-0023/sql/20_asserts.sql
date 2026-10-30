@@ -235,6 +235,33 @@ SELECT zz.ok(:n = 0
              AND (SELECT purged_reason FROM public.brand_ad_copies WHERE asset_id = :E7) = 'brand_deleted',
              'T6 a second purge changes nothing (the first reason stays)');
 SELECT zz.ok(cardinality(public.purge_brand_ad_copy(:E9, 'admin')) = 0, 'T6 an unknown asset purges nothing');
+SELECT zz.ok((SELECT bool_and(next_attempt_at <= now()) FROM public.storage_cleanup_queue WHERE bucket_id = 'brand-ads'),
+             'T6 a ready copy''s files are due at once');
+ROLLBACK;
+-- LATE_COPY: a copy purged while still copying (asset.save stopped waiting; its storage.copy goes on).
+BEGIN;
+SELECT pg_temp.start7(:E7) AS _ \gset
+INSERT INTO public.storage_cleanup_queue (bucket_id, path, next_attempt_at)
+VALUES ('brand-ads', :C1 || '/' || :E7 || '/cover-0-c0.jpg', now() - interval '1 minute');
+SELECT cardinality(public.purge_brand_ad_copy(:E7, 'refunded')) AS n \gset
+SELECT zz.ok(:n = 2
+             AND (SELECT count(*) FROM public.storage_cleanup_queue WHERE bucket_id = 'brand-ads'
+                     AND next_attempt_at >= now() + interval '59 minutes') = 2,
+             'T6 a copy purged while copying has its files queued an hour on (even one queued before), for a copy that lands late');
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.start7(:E7) AS _ \gset
+SELECT public.fail_brand_ad_copy(:E7, 'files_gone') AS _ \gset
+SELECT zz.ok((SELECT count(*) FROM public.storage_cleanup_queue WHERE bucket_id = 'brand-ads'
+                 AND next_attempt_at >= now() + interval '59 minutes') = 2,
+             'T6 so has a failed one''s');
+ROLLBACK;
+BEGIN;
+SELECT pg_temp.start7(:E7) AS _ \gset
+SELECT pg_temp.start7(:E7, 'h2') AS _ \gset
+SELECT zz.ok((SELECT count(*) FROM public.storage_cleanup_queue WHERE bucket_id = 'brand-ads'
+                 AND next_attempt_at >= now() + interval '59 minutes') = 1,
+             'T6 and a re-planned one''s stale destination');
 ROLLBACK;
 BEGIN;
 SELECT pg_temp.start7(:E7) AS _ \gset
