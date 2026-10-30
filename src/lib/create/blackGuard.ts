@@ -1,6 +1,6 @@
 // The black-photo guard (create-v3 2.6): some weak GPUs hand back an all-black canvas, which made
-// dark blocks on the stage and could post a black photo. A preview or a prepared JPEG is drawn into
-// 16×16 and counted black when no pixel has a channel above 3 (a real night photo still has a
+// dark blocks on the stage and could post a black photo. A preview or a prepared JPEG is averaged down
+// to 16×16 and counted black when no pixel has a channel above 3 (a real night photo still has a
 // light somewhere). The caller then redoes the job once on the main thread's software canvas. The
 // rule is pure (tests/create/blackGuard.test.ts); the drawing needs a browser canvas.
 
@@ -37,17 +37,35 @@ function smallCanvas(): {
 }
 
 /**
- * Whether an encoded image looks black. False when it can't tell (no canvas, a decode error): the
- * guard never stops a photo it couldn't look at.
+ * Whether an encoded image looks black, or only `region` of it (in its pixels). False when it
+ * can't tell (no canvas, a decode error): the guard never stops a photo it couldn't look at.
  */
-export async function looksBlack(blob: Blob): Promise<boolean> {
+export async function looksBlack(
+  blob: Blob,
+  region?: { x: number; y: number; w: number; h: number },
+): Promise<boolean> {
   if (typeof createImageBitmap === "undefined") return false;
   const canvas = smallCanvas();
   if (!canvas) return false;
   let bitmap: ImageBitmap | null = null;
   try {
     bitmap = await createImageBitmap(blob);
-    canvas.ctx.drawImage(bitmap, 0, 0, GUARD_SIZE, GUARD_SIZE);
+    const r = region ?? { x: 0, y: 0, w: bitmap.width, h: bitmap.height };
+    // Averaged, not sampled: drawn straight to 16 × 16 by default, a photo is read as 256 single
+    // pixels that can all miss its one street light, and lowering BLACK_MAX (D4) couldn't help.
+    canvas.ctx.imageSmoothingEnabled = true;
+    canvas.ctx.imageSmoothingQuality = "high";
+    canvas.ctx.drawImage(
+      bitmap,
+      r.x,
+      r.y,
+      Math.max(1, r.w),
+      Math.max(1, r.h),
+      0,
+      0,
+      GUARD_SIZE,
+      GUARD_SIZE,
+    );
     return isBlack(canvas.ctx.getImageData(0, 0, GUARD_SIZE, GUARD_SIZE).data);
   } catch {
     return false;

@@ -1,7 +1,7 @@
 // The photo worker (spec 5.3): decodes, crops, turns, scales, applies the post's look (create-v3
 // 5.10) and encodes JPEGs off the main thread, one job per message, so the composer stays smooth
-// while ten photos are prepared. Its canvas is probed once for `ctx.filter`; without it the look
-// runs on the CPU (filterCpu.ts). Loaded by
+// while ten photos are prepared. With BAKE_CTX_FILTER on, its canvas is probed once for
+// `ctx.filter`; off (as it ships), or without it, the look runs on the CPU (filterCpu.ts). Loaded by
 // compressImage.ts; a phone without OffscreenCanvas here gets `unsupported` and the main thread
 // does the work instead. Before its first job it checks its canvas draws true colours (create-v3
 // 2.5): one that fails answers `unsupported` too, before any photo is shown.

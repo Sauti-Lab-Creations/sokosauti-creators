@@ -1,5 +1,5 @@
 // A photo's size from its file header (create-v3 2.7), read without decoding it: JPEG (SOF and the
-// EXIF orientation), PNG (IHDR) and WebP (VP8, VP8L, VP8X). The size is after orientation, the
+// EXIF orientation), PNG (IHDR and an eXIf orientation) and WebP (VP8, VP8L, VP8X). The size is after orientation, the
 // way `createImageBitmap(file, { imageOrientation: "from-image" })` hands it over, so a preview can
 // be decoded straight at its display size instead of a 50 MP bitmap. Null when the header can't
 // be read: the caller then decodes the whole photo, as before. Pure (tests/create/imageHeader.test.ts).
@@ -81,11 +81,34 @@ function jpeg(b: Uint8Array): ImageHeader | null {
   return null;
 }
 
+const chunkType = (b: Uint8Array, i: number) =>
+  String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+
+/**
+ * PNG: IHDR's size, turned by an eXIf chunk's orientation, which Chromium applies (it ignores a
+ * WebP's). The chunks before the image data are read for it; when they run past the bytes read,
+ * the orientation isn't known and the header is null (a whole decode).
+ */
 function png(b: Uint8Array): ImageHeader | null {
   if (b.length < 24) return null;
   // "IHDR" right after the signature and the chunk length.
-  if (b[12] !== 0x49 || b[13] !== 0x48 || b[14] !== 0x44 || b[15] !== 0x52) return null;
-  return oriented(u32be(b, 16), u32be(b, 20), 1);
+  if (chunkType(b, 8) !== "IHDR") return null;
+  let i = 8;
+  while (i + 8 <= b.length) {
+    const type = chunkType(b, i);
+    if (type === "IDAT" || type === "IEND") return oriented(u32be(b, 16), u32be(b, 20), 1);
+    const body = i + 8;
+    const end = body + u32be(b, i);
+    if (type === "eXIf") {
+      if (end > b.length) return null;
+      // Some writers keep JPEG's "Exif\0\0" in front of the TIFF header.
+      const tiff = chunkType(b, body - 4) === "Exif" ? body + 6 : body;
+      return oriented(u32be(b, 16), u32be(b, 20), exifOrientation(b, tiff, end));
+    }
+    // The chunk, its length and type, and its CRC.
+    i = end + 4;
+  }
+  return null;
 }
 
 function webp(b: Uint8Array): ImageHeader | null {

@@ -2,12 +2,12 @@
 // the frame the creator chose, long edge at most 1440, quality 0.85. Re-encoding strips EXIF (GPS
 // included) and turns a 4 to 8 MB photo into about 300 to 600 KB. The work runs in
 // compress.worker.ts and falls back to the main thread when the phone has no OffscreenCanvas.
-// GIFs never come here: they post unchanged.
+// GIFs are never baked: they post unchanged (only their first frame is previewed here).
 //
 // The bake (create-v3 5.10): the photo's rotation, its look and light and the vignette are drawn
 // into the JPEG, so the file is what the stage showed (V-1). The look goes through `ctx.filter`
-// when a 1×1 probe shows the canvas honours it, else through the same functions on the CPU
-// (filterCpu.ts).
+// when BAKE_CTX_FILTER is on and a probe shows the canvas honours it, else (as it ships) through
+// the same functions on the CPU (filterCpu.ts).
 import type { Aspect, CropRect, Rotation } from "@/components/create/types";
 import { track } from "@/lib/analytics/track";
 import { centerCrop, clampCrop, postRatio } from "@/lib/media/frames";
@@ -90,11 +90,6 @@ export type WorkerReply =
   | ({ id: number; ok: true } & ImageResult)
   | { id: number; ok: false; unsupported?: boolean; name?: string; message?: string };
 
-/** Photos over this many pixels are decoded smaller at Post (2.7). */
-export const BIG_PHOTO_PX = 16_000_000;
-/** ...with their long edge at this size: about 64 MB decoded instead of 200 MB for 50 MP. */
-export const BIG_PHOTO_DECODE_EDGE = 4096;
-
 /** A 2D context on an OffscreenCanvas when there is one, or a document canvas. */
 function canvas2d(
   w: number,
@@ -132,13 +127,14 @@ function canvas2d(
 }
 
 /**
- * D2 (create-v3 0.5): false bakes every look on the CPU path, whatever the probe says. The
- * fallback if a phone's `ctx.filter` lands further from the CSS preview than D2 allows (mean 1,
- * max 4 levels); the CPU path matches it within 1 (create-v3/looks/measurements.md).
+ * D2 (create-v3 0.5): false bakes every look on the CPU path, whatever the probe says. It ships
+ * false: in Chromium the `ctx.filter` path missed 11.3's mean of 1 level in 17 of 75 cases (at
+ * most 1.17), where the CPU path matches the CSS preview within 1 everywhere
+ * (create-v3/looks/measurements.md). True once D2 passes on the phones.
  */
-export const BAKE_CTX_FILTER: boolean = true;
+export const BAKE_CTX_FILTER: boolean = false;
 
-/** Whether a 1×1 probe read back through `brightness(2)` shows the filter ran (red ≥ 190). */
+/** Whether the probe read back through `brightness(2)` shows the filter ran (red ≥ 190). */
 export function probePasses(red: number): boolean {
   return red >= 190;
 }
@@ -149,38 +145,53 @@ const filterProbe: { gpu: boolean | null; software: boolean | null } = {
   software: null,
 };
 
-/** Forces the CPU path (the parity harness's second run). */
+/** A path forced over the flag and the probe (the parity harness's second run, and tests). */
+let forcedPath: FilterPath | null = null;
+
+/** Forces the look's path, or (null) goes back to the flag and a fresh probe. */
 export function setFilterPathForTest(path: FilterPath | null): void {
-  const v = path === null ? null : path === "ctx";
-  filterProbe.gpu = v;
-  filterProbe.software = v;
+  forcedPath = path;
+  filterProbe.gpu = null;
+  filterProbe.software = null;
 }
 
+/** The probe's canvas: big enough that a phone makes it the kind of canvas a bake gets. */
+const PROBE_SIZE = 256;
+
 /**
- * Whether this kind of canvas honours `ctx.filter`: a 1×1 rgb(100, 100, 100) drawn through
- * brightness(2) must come back with red at 190 or more. A canvas that ignores it (or throws)
- * gets the CPU path for the rest of the session.
+ * Whether this kind of canvas honours `ctx.filter`: rgb(100, 100, 100) drawn through
+ * brightness(2), on a canvas made the way the bake makes its own (no `willReadFrequently`, so on
+ * the GPU where the bake's is), must come back with red at 190 or more. It is read back through a
+ * second, CPU canvas. A canvas that ignores it (or throws) gets the CPU path for the session.
  */
 export function canvasFilterWorks(software: boolean): boolean {
-  if (!BAKE_CTX_FILTER) return false;
   const key = software ? "software" : "gpu";
   const known = filterProbe[key];
   if (known !== null) return known;
   let ok = false;
   try {
-    const src = canvas2d(1, 1, software);
+    const src = canvas2d(PROBE_SIZE, PROBE_SIZE, software);
     src.ctx.fillStyle = "rgb(100, 100, 100)";
-    src.ctx.fillRect(0, 0, 1, 1);
-    const dst = canvas2d(1, 1, software, true);
+    src.ctx.fillRect(0, 0, PROBE_SIZE, PROBE_SIZE);
+    const dst = canvas2d(PROBE_SIZE, PROBE_SIZE, software, software);
     dst.ctx.filter = "brightness(2)";
     dst.ctx.drawImage(src.ctx.canvas, 0, 0);
     dst.ctx.filter = "none";
-    ok = probePasses(dst.ctx.getImageData(0, 0, 1, 1).data[0]);
+    const back = canvas2d(1, 1, software, true);
+    const mid = PROBE_SIZE / 2;
+    back.ctx.drawImage(dst.ctx.canvas, mid, mid, 1, 1, 0, 0, 1, 1);
+    ok = probePasses(back.ctx.getImageData(0, 0, 1, 1).data[0]);
   } catch {
     ok = false;
   }
   filterProbe[key] = ok;
   return ok;
+}
+
+/** How a look is drawn on this kind of canvas: the forced path, else the flag and the probe. */
+function lookPath(software: boolean): FilterPath {
+  if (forcedPath) return forcedPath;
+  return BAKE_CTX_FILTER && canvasFilterWorks(software) ? "ctx" : "cpu";
 }
 
 /**
@@ -219,9 +230,13 @@ async function drawJpeg(
   edit: { rotation?: Rotation; look?: BakeLook | null; lossless?: boolean } = {},
 ): Promise<{ blob: Blob; filter?: FilterPath }> {
   const ops = edit.look?.ops ?? [];
-  const viaCtx = ops.length > 0 && canvasFilterWorks(software);
+  const viaCtx = ops.length > 0 && lookPath(software) === "ctx";
   const viaCpu = ops.length > 0 && !viaCtx;
   const { ctx, encode } = canvas2d(dw, dh, software, software || viaCpu);
+  // Averaged when it shrinks the photo, as the stage's <img> is: the default samples single
+  // pixels, which aliases a whole 50 MP decode drawn at 1440.
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   // JPEG has no transparency: a transparent PNG gets a white background, not black, filtered
   // like the photo so it matches the preview (on the CPU path the chain filters it below).
   const [r, g, b] = viaCtx ? whiteUnder(ops) : [255, 255, 255];
@@ -246,6 +261,14 @@ async function drawJpeg(
 
 /** The resized decode (2.7) failed once on this phone: every decode after it is whole (D3). */
 let resizeBroken = false;
+
+/**
+ * Whether a bw × bh bitmap is the W × H photo at some scale, each side rounded to a pixel: a
+ * resized decode, or a whole one the phone made smaller.
+ */
+export function sameShape(bw: number, bh: number, W: number, H: number): boolean {
+  return W > 0 && H > 0 && bw > 0 && bh > 0 && Math.abs(bw * H - bh * W) <= W + H;
+}
 
 /**
  * Decodes with EXIF orientation applied, at `w` × `h` (the oriented size) when asked, else whole.
@@ -274,8 +297,10 @@ async function decode(file: Blob, size: { w: number; h: number } | null): Promis
 /**
  * Runs one image job where it is called (the worker, or the main thread as a fallback): decodes
  * with EXIF orientation applied, crops, scales and encodes a JPEG, then frees the bitmap. The
- * header's size lets a preview decode straight at its width, and a photo over 16 MP decode at a
- * 4096 px long edge (2.7); a header it can't read decodes the whole photo, as before.
+ * header's size lets a preview decode straight at its width (2.7), which hands the canvas a small,
+ * well filtered bitmap. A photo at Post is decoded whole: Chromium's resized decode decodes the
+ * whole photo first and then scales it, so it costs more memory and time, never less (measured on
+ * a 50 MP JPEG). A header it can't read decodes the whole photo, as before.
  */
 export async function runImageJob(
   job: ImageJob,
@@ -293,19 +318,18 @@ export async function runImageJob(
     const w = Math.max(1, Math.round(job.width));
     const h = Math.max(1, Math.round(((turned ? W : H) * job.width) / across));
     want = turned ? { w: h, h: w } : { w, h };
-  } else if (header && job.op === "compress" && W * H > BIG_PHOTO_PX) {
-    const s = Math.min(1, BIG_PHOTO_DECODE_EDGE / Math.max(W, H));
-    if (s < 1) want = { w: Math.max(1, Math.round(W * s)), h: Math.max(1, Math.round(H * s)) };
   }
   const bitmap = await decode(job.file, want);
   try {
     const bw = bitmap.width;
     const bh = bitmap.height;
-    // The source's own size: the header's when the decode came back at the size asked, else the
-    // bitmap's (a whole decode).
-    const scaled = want !== null && bw === want.w && bh === want.h && (bw !== W || bh !== H);
-    const sw = scaled ? W : bw;
-    const sh = scaled ? H : bh;
+    // The source's own size is the header's whenever the bitmap has its shape: a resized preview,
+    // or a whole decode the phone capped (Android decodes at most RAM / 25 bytes: 3 MP on a 1 GB
+    // phone). The creator framed the header's pixels, which the preview reports, so the crop is
+    // scaled into the bitmap. Without a header, or in a shape it didn't predict, the bitmap's.
+    const asHeader = header !== null && sameShape(bw, bh, W, H);
+    const sw = asHeader ? W : bw;
+    const sh = asHeader ? H : bh;
     // Everything the creator framed is in turned pixels.
     const turnedSrc = rotatedSize(sw, sh, rotation);
     if (job.op === "preview") {
@@ -485,11 +509,44 @@ export function imageJob(job: ImageJob): Promise<ImageResult & { path: JobPath }
   });
 }
 
+/** The width of the preview the stage's frame is checked on (2.6); the guard reads it at 16 × 16. */
+const FRAME_CHECK_WIDTH = 256;
+
 /**
- * The black guard (2.6) on a job's output: a black JPEG is made again once on the main thread's
- * software canvas, and the worker is left for the session (it may be a GPU drawing black). A look
- * can take a very dark photo to black, as the stage showed it: when the same photo without the
- * look isn't black, the photo is fine and goes as baked.
+ * Whether the creator's frame looked black on the stage: the photo's preview, made on the software
+ * canvas, cut to the crop. A prepared photo is only its crop, which can be all night sky in a photo
+ * whose preview had light at its edges.
+ */
+async function frameLooksBlack(job: Extract<ImageJob, { op: "compress" }>): Promise<boolean> {
+  const preview = await runImageJob(
+    {
+      op: "preview",
+      file: job.file,
+      width: FRAME_CHECK_WIDTH,
+      quality: PREVIEW_QUALITY,
+      rotation: job.rotation,
+    },
+    { software: true },
+  );
+  const tw = preview.srcWidth;
+  const th = preview.srcHeight;
+  const framed = clampCrop(job.crop ?? centerCrop(tw, th, job.ratio), tw, th);
+  const s = preview.width / Math.max(tw, 1);
+  return looksBlack(preview.blob, {
+    x: framed.x * s,
+    y: framed.y * s,
+    w: framed.w * s,
+    h: framed.h * s,
+  });
+}
+
+/**
+ * The black guard (2.6) on a job's output. A black JPEG is made again once on the main thread's
+ * software canvas. When that one isn't black, the worker drew black (a weak GPU) and is left for
+ * the session. When it is black too, the photo really is that dark: a preview says so with a note.
+ * A prepared photo goes as made when the stage's frame was black as well, or when a look took a
+ * very dark frame to black, as the stage showed it; only a frame the stage showed with light in it
+ * fails (`black`).
  */
 async function guarded(
   job: ImageJob,
@@ -500,24 +557,32 @@ async function guarded(
     const plain = await imageJob({ ...job, look: null });
     if (!(await looksBlack(plain.blob))) return { result: first, black: false };
   }
-  workerBroken = true;
   const again = { ...(await runImageJob(job, { software: true })), path: "main" as const };
-  return { result: again, black: await looksBlack(again.blob) };
+  if (!(await looksBlack(again.blob))) {
+    if (first.path === "worker") workerBroken = true;
+    return { result: again, black: false };
+  }
+  if (job.op === "preview") return { result: again, black: true };
+  return { result: again, black: !(await frameLooksBlack(job)) };
 }
 
 /**
  * Decodes a picked photo for the stage: its oriented size, and a JPEG `width` wide (S3). A preview
  * still black after the software redo is shown with a note (`black`), never as a blank block.
- * `rotation` (Crop › Rotate) turns it, and the size returned is the turned one.
+ * `rotation` (Crop › Rotate) turns it, and the size returned is the turned one. A GIF's preview
+ * (its first frame) skips the guard: a GIF posts as it is, and a fade-in starts on black.
  */
 export async function decodePreview(
   file: Blob,
   width: number,
   rotation: Rotation = 0,
+  opts: { gif?: boolean } = {},
 ): Promise<DecodedImage> {
   const job: ImageJob = { op: "preview", file, width, quality: PREVIEW_QUALITY, rotation };
   const first = await imageJob(job);
-  const { result, black } = await guarded(job, first);
+  const { result, black } = opts.gif
+    ? { result: first, black: false }
+    : await guarded(job, first);
   if (result !== first) track("preview_black", { path: first.path });
   track("preview_made", { path: result.path });
   return { width: result.srcWidth, height: result.srcHeight, preview: result.blob, black };
@@ -525,9 +590,9 @@ export async function decodePreview(
 
 /**
  * The photo as posted: cropped to the creator's frame (or centred at `ratio`), turned, with its
- * look and light, 1440 max, JPEG 0.85. A black output from a photo whose preview wasn't black is
- * made again on the software canvas; still black, it fails (PhotoBlackError), so a black photo is
- * never posted by mistake.
+ * look and light, 1440 max, JPEG 0.85. A black output is made again on the software canvas; still
+ * black where the stage showed the frame with light in it, it fails (PhotoBlackError), so a black
+ * photo is never posted by mistake.
  */
 export async function compressPhoto(
   file: Blob,
