@@ -147,7 +147,8 @@ describe("FeedPost", () => {
       LOCATION_ENABLED: true,
     }));
     const html = await render(post({ location: "Nairobi", collab_brand: "Safaricom" }));
-    expect(html).toMatch(/@amina<span> · Nairobi<\/span><span[^>]*> · Paid · Safaricom<\/span>/);
+    // The creator's own brand text is a Brand deal (src/lib/paidLabel.ts), after the location.
+    expect(html).toMatch(/@amina<\/button><span> · Nairobi<\/span> · <button[^>]*>Brand deal · Safaricom<\/button>/);
     expect(await render(post({ location: null }))).not.toContain(" · <");
   });
 });

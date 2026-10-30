@@ -16,8 +16,9 @@ import { noteAttention, SIGNAL } from "@/lib/feed-taste";
 import { ContentCard } from "./ContentCard";
 import { CommentsPanel } from "./CommentsPanel";
 import { KiteShareIcon } from "./KiteShareIcon";
+import { labelOf } from "@/lib/paidLabel";
+import { FeedPaidHeader } from "./PaidLabel";
 import { ReportSheet } from "./report/ReportSheet";
-import { VerifiedBadge } from "./VerifiedBadge";
 
 function timeAgo(iso: string) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -158,17 +159,15 @@ export function FeedPost({ post }: { post: FeedPostData }) {
             </span>
           )}
         </button>
-        <button type="button" onClick={goToProfile} className="min-w-0 flex-1 text-left">
-          <p className="flex items-center gap-1 text-sm font-semibold leading-tight">
-            <span className="truncate">{post.creator.display_name}</span>
-            {post.creator.verified && <VerifiedBadge className="h-3.5 w-3.5 shrink-0" />}
-          </p>
-          <p className="truncate text-xs text-muted-foreground">
-            @{post.creator.handle}
-            {LOCATION_ENABLED && post.location && <span> · {post.location}</span>}
-            {post.collab_brand && <span className="text-primary"> · Paid · {post.collab_brand}</span>}
-          </p>
-        </button>
+        <FeedPaidHeader
+          label={labelOf(post)}
+          creator={post.creator}
+          displayName={post.creator.display_name}
+          postId={post.id}
+          postName={post.title || `Post by @${post.creator.handle}`}
+          extra={LOCATION_ENABLED && post.location ? <span> · {post.location}</span> : null}
+          onProfile={goToProfile}
+        />
         {!isOwn && (
           post.type === "Video" ? (
             <button

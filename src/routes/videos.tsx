@@ -17,7 +17,6 @@ import {
 import { z } from "zod";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { recordPostView } from "@/lib/postViews.functions";
-import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { toast } from "sonner";
 import { listPosts, toggleLike, toggleSubscribe, listComments, addComment, toggleCommentLike, type FeedPost, type FeedComment } from "@/lib/posts.functions";
@@ -34,6 +33,8 @@ import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 import { BottomNav } from "@/components/AppShell";
 import { CommentsPanel } from "@/components/CommentsPanel";
 import { ReportSheet } from "@/components/report/ReportSheet";
+import { VideoPaidHandle, VideoPaidLabel } from "@/components/PaidLabel";
+import { labelOf } from "@/lib/paidLabel";
 
 
 const watchQuery = queryOptions({
@@ -350,19 +351,19 @@ function VideoSlide({
               <SubscribeButton post={post} />
               <div className="mt-2">
                 <p className="text-sm font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
-                  {post.creator.handle}
-                  {post.creator.verified && <VerifiedBadge className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />}
+                  <VideoPaidHandle label={labelOf(post)} creator={post.creator} />
                 </p>
                 <CaptionBlock
                   body={feedCaption(post)}
                   expanded={captionExpanded}
                   onToggle={() => setCaptionExpanded((v) => !v)}
                 />
-                {post.collab_brand && (
-                  <span className="mt-1 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase backdrop-blur-md">
-                    Paid · {post.collab_brand}
-                  </span>
-                )}
+                <VideoPaidLabel
+                  label={labelOf(post)}
+                  creator={post.creator}
+                  postId={post.id}
+                  postName={post.title || `Video by @${post.creator.handle}`}
+                />
               </div>
             </div>
           </>

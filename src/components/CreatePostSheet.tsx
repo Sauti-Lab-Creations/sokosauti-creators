@@ -205,8 +205,10 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
         throw new Error("Add an image to share your post");
       }
 
-      await createFn({
+      const created = await createFn({
         data: {
+          // A booked post: the server checks the booking with SokoSauti and adds the verified label.
+          ...(collab ? { booking_id: collab.bookingId, content_type: collab.contentType } : {}),
           type: dbType,
           title,
           caption,
@@ -235,6 +237,7 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
           await publishFn({
             data: {
               booking_id: collab.bookingId,
+              post_id: created.id,
               content_type: deliverableType,
               media_url: pub.publicUrl,
               thumbnail_url: thumb.publicUrl,
@@ -526,14 +529,15 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
           className="flex w-full items-center gap-3 py-2 text-left"
         >
           <span className="grid h-9 w-9 place-items-center rounded-full bg-surface-elevated"><DollarSign className="h-5 w-5" /></span>
-          <span className="flex-1 text-sm font-medium">Paid promotion and brand</span>
+          <span className="flex-1 text-sm font-medium">Brand deal</span>
           <ChevronRight className={`h-4 w-4 text-muted-foreground transition ${showPaid ? "rotate-90" : ""}`} />
         </button>
         {showPaid && (
           <div className="space-y-2 pl-12">
             {collab && (
               <div className="rounded-xl bg-primary/10 px-3 py-2 text-[11px] text-primary">
-                Booked via SokoSauti · campaign <span className="font-mono font-semibold">{collab.campaignCode}</span>
+                Paid partnership · Booked on SokoSauti · campaign{" "}
+                <span className="font-mono font-semibold">{collab.campaignCode}</span>
               </div>
             )}
             <div className="relative">
@@ -542,7 +546,7 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
                 onChange={(e) => !collab && setPaidBrand(e.target.value)}
                 readOnly={!!collab}
                 maxLength={80}
-                placeholder="Brand name (if sponsored)"
+                placeholder="Brand name (if a brand paid you)"
                 className={`w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary ${collab ? "pr-9 opacity-90" : ""}`}
               />
               {collab && <Lock className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />}

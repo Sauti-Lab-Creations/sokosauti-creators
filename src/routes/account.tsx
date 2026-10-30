@@ -9,8 +9,19 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 
-import { myProfile, myPosts, deletePost, getPostById, type FeedPost } from "@/lib/posts.functions";
+import {
+  myProfile,
+  myPosts,
+  deletePost,
+  getPostById,
+  type FeedPost,
+  type MyPost,
+} from "@/lib/posts.functions";
 import { PostDetailSheet } from "@/components/PostDetailSheet";
+import { BrandWorkChips, TilePaidChip } from "@/components/PaidLabel";
+import { BTN_DANGER, BTN_SECONDARY } from "@/components/collab/ui";
+import { deleteDialogCopy, deletedToast } from "@/lib/bookedPostCopy";
+import * as AlertDialog from "@radix-ui/react-alert-dialog";
 
 import { myEngagement } from "@/lib/account.functions";
 import { formatCount } from "@/lib/creator-data";
@@ -66,6 +77,7 @@ function AccountPage() {
     queryFn: () => engFn(),
     enabled: !!user,
   });
+  const [filter, setFilter] = useState<"all" | "brand">("all");
 
   if (loading) return <AppShell title="Profile"><Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" /></AppShell>;
 
@@ -84,6 +96,8 @@ function AccountPage() {
   }
 
   const profile = prof?.profile;
+  const brandWork = (posts ?? []).filter((p) => p.paid?.kind === "booked");
+  const shown = filter === "brand" && brandWork.length > 0 ? brandWork : (posts ?? []);
 
   return (
     <AppShell showHeader={false}>
@@ -130,10 +144,11 @@ function AccountPage() {
           </div>
         </section>
         <section>
+          <BrandWorkChips count={brandWork.length} value={filter} onChange={setFilter} />
           {posts && posts.length > 0 ? (
             <div className="grid grid-cols-3 gap-0.5">
-              {posts.map((p) => (
-                <PortfolioTile key={p.id} post={p} />
+              {shown.map((p) => (
+                <PortfolioTile key={p.id} post={p} you={profile?.handle ?? null} />
               ))}
             </div>
           ) : (
@@ -147,18 +162,20 @@ function AccountPage() {
   );
 }
 
-function PortfolioTile({ post }: { post: { id: string; cover_url: string; title: string; collab_brand: string | null } }) {
+function PortfolioTile({ post, you }: { post: MyPost; you: string | null }) {
   const qc = useQueryClient();
   const delFn = useServerFn(deletePost);
   const getFn = useServerFn(getPostById);
   const [openPost, setOpenPost] = useState<FeedPost | null>(null);
   const [opening, setOpening] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const delMut = useMutation({
     mutationFn: () => delFn({ data: { post_id: post.id } }),
-    onSuccess: () => {
-      toast.success("Post deleted");
+    onSuccess: (outcome) => {
+      toast.success(deletedToast(outcome));
       qc.invalidateQueries({ queryKey: ["my-posts"] });
       qc.invalidateQueries({ queryKey: ["posts"] });
+      if (outcome.booked) qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
     },
     onError: (e: any) => toast.error(e?.message ?? "Couldn't delete"),
   });
@@ -184,11 +201,7 @@ function PortfolioTile({ post }: { post: { id: string; cover_url: string; title:
       >
         <img src={post.cover_url} alt={post.title} className="h-full w-full object-cover"
           onContextMenu={(e) => e.preventDefault()} draggable={false} />
-        {post.collab_brand && (
-          <span className="absolute left-1 top-1 rounded-full bg-primary px-1.5 py-0.5 text-[8px] font-bold uppercase text-primary-foreground">
-            Collab
-          </span>
-        )}
+        <TilePaidChip label={post.paid} />
         {opening && (
           <span className="absolute inset-0 grid place-items-center bg-background/60">
             <Loader2 className="h-4 w-4 animate-spin text-foreground" />
@@ -200,13 +213,13 @@ function PortfolioTile({ post }: { post: { id: string; cover_url: string; title:
           aria-label="Delete post"
           onClick={(e) => {
             e.stopPropagation();
-            if (confirm("Delete this post? This cannot be undone.")) delMut.mutate();
+            setConfirming(true);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
               e.stopPropagation();
-              if (confirm("Delete this post? This cannot be undone.")) delMut.mutate();
+              setConfirming(true);
             }
           }}
           className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-full bg-background/70 text-foreground backdrop-blur-md transition active:scale-95"
@@ -214,7 +227,58 @@ function PortfolioTile({ post }: { post: { id: string; cover_url: string; title:
           {delMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
         </span>
       </button>
+      <DeletePostDialog
+        open={confirming}
+        post={post}
+        you={you}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          delMut.mutate();
+        }}
+      />
       {openPost && <PostDetailSheet post={openPost} onClose={() => setOpenPost(null)} />}
     </>
+  );
+}
+
+/**
+ * "Delete this post?" (AD-SPEC 2.4). Never refused: for a booked post it says what the delete does
+ * to the booking (withdrawn and the slot reopens before approval; the brand keeps its copy after).
+ */
+function DeletePostDialog({
+  open,
+  post,
+  you,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  post: MyPost;
+  you: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const copy = deleteDialogCopy(post.booking, you);
+  return (
+    <AlertDialog.Root open={open} onOpenChange={(o) => !o && onCancel()}>
+      <AlertDialog.Portal>
+        <AlertDialog.Overlay className="fixed inset-0 z-[110] bg-black/70 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
+        <AlertDialog.Content className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[120] mx-auto max-w-[440px] rounded-3xl bg-background p-5 shadow-2xl ring-1 ring-border focus:outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom-4 motion-reduce:animate-none">
+          <AlertDialog.Title className="font-display text-[20px] font-bold leading-[26px] tracking-tight">
+            {copy.title}
+          </AlertDialog.Title>
+          <AlertDialog.Description className="mt-2 text-[15px] leading-[22px] text-muted-foreground">
+            {copy.body}
+          </AlertDialog.Description>
+          <div className="mt-5 grid grid-cols-2 gap-2">
+            <AlertDialog.Cancel className={BTN_SECONDARY}>{copy.cancel}</AlertDialog.Cancel>
+            <AlertDialog.Action className={BTN_DANGER} onClick={onConfirm}>
+              {copy.confirm}
+            </AlertDialog.Action>
+          </div>
+        </AlertDialog.Content>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
   );
 }
