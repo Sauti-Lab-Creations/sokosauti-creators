@@ -32,6 +32,7 @@ import {
   readingRatio,
   readingEdits,
   readingTitle,
+  slideKeyStep,
   reorderTarget,
   savedCrop,
   slideRatio,
@@ -529,5 +530,26 @@ describe("a caption typed while the pick is read", () => {
     expect(editsFor(typed, second)).toEqual({});
     expect(editsFor(typed, null)).toEqual({});
     expect(editsFor(typed, second)).toBe(editsFor({ files: null, patch: {} }, first));
+  });
+});
+
+describe("slideKeyStep: the Crop tab's photo switcher (create-v3 5.3)", () => {
+  // Photo, GIF, photo, photo.
+  const gifs = [false, true, false, false];
+  it("moves along with the arrows, past a GIF, wrapping round", () => {
+    expect(slideKeyStep(gifs, 0, "ArrowRight")).toBe(2);
+    expect(slideKeyStep(gifs, 2, "ArrowLeft")).toBe(0);
+    expect(slideKeyStep(gifs, 3, "ArrowDown")).toBe(0);
+    expect(slideKeyStep(gifs, 0, "ArrowUp")).toBe(3);
+  });
+
+  it("goes to the first and last photo that can be framed with Home and End", () => {
+    expect(slideKeyStep([true, false, false, true], 2, "Home")).toBe(1);
+    expect(slideKeyStep([true, false, false, true], 1, "End")).toBe(2);
+  });
+
+  it("ignores other keys", () => {
+    expect(slideKeyStep(gifs, 0, "Enter")).toBeNull();
+    expect(slideKeyStep(gifs, 0, " ")).toBeNull();
   });
 });

@@ -386,6 +386,32 @@ export function stripThumbHeight(ratio: number): number {
 }
 
 /** `list` with the item at `from` moved to `to`. */
+/**
+ * The Crop tab's photo switcher, a radio group (create-v3 5.3): where an arrow, Home or End moves
+ * the choice from `at`, past GIFs (they can't be framed), wrapping round. Null for any other key.
+ */
+export function slideKeyStep(gifs: readonly boolean[], at: number, key: string): number | null {
+  const n = gifs.length;
+  const ok = (i: number) => !gifs[i];
+  if (key === "Home" || key === "End") {
+    const order = [...gifs.keys()];
+    const found = (key === "Home" ? order : order.reverse()).find(ok);
+    return found ?? null;
+  }
+  const step =
+    key === "ArrowRight" || key === "ArrowDown"
+      ? 1
+      : key === "ArrowLeft" || key === "ArrowUp"
+        ? -1
+        : 0;
+  if (!step || n === 0) return null;
+  for (let k = 1; k <= n; k++) {
+    const i = (((at + step * k) % n) + n) % n;
+    if (ok(i)) return i;
+  }
+  return null;
+}
+
 export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
   const out = [...list];
   if (from < 0 || from >= out.length) return out;

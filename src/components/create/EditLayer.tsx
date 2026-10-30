@@ -10,7 +10,7 @@ import { cssFilter, editOf, lookById, opsFor } from "@/lib/create/looks";
 import { gifSetsShape } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
-import { fitWindow, slideRatio, stripThumbHeight } from "./composerLogic";
+import { fitWindow, slideKeyStep, slideRatio, stripThumbHeight } from "./composerLogic";
 import { EASE_DECEL, LOW_TIER_MS, STATE_LAYER, usePresence } from "./composerHooks";
 import { t } from "./copy";
 import { editTabs, type DraftPatch } from "./createMachine";
@@ -189,6 +189,22 @@ function EditScreen({
     setHolding(false);
   };
 
+  // The photo switcher: arrows, Home and End move the choice (and focus), past GIFs.
+  const slidesRef = useRef<HTMLDivElement>(null);
+  const onSlideKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const next = slideKeyStep(
+      photos.map((p) => !!p.gif),
+      index,
+      e.key,
+    );
+    if (next === null) return;
+    e.preventDefault();
+    if (next !== index) setIndex(next);
+    requestAnimationFrame(() =>
+      slidesRef.current?.querySelector<HTMLElement>(`[data-slide="${next}"]`)?.focus(),
+    );
+  };
+
   // Tabs: arrows move and select (automatic activation); no history entry.
   const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -335,8 +351,10 @@ function EditScreen({
 
       {current === "crop" && photos.length > 1 && (
         <div
+          ref={slidesRef}
           role="radiogroup"
           aria-label={t("edit.slides.a11y")}
+          onKeyDown={onSlideKey}
           className="scrollbar-hide flex h-14 shrink-0 items-center gap-2 overflow-x-auto px-4"
         >
           {photos.map((p, i) => {
@@ -346,7 +364,9 @@ function EditScreen({
                 key={p.key}
                 type="button"
                 role="radio"
+                data-slide={i}
                 aria-checked={on}
+                tabIndex={on ? 0 : -1}
                 aria-disabled={p.gif || undefined}
                 aria-label={t("edit.slide.a11y", { i: i + 1, n: photos.length })}
                 onClick={() => {
