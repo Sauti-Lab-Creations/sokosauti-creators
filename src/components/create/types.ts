@@ -62,8 +62,41 @@ export type DeliverableBlock = DeliverableRefusal;
 /** How photos are framed: every slide uses the same aspect. "original" is the clamped native shape. */
 export type Aspect = "4:5" | "1:1" | "original";
 
-/** A crop window in source pixels, after EXIF orientation. */
+/** A crop window in source pixels, after EXIF orientation (and after the photo's own Rotate). */
 export type CropRect = { x: number; y: number; w: number; h: number };
+
+/** A quarter-turn rotation from Crop › Rotate (create-v3 5.6), clockwise. */
+export type Rotation = 0 | 90 | 180 | 270;
+
+/** A post's look (create-v3 5.4): Original, or one of the eight SokoSauti looks. */
+export type LookId =
+  | "original"
+  | "jua"
+  | "pwani"
+  | "soko"
+  | "machweo"
+  | "kahawa"
+  | "mvua"
+  | "usiku"
+  | "kivuli";
+
+/** Light (create-v3 5.5): each tool from −100 to 100 (Warmth, Fade, Vignette from 0); 0 is off. */
+export type Light = {
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  warmth: number;
+  fade: number;
+  vignette: number;
+};
+
+export type LightTool = keyof Light;
+
+/** The look and light of the whole post: every photo gets the same, baked into its JPEG. */
+export type LookEdit = { look: LookId; strength: number; light: Light };
+
+/** The Edit layer's tabs. Trim and Sound arrive with v3b. */
+export type EditTab = "looks" | "light" | "crop";
 
 /** A picked photo, read and decoded. */
 export type PickedPhoto = {
@@ -79,6 +112,11 @@ export type PickedPhoto = {
   height: number;
   /** Object URL of the decoded stage preview (a JPEG at twice the stage width), or null. */
   previewUrl: string | null;
+  /**
+   * Crop › Rotate (create-v3 5.6); absent is 0. `width`, `height`, `previewUrl` and the crop are
+   * all after it, so the frame rules work unchanged; the bake maps back to the file.
+   */
+  rotation?: Rotation;
   /** GIFs post unchanged: no crop, no Adjust. */
   gif: boolean;
   /**
@@ -148,6 +186,11 @@ export type Draft = {
   aspect: Aspect;
   /** By PickedPhoto.key. A missing entry means the default centred crop. */
   crops: Record<string, CropRect>;
+  /**
+   * The look and light for every photo (create-v3 5.9). They live only in the baked files: no
+   * database field holds them. Absent is Original with no light.
+   */
+  edit?: LookEdit;
   /** The chosen cover time in seconds (video), or null for the default. */
   coverAt: number | null;
   /** The captured cover JPEG (video), or null until it is captured. */
@@ -229,6 +272,8 @@ export type ComposingFlow = {
   from: ComposerFrom;
   draft: Draft;
   layer: Layer | null;
+  /** The Edit layer's open tab; switching tabs adds no history entry (R8). */
+  editTab?: EditTab;
   problem: Problem | null;
   /** No usable media: an empty collab stage, or a pick waiting on the mixed dialog. */
   empty: boolean;
