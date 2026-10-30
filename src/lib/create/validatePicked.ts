@@ -227,7 +227,7 @@ export function stageNotes(draft: Draft, slide = 0): string[] {
     if (draft.kind === "Reel" && first.width > 0 && first.height > 0) {
       const tall = first.width / first.height < MIN_RATIO;
       if (FEED_FRAMES ? tall && homeFrame("Reel", first.width, first.height).cropped : tall) {
-        out.push(t("note.reelCrop"));
+        out.push(t(FEED_FRAMES ? "note.reelCrop" : "note.reelCrop.legacy"));
       }
     }
     if (FEED_FRAMES && draft.kind === "Video" && first.width > 0 && first.width >= first.height) {

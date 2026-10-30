@@ -318,7 +318,22 @@ function PreviewScreen({
         >
           <X className="h-6 w-6" aria-hidden />
         </button>
-        {feedView && (
+        {feedView && !FEED_FRAMES && (
+          // The rollback's one pill: the 4:5 window shows first, then fades on its own.
+          <button
+            type="button"
+            aria-pressed={windowOn}
+            aria-label={t("preview.feedView.a11y")}
+            onClick={() => setWindowOn((v) => !v)}
+            className={cn(
+              "pointer-events-auto relative mt-1.5 inline-flex h-9 items-center rounded-full bg-chip-overlay px-3 text-xs font-semibold text-white before:absolute before:-inset-1.5 before:content-['']",
+              FOCUS,
+            )}
+          >
+            {t("preview.feedView")}
+          </button>
+        )}
+        {feedView && FEED_FRAMES && (
           <ViewSwitch
             first={{
               label: t("preview.homeView"),

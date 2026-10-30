@@ -98,6 +98,8 @@ const en = {
   // S5. Stage notes
   "note.reelCrop":
     "Home shows the middle of your reel at 4:5. People can tap Full to see all of it.",
+  // FEED_FRAMES off (the rollback): Home has no Full chip, so the old words.
+  "note.reelCrop.legacy": "The home feed shows a 4:5 crop of your reel. Tap to see the full frame.",
   "note.carouselShape":
     "Every photo uses photo 1's shape ({ratio}). Tap Crop to choose what shows in each.",
   "note.gifShape": "GIFs post as they are, so Home shows the middle of photo {i}.",
@@ -295,6 +297,9 @@ const en = {
   "preview.homeView": "Home view",
   "preview.homeView.a11y": "Show what Home shows",
   "preview.fullFrame": "Full frame",
+  // FEED_FRAMES off (the rollback): the one pill the preview had before.
+  "preview.feedView": "Feed view",
+  "preview.feedView.a11y": "Show what the home feed shows",
   "preview.homeWindow": "Home shows this part",
   "preview.videosView": "Videos view",
   "preview.videosView.a11y": "Show how the Videos tab plays it",
