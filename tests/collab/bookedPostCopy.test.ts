@@ -9,7 +9,7 @@ const NOW = new Date("2026-11-10T09:00:00Z");
 const booking = (over: Partial<OwnerBooking> = {}): OwnerBooking => ({
   campaignCode: "SS-66666666",
   bookingId: "66666666-7777-4888-8999-000000000000",
-  brand: { username: "kilimofresh", name: "Kilimo Fresh Ltd", handle: null },
+  brand: { username: "kilimofresh", name: "Kilimo Fresh Ltd", handle: "kilimofresh" },
   contentType: "reel",
   bookingState: "open",
   deliveryStatus: "delivered",
@@ -69,6 +69,17 @@ describe("the delete dialog", () => {
   it("paid but never approved: the brand has no copy", () => {
     expect(body({ bookingState: "paid", reviewStatus: "pending_review" })).toBe(
       "It disappears from SokoSauti Creators with its label. @kilimofresh never approved it, so they have no copy.",
+    );
+  });
+
+  it("quotes the label as fans see it: a brand with no profile here shows its business name", () => {
+    expect(
+      body({
+        brand: { username: "kilimofresh", name: "Kilimo Fresh Ltd", handle: null },
+        reviewStatus: "approved",
+      }),
+    ).toBe(
+      "It disappears from SokoSauti Creators with its “Kilimo Fresh Ltd × @amina” label. @kilimofresh already approved it, so they keep their copy.",
     );
   });
 

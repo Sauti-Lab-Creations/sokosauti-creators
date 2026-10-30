@@ -165,7 +165,7 @@ export function FeedPost({ post }: { post: FeedPostData }) {
           displayName={post.creator.display_name}
           postId={post.id}
           postName={post.title || `Post by @${post.creator.handle}`}
-          extra={LOCATION_ENABLED && post.location ? <span> · {post.location}</span> : null}
+          location={LOCATION_ENABLED ? post.location : null}
           onProfile={goToProfile}
         />
         {!isOwn && (

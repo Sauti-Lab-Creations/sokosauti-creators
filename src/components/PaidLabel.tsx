@@ -9,7 +9,7 @@
 // - DetailPaidRow: the post detail's row, with its sub line.
 // - TilePaidChip: the profile grid's chip.
 // - AboutLabelSheet: what the label means, from any of them, with "Report this label".
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronRight, ShieldCheck } from "lucide-react";
 
@@ -46,6 +46,12 @@ function BrandName({ brand, className }: { brand: PaidBrand; className?: string 
   );
 }
 
+const Dot = () => (
+  <span aria-hidden className="shrink-0 px-1">
+    ·
+  </span>
+);
+
 /** The opener of the About sheet: holds its open state and the report it can lead to. */
 function useAbout() {
   const [open, setOpen] = useState(false);
@@ -63,7 +69,7 @@ export function FeedPaidHeader({
   displayName,
   postId,
   postName,
-  extra,
+  location,
   onProfile,
 }: {
   label: PaidLabel;
@@ -71,8 +77,8 @@ export function FeedPaidHeader({
   displayName: string;
   postId: string;
   postName: string;
-  /** Shown after "@creator" on a post with no booking (the location). */
-  extra?: ReactNode;
+  /** Shown after "@creator" on a post with no booking. */
+  location?: string | null;
   onProfile: () => void;
 }) {
   const about = useAbout();
@@ -91,13 +97,18 @@ export function FeedPaidHeader({
       <div className="min-w-0 flex-1 text-left">
         <p className="flex min-w-0 items-center gap-1 text-sm font-semibold leading-tight">
           <span className="flex min-w-0 items-center gap-1 truncate">
-            <BrandName brand={label.brand} className="truncate" />
+            {/* The brand keeps its name whole up to 60% of the line; the creator's handle gives way. */}
+            <BrandName brand={label.brand} className="max-w-[60%] shrink-0 truncate" />
             {brandMention(label.brand) && (
               <span aria-hidden className="shrink-0 text-muted-foreground">
                 ×
               </span>
             )}
-            <button type="button" onClick={onProfile} className={cn("truncate rounded-sm", FOCUS)}>
+            <button
+              type="button"
+              onClick={onProfile}
+              className={cn("min-w-0 truncate rounded-sm", FOCUS)}
+            >
               @{creator.handle}
             </button>
           </span>
@@ -131,19 +142,30 @@ export function FeedPaidHeader({
           {creator.verified && <VerifiedBadge className="h-3.5 w-3.5 shrink-0" />}
         </p>
       </button>
-      <p className="truncate text-xs text-muted-foreground">
-        <button type="button" onClick={onProfile} className={cn("rounded-sm", FOCUS)}>
+      {/* Flex, not inline text: a button is an atomic box, so one that overflows a truncated line
+          hides whole (with the handle before it) instead of giving way character by character. */}
+      <p className="flex min-w-0 items-center text-xs text-muted-foreground">
+        <button
+          type="button"
+          onClick={onProfile}
+          className={cn("max-w-[50%] shrink-0 truncate rounded-sm", FOCUS)}
+        >
           @{creator.handle}
         </button>
-        {extra}
+        {location && (
+          <>
+            <Dot />
+            <span className="min-w-0 truncate">{location}</span>
+          </>
+        )}
         {label?.kind === "deal" && (
           <>
-            {" · "}
+            <Dot />
             <button
               type="button"
               onClick={() => about.setOpen(true)}
               aria-label={`Brand deal with ${label.brand}, added by @${creator.handle}. About this label`}
-              className={cn("rounded-sm", FOCUS)}
+              className={cn("min-w-0 truncate rounded-sm", FOCUS)}
             >
               Brand deal · {label.brand}
             </button>

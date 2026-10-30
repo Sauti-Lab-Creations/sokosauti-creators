@@ -27,7 +27,7 @@ const booked = (handle: string | null = "kilimo_ke"): PaidLabel => ({
   since: "2026-11-03T09:00:00Z",
 });
 const creator = { handle: "amina", verified: false };
-const header = (label: PaidLabel) =>
+const header = (label: PaidLabel, location?: string) =>
   renderToStaticMarkup(
     createElement(FeedPaidHeader, {
       label,
@@ -35,6 +35,7 @@ const header = (label: PaidLabel) =>
       displayName: "Amina Wanjiru",
       postId: "p1",
       postName: "Kitenge reel",
+      location,
       onProfile: () => {},
     }),
   );
@@ -61,8 +62,12 @@ describe("the Home card's header", () => {
     expect(html).not.toContain("Paid partnership");
   });
 
-  it("no label: the plain header", () => {
+  it("no label: the plain header, with the location when there is one", () => {
     expect(text(header(null))).toBe("Amina Wanjiru @amina");
+    expect(text(header(null, "Nairobi"))).toBe("Amina Wanjiru @amina · Nairobi");
+    expect(text(header({ kind: "deal", brand: "Java House" }, "Nairobi"))).toBe(
+      "Amina Wanjiru @amina · Nairobi · Brand deal · Java House",
+    );
   });
 });
 

@@ -2,7 +2,7 @@
 // state, and what happened after the delete. Never refused (O3): the dialog only says what the
 // delete does. Pure, so the copy is pinned by tests/collab/bookedPostCopy.test.ts.
 import type { DeleteOutcome, OwnerBooking } from "@/lib/booked-posts.server";
-import { brandMention, shortDate, type PaidBrand } from "@/lib/paidLabel";
+import { brandMention, partnershipLine, shortDate, type PaidBrand } from "@/lib/paidLabel";
 
 /**
  * The brand in the creator's own copy (as the create flow names it, collabLabels brandOf):
@@ -40,7 +40,8 @@ export function deleteDialogCopy(
     return PLAIN_DELETE;
   }
   const brand = brandWord(booking.brand);
-  const pair = you ? `“${brand} × @${you}”` : "“Paid partnership”";
+  // The label quoted as fans see it (a brand with no profile here shows its business name there).
+  const pair = you ? `“${partnershipLine(booking.brand, you)}”` : "“Paid partnership”";
   const kind = NOUN[booking.contentType];
   const base = { title: "Delete this post?", confirm: "Delete", cancel: "Keep" };
   const delivered = booking.deliveryStatus === "delivered" || booking.reviewStatus !== "none";

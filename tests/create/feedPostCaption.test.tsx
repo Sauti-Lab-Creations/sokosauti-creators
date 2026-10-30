@@ -148,7 +148,9 @@ describe("FeedPost", () => {
     }));
     const html = await render(post({ location: "Nairobi", collab_brand: "Safaricom" }));
     // The creator's own brand text is a Brand deal (src/lib/paidLabel.ts), after the location.
-    expect(html).toMatch(/@amina<\/button><span> · Nairobi<\/span> · <button[^>]*>Brand deal · Safaricom<\/button>/);
-    expect(await render(post({ location: null }))).not.toContain(" · <");
+    expect(html).toMatch(
+      /@amina<\/button><span[^>]*>·<\/span><span[^>]*>Nairobi<\/span><span[^>]*>·<\/span><button[^>]*>Brand deal · Safaricom<\/button>/,
+    );
+    expect(await render(post({ location: null }))).not.toContain(">·</span>");
   });
 });
