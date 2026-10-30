@@ -230,16 +230,20 @@ export function creatorOf(profile: ProfileLike | null | undefined): LocalCreator
 /**
  * The post JustPosted shows straight away (S16-a): the job's own fields, built the same way
  * createPost got them (newPostInput), with the phone's local media URLs in place of the stored
- * paths. Null when the job no longer holds its media (restored after the app was closed).
+ * paths: the prepared files once there are (the baked photos and cover, create-v3 1.4 item 13),
+ * else the previews. Null when the job no longer holds its media (restored after the app was
+ * closed).
  */
 export function localPost(job: Job, creator: LocalCreator, now = Date.now()): FeedPost | null {
   const draft = job.draft;
   const first = draft?.media[0];
   if (!draft || !first) return null;
-  const photos = draft.media.flatMap((m) =>
-    m.type === "photo" && m.previewUrl ? [m.previewUrl] : [],
-  );
-  const cover = first.type === "photo" ? first.previewUrl : job.thumbUrl;
+  const local = job.local;
+  const photos =
+    local && first.type === "photo"
+      ? local.slides
+      : draft.media.flatMap((m) => (m.type === "photo" && m.previewUrl ? [m.previewUrl] : []));
+  const cover = local?.cover ?? (first.type === "photo" ? first.previewUrl : job.thumbUrl);
   if (!cover) return null;
   const input = newPostInput(
     draft,
@@ -286,6 +290,18 @@ export function localPost(job: Job, creator: LocalCreator, now = Date.now()): Fe
     comments: 0,
     subscribers: 0,
   };
+}
+
+/**
+ * The local card's box before its media loads (create-v3 1.4 item 13): the prepared cover's own
+ * shape, or a Reel's clip, so JustPosted doesn't change shape when the server's copy arrives. Null
+ * when it isn't known yet.
+ */
+export function localRatio(job: Job | null): number | null {
+  const first = job?.draft?.media[0];
+  if (!job || !first) return null;
+  const size = job.local ?? (first.type === "video" ? first : null);
+  return size && size.width > 0 && size.height > 0 ? size.width / size.height : null;
 }
 
 /** The public profile link the first-post sheet shares, or null without a handle (S16-c). */

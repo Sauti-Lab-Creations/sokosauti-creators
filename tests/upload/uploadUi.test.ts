@@ -9,6 +9,7 @@ import {
   failCodeFor,
   fitsCategory,
   localPost,
+  localRatio,
   profileShareUrl,
   rowJobFor,
   spokenLabel,
@@ -181,6 +182,31 @@ describe("JustPosted's local post (S16-a)", () => {
     expect(carousel?.slides).toEqual(["blob:p1", "blob:p2", "blob:p3", "blob:p4"]);
     const one = localPost(job({}, draft({ media: [photo({ previewUrl: "blob:x" })] })), CREATOR);
     expect(one).toMatchObject({ cover_url: "blob:x", slides: [] });
+  });
+
+  it("uses the prepared files once there are, with their shape (create-v3 1.4 item 13)", () => {
+    // A 3:2 photo posted at 1:1: the card starts square, the baked JPEG, not the 3:2 preview.
+    const d = draft({
+      media: [photo({ previewUrl: "blob:p1", width: 3000, height: 2000 })],
+      aspect: "1:1",
+    });
+    const prepared = job(
+      { local: { cover: "blob:baked1", slides: ["blob:baked1"], width: 1440, height: 1440 } },
+      d,
+    );
+    expect(localPost(prepared, CREATOR)).toMatchObject({ cover_url: "blob:baked1" });
+    expect(localRatio(prepared)).toBe(1);
+    // Before it is prepared nothing is known about the post's shape yet.
+    expect(localRatio(job({}, d))).toBeNull();
+    // A Reel's card takes the clip's shape at once.
+    const reel = job({}, draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] }));
+    expect(localRatio(reel)).toBeCloseTo(9 / 16);
+    const carousel = job(
+      { local: { cover: "blob:b1", slides: ["blob:b1", "blob:b2"], width: 1152, height: 1440 } },
+      draft({ media: [photo({ previewUrl: "blob:p1" }), photo({ previewUrl: "blob:p2" })] }),
+    );
+    expect(localPost(carousel, CREATOR)?.slides).toEqual(["blob:b1", "blob:b2"]);
+    expect(localRatio(carousel)).toBe(0.8);
   });
 
   it("is credited and titled the way createPost was sent", () => {

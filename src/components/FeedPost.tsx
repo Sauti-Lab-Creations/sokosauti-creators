@@ -38,7 +38,14 @@ function timeAgo(iso: string) {
  * row with SokoSauti metrics (likes, comments, views, save), caption and
  * age. Everything happens inline — nothing opens a detail sheet.
  */
-export function FeedPost({ post }: { post: FeedPostData }) {
+export function FeedPost({
+  post,
+  initialRatio,
+}: {
+  post: FeedPostData;
+  /** The media box before it loads, when the caller knows its shape (JustPosted). */
+  initialRatio?: number;
+}) {
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -206,7 +213,12 @@ export function FeedPost({ post }: { post: FeedPostData }) {
 
       {/* Media, edge to edge */}
       <div className="relative">
-        <ContentCard post={post} variant="feed" onDoubleTap={likeFromDoubleTap} />
+        <ContentCard
+          post={post}
+          variant="feed"
+          onDoubleTap={likeFromDoubleTap}
+          initialRatio={initialRatio}
+        />
         {burst && (
           <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
             <Heart className="h-24 w-24 fill-primary text-primary drop-shadow-[0_2px_12px_rgba(0,0,0,0.6)] animate-in zoom-in-50 fade-in duration-300" />
