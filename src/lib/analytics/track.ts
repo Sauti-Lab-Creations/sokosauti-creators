@@ -20,6 +20,10 @@ export type TrackEvents = {
   job_failed: { code: string; network: string };
   post_live: { kind: string; ms_since_tap: number; network: string };
   first_post_share: Record<string, never>;
+  /** A stage preview was made (create-v3 2.6): in the worker, or on the main thread. */
+  preview_made: { path: string };
+  /** A preview came out black where it was first made (it is then made again in software). */
+  preview_black: { path: string };
 };
 
 export type TrackEvent = keyof TrackEvents;

@@ -5,7 +5,7 @@
 //        → validating → creating → [delivering] → live
 // any → paused (retries used up) | failed(code) | cancelled | live_unsent (brand step failed)
 import type { CollabContext, Draft, Intent, PostKind } from "@/components/create/types";
-import { RETRYABLE, type UploadErrorCode } from "./errors";
+import { RETRYABLE, type UploadErrorCode, type UploadErrorDetail } from "./errors";
 
 export type JobStatus =
   | "queued"
@@ -111,7 +111,7 @@ export type Job = {
   paths: JobPaths;
   /** Automatic retries used since the last success. */
   attempts: number;
-  error: { code: UploadErrorCode; retryable: boolean } | null;
+  error: { code: UploadErrorCode; retryable: boolean; detail?: UploadErrorDetail } | null;
   wifiOnly: boolean;
   /** Seconds left, once the estimate is stable (after 5 s of uploading), else null. */
   etaSeconds: number | null;
@@ -158,7 +158,7 @@ export type JobEvent =
   | { type: "DELIVERED"; at: number }
   | { type: "DELIVER_FAILED"; at: number }
   | { type: "SEND_AGAIN" }
-  | { type: "FAIL"; code: UploadErrorCode }
+  | { type: "FAIL"; code: UploadErrorCode; detail?: UploadErrorDetail }
   | { type: "RETRY" }
   | { type: "CANCEL" }
   | { type: "SET_WIFI_ONLY"; on: boolean }
@@ -420,7 +420,9 @@ export function reduceJob(job: Job, e: JobEvent): Job {
         status: "failed",
         resume: null,
         etaSeconds: null,
-        error: { code: e.code, retryable: RETRYABLE[e.code] },
+        error: e.detail
+          ? { code: e.code, retryable: RETRYABLE[e.code], detail: e.detail }
+          : { code: e.code, retryable: RETRYABLE[e.code] },
       });
     case "RETRY":
       if (s === "failed" && job.error?.retryable) {

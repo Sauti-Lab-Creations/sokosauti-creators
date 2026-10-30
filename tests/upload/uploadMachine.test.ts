@@ -2,6 +2,7 @@
 // fake transport, fake server calls, a fake network and a fake clock.
 import { describe, expect, it, vi } from "vitest";
 import type { Draft } from "../../src/components/create/types";
+import { PhotoBlackError } from "../../src/lib/create/blackGuard";
 import type { NewPostInput } from "../../src/lib/create/postFields";
 import type { DeliverableCheck, DeliverablePayload } from "../../src/lib/upload/deliver";
 import { UploadError, failureCopy } from "../../src/lib/upload/errors";
@@ -515,6 +516,35 @@ describe("the upload manager", () => {
       cover_url: h.puts[0].path,
       slides: h.puts.map((p) => p.path),
     });
+  });
+
+  it("fails a photo this phone prepares black as bad_file, and posts a known-black one as it is", async () => {
+    const h = harness();
+    const asked: Array<{ black?: boolean } | undefined> = [];
+    h.deps.compressPhoto = async (_file, _crop, _ratio, opts) => {
+      asked.push(opts);
+      if (!opts?.black) throw new PhotoBlackError();
+      return { blob: new Blob([new Uint8Array(500)], { type: "image/jpeg" }) };
+    };
+    const id = h.manager.enqueue({
+      draft: draft({ media: [photo({ key: "a" })], caption: "" }),
+      wasFirstPost: false,
+      creatorName: "Amina Wanjiru",
+    });
+    await until(() => h.manager.getJob(id)?.status === "failed");
+    expect(h.manager.getJob(id)?.error).toEqual({
+      code: "bad_file",
+      retryable: false,
+      detail: "photoBlack",
+    });
+    // The creator saw the black preview and its note, and posted it anyway.
+    const night = h.manager.enqueue({
+      draft: draft({ media: [photo({ key: "n", black: true })], caption: "" }),
+      wasFirstPost: false,
+      creatorName: "Amina Wanjiru",
+    });
+    await until(() => h.manager.getJob(night)?.status === "live");
+    expect(asked).toEqual([{ black: false }, { black: true }]);
   });
 
   it("bakes every photo of a carousel at photo 1's shape, and keeps the baked files for JustPosted", async () => {

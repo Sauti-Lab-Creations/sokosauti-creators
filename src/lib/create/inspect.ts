@@ -54,8 +54,16 @@ export type VideoProbe = {
   previewable: boolean;
 };
 
-/** A decoded photo: its size after orientation and a stage preview JPEG. */
-export type DecodedImage = { width: number; height: number; preview: Blob | null };
+/**
+ * A decoded photo: its size after orientation and a stage preview JPEG. `black`: the preview is
+ * still black after the guard's software redo (create-v3 2.6).
+ */
+export type DecodedImage = {
+  width: number;
+  height: number;
+  preview: Blob | null;
+  black?: boolean;
+};
 
 /** The browser work inspect needs. Each may throw; a throw is a rejection, never a crash. */
 export interface InspectEnv {
@@ -155,6 +163,7 @@ export async function inspectFile(
       height: decoded.height,
       previewUrl: decoded.preview ? env.objectUrl(decoded.preview) : null,
       gif,
+      ...(decoded.black ? { black: true } : {}),
     },
   };
 }

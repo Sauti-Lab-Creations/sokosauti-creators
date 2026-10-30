@@ -119,6 +119,7 @@ const en = {
   "fail.bad.title": "We couldn't post this file",
   "fail.bad.body":
     "SokoSauti couldn't read this {kind}. Save it as MP4 in your editor and try again.",
+  "error.photoBlack": "We couldn't prepare this photo on this phone.",
   "fail.bad.body.photo":
     "SokoSauti couldn't read this photo. Save it as a JPG, or choose another photo.",
   "fail.mod.title": "Links aren't allowed in captions",

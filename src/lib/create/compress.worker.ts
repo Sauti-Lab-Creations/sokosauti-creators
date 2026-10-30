@@ -1,17 +1,26 @@
 // The photo worker (spec 5.3): decodes, crops, scales and encodes JPEGs off the main thread, one job
 // per message, so the composer stays smooth while ten photos are prepared. Loaded by
 // compressImage.ts; a phone without OffscreenCanvas here gets `unsupported` and the main thread
-// does the work instead.
-import { runImageJob, type ImageJob, type WorkerReply } from "./compressImage";
+// does the work instead. Before its first job it checks its canvas draws true colours (create-v3
+// 2.5): one that fails answers `unsupported` too, before any photo is shown.
+import { runImageJob, selfTest, type ImageJob, type WorkerReply } from "./compressImage";
 
 const scope = self as unknown as {
   onmessage: ((e: MessageEvent<{ id: number; job: ImageJob }>) => void) | null;
   postMessage(reply: WorkerReply): void;
 };
 
-scope.onmessage = (e) => {
+/** The self-test, once per worker. */
+let healthy: Promise<boolean> | null = null;
+
+scope.onmessage = async (e) => {
   const { id, job } = e.data;
   if (typeof OffscreenCanvas === "undefined" || typeof createImageBitmap === "undefined") {
+    scope.postMessage({ id, ok: false, unsupported: true });
+    return;
+  }
+  healthy ??= selfTest().catch(() => false);
+  if (!(await healthy)) {
     scope.postMessage({ id, ok: false, unsupported: true });
     return;
   }

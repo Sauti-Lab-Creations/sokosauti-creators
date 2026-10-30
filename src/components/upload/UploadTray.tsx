@@ -265,6 +265,7 @@ function JobDetail({
         pct: job.displayPct,
         cellular,
         sent: job.createSent,
+        detail: job.error?.detail,
       })
     : null;
   const meta = job.status === "uploading" && !job.indeterminate ? trayMeta(job) : rowSubtitle(job);

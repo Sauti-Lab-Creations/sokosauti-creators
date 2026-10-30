@@ -8,6 +8,7 @@ import { useSyncExternalStore } from "react";
 import { FEED_FRAMES } from "@/components/create/flags";
 import type { CropRect, DeliverableType, Draft } from "@/components/create/types";
 import { track } from "@/lib/analytics/track";
+import { isPhotoBlack } from "@/lib/create/blackGuard";
 import { aspectRatio } from "@/lib/create/compressImage";
 import { draftPhotoRatio } from "@/lib/media/frames";
 import { clearCreateSession, clearSavedDraft, writeJustPosted } from "@/lib/create/persist";
@@ -100,6 +101,8 @@ export type UploadDeps = {
     file: Blob,
     crop: CropRect | null,
     ratio: number,
+    /** `black`: the creator posts a photo whose preview was black anyway (create-v3 2.6). */
+    opts?: { black?: boolean },
   ): Promise<{ blob: Blob; width?: number; height?: number }>;
   placeholderCover(name: string): Promise<Blob>;
   net: NetEnv;
@@ -597,7 +600,8 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     const code = classifyError(e, deps.net.online());
     if (code === "network") update(id, { type: "NET_ERROR", offline: false });
     else if (code === "offline") update(id, { type: "NET_ERROR", offline: true });
-    else update(id, { type: "FAIL", code });
+    else
+      update(id, { type: "FAIL", code, detail: e instanceof UploadError ? e.detail : undefined });
   }
 
   async function stepOnce(job: Job, signal: AbortSignal) {
@@ -718,9 +722,13 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
           let made: { blob: Blob; width?: number; height?: number };
           try {
             const ratio = FEED_FRAMES ? postR : aspectRatio(draft.aspect, p.width, p.height);
-            made = await deps.compressPhoto(p.file, draft.crops[p.key] ?? null, ratio);
-          } catch {
-            throw new UploadError("bad_file", "Couldn't prepare the photo");
+            made = await deps.compressPhoto(p.file, draft.crops[p.key] ?? null, ratio, {
+              black: !!p.black,
+            });
+          } catch (e) {
+            // Still black on the software canvas: never posted by mistake (create-v3 2.6).
+            const detail = isPhotoBlack(e) ? "photoBlack" : undefined;
+            throw new UploadError("bad_file", "Couldn't prepare the photo", undefined, detail);
           }
           out.push({ role, blob: made.blob, mime: "image/jpeg", ext: "jpg" });
           if (i === 0) size = { width: made.width ?? 0, height: made.height ?? 0 };
