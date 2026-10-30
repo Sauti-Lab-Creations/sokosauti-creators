@@ -2,6 +2,7 @@
 // flow's one <video> element (spec 2.5, low-end hygiene rule 3), a value that settles after a
 // pause, and the Material 3 motion values.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { cn } from "@/lib/utils";
 
 /** Material 3 easing curves (the --ease-* tokens in styles.css), for the Web Animations API. */
 export const EASE_STANDARD = "cubic-bezier(0.2, 0, 0, 1)";
@@ -17,6 +18,17 @@ export const STATE_LAYER =
 
 /** On the low tier every transition is a 120 ms opacity fade (spec 2.5). */
 export const LOW_TIER_MS = 120;
+
+/**
+ * While a menu hangs over the stage, what it would half cover steps aside (create-v3 1.4 item 4):
+ * the stage's other chips, and the notes and tools row under a wide photo. 120 ms, instant with
+ * reduced motion.
+ */
+export const asideWhen = (hidden: boolean) =>
+  cn(
+    "transition-opacity duration-[120ms] motion-reduce:transition-none",
+    hidden && "pointer-events-none opacity-0",
+  );
 
 /**
  * Keeps a layer mounted while it animates out. `shown` turns true one frame after mounting, so a

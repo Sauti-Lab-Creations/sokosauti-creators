@@ -2,6 +2,8 @@
 // fake transport, fake server calls, a fake network and a fake clock.
 import { describe, expect, it, vi } from "vitest";
 import type { Draft } from "../../src/components/create/types";
+import { readTracked } from "../../src/lib/analytics/track";
+import { PhotoBlackError } from "../../src/lib/create/blackGuard";
 import type { NewPostInput } from "../../src/lib/create/postFields";
 import type { DeliverableCheck, DeliverablePayload } from "../../src/lib/upload/deliver";
 import { UploadError, failureCopy } from "../../src/lib/upload/errors";
@@ -240,6 +242,7 @@ function harness() {
   const removed: string[] = [];
   const sleeps: number[] = [];
   const compressed: string[] = [];
+  const ratios: number[] = [];
   const timers: Array<{ fn: () => void; at: number; done: boolean }> = [];
   const storage = memoryStorage();
   let online = true;
@@ -324,9 +327,14 @@ function harness() {
     async remove(paths) {
       removed.push(...paths);
     },
-    async compressPhoto(file) {
+    async compressPhoto(file, _crop, ratio) {
       compressed.push((file as File).name);
-      return { blob: new Blob([new Uint8Array(500)], { type: "image/jpeg" }) };
+      ratios.push(ratio);
+      return {
+        blob: new Blob([new Uint8Array(500)], { type: "image/jpeg" }),
+        width: 1440,
+        height: Math.round(1440 / ratio),
+      };
     },
     placeholderCover: async () => new Blob([new Uint8Array(300)], { type: "image/jpeg" }),
     net,
@@ -385,6 +393,7 @@ function harness() {
     removed,
     sleeps,
     compressed,
+    ratios,
     storage,
     events,
     setOnline: (v: boolean) => (online = v),
@@ -507,6 +516,145 @@ describe("the upload manager", () => {
       title: "Photo by Amina Wanjiru",
       cover_url: h.puts[0].path,
       slides: h.puts.map((p) => p.path),
+    });
+  });
+
+  it("fails a photo this phone prepares black as bad_file, and posts a known-black one as it is", async () => {
+    const h = harness();
+    const asked: Array<{ black?: boolean } | undefined> = [];
+    h.deps.compressPhoto = async (_file, _crop, _ratio, opts) => {
+      asked.push(opts);
+      if (!opts?.black) throw new PhotoBlackError();
+      return { blob: new Blob([new Uint8Array(500)], { type: "image/jpeg" }) };
+    };
+    const id = h.manager.enqueue({
+      draft: draft({ media: [photo({ key: "a" })], caption: "" }),
+      wasFirstPost: false,
+      creatorName: "Amina Wanjiru",
+    });
+    await until(() => h.manager.getJob(id)?.status === "failed");
+    expect(h.manager.getJob(id)?.error).toEqual({
+      code: "bad_file",
+      retryable: false,
+      detail: "photoBlack",
+    });
+    // The creator saw the black preview and its note, and posted it anyway.
+    const night = h.manager.enqueue({
+      draft: draft({ media: [photo({ key: "n", black: true })], caption: "" }),
+      wasFirstPost: false,
+      creatorName: "Amina Wanjiru",
+    });
+    await until(() => h.manager.getJob(night)?.status === "live");
+    expect(asked).toEqual([
+      { black: false, rotation: 0, look: null },
+      { black: true, rotation: 0, look: null },
+    ]);
+  });
+
+  it("bakes the post's look and each photo's rotation into every JPEG, and leaves a GIF as it is", async () => {
+    const log = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => log.get(k) ?? null,
+      setItem: (k: string, v: string) => void log.set(k, v),
+      removeItem: (k: string) => void log.delete(k),
+    });
+    const h = harness();
+    const asked: Array<{ key: string; opts: unknown }> = [];
+    h.deps.compressPhoto = async (file, _crop, _ratio, opts) => {
+      asked.push({ key: (file as File).name, opts });
+      return { blob: new Blob([new Uint8Array(500)], { type: "image/jpeg" }), filter: "cpu" };
+    };
+    const id = h.manager.enqueue({
+      draft: draft({
+        media: [
+          photo({ key: "a", file: new File([new Uint8Array(9000)], "a.jpg"), rotation: 90 }),
+          photo({
+            key: "g",
+            gif: true,
+            mime: "image/gif",
+            file: new File([new Uint8Array(9000)], "g.gif"),
+          }),
+          photo({ key: "c", file: new File([new Uint8Array(9000)], "c.jpg") }),
+        ],
+        edit: {
+          look: "usiku",
+          strength: 50,
+          light: { brightness: 0, contrast: 12, saturation: 0, warmth: 0, fade: 0, vignette: 0 },
+        },
+        caption: "",
+      }),
+      wasFirstPost: false,
+      creatorName: "Amina Wanjiru",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    const look = {
+      ops: [
+        { fn: "contrast", v: 0.99 },
+        { fn: "brightness", v: 0.965 },
+        { fn: "saturate", v: 0.94 },
+        { fn: "hue-rotate", v: -2 },
+        { fn: "contrast", v: 1.03 },
+      ],
+      vignette: 0.2,
+    };
+    expect(asked).toEqual([
+      { key: "a.jpg", opts: { black: false, rotation: 90, look } },
+      { key: "c.jpg", opts: { black: false, rotation: 0, look } },
+    ]);
+    expect(readTracked().filter((e) => e.event === "bake_done")).toEqual([
+      expect.objectContaining({ props: { kind: "photo", ms: expect.any(Number), path: "cpu" } }),
+    ]);
+    vi.unstubAllGlobals();
+  });
+
+  it("notes when the post went live, so the own-mode normaliser waits 10 minutes (create-v3 4)", async () => {
+    const local = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => local.get(k) ?? null,
+      setItem: (k: string, v: string) => void local.set(k, v),
+      removeItem: (k: string) => void local.delete(k),
+    });
+    try {
+      const h = harness();
+      const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+      await until(() => h.manager.getJob(id)?.status === "live", "live");
+      expect(Number(local.get("sokosauti.create.lastLive"))).toBe(h.deps.clock.now());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("bakes every photo of a carousel at photo 1's shape, and keeps the baked files for JustPosted", async () => {
+    const h = harness();
+    // Original: photo 1 is 3:2, photo 2 is 9:16. Both post at 3:2 (create-v3 1.4 item 3).
+    const media = [
+      photo({
+        key: "a",
+        width: 3000,
+        height: 2000,
+        file: new File([new Uint8Array(9000)], "a.jpg"),
+      }),
+      photo({
+        key: "b",
+        width: 1080,
+        height: 1920,
+        file: new File([new Uint8Array(9000)], "b.jpg"),
+      }),
+    ];
+    const id = h.manager.enqueue({
+      draft: draft({ media, aspect: "original", caption: "" }),
+      wasFirstPost: false,
+      creatorName: "Amina Wanjiru",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(h.ratios).toHaveLength(2);
+    expect(h.ratios[0]).toBeCloseTo(1.5);
+    expect(h.ratios[1]).toBeCloseTo(1.5);
+    expect(h.manager.getJob(id)?.local).toEqual({
+      cover: "blob:thumb",
+      slides: ["blob:thumb", "blob:thumb"],
+      width: 1440,
+      height: 960,
     });
   });
 

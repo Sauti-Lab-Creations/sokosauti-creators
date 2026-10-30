@@ -13,8 +13,11 @@ const MARK = "__collabSheet";
  * not observe. The router does see the pop, but as a "GO 0" to the same URL,
  * index and key, so its location stays put (checked against @tanstack/history
  * in Chromium).
+ *
+ * A sheet that stays open after Back (it waits for an answer) has lost its entry: changing
+ * `entry` while it is open pushes a new one, so the next Back closes it and not the page.
  */
-export function useBackToClose(open: boolean, close: () => void) {
+export function useBackToClose(open: boolean, close: () => void, entry = 0) {
   const closeRef = useRef(close);
   useEffect(() => {
     closeRef.current = close;
@@ -49,5 +52,5 @@ export function useBackToClose(open: boolean, close: () => void) {
       window.addEventListener("popstate", swallow, true);
       h.back();
     };
-  }, [open]);
+  }, [open, entry]);
 }

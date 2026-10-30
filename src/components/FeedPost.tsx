@@ -8,7 +8,10 @@ import { toggleLike, toggleSave, toggleSubscribe, type FeedPost as FeedPostData 
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { formatCount } from "@/lib/creator-data";
 import { feedCaption } from "@/lib/feed-caption";
-import { LOCATION_ENABLED } from "@/components/create/flags";
+import { LOCATION_ENABLED, POST_MENU } from "@/components/create/flags";
+import { t as tp } from "@/components/posts/copy";
+import { openPostOptions } from "@/components/posts/postActions";
+import { targetFromFeed } from "@/components/posts/postOptions";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { publishPostMetricsRefresh, usePostMetrics } from "@/hooks/use-notifications";
@@ -38,7 +41,14 @@ function timeAgo(iso: string) {
  * row with SokoSauti metrics (likes, comments, views, save), caption and
  * age. Everything happens inline — nothing opens a detail sheet.
  */
-export function FeedPost({ post }: { post: FeedPostData }) {
+export function FeedPost({
+  post,
+  initialRatio,
+}: {
+  post: FeedPostData;
+  /** The media box before it loads, when the caller knows its shape (JustPosted). */
+  initialRatio?: number;
+}) {
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -192,7 +202,7 @@ export function FeedPost({ post }: { post: FeedPostData }) {
             </button>
           )
         )}
-        {!isOwn && (
+        {!isOwn ? (
           <button
             type="button"
             onClick={() => setReportOpen(true)}
@@ -201,12 +211,32 @@ export function FeedPost({ post }: { post: FeedPostData }) {
           >
             <MoreHorizontal className="h-5 w-5" />
           </button>
-        )}
+        ) : POST_MENU ? (
+          // Your own post: Post options (create-v3 3.1), a 48 px target.
+          <button
+            type="button"
+            onClick={() =>
+              openPostOptions(
+                { ...targetFromFeed(post), likes, comments: metrics.comments },
+                "home",
+              )
+            }
+            aria-label={tp("options.a11y")}
+            className="-mr-3 grid h-12 w-12 shrink-0 place-items-center rounded-full text-muted-foreground active:bg-surface"
+          >
+            <MoreHorizontal className="h-5 w-5" />
+          </button>
+        ) : null}
       </header>
 
       {/* Media, edge to edge */}
       <div className="relative">
-        <ContentCard post={post} variant="feed" onDoubleTap={likeFromDoubleTap} />
+        <ContentCard
+          post={post}
+          variant="feed"
+          onDoubleTap={likeFromDoubleTap}
+          initialRatio={initialRatio}
+        />
         {burst && (
           <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
             <Heart className="h-24 w-24 fill-primary text-primary drop-shadow-[0_2px_12px_rgba(0,0,0,0.6)] animate-in zoom-in-50 fade-in duration-300" />

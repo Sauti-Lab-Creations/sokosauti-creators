@@ -8,9 +8,10 @@ import { VideoNormalizerWorker } from "./VideoNormalizerWorker";
 import { CreateFlow } from "./create/CreateFlow";
 import { PickerInputs } from "./create/PickerInputs";
 import { RootSnackbar } from "./create/RootSnackbar";
+import { PostActionsHost } from "./posts/PostActionsHost";
 import { t as tc } from "./create/copy";
 import { getCreateMe, openCreate, useCreateActive } from "./create/createStore";
-import { CREATE_V2, PLUS_HOLD_TO_UPLOAD } from "./create/flags";
+import { CREATE_V2, NORMALIZER_QUIET, PLUS_HOLD_TO_UPLOAD } from "./create/flags";
 import { createHold, liveFeedback } from "./create/flowShell";
 import { useLowTier, usePrefetchCreate } from "./create/shellUi";
 import { FirstPostSheet } from "./upload/FirstPostSheet";
@@ -43,14 +44,19 @@ export function AppShell({
   title,
   showHeader = true,
   onHomeReselect,
-  backgroundTask = "floating",
+  backgroundTask = "silent",
 }: {
   children: ReactNode;
   title?: string;
   showHeader?: boolean;
   onHomeReselect?: () => void;
-  /** Where the background video worker shows its progress: a floating pill, or a card at the end of the page. */
-  backgroundTask?: "floating" | "inline";
+  /**
+   * Where the background video worker shows its progress (create-v3 4, NORMALIZER_QUIET): nowhere
+   * ("silent"); "row", where the page draws NormalizerRow itself (/account, own mode); or "inline",
+   * a card at the end of the page (/collaborations, community mode). With the flag off, "silent"
+   * and "row" bring back the floating pill.
+   */
+  backgroundTask?: "silent" | "row" | "inline";
 }) {
   // The old sheet, only while CREATE_V2 is off (rollback).
   const [legacyOpen, setLegacyOpen] = useState(false);
@@ -113,19 +119,7 @@ export function AppShell({
   // The dock's height, for what floats above it (the upload pill, the snackbar), and how far it is
   // moved off screen while hidden.
   const navRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const nav = navRef.current;
-    if (!nav) return;
-    const root = document.documentElement;
-    const write = () => root.style.setProperty("--dock-h", `${nav.offsetHeight}px`);
-    write();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(write);
-    observer?.observe(nav);
-    return () => {
-      observer?.disconnect();
-      root.style.removeProperty("--dock-h");
-    };
-  }, []);
+  useDockHeight(navRef);
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty("--dock-shift", dockVisible ? "0px" : "calc(var(--dock-h, 0px) + 7rem)");
@@ -204,12 +198,14 @@ export function AppShell({
 
         <main className="px-5">
           {children}
-          {backgroundTask === "inline" && <VideoNormalizerWorker />}
+          {backgroundTask === "inline" && <VideoNormalizerWorker ui="card" />}
         </main>
 
         {!CREATE_V2 && <CreatePostSheet open={legacyOpen} onClose={() => setLegacyOpen(false)} />}
         <NotificationsSheet open={notifOpen} onClose={() => setNotifOpen(false)} />
-        {backgroundTask === "floating" && <VideoNormalizerWorker compact />}
+        {backgroundTask !== "inline" && (
+          <VideoNormalizerWorker ui={NORMALIZER_QUIET ? "none" : "pill"} />
+        )}
         {CREATE_V2 && (
           <>
             <UploadPill onOpen={openUploadTray} />
@@ -306,17 +302,41 @@ export function AppShell({
         <>
           <PickerInputs />
           <CreateFlow />
-          <RootSnackbar lowTier={lowTier} />
         </>
       )}
+      {/* Whatever CREATE_V2 is: Post options, the tiles and Home's ?p= speak through it too. */}
+      <RootSnackbar lowTier={lowTier} />
+      <PostActionsHost />
     </>
   );
 }
 
-/** Standalone bottom nav for fullscreen pages (e.g. the video reel) that don't use AppShell. */
+/** Writes the dock's height to `--dock-h`, for what floats above it (the upload pill, the snackbar). */
+function useDockHeight(navRef: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const root = document.documentElement;
+    const write = () => root.style.setProperty("--dock-h", `${nav.offsetHeight}px`);
+    write();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(write);
+    observer?.observe(nav);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty("--dock-h");
+    };
+  }, [navRef]);
+}
+
+/**
+ * Standalone bottom nav for fullscreen pages (e.g. the video reel) that don't use AppShell. It
+ * writes `--dock-h` too, so the page's own RootSnackbar sits above it.
+ */
 export function BottomNav({ dark = false }: { dark?: boolean }) {
   const { pathname } = useLocation();
   const chatUnread = useChatUnread();
+  const navRef = useRef<HTMLElement>(null);
+  useDockHeight(navRef);
   const items: NavItemDef[] = [
     HOME_NAV,
     VIDEOS_NAV,
@@ -326,6 +346,7 @@ export function BottomNav({ dark = false }: { dark?: boolean }) {
   ];
   return (
     <nav
+      ref={navRef}
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2"
     >

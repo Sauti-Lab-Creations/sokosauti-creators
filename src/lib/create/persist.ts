@@ -17,6 +17,8 @@ export const ACK_KEY = "sokosauti.create.ack.v1";
 export const JUST_POSTED_KEY = "sokosauti.create.justPosted";
 /** localStorage prefix: when the rate nudge was last shown for a kind. */
 export const NUDGE_KEY_PREFIX = "sokosauti.create.nudge.";
+/** localStorage: when this phone's last post went live (the own-mode normaliser waits 10 minutes). */
+export const LAST_LIVE_KEY = "sokosauti.create.lastLive";
 
 /** A pending pick older than this is ignored (S1-e). */
 export const PENDING_MAX_AGE_MS = 10 * 60 * 1000;
@@ -185,6 +187,17 @@ export function readJustPosted(now = Date.now()): JustPosted | null {
   const j = readJson<JustPosted>(session, JUST_POSTED_KEY);
   if (!j || typeof j.at !== "number" || now - j.at > JUST_POSTED_MAX_AGE_MS) return null;
   return j;
+}
+
+/** A post went live on this phone (create-v3 4 item 2: the own-mode normaliser waits after it). */
+export function writeLastLive(now = Date.now()): void {
+  writeJson(local, LAST_LIVE_KEY, now);
+}
+
+/** When this phone's last post went live, or null (none, or storage blocked). */
+export function readLastLive(): number | null {
+  const at = readJson<number>(local, LAST_LIVE_KEY);
+  return typeof at === "number" && Number.isFinite(at) ? at : null;
 }
 
 /** Whether the rate nudge may show for this kind (not shown for it in the last 7 days). */

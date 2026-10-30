@@ -36,6 +36,40 @@ export function communityGateOpen(s: DeviceSignals): boolean {
   return true;
 }
 
+/** The largest of the creator's own videos this phone re-downloads to normalise (create-v3 4 item 2). */
+export const OWN_NORMALIZE_MAX_BYTES = 200 * 1024 * 1024;
+
+/** How long after this phone's last post went live before it re-downloads its own videos. */
+export const OWN_NORMALIZE_AFTER_LIVE_MS = 10 * 60 * 1000;
+
+/**
+ * The part of the own-mode gate known before any request: the community gate's conditions, and 10
+ * minutes since this phone's last post went live (`lastLiveAt`, null: none). A clock that moved
+ * back past the last post doesn't hold the gate shut.
+ */
+export function ownGateOpen(s: DeviceSignals, lastLiveAt: number | null, now: number): boolean {
+  if (!communityGateOpen(s)) return false;
+  if (lastLiveAt !== null && now >= lastLiveAt && now - lastLiveAt < OWN_NORMALIZE_AFTER_LIVE_MS) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Whether the normaliser may re-download and re-encode one of the creator's own videos (create-v3 4
+ * item 2, NORMALIZER_QUIET): `ownGateOpen`, and the source is 200 MB or less by a HEAD request's
+ * Content-Length (`bytes`, null: unknown, which is refused). Otherwise the post waits for a Premium
+ * community helper, so a 2 GB phone on mobile data never re-downloads its own video.
+ */
+export function ownNormalizeAllowed(
+  s: DeviceSignals,
+  bytes: number | null,
+  at: { lastLiveAt: number | null; now: number },
+): boolean {
+  if (!ownGateOpen(s, at.lastLiveAt, at.now)) return false;
+  return bytes !== null && bytes <= OWN_NORMALIZE_MAX_BYTES;
+}
+
 type NavigatorWithHints = Navigator & {
   deviceMemory?: number;
   connection?: { saveData?: boolean; type?: string };

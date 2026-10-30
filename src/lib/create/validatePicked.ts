@@ -15,7 +15,9 @@ import type {
   PostKind,
   Rejection,
 } from "@/components/create/types";
+import { FEED_FRAMES } from "@/components/create/flags";
 import { MAX_RATIO, MIN_RATIO } from "@/lib/media/feedRatio";
+import { clampHome, differs, draftPhotoRatio, homeFrame, ratioName } from "@/lib/media/frames";
 import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
 import {
   MAX_PHOTOS,
@@ -209,9 +211,11 @@ function outsideFeed(p: PickedPhoto): boolean {
 }
 
 /**
- * Every note under the stage, in order (S5 item 4): the pick's notes, then the ones the draft
- * implies: over 90 s posts as a Video, a tall reel is cropped to 4:5 in the feed, a photo shown at
- * Original goes past the feed's limits, and the slide being shown is a GIF.
+ * Every note under the stage, in order (S5 item 4; create-v3 1.4 item 11): the pick's notes, then
+ * the ones the draft implies. A video: over 90 s posts as a Video, Home shows a tall Reel's middle
+ * at 4:5, a landscape Video fills the Videos screen's width. Photos: the shown photo looks black,
+ * a carousel at Original cuts photos to photo 1's shape, a single photo at Original goes past
+ * Home's limits, and a GIF posts as it is (cut to R in a carousel).
  */
 export function stageNotes(draft: Draft, slide = 0): string[] {
   const out = draft.notes.map(pickNoteText);
@@ -221,14 +225,41 @@ export function stageNotes(draft: Draft, slide = 0): string[] {
       out.push(t("note.overReel"));
     }
     if (draft.kind === "Reel" && first.width > 0 && first.height > 0) {
-      if (first.width / first.height < MIN_RATIO) out.push(t("note.reelCrop"));
+      const tall = first.width / first.height < MIN_RATIO;
+      if (FEED_FRAMES ? tall && homeFrame("Reel", first.width, first.height).cropped : tall) {
+        out.push(t(FEED_FRAMES ? "note.reelCrop" : "note.reelCrop.legacy"));
+      }
+    }
+    if (FEED_FRAMES && draft.kind === "Video" && first.width > 0 && first.width >= first.height) {
+      out.push(t("note.videoLandscape"));
     }
     return out;
   }
-  const shown = draft.media[slide];
-  if (shown?.type === "photo") {
-    if (draft.aspect === "original" && outsideFeed(shown)) out.push(t("note.photoCrop"));
-    if (shown.gif) out.push(t("note.gif"));
+  if (!FEED_FRAMES) {
+    const shown = draft.media[slide];
+    if (shown?.type === "photo") {
+      if (draft.aspect === "original" && outsideFeed(shown)) out.push(t("note.photoCrop"));
+      if (shown.gif) out.push(t("note.gif"));
+    }
+    return out;
+  }
+  const photos = draft.media.filter((m): m is PickedPhoto => m.type === "photo");
+  const R = draftPhotoRatio(draft);
+  const shown = photos[Math.min(slide, photos.length - 1)];
+  if (shown?.black) out.push(t("note.photoBlack"));
+  if (photos.length > 1) {
+    const cut = (p: PickedPhoto) =>
+      !p.gif && p.width > 0 && p.height > 0 && differs(clampHome(p.width / p.height), R);
+    if (draft.aspect === "original" && photos.some(cut)) {
+      out.push(t("note.carouselShape", { ratio: ratioName(R) }));
+    }
+  } else if (shown && draft.aspect === "original" && outsideFeed(shown)) {
+    out.push(t("note.photoCrop"));
+  }
+  if (shown?.gif) {
+    const own = shown.width > 0 && shown.height > 0 ? shown.width / shown.height : R;
+    const i = photos.indexOf(shown) + 1;
+    out.push(photos.length > 1 && differs(own, R) ? t("note.gifShape", { i }) : t("note.gif"));
   }
   return out;
 }

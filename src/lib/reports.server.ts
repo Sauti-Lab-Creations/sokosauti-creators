@@ -93,7 +93,7 @@ export interface ResolvedTarget {
 
 const STORAGE_URL = /\/storage\/v1\/object\/(?:public|sign)\/creator-media\/([^?#]+)/;
 /** A normalised trailer, which may sit in the folder of the helper who made it. */
-const NORM_TRAILER = /^[0-9a-f-]{36}\/[0-9]+-norm\.mp4$/;
+export const NORM_TRAILER = /^[0-9a-f-]{36}\/[0-9]+-norm\.mp4$/;
 
 /** The creator-media path of a stored value: a bare path, or a public or signed URL to it. */
 export function storagePath(value: unknown): string | null {

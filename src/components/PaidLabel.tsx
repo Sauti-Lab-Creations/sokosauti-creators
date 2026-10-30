@@ -205,15 +205,29 @@ export function VideoPaidLabel({
   creator,
   postId,
   postName,
+  still = false,
 }: {
   label: PaidLabel;
   creator: Creator;
   postId: string;
   postName: string;
+  /** The composer's Videos view: the pill as it will show, without the About sheet. */
+  still?: boolean;
 }) {
   const about = useAbout();
   if (!label) return null;
   const booked = label.kind === "booked";
+  const pill = cn(
+    "mt-1 inline-flex min-h-6 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold backdrop-blur-md",
+    booked ? "bg-primary/90 text-primary-foreground" : "bg-white/15 text-white",
+  );
+  const words = (
+    <>
+      {booked && <ShieldCheck className="h-3 w-3" aria-hidden strokeWidth={2.4} />}
+      {booked ? "Paid partnership" : `Brand deal · ${label.brand}`}
+    </>
+  );
+  if (still) return <span className={pill}>{words}</span>;
   return (
     <>
       <button
@@ -222,14 +236,9 @@ export function VideoPaidLabel({
         aria-label={
           booked ? partnershipAria(label.brand, creator.handle) : dealAria(label, creator.handle)
         }
-        className={cn(
-          "mt-1 inline-flex min-h-6 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold backdrop-blur-md",
-          booked ? "bg-primary/90 text-primary-foreground" : "bg-white/15 text-white",
-          FOCUS,
-        )}
+        className={cn(pill, FOCUS)}
       >
-        {booked && <ShieldCheck className="h-3 w-3" aria-hidden strokeWidth={2.4} />}
-        {booked ? "Paid partnership" : `Brand deal · ${label.brand}`}
+        {words}
       </button>
       <AboutLabelSheet
         label={label}

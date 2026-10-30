@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ChevronDown, Globe2, Info, Lock } from "lucide-react";
 import { typeMenuOffered } from "@/lib/create/inferType";
+import { decodePreview } from "@/lib/create/compressImage";
 import { browserInspectEnv, inspectFiles } from "@/lib/create/inspect";
+import { cssFilter, opsFor } from "@/lib/create/looks";
 import {
   draftSeed,
   needsFirstPostAck,
@@ -12,6 +14,7 @@ import {
   type DraftSeed,
 } from "@/lib/create/persist";
 import { linkMatch } from "@/lib/create/postFields";
+import { postRatio, ratioName } from "@/lib/media/frames";
 import {
   mediaUrls,
   pickNoteText,
@@ -28,7 +31,7 @@ import { EYEBROW, FOCUS } from "@/components/collab/ui";
 import { ActionBar } from "./ActionBar";
 import { AdjustLayer, AspectMenu } from "./AdjustLayer";
 import { CaptionField } from "./CaptionField";
-import { collabBrief, collabUnfunded } from "./collabLabels";
+import { brandOf, collabBrief, collabUnfunded } from "./collabLabels";
 import {
   CAPTION_TOP_PX,
   PROBLEM_TOP_PX,
@@ -43,6 +46,7 @@ import {
   readingEdits,
   readingPostLabel,
   readingTitle,
+  stageRatio,
   titleA11y,
   titleText,
   type TypedWhileReading,
@@ -52,6 +56,7 @@ import {
   EASE_DECEL,
   LOW_TIER_MS,
   STATE_LAYER,
+  asideWhen,
   shake,
   useAfter,
   useFlowVideo,
@@ -69,6 +74,7 @@ import {
   useCreate,
 } from "./createStore";
 import { DiscardSheet } from "./DiscardSheet";
+import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
 import { FirstPostAck } from "./FirstPostAck";
 import { FullPreview } from "./FullPreview";
 import { GuidelinesLink } from "./GuidelinesLink";
@@ -77,6 +83,7 @@ import { PostSettings } from "./PostSettings";
 import { leaveCreateThen } from "./shellUi";
 import { SlideStrip } from "./SlideStrip";
 import { Snackbar, type Snack } from "./Snackbar";
+import { ToolsRow } from "./ToolsRow";
 import { TypeMenu, type MenuAnchor } from "./TypeMenu";
 import { useComposerPage, usePreflight, useVideoCover } from "./useComposerWork";
 import type {
@@ -86,7 +93,12 @@ import type {
   Draft,
   PickedPhoto,
   Problem,
+  Rotation,
 } from "./types";
+
+/** The Edit layer (create-v3 5.3): its own chunk, fetched once the composer has photos. */
+const loadEditLayer = () => import("./EditLayer");
+const EditLayer = lazy(loadEditLayer);
 
 function revokeAll(urls: string[]) {
   for (const u of urls) {
@@ -148,6 +160,9 @@ function flightSource(stage: HTMLElement | null, draft: Draft) {
   }
   const el = document.createElement(url ? "img" : "div");
   if (url) (el as HTMLImageElement).src = url;
+  // The post's look flies with it (the bake makes the file after the handoff).
+  const { ops } = first?.type === "photo" && !first.gif ? opsFor(draft.edit) : { ops: [] };
+  if (ops.length) el.style.filter = cssFilter(ops);
   Object.assign(el.style, {
     position: "fixed",
     left: `${r.left}px`,
@@ -220,6 +235,14 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
 
   const [slide, setSlide] = useState(0);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
+  // The Edit layer stays mounted after it first opens, so it can animate out.
+  const [editMounted, setEditMounted] = useState(false);
+  const editOpen = composing && flow.layer === "edit";
+  useEffect(() => {
+    if (editOpen) setEditMounted(true);
+  }, [editOpen]);
+  // The photo whose turned preview is being made (Crop › Rotate).
+  const [rotating, setRotating] = useState<string | null>(null);
   const [stageHidden, setStageHidden] = useState(false);
   // The status bar follows the app bar's scrolled surface (CreateFlow's themeFor).
   useEffect(() => {
@@ -450,6 +473,8 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
           handlers.current.showSnack(
             "reason" in note ? rejectionCopy(note).title : pickNoteText(note),
           );
+        } else if (effect.type === "shapeSnack") {
+          handlers.current.showSnack(t("snack.shape"));
         } else if (effect.type === "handoff")
           handlers.current.runHandoff(effect.draft, effect.from);
       }),
@@ -578,7 +603,11 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
   const restoredShown =
     !!draft?.restored && clearedRestore !== draft.id && draft.caption.trim() !== "";
   const thumb = first?.type === "photo" ? first.previewUrl : coverUrl;
+  const thumbOps = first?.type === "photo" && !first.gif ? opsFor(draft?.edit).ops : [];
+  const thumbFilter = thumbOps.length ? cssFilter(thumbOps) : undefined;
   const covered = !!layer;
+  // The aspect or type menu hangs over the stage (create-v3 1.4 item 4).
+  const menuOpen = layer === "aspectMenu" || layer === "typeMenu";
   const dataLine =
     clip && draft && showDataLine(clip.bytes, conn)
       ? {
@@ -606,6 +635,40 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
     leaveCreateThen(() => {
       if (window.location.pathname !== "/collaborations") void navigate({ to: "/collaborations" });
     });
+
+  // The Edit layer's chunk, fetched in idle time once there are photos to edit.
+  const hasPhotos = photos.length > 0;
+  useEffect(() => {
+    if (!EDIT_TOOLS || !hasPhotos) return;
+    const timer = setTimeout(() => void loadEditLayer().catch(() => {}), 1000);
+    return () => clearTimeout(timer);
+  }, [hasPhotos]);
+
+  /**
+   * Crop › Rotate (create-v3 5.6): a new preview of the photo at `rotation` (100 to 400 ms, the
+   * button spins meanwhile), then ROTATE swaps it in. A failure leaves the photo as it was.
+   */
+  const rotatePhoto = async (photo: PickedPhoto, rotation: Rotation) => {
+    if (rotating) return;
+    setRotating(photo.key);
+    try {
+      const decoded = await decodePreview(photo.file, previewWidth(), rotation);
+      const url = decoded.preview ? URL.createObjectURL(decoded.preview) : null;
+      dispatchCreate({
+        type: "ROTATE",
+        key: photo.key,
+        rotation,
+        width: decoded.width,
+        height: decoded.height,
+        previewUrl: url,
+        black: decoded.black,
+      });
+    } catch {
+      // The photo stays as it was.
+    } finally {
+      setRotating(null);
+    }
+  };
 
   const removePhoto = (i: number) => {
     if (!draft) return;
@@ -728,7 +791,12 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
                 STATE_LAYER,
               )}
             >
-              <img src={thumb} alt="" className="h-10 w-8 rounded-[8px] object-cover" />
+              <img
+                src={thumb}
+                alt=""
+                className="h-10 w-8 rounded-[8px] object-cover"
+                style={{ filter: thumbFilter }}
+              />
             </button>
           )}
         </header>
@@ -768,9 +836,16 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
                 </button>
               </>
             ) : (
-              <p className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">
-                {brief.meta}
-              </p>
+              <>
+                <p className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">
+                  {brief.meta}
+                </p>
+                {EDIT_TOOLS && photos.length > 0 && (
+                  <p className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">
+                    {t("brief.sameFile", { brand: brandOf(draft.collab) })}
+                  </p>
+                )}
+              </>
             )}
           </div>
         )}
@@ -790,9 +865,11 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
             canPlay={!layer && !preparing}
             preparing={making}
             lowTier={lowTier}
+            menu={menuOpen ? layer : null}
             boxRef={stageRef}
             onOpen={openLayer}
             onPick={pickForStage}
+            onGifShape={() => showSnack(t("aspect.gif"))}
           />
         </div>
 
@@ -805,7 +882,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         )}
 
         {notes.length > 0 && (
-          <ul className="mx-4 mt-2 space-y-1">
+          <ul inert={menuOpen} className={cn("mx-4 mt-2 space-y-1", asideWhen(menuOpen))}>
             {notes.map((note) => (
               <li
                 key={note}
@@ -818,10 +895,26 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
           </ul>
         )}
 
+        {EDIT_TOOLS && first && !reading && (
+          <div inert={menuOpen} className={cn("mt-3", asideWhen(menuOpen))}>
+            <ToolsRow
+              draft={draft}
+              slide={shownSlide}
+              coverUrl={coverUrl}
+              onTool={(tab) => dispatchCreate({ type: "EDIT_OPEN", tab })}
+              onCover={() => openLayer("cover", null)}
+              onPreview={() => openLayer("preview", null)}
+              onGif={() => showSnack(t("tools.gif"))}
+            />
+          </div>
+        )}
+
         {photos.length > 0 && (
           <div className="mt-3">
             <SlideStrip
               photos={photos}
+              draft={draft}
+              ratio={stageRatio(draft)}
               selected={shownSlide}
               adding={reading?.intent === "append"}
               lowTier={lowTier}
@@ -931,22 +1024,48 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         aspect={draft.aspect}
         anchor={anchor}
         lowTier={lowTier}
+        carouselRatio={
+          FEED_FRAMES && photos.length > 1 ? ratioName(postRatio("original", photos[0])) : null
+        }
         onPick={(aspect) => {
-          if (aspect !== draft.aspect) edit({ aspect, crops: {} });
+          // The machine refits each crop at the new shape (FEED_FRAMES); before, they reset.
+          if (aspect !== draft.aspect) edit(FEED_FRAMES ? { aspect } : { aspect, crops: {} });
           closeLayer();
         }}
         onClose={closeLayer}
       />
-      {photos.length > 0 && (
-        <AdjustLayer
-          open={layer === "adjust"}
-          draft={draft}
-          startSlide={shownSlide}
-          lowTier={lowTier}
-          onEdit={(patch) => edit(patch)}
-          onClose={closeLayer}
-        />
-      )}
+      {photos.length > 0 &&
+        (EDIT_TOOLS ? (
+          (layer === "edit" || editMounted) && (
+            <Suspense fallback={null}>
+              <EditLayer
+                open={layer === "edit"}
+                draft={draft}
+                tab={composer?.editTab ?? "crop"}
+                startSlide={shownSlide}
+                lowTier={lowTier}
+                rotating={rotating}
+                onTab={(tab) => dispatchCreate({ type: "EDIT_TAB", tab })}
+                onLook={(look) => dispatchCreate({ type: "SET_LOOK", look })}
+                onStrength={(n) => dispatchCreate({ type: "SET_STRENGTH", n })}
+                onLight={(tool, value) => dispatchCreate({ type: "SET_LIGHT", tool, value })}
+                onResetLight={() => dispatchCreate({ type: "RESET_LIGHT" })}
+                onEdit={(patch) => edit(patch)}
+                onRotate={(photo, rotation) => void rotatePhoto(photo, rotation)}
+                onClose={closeLayer}
+              />
+            </Suspense>
+          )
+        ) : (
+          <AdjustLayer
+            open={layer === "edit"}
+            draft={draft}
+            startSlide={shownSlide}
+            lowTier={lowTier}
+            onEdit={(patch) => edit(patch)}
+            onClose={closeLayer}
+          />
+        ))}
       {clip?.previewable && (
         <CoverPicker
           open={layer === "cover"}
@@ -963,6 +1082,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         <FullPreview
           open={layer === "preview"}
           draft={draft}
+          me={me}
           slide={shownSlide}
           video={video}
           lowTier={lowTier}

@@ -7,12 +7,30 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createCopy, fill, placeholders } from "../../src/components/create/copy";
 import { uploadCopy } from "../../src/components/upload/copy";
+import { postsCopy } from "../../src/components/posts/copy";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const DIRS = ["src/components/create", "src/components/upload", "src/lib/create", "src/lib/upload"];
+const DIRS = [
+  "src/components/create",
+  "src/components/upload",
+  "src/components/posts",
+  "src/components/videos",
+  "src/lib/create",
+  "src/lib/upload",
+  "src/routes",
+];
+/** Post surfaces outside those folders that use a copy module. */
+const FILES = [
+  "src/components/ContentCard.tsx",
+  "src/components/PostDetailSheet.tsx",
+  "src/components/FeedPost.tsx",
+  "src/components/VideoNormalizerWorker.tsx",
+  "src/lib/bookedPostCopy.ts",
+];
 const MODULES = {
   create: createCopy.en as Record<string, string>,
   upload: uploadCopy.en as Record<string, string>,
+  posts: postsCopy.en as Record<string, string>,
 };
 type Module = keyof typeof MODULES;
 
@@ -28,9 +46,11 @@ function sourceFiles(dir: string): string[] {
 function moduleOf(spec: string, file: string): Module | null {
   if (spec === "@/components/create/copy") return "create";
   if (spec === "@/components/upload/copy") return "upload";
+  if (spec === "@/components/posts/copy") return "posts";
   if (spec === "./copy") {
     if (file.includes("/components/create/")) return "create";
     if (file.includes("/components/upload/")) return "upload";
+    if (file.includes("/components/posts/")) return "posts";
   }
   return null;
 }
@@ -40,6 +60,7 @@ function translators(source: string, file: string): Map<string, Module> {
   const out = new Map<string, Module>();
   if (file.endsWith("/components/create/copy.ts")) out.set("t", "create");
   if (file.endsWith("/components/upload/copy.ts")) out.set("t", "upload");
+  if (file.endsWith("/components/posts/copy.ts")) out.set("t", "posts");
   for (const m of source.matchAll(/import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g)) {
     const mod = moduleOf(m[2], file);
     if (!mod) continue;
@@ -118,34 +139,33 @@ type Call = {
 
 function findCalls(): Call[] {
   const calls: Call[] = [];
-  for (const dir of DIRS) {
-    for (const path of sourceFiles(join(ROOT, dir))) {
-      const file = relative(ROOT, path).replaceAll("\\", "/");
-      // Comment lines are not code (the copy modules' own notes quote `t("...")`).
-      const source = readFileSync(path, "utf8")
-        .split("\n")
-        .map((line) => (/^\s*(\/\/|\/\*|\*)/.test(line) ? "" : line))
-        .join("\n");
-      for (const [name, module] of translators(source, `/${file}`)) {
-        const re = new RegExp(
-          `(?<![\\w$.])${name.replace("$", "\\$")}\\(\\s*(["'])([^"']+)\\1`,
-          "g",
-        );
-        for (const m of source.matchAll(re)) {
-          let i = (m.index ?? 0) + m[0].length;
+  const paths = [
+    ...DIRS.flatMap((dir) => sourceFiles(join(ROOT, dir))),
+    ...FILES.map((f) => join(ROOT, f)),
+  ];
+  for (const path of paths) {
+    const file = relative(ROOT, path).replaceAll("\\", "/");
+    // Comment lines are not code (the copy modules' own notes quote `t("...")`).
+    const source = readFileSync(path, "utf8")
+      .split("\n")
+      .map((line) => (/^\s*(\/\/|\/\*|\*)/.test(line) ? "" : line))
+      .join("\n");
+    for (const [name, module] of translators(source, `/${file}`)) {
+      const re = new RegExp(`(?<![\\w$.])${name.replace("$", "\\$")}\\(\\s*(["'])([^"']+)\\1`, "g");
+      for (const m of source.matchAll(re)) {
+        let i = (m.index ?? 0) + m[0].length;
+        while (/\s/.test(source[i])) i++;
+        let vars: Call["vars"] = null;
+        if (source[i] === ",") {
+          i++;
           while (/\s/.test(source[i])) i++;
-          let vars: Call["vars"] = null;
-          if (source[i] === ",") {
-            i++;
-            while (/\s/.test(source[i])) i++;
-            if (source[i] === ")") vars = null;
-            else {
-              const body = objectAt(source, i);
-              vars = body === null ? "unknown" : (propNames(body) ?? "unknown");
-            }
+          if (source[i] === ")") vars = null;
+          else {
+            const body = objectAt(source, i);
+            vars = body === null ? "unknown" : (propNames(body) ?? "unknown");
           }
-          calls.push({ file, module, key: m[2], vars });
         }
+        calls.push({ file, module, key: m[2], vars });
       }
     }
   }
@@ -182,7 +202,11 @@ describe("copy keys in use", () => {
 });
 
 describe("the strings", () => {
-  const all = [...Object.entries(MODULES.create), ...Object.entries(MODULES.upload)];
+  const all = [
+    ...Object.entries(MODULES.create),
+    ...Object.entries(MODULES.upload),
+    ...Object.entries(MODULES.posts),
+  ];
 
   it("have no em-dash asides", () => {
     expect(all.filter(([, text]) => text.includes("—")).map(([k]) => k)).toEqual([]);
@@ -196,6 +220,7 @@ describe("the strings", () => {
   it("are shaped { en } for P1, Swahili to come", () => {
     expect(Object.keys(createCopy)).toEqual(["en"]);
     expect(Object.keys(uploadCopy)).toEqual(["en"]);
+    expect(Object.keys(postsCopy)).toEqual(["en"]);
   });
 
   it("fill formats numbers for en-KE and leaves unknown placeholders", () => {
@@ -210,5 +235,23 @@ describe("the strings", () => {
     expect(MODULES.upload["fail.susp.body"]).toBe(
       "Your account is suspended. If you think this is a mistake, email support@sokosauti.com.",
     );
+  });
+
+  it("keep the normaliser's wording (create-v3 8.4)", () => {
+    expect(MODULES.upload["norm.own"]).toBe("Getting your video ready to play smoothly · {n}%");
+    expect(MODULES.upload["norm.pause"]).toBe("Pause");
+    expect(MODULES.upload["norm.community.title"]).toBe("Helping a video play smoothly");
+    expect(MODULES.upload["norm.community.body"]).toBe(
+      "Re-encoding another creator's video so it plays without stutter · {n}%",
+    );
+    // The lines without a number are the same words.
+    expect(MODULES.upload["norm.own"].startsWith(MODULES.upload["norm.own.noPct"] + " · ")).toBe(
+      true,
+    );
+    expect(
+      MODULES.upload["norm.community.body"].startsWith(
+        MODULES.upload["norm.community.body.noPct"] + " · ",
+      ),
+    ).toBe(true);
   });
 });

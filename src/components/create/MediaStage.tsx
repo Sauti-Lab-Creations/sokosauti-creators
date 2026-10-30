@@ -1,11 +1,21 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react";
 import useEmblaCarousel from "embla-carousel-react";
-import { AlertCircle, ChevronDown, Crop, Film, Image as ImageIcon, ImagePlus } from "lucide-react";
+import {
+  AlertCircle,
+  ChevronDown,
+  Clapperboard,
+  Crop,
+  Film,
+  House,
+  Image as ImageIcon,
+  ImageOff,
+  ImagePlus,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN_SECONDARY, FOCUS, ICON_TILE } from "@/components/collab/ui";
 import { rejectionCopy } from "@/lib/create/validatePicked";
 import { collabEmpty } from "./collabLabels";
-import { STATE_LAYER } from "./composerHooks";
+import { STATE_LAYER, asideWhen } from "./composerHooks";
 import { formatDuration, formatSize, t } from "./copy";
 import {
   aspectName,
@@ -18,10 +28,13 @@ import {
   stageWidth,
   visibleRect,
 } from "./composerLogic";
-import type { Draft, PickedPhoto, Rejection } from "./types";
+import { cssFilter, opsFor, vignetteBackground } from "@/lib/create/looks";
+import { gifSetsShape, ratioName } from "@/lib/media/frames";
+import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
+import type { Draft, LookEdit, PickedPhoto, Rejection } from "./types";
 
 /** The layers the stage opens. */
-export type StageLayer = "preview" | "cover" | "adjust" | "aspectMenu";
+export type StageLayer = "preview" | "cover" | "edit" | "aspectMenu";
 
 /**
  * Holds the flow's one <video> while `active` (spec 2.5 rule 3): the element is moved in here, and
@@ -59,10 +72,12 @@ export function Skeleton({
   lowTier,
   solid,
   className,
+  style,
 }: {
   lowTier: boolean;
   solid?: boolean;
   className?: string;
+  style?: CSSProperties;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -76,10 +91,15 @@ export function Skeleton({
     return () => anim.cancel();
   }, [lowTier]);
   const pulse = (
-    <div ref={ref} aria-hidden className={cn("bg-surface", solid ? "h-full w-full" : className)} />
+    <div
+      ref={ref}
+      aria-hidden
+      className={cn("bg-surface", solid ? "h-full w-full" : className)}
+      style={solid ? undefined : style}
+    />
   );
   return solid ? (
-    <div aria-hidden className={cn("bg-background", className)}>
+    <div aria-hidden className={cn("bg-background", className)} style={style}>
       {pulse}
     </div>
   ) : (
@@ -87,11 +107,20 @@ export function Skeleton({
   );
 }
 
-const CHIP =
-  "inline-flex h-7 items-center gap-1 rounded-full bg-chip-overlay px-2.5 text-xs font-semibold tabular-nums text-white";
+/**
+ * Stage chips read on any photo (create-v3 2.2): a light inner ring and a soft shadow keep the dark
+ * chip visible on a black photo, and long words stay on one line inside the stage.
+ */
+const CHIP_EDGE =
+  "ring-1 ring-inset ring-white/20 shadow-[0_1px_3px_rgb(0_0_0/0.45)] whitespace-nowrap max-w-[calc(100%-24px)]";
+export const CHIP = cn(
+  "inline-flex h-7 items-center gap-1 rounded-full bg-chip-overlay px-2.5 text-xs font-semibold tabular-nums text-white",
+  CHIP_EDGE,
+);
 /** A 36 px stage pill with a 48 px hit area. */
 const PILL = cn(
   "relative inline-flex h-9 items-center gap-1.5 rounded-full bg-chip-overlay px-3 text-xs font-semibold text-white before:absolute before:-inset-1.5 before:content-['']",
+  CHIP_EDGE,
   FOCUS,
   STATE_LAYER,
 );
@@ -99,10 +128,11 @@ const PILL = cn(
 /**
  * The stage (spec S5 item 3): the media exactly as the feed card will show it. Reels and photos
  * fill a box clamped to 4:5 to 1.91:1; a Video shows whole between 9:16 and 16:9. Photos are
- * cropped to the chosen aspect (or the creator's Adjust frame) and swiped with embla. Chips show
- * the length and size, the slide count and the aspect; pills open Cover and Adjust; a tap elsewhere
- * opens the full preview. While the pick is read it is a pulsing skeleton (S3); with nothing usable
- * it is the empty booking placeholder (S5-h) or the card that says why (S1-d copy).
+ * cropped to the chosen aspect (or the creator's frame), with the post's look, and swiped with
+ * embla. Chips show the length and size, the slide count and the aspect; a tap elsewhere opens the
+ * full preview. With EDIT_TOOLS the Cover and Adjust pills move to the tools row (create-v3 5.2).
+ * While the pick is read it is a pulsing skeleton (S3); with nothing usable it is the empty
+ * booking placeholder (S5-h) or the card that says why (S1-d copy).
  */
 export function MediaStage({
   draft,
@@ -116,9 +146,11 @@ export function MediaStage({
   canPlay,
   preparing,
   lowTier,
+  menu = null,
   boxRef,
   onOpen,
   onPick,
+  onGifShape,
 }: {
   /** The draft shown; null while the first pick is read. */
   draft: Draft | null;
@@ -137,10 +169,14 @@ export function MediaStage({
   /** A cover is being made from the video: the skeleton covers it. */
   preparing: boolean;
   lowTier: boolean;
+  /** A menu is open over the stage: the chips other than its anchor step aside. */
+  menu?: "aspectMenu" | "typeMenu" | null;
   boxRef: Ref<HTMLDivElement>;
   onOpen: (layer: StageLayer, anchor: HTMLElement | null) => void;
   /** The empty stage or the card's "Choose another": the picker again, in this tap. */
   onPick: () => void;
+  /** The shape chip while a GIF first sets R: why it can't change (FEED_FRAMES). */
+  onGifShape?: () => void;
 }) {
   if (readingFiles && (!draft || draft.media.length === 0)) {
     const ratio = readingRatio(readingFiles);
@@ -201,11 +237,21 @@ export function MediaStage({
   const a11y = t("stage.a11y", { kind: draftNoun(draft) });
 
   if (first.type === "video") {
+    // A Reel is the Home card (cover, centred); a Video shows whole on black, as Videos plays it.
+    const toVideos = draft.kind === "Video";
+    const aside = asideWhen(!!menu);
     return (
       <div className="px-4">
         <div
           ref={boxRef}
-          className="relative mx-auto overflow-hidden rounded-2xl bg-surface"
+          className={cn(
+            "relative mx-auto overflow-hidden rounded-2xl",
+            FEED_FRAMES && toVideos ? "bg-black" : "bg-surface",
+            // Read: the box takes the clip's shape from the 4:5 skeleton with a short fade.
+            FEED_FRAMES &&
+              (lowTier ? "duration-[120ms]" : "duration-200") +
+                " animate-in fade-in-0 motion-reduce:animate-none",
+          )}
           style={{ aspectRatio: `${ratio}`, width: stageWidth(ratio) }}
         >
           {first.previewable ? (
@@ -223,8 +269,33 @@ export function MediaStage({
                 onClick={(e) => onOpen("preview", e.currentTarget)}
                 className={cn("absolute inset-0 h-full w-full rounded-2xl", FOCUS, STATE_LAYER)}
               />
-              <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-end justify-between gap-2">
-                <span className={CHIP}>
+              {FEED_FRAMES && (
+                <span
+                  aria-hidden
+                  className={cn(
+                    "pointer-events-none absolute inset-x-3 top-3 flex items-start",
+                    aside,
+                  )}
+                >
+                  <span className={CHIP}>
+                    {toVideos ? (
+                      <Clapperboard className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <House className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {toVideos ? t("stage.dest.videos") : t("stage.dest.home")}
+                    </span>
+                  </span>
+                </span>
+              )}
+              <div
+                className={cn(
+                  "pointer-events-none absolute inset-x-3 bottom-3 flex items-end justify-between gap-2",
+                  aside,
+                )}
+              >
+                <span className={cn(CHIP, "min-w-0")}>
                   {first.duration !== null
                     ? t("stage.meta", {
                         duration: formatDuration(first.duration),
@@ -232,13 +303,13 @@ export function MediaStage({
                       })
                     : formatSize(first.bytes)}
                 </span>
-                {!preparing && (
+                {!preparing && !EDIT_TOOLS && (
                   <button
                     type="button"
                     onClick={(e) => onOpen("cover", e.currentTarget)}
                     className={cn(PILL, "pointer-events-auto")}
                   >
-                    <ImageIcon className="h-4 w-4" aria-hidden />
+                    <ImageIcon className="h-4 w-4 shrink-0" aria-hidden />
                     {t("stage.cover")}
                   </button>
                 )}
@@ -271,8 +342,10 @@ export function MediaStage({
       onSlide={onSlide}
       a11y={a11y}
       lowTier={lowTier}
+      menu={menu}
       boxRef={boxRef}
       onOpen={onOpen}
+      onGifShape={onGifShape}
     />
   );
 }
@@ -336,8 +409,10 @@ function PhotoStage({
   onSlide,
   a11y,
   lowTier,
+  menu,
   boxRef,
   onOpen,
+  onGifShape,
 }: {
   draft: Draft;
   photos: PickedPhoto[];
@@ -346,8 +421,10 @@ function PhotoStage({
   onSlide: (i: number) => void;
   a11y: string;
   lowTier: boolean;
+  menu: "aspectMenu" | "typeMenu" | null;
   boxRef: Ref<HTMLDivElement>;
   onOpen: (layer: StageLayer, anchor: HTMLElement | null) => void;
+  onGifShape?: () => void;
 }) {
   const [viewport, embla] = useEmblaCarousel({ align: "start", containScroll: "trimSnaps" });
   const onSlideRef = useRef(onSlide);
@@ -371,7 +448,9 @@ function PhotoStage({
 
   const carousel = photos.length > 1;
   const shown = photos[slide] ?? photos[0];
-  const aspect = aspectName(draft.aspect);
+  // A GIF first keeps its own shape: the chip names that shape, and a tap says why it stays.
+  const gifShape = FEED_FRAMES && gifSetsShape(draft);
+  const aspect = gifShape ? ratioName(ratio) : aspectName(draft.aspect);
   return (
     <div className="px-4">
       <div
@@ -408,28 +487,42 @@ function PhotoStage({
         <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-2">
           <button
             type="button"
-            aria-label={t("stage.aspect.a11y", { aspect })}
-            aria-haspopup="menu"
-            onClick={(e) => onOpen("aspectMenu", e.currentTarget)}
-            className={cn(PILL, "pointer-events-auto gap-1 pr-2.5")}
+            aria-label={t(gifShape ? "stage.aspect.gif.a11y" : "stage.aspect.a11y", { aspect })}
+            aria-haspopup={gifShape ? undefined : "menu"}
+            aria-expanded={gifShape ? undefined : menu === "aspectMenu"}
+            aria-disabled={gifShape || undefined}
+            onClick={(e) => (gifShape ? onGifShape?.() : onOpen("aspectMenu", e.currentTarget))}
+            className={cn(
+              PILL,
+              "pointer-events-auto gap-1",
+              !gifShape && "pr-2.5",
+              asideWhen(menu === "typeMenu"),
+            )}
           >
             {t("stage.aspect", { aspect })}
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+            {!gifShape && <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />}
           </button>
           {carousel && (
-            <span className={CHIP} aria-hidden>
+            <span className={cn(CHIP, asideWhen(!!menu))} aria-hidden>
               {t("stage.count", { i: slide + 1, n: photos.length })}
             </span>
           )}
         </div>
-        {!shown.gif && (
-          <div className="pointer-events-none absolute bottom-3 right-3">
+        {!shown.gif && !EDIT_TOOLS && (
+          <div
+            inert={!!menu}
+            className={cn(
+              // The full width, so the pill's max-width has a box to measure against.
+              "pointer-events-none absolute inset-x-3 bottom-3 flex justify-end",
+              asideWhen(!!menu),
+            )}
+          >
             <button
               type="button"
-              onClick={(e) => onOpen("adjust", e.currentTarget)}
+              onClick={(e) => onOpen("edit", e.currentTarget)}
               className={cn(PILL, "pointer-events-auto")}
             >
-              <Crop className="h-4 w-4" aria-hidden />
+              <Crop className="h-4 w-4 shrink-0" aria-hidden />
               {t("stage.adjust")}
             </button>
           </div>
@@ -441,20 +534,57 @@ function PhotoStage({
 
 /**
  * One photo inside a box of `ratio`, showing exactly the frame that will post. It fades in over
- * 200 ms.
+ * 200 ms. Without a preview (the phone couldn't make one) it says so on the surface colour, never a
+ * blank dark block (create-v3 2.4); the post still bakes from the original.
+ *
+ * The post's look shows as a CSS filter on the image and its vignette as an overlay on the box
+ * (create-v3 5.10): a preview only, the bake makes the file. GIFs post as they are, so never.
  */
 export function SlideImage({
   photo,
   draft,
   ratio,
+  compact = false,
   className,
+  look = true,
+  edit,
+  animate = false,
 }: {
   photo: PickedPhoto;
-  draft: Pick<Draft, "aspect" | "crops">;
+  draft: Pick<Draft, "aspect" | "crops" | "edit">;
   ratio: number;
+  /** A small tile (strip, switcher): the icon only. */
+  compact?: boolean;
   className?: string;
+  /** False shows the original (Compare). */
+  look?: boolean;
+  /** The edit to show instead of the draft's (a slider being dragged, a look tile). */
+  edit?: LookEdit;
+  /** The filter eases over 150 ms as it changes (the Edit layer, normal tier). */
+  animate?: boolean;
 }) {
-  if (!photo.previewUrl) return <div className={cn("absolute inset-0 bg-surface", className)} />;
+  if (!photo.previewUrl) {
+    return (
+      <div
+        className={cn(
+          "absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface px-3 text-center",
+          className,
+        )}
+      >
+        <ImageOff
+          className={cn("shrink-0 text-muted-foreground", compact ? "h-5 w-5" : "h-8 w-8")}
+          aria-hidden
+        />
+        {compact ? (
+          <span className="sr-only">{t("stage.noPreview")}</span>
+        ) : (
+          <span className="text-[13px] leading-[18px] text-muted-foreground">
+            {t("stage.noPreview")}
+          </span>
+        )}
+      </div>
+    );
+  }
   if (photo.gif || !photo.width || !photo.height) {
     return (
       <img
@@ -468,15 +598,34 @@ export function SlideImage({
       />
     );
   }
-  const rect = visibleRect(photoCrop(photo, draft.aspect, draft.crops), ratio);
+  // Every slide is framed at R, the box's own ratio (FEED_FRAMES); before, each kept its aspect and
+  // the box cut the middle.
+  const crop = photoCrop(photo, FEED_FRAMES ? ratio : draft.aspect, draft.crops);
+  const rect = visibleRect(crop, ratio);
+  const shown = look ? opsFor(edit ?? draft.edit) : null;
+  const filter = shown && shown.ops.length ? cssFilter(shown.ops) : undefined;
+  const vignette = shown ? vignetteBackground(shown.vignette) : null;
   return (
-    <img
-      src={photo.previewUrl}
-      alt=""
-      draggable={false}
-      className={cn("absolute max-w-none select-none duration-200 animate-in fade-in-0", className)}
-      style={imageBox(rect, photo.width, photo.height)}
-    />
+    <>
+      <img
+        src={photo.previewUrl}
+        alt=""
+        draggable={false}
+        className={cn(
+          "absolute max-w-none select-none duration-200 animate-in fade-in-0",
+          animate && "transition-[filter] duration-150 motion-reduce:transition-none",
+          className,
+        )}
+        style={{ ...imageBox(rect, photo.width, photo.height), filter }}
+      />
+      {vignette && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{ background: vignette }}
+        />
+      )}
+    </>
   );
 }
 

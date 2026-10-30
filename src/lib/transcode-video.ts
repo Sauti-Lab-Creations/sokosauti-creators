@@ -7,6 +7,9 @@
 //
 // `abortTranscode()` stops an encode at once (the create flow opened, or a post started
 // uploading): the encode rejects with an AbortError and the next one loads a fresh core.
+//
+// `onStage` tells the background normaliser where an encode is (create-v3 4 item 4): loading the
+// core, then encoding with ffmpeg's own progress (null until ffmpeg first reports one).
 
 import { MAX_VIDEO_BYTES } from "@/lib/media/limits";
 
@@ -46,6 +49,15 @@ export function abortTranscode(): void {
   } catch {
     // Already gone.
   }
+}
+
+/** Where an encode is: loading the ffmpeg core, or encoding (`fraction` null: no measure yet). */
+export type TranscodeStage = { stage: "core" } | { stage: "encode"; fraction: number | null };
+
+/** ffmpeg's progress as a share of the encode, or null when it isn't one (an unknown duration). */
+function encodeShare(progress: unknown): number | null {
+  if (typeof progress !== "number" || !Number.isFinite(progress) || progress < 0) return null;
+  return Math.min(1, progress);
 }
 
 function uniqueName(prefix: string, ext: string) {
@@ -137,10 +149,23 @@ function materializeArgs(args: string[], inputName: string, outputName: string) 
   return args.map((arg) => (arg === "__INPUT__" ? inputName : arg === "__OUTPUT__" ? outputName : arg));
 }
 
-async function normalizeFast(file: File): Promise<File | null> {
+async function normalizeFast(
+  file: File,
+  onStage?: (s: TranscodeStage) => void,
+): Promise<File | null> {
+  let detach = () => {};
   try {
     const { fetchFile } = await import("@ffmpeg/util");
+    onStage?.({ stage: "core" });
     const ff = await getFFmpeg();
+    onStage?.({ stage: "encode", fraction: null });
+    // ffmpeg's own progress, so the normaliser's number moves while the fast path encodes.
+    const onProg = ({ progress }: { progress: number }) => {
+      const share = encodeShare(progress);
+      if (share !== null) onStage?.({ stage: "encode", fraction: share });
+    };
+    ff.on("progress", onProg);
+    detach = () => ff.off("progress", onProg);
     const ext = (file.name.split(".").pop() || "mov").toLowerCase();
     const inputName = uniqueName("input", ext);
     const outputName = uniqueName("output", "mp4");
@@ -156,16 +181,30 @@ async function normalizeFast(file: File): Promise<File | null> {
     return new File([blob], newName, { type: "video/mp4" });
   } catch {
     return null;
+  } finally {
+    try {
+      detach();
+    } catch {
+      // A terminated core has no listeners left.
+    }
   }
 }
 
-async function fullTranscode(file: File, onProgress?: (pct: number) => void): Promise<File> {
+async function fullTranscode(
+  file: File,
+  onProgress?: (pct: number) => void,
+  onStage?: (s: TranscodeStage) => void,
+): Promise<File> {
   const { fetchFile } = await import("@ffmpeg/util");
+  onStage?.({ stage: "core" });
   const ff = await getFFmpeg();
+  onStage?.({ stage: "encode", fraction: null });
   const inputName = uniqueName("full-input", (file.name.split(".").pop() || "mov").toLowerCase());
   const outputName = uniqueName("full-output", "mp4");
   const onProg = ({ progress }: { progress: number }) => {
-    onProgress?.(Math.max(0, Math.min(1, progress)));
+    const share = encodeShare(progress);
+    onProgress?.(share ?? 0);
+    if (share !== null) onStage?.({ stage: "encode", fraction: share });
   };
   ff.on("progress", onProg);
   try {
@@ -186,20 +225,21 @@ async function fullTranscode(file: File, onProgress?: (pct: number) => void): Pr
 export async function transcodeToMp4(
   file: File,
   onProgress?: (pct: number) => void,
+  onStage?: (s: TranscodeStage) => void,
 ): Promise<File> {
   return withTranscodeLock(async () => {
     // Stopped (abortTranscode) during this encode: an AbortError, never the slow fallback.
     const gen = generation;
     const stopped = () => gen !== generation;
     onProgress?.(0.05);
-    const normalized = await normalizeFast(file);
+    const normalized = await normalizeFast(file, onStage);
     if (stopped()) throw abortError();
     if (normalized) {
       onProgress?.(1);
       return normalized;
     }
     try {
-      return await fullTranscode(file, onProgress);
+      return await fullTranscode(file, onProgress, onStage);
     } catch (e) {
       throw stopped() ? abortError() : e;
     }

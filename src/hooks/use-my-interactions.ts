@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useSession } from "@/hooks/use-session";
@@ -14,12 +15,18 @@ export function useMyInteractions() {
     enabled: !!user,
     staleTime: 60_000,
   });
-  return {
-    likedPostIds: new Set(q.data?.likedPostIds ?? []),
-    subscribedCreatorIds: new Set(q.data?.subscribedCreatorIds ?? []),
-    followingIds: new Set(q.data?.followingIds ?? []),
-    savedPostIds: new Set(q.data?.savedPostIds ?? []),
-  };
+  // The same Sets until the answer changes: pages memoise on them (Videos ranks its feed with
+  // followingIds), and new Sets on every render made those effects run forever.
+  const data = q.data;
+  return useMemo(
+    () => ({
+      likedPostIds: new Set(data?.likedPostIds ?? []),
+      subscribedCreatorIds: new Set(data?.subscribedCreatorIds ?? []),
+      followingIds: new Set(data?.followingIds ?? []),
+      savedPostIds: new Set(data?.savedPostIds ?? []),
+    }),
+    [data],
+  );
 }
 
 export function useInvalidateMyInteractions() {

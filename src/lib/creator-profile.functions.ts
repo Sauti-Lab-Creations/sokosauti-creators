@@ -29,6 +29,8 @@ export type PublicCreator = {
     /** The tile's chip and the "Brand work" filter (src/lib/paidLabel.ts). */
     paid: PaidLabel;
     created_at: string;
+    /** How many photos a carousel has (the tile's badge). */
+    slideCount: number;
   }[];
 };
 
@@ -63,7 +65,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
     const [{ data: posts }, { count: followers }, { count: following }, { count: subscribers }] = await Promise.all([
       supabaseAdmin
         .from("posts")
-        .select("id,type,title,cover_url,collab_brand,created_at,views")
+        .select("id,type,title,cover_url,collab_brand,created_at,views,slides")
         .eq("creator_id", p.id)
         .order("created_at", { ascending: false }),
       supabaseAdmin.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", p.id),
@@ -113,6 +115,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
         collab_brand: x.collab_brand,
         paid: labels.get(x.id) ?? null,
         created_at: x.created_at,
+        slideCount: Array.isArray(x.slides) ? x.slides.length : 0,
       })),
     };
   });

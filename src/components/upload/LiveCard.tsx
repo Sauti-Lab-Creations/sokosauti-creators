@@ -16,12 +16,13 @@ import { LiveCheck, ProgressRing, Thumb } from "./parts";
 import {
   CHECK_MS,
   CROSSFADE_MS,
+  glowTransition,
+  jobThumb,
   LIVE_CARD_EXIT_MS,
   LIVE_CARD_MS,
   LOW_FADE_MS,
   PILL_ANCHOR,
   SHEEN_MS,
-  glowTransition,
 } from "./uploadUi";
 
 export type LiveCardProps = {
@@ -138,7 +139,7 @@ export function LiveCard({ job, lowTier, onDone }: LiveCardProps) {
           }}
         >
           <ProgressRing pct={ringDone ? 100 : 96} look="progress">
-            <Thumb url={job.thumbUrl} kind={job.kind} className="h-9 w-9 rounded-full" />
+            <Thumb {...jobThumb(job)} kind={job.kind} className="h-9 w-9 rounded-full" />
           </ProgressRing>
           {checkOn && <LiveCheck draw />}
           <span className="truncate text-sm font-semibold leading-5">{card.title}</span>
@@ -173,7 +174,7 @@ export function LiveCard({ job, lowTier, onDone }: LiveCardProps) {
               style={{ transform: "translateX(-100%)" }}
             />
           )}
-          <Thumb url={job.thumbUrl} kind={job.kind} className="h-11 w-11 rounded-sm" />
+          <Thumb {...jobThumb(job)} kind={job.kind} className="h-11 w-11 rounded-sm" />
           <div className="min-w-0 flex-1">
             <p className="truncate font-display text-[15px] font-bold leading-5">{card.title}</p>
             <p className="line-clamp-2 text-[13px] leading-[18px] text-muted-foreground">

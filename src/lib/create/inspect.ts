@@ -54,15 +54,26 @@ export type VideoProbe = {
   previewable: boolean;
 };
 
-/** A decoded photo: its size after orientation and a stage preview JPEG. */
-export type DecodedImage = { width: number; height: number; preview: Blob | null };
+/**
+ * A decoded photo: its size after orientation and a stage preview JPEG. `black`: the preview is
+ * still black after the guard's software redo (create-v3 2.6).
+ */
+export type DecodedImage = {
+  width: number;
+  height: number;
+  preview: Blob | null;
+  black?: boolean;
+};
 
 /** The browser work inspect needs. Each may throw; a throw is a rejection, never a crash. */
 export interface InspectEnv {
   /** The first `n` bytes (a NotReadableError when a content-URI handle went stale). */
   readHead(file: File, n: number): Promise<Uint8Array>;
-  /** Decodes a photo (EXIF orientation applied) and makes a preview `resizeWidth` wide. */
-  decodeImage(file: File, resizeWidth: number): Promise<DecodedImage>;
+  /**
+   * Decodes a photo (EXIF orientation applied) and makes a preview `resizeWidth` wide. A GIF's
+   * first frame skips the black guard (it posts as it is).
+   */
+  decodeImage(file: File, resizeWidth: number, opts?: { gif?: boolean }): Promise<DecodedImage>;
   /** Reads a video's duration and size (6 s cap; see `probeVideo`). */
   probeVideo(file: File): Promise<VideoProbe>;
   /** URL.createObjectURL. */
@@ -136,7 +147,7 @@ export async function inspectFile(
   if (gif && file.size > MAX_GIF_BYTES) return reject({ reason: "gif" });
   let decoded: DecodedImage;
   try {
-    decoded = await env.decodeImage(file, previewWidth);
+    decoded = await env.decodeImage(file, previewWidth, { gif });
   } catch (e) {
     if (isNotReadable(e)) return reject({ reason: "unreadable" });
     if (c.cls === "probeImage") return reject({ reason: "unknown" });
@@ -155,6 +166,7 @@ export async function inspectFile(
       height: decoded.height,
       previewUrl: decoded.preview ? env.objectUrl(decoded.preview) : null,
       gif,
+      ...(decoded.black ? { black: true } : {}),
     },
   };
 }
@@ -252,7 +264,7 @@ export function browserInspectEnv(): InspectEnv {
     async readHead(file, n) {
       return new Uint8Array(await file.slice(0, n).arrayBuffer());
     },
-    decodeImage: (file, resizeWidth) => decodePreview(file, resizeWidth),
+    decodeImage: (file, resizeWidth, opts) => decodePreview(file, resizeWidth, 0, opts),
     probeVideo,
     objectUrl: (blob) => URL.createObjectURL(blob),
   };

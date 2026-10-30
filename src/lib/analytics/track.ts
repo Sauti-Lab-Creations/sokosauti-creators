@@ -1,6 +1,6 @@
-// Create-flow funnel events (spec 7.4). P1 keeps them on the phone only (owner decision O6): the
-// last 200 events in this tab's sessionStorage, for QA, and a console.debug line in development.
-// Nothing leaves the device.
+// Create-flow funnel events (spec 7.4), and the post menu's (create-v3 10). P1 keeps them on the
+// phone only (owner decision O6): the last 200 events in this tab's sessionStorage, for QA, and a
+// console.debug line in development. Nothing leaves the device.
 
 /** sessionStorage key of the event log. */
 export const TRACK_KEY = "sokosauti.create.events";
@@ -20,6 +20,30 @@ export type TrackEvents = {
   job_failed: { code: string; network: string };
   post_live: { kind: string; ms_since_tap: number; network: string };
   first_post_share: Record<string, never>;
+  /** A stage preview was made (create-v3 2.6): in the worker, or on the main thread. */
+  preview_made: { path: string };
+  /** A preview came out black where it was first made (it is then made again in software). */
+  preview_black: { path: string };
+  /** Post options opened (create-v3 3.2): home, sheet, videos, grid or profile. */
+  post_menu_open: { surface: string };
+  /** The Delete sheet opened, with the case it showed first. */
+  delete_open: { case: string };
+  /** A delete went through: the case shown, what the server answered, and how long it took. */
+  delete_done: { case: string; outcome: string; ms: number };
+  /** A delete failed: offline, account_suspended, not_authorized or failed. */
+  delete_fail: { code: string };
+  /** Share or Copy link from Post options. */
+  share: { surface: string };
+  /** The Edit layer opened (create-v3 5.3) on a tab. */
+  edit_open: { tab: string; kind: string };
+  /** A look chosen, or its strength let go of. */
+  look_set: { look: string; strength: number };
+  /** A Light slider let go of. */
+  light_set: { tool: string };
+  /** Crop › Rotate. */
+  rotate: Record<string, never>;
+  /** A post's edits baked into its files: how long, and how (ctx, cpu, or a rotation only). */
+  bake_done: { kind: string; ms: number; path: string };
 };
 
 export type TrackEvent = keyof TrackEvents;
