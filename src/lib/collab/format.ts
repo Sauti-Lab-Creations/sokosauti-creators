@@ -262,6 +262,19 @@ export function deliverablesLine(bd: Breakdown | null | undefined): string | nul
   return parts.length ? parts.join(" · ") : null;
 }
 
+/** "2 reels and 1 photo", for a sentence; null when the booking lists nothing. */
+export function deliverablesSentence(bd: Breakdown | null | undefined): string | null {
+  const parts: string[] = [];
+  for (const t of TYPE_ORDER) {
+    const c = bd?.[t]?.count ?? 0;
+    if (c > 0) parts.push(`${c} ${TYPE_NAMES[t][c === 1 ? 0 : 1].toLowerCase()}`);
+  }
+  if (!parts.length) return null;
+  return parts.length === 1
+    ? parts[0]!
+    : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
 /** The singular display name of a deliverable type ("Reel"). */
 export function typeName(t: (typeof TYPE_ORDER)[number]): string {
   return TYPE_NAMES[t][0];

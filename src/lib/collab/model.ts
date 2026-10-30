@@ -44,6 +44,40 @@ export type BookingBrand = {
   logo_url: string | null;
 };
 
+/**
+ * The brand ad licence a booking carries (bookings.list `ad_terms`, SokoSauti phase 2): the version
+ * the brand's booking sheet showed, its months and its text, and when the creator agreed. Null when
+ * the booking carries none (sent before the licence, or by a SokoSauti that doesn't send it): then
+ * the old one-tap accept stays.
+ */
+export type AdTerms = {
+  version: string;
+  months: number;
+  summary: string;
+  creatorAcceptedAt: string | null;
+};
+
+export function adTermsOf(v: Json | undefined): AdTerms | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const version = typeof v.version === "string" && /^v\d{1,3}$/.test(v.version) ? v.version : null;
+  const months =
+    typeof v.months === "number" && Number.isInteger(v.months) && v.months >= 1 && v.months <= 60
+      ? v.months
+      : null;
+  // SokoSauti's ad_licence_terms keeps 40 to 1,500 characters; anything else isn't its licence.
+  const summary =
+    typeof v.summary === "string" && v.summary.trim().length >= 40 && v.summary.length <= 1500
+      ? v.summary.trim()
+      : null;
+  if (!version || !months || !summary) return null;
+  return {
+    version,
+    months,
+    summary,
+    creatorAcceptedAt: typeof v.creator_accepted_at === "string" ? v.creator_accepted_at : null,
+  };
+}
+
 export type Booking = {
   id: string;
   brand_user_id: string;
@@ -69,6 +103,8 @@ export type Booking = {
   updated_at?: string | null;
   cancel_reason?: string | null;
   cancelled_by?: string | null;
+  /** The brand ad licence to agree to when accepting, or null (the old one-tap accept). */
+  ad_terms: AdTerms | null;
 };
 
 export const DELIVERABLE_TYPES = ["photo", "reel", "video", "post"] as const;
@@ -256,6 +292,7 @@ export function asBookings(j: Json): Booking[] {
         status: (STATUS_LABEL as Record<string, string>)[String(b.status)]
           ? (b.status as Booking["status"])
           : "pending",
+        ad_terms: adTermsOf(b.ad_terms),
       };
     });
 }

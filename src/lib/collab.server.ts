@@ -380,11 +380,20 @@ export async function listBookingsForUser(userId: string): Promise<Json> {
   return result;
 }
 
+/** The Accept sheet's terms are not the booking's any more (SokoSauti answered 409 licence_changed). */
+export const LICENCE_CHANGED = "The terms of this booking changed. Check them again, then accept.";
+
 export async function updateBookingForUser(
   userId: string,
   data: Record<string, unknown>,
 ): Promise<Json> {
-  return await callRelay("booking.update_status", userId, data);
+  try {
+    return await callRelay("booking.update_status", userId, data);
+  } catch (e) {
+    // Nothing was accepted: the sheet shows the booking's current terms after a reload.
+    if (e instanceof RelayError && e.code === "licence_changed") throw new Error(LICENCE_CHANGED);
+    throw e;
+  }
 }
 
 /** The refusals for a delivery that names a post the caller can't deliver. */
