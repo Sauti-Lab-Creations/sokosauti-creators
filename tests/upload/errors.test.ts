@@ -170,6 +170,29 @@ describe("every code has its copy and actions", () => {
     );
   });
 
+  it("a post that may be live (createPost sent) is never chosen again: Discard asks the server", () => {
+    const sent = { ...ctx, sent: true };
+    expect(failureCopy("killed", sent)).toEqual({
+      title: "Checking whether your reel posted…",
+      body: "SokoSauti was closed while it was posting. We'll check as soon as you're back online.",
+      actions: ["discard"],
+    });
+    expect(failureCopy("killed", { ...sent, kind: "Photo", photos: 3 }).title).toBe(
+      "Checking whether your 3 photos posted…",
+    );
+    expect(failureCopy("too_large", sent).actions).toEqual(["discard"]);
+    expect(failureCopy("bad_file", sent).actions).toEqual(["discard"]);
+  });
+
+  it("another account's post is only discarded, never retried", () => {
+    expect(failureCopy("other_account", ctx)).toEqual({
+      title: "This post is from another account",
+      body: "It was started before a different account signed in on this phone, so it wasn't posted.",
+      actions: ["discard"],
+    });
+    expect(RETRYABLE.other_account).toBe(false);
+  });
+
   it("retryable: network, offline, auth and unknown; the rest need another action", () => {
     const retryable = UPLOAD_ERROR_CODES.filter((c) => RETRYABLE[c]);
     expect(retryable).toEqual(["network", "offline", "auth", "unknown"]);

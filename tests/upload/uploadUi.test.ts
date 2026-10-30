@@ -12,6 +12,7 @@ import {
   profileShareUrl,
   rowJobFor,
   spokenLabel,
+  stopTarget,
 } from "../../src/components/upload/uploadUi";
 import { newJob, type Job } from "../../src/lib/upload/uploadMachine";
 import { collab, draft, photo, video } from "../create/fixtures";
@@ -22,6 +23,7 @@ function job(over: Partial<Job> = {}, d = draft({ kind: "Reel", media: [video()]
   return {
     ...newJob({
       id: over.id ?? "j",
+      ownerId: "u1",
       draft: d,
       thumbUrl: "blob:thumb",
       wasFirstPost: false,
@@ -215,5 +217,20 @@ describe("the first-post share link (S16-c)", () => {
     expect(profileShareUrl("@amina")).toBe("https://creators.sokosauti.com/c/amina");
     expect(profileShareUrl(null)).toBeNull();
     expect(profileShareUrl("  ")).toBeNull();
+  });
+});
+
+describe("the Stop dialog", () => {
+  it("stays for a post that can still be stopped, and goes once it is being created", () => {
+    const uploading = job({ id: "a", status: "uploading" });
+    expect(stopTarget([uploading], "a")).toBe(uploading);
+    const validating = job({ id: "a", status: "validating" });
+    expect(stopTarget([validating], "a")).toBe(validating);
+    // Validation finished while the dialog was open: the post may be live now.
+    expect(stopTarget([job({ id: "a", status: "creating", createSent: true })], "a")).toBeNull();
+    expect(stopTarget([job({ id: "a", status: "delivering", createSent: true })], "a")).toBeNull();
+    expect(stopTarget([job({ id: "a", status: "live" })], "a")).toBeNull();
+    expect(stopTarget([uploading], null)).toBeNull();
+    expect(stopTarget([], "a")).toBeNull();
   });
 });

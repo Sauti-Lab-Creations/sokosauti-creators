@@ -5,7 +5,7 @@
 // tap, haptics, the snackbar, the back stack's guard entry and the handoff flight.
 //
 // `isCreateActive()` / `useCreateActive()` tell the feed (autoplay) and the normaliser that the
-// flow is open; `isUploadBusy()` / `useUploadBusy()` add any upload still running (5.9).
+// flow is open; `isUploadBusy()` / `useUploadBusy()` add an upload that is working now (5.9).
 import { useSyncExternalStore } from "react";
 import { track } from "@/lib/analytics/track";
 import {
@@ -56,7 +56,7 @@ function runOwnEffect(effect: CreateEffect) {
       track(effect.event, effect.props);
       return;
     case "pending":
-      writePending(effect.value);
+      writePending(effect.value, Date.now(), env.me?.id ?? null);
       return;
     case "clearSavedDraft":
       clearSavedDraft();
@@ -69,6 +69,7 @@ function runOwnEffect(effect: CreateEffect) {
         draft: effect.draft,
         wasFirstPost: effect.firstPost,
         creatorName: effect.creatorName,
+        ownerId: effect.ownerId,
       });
       return;
     case "handoff": {
@@ -195,13 +196,14 @@ export function closeCreate(): void {
 }
 
 /**
- * On AppShell mount: the upload summary comes back (a post cut off by Android closing the app
- * shows as failed), and a picker or camera that was open opens the launcher with its recovery
- * banner (S1-e).
+ * On AppShell mount, once the session is known: the signed-in creator's upload summary comes back
+ * (a post cut off by Android closing the app shows as failed), and a picker or camera they had
+ * open opens the launcher with its recovery banner (S1-e).
  */
 export function bootCreate(): void {
-  uploadActions.restore();
-  const pending = takePending();
+  const owner = env.me?.id ?? null;
+  uploadActions.restore(owner);
+  const pending = takePending(Date.now(), owner);
   if (pending && flow.s === "closed") {
     dispatchCreate({ type: "OPEN", source: "recovery", banner: recoveryBanner(pending) });
   }
@@ -219,7 +221,9 @@ export function editUpload(jobId: string): void {
  */
 export function chooseAgain(jobId: string): void {
   const job = uploadActions.getJobs().find((j) => j.id === jobId);
-  if (!job) return;
+  // createPost was sent and the server hasn't said whether the post is live: posting it again
+  // would make a second post (the tray offers only Discard until it knows).
+  if (!job || job.createSent) return;
   // The old media is not reused: its object URLs go.
   const old = uploadActions.takeDraft(jobId);
   if (old) revokeAll(mediaUrls(old.media));
@@ -232,9 +236,13 @@ export function chooseAgain(jobId: string): void {
   dispatchCreate({ type: "OPEN", source: "again", intent });
 }
 
-/** Whether the flow is open or any upload is still running (the normaliser pauses, 5.9). */
+/**
+ * Whether the flow is open or an upload is using the network or the CPU now (feed reels and the
+ * normaliser pause, 2.5 and 5.9). A paused post, or one waiting for a connection or Wi-Fi, uses
+ * neither, so the feed plays on.
+ */
 export function isUploadBusy(): boolean {
-  return isCreateActive() || uploadActions.hasActiveJob();
+  return isCreateActive() || uploadActions.hasWorkingJob();
 }
 
 /** Calls `listener` whenever the busy state may have changed; returns the unsubscribe. */

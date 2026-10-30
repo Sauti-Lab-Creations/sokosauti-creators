@@ -74,6 +74,7 @@ function job(over: Partial<Job> = {}, d = draft({ kind: "Reel", media: [video()]
   return {
     ...newJob({
       id: "j1",
+      ownerId: "u1",
       draft: d,
       thumbUrl: "blob:thumb",
       wasFirstPost: false,

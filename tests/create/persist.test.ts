@@ -4,11 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DRAFT_MAX_AGE_MS,
   PENDING_MAX_AGE_MS,
+  clearCreateSession,
   clearSavedDraft,
   draftSeed,
   markNudgeShown,
   needsFirstPostAck,
   nudgeDue,
+  readJustPosted,
   readSavedDraft,
   readWifiOnly,
   recoveryBanner,
@@ -16,6 +18,7 @@ import {
   saveFirstPostAck,
   saveWifiOnly,
   takePending,
+  writeJustPosted,
   writePending,
 } from "../../src/lib/create/persist";
 import { saveLastTopic } from "../../src/lib/create/postFields";
@@ -77,6 +80,37 @@ describe("the saved caption (S5-k, 5.10)", () => {
   it("an empty draft is not worth restoring", () => {
     saveDraftFields(draft({ caption: "  " }), 0);
     expect(readSavedDraft(null, 10)).toBeNull();
+  });
+});
+
+describe("a creator's own leftovers (shared phones)", () => {
+  it("a saved caption and a pending pick come back only for the creator who left them", () => {
+    saveDraftFields(draft({ caption: "Amina's caption" }), 0, "amina");
+    expect(readSavedDraft(null, 10, "baraka")).toBeNull();
+    expect(readSavedDraft(null, 10, null)).toBeNull();
+    expect(readSavedDraft(null, 10, "amina")).toMatchObject({ caption: "Amina's caption" });
+    expect(draftSeed({ me: { id: "baraka", niche: null }, collab: null, now: 10 }).caption).toBe(
+      undefined,
+    );
+    expect(draftSeed({ me: { id: "amina", niche: null }, collab: null, now: 10 })).toMatchObject({
+      caption: "Amina's caption",
+      restored: true,
+    });
+
+    writePending({ intent: "upload" }, 1000, "amina");
+    expect(takePending(1000, "baraka")).toBeNull();
+    writePending({ intent: "upload" }, 1000, "amina");
+    expect(takePending(1000, "amina")).toMatchObject({ intent: "upload" });
+  });
+
+  it("sign-out clears the caption, the pending pick and JustPosted", () => {
+    saveDraftFields(draft({ caption: "Sunday market" }), 0, "amina");
+    writePending({ intent: "record" }, 0, "amina");
+    writeJustPosted({ id: "p1", at: 0, kind: "Reel", topic: null });
+    clearCreateSession();
+    expect(readSavedDraft(null, 10, "amina")).toBeNull();
+    expect(takePending(10, "amina")).toBeNull();
+    expect(readJustPosted(10)).toBeNull();
   });
 });
 

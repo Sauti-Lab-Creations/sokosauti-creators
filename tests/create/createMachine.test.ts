@@ -611,10 +611,24 @@ describe("posting", () => {
     expect(effects).toEqual([
       { type: "haptic", name: "confirm" },
       { type: "track", event: "post_tapped", props: { kind: "Photo", collab: false } },
-      { type: "enqueue", draft: composer.draft, firstPost: false, creatorName: "Amina Wanjiru" },
+      {
+        type: "enqueue",
+        draft: composer.draft,
+        firstPost: false,
+        creatorName: "Amina Wanjiru",
+        ownerId: ME.id,
+      },
       { type: "handoff", draft: composer.draft, from: "launcher" },
     ]);
     expect(run(flow, [{ type: "HANDOFF_DONE" }]).flow).toEqual(CLOSED);
+  });
+
+  it("the post is handed over as the signed-in creator's; signed out, Post does nothing", () => {
+    const signedOut = run(composer, [{ type: "SUBMIT", needsAck: false }], SIGNED_OUT);
+    expect(signedOut.flow).toBe(composer);
+    expect(types(signedOut.effects)).not.toContain("enqueue");
+    const acked = run({ ...composer, layer: "ack" }, [{ type: "ACK_OK" }], SIGNED_OUT);
+    expect(types(acked.effects)).not.toContain("enqueue");
   });
 
   it("a creator with no posts is marked for the first-post sheet", () => {

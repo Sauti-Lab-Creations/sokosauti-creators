@@ -40,6 +40,13 @@
 //
 // One queue runs every go() and push, so a push asked for while a swallowed pop is on its way waits
 // for it (a tap's activation lasts about 5 s, so the push is still inside the gesture).
+//
+// A reloaded page. When Android kills the renderer (a camera round trip on a 2 GB phone) or
+// discards the tab while the flow is open, Chrome reloads the page on the flow's top entry and
+// keeps every entry under it, marks and all. The new stack adopts them (their token and depth):
+// the recovery launcher reuses them, so its first back closes it; if the flow stays closed, they
+// come off with one swallowed pop once it has booted (`dropStale`), at the first touch or at the
+// first back, so back never does nothing.
 
 /** The key of our mark in history.state. */
 export const BACK_STATE_KEY = "__create";
@@ -130,6 +137,11 @@ export interface BackStack {
    * history work. Clean-up pops already on their way are still swallowed.
    */
   forget(): void;
+  /**
+   * The flow booted and stays closed: entries a reloaded page left (adopted when the stack was made)
+   * come off with one swallowed pop. Nothing happens when there are none, or the flow reused them.
+   */
+  dropStale(): void;
   /** Removes the listeners and the CloseWatcher (the flow unmounted). */
   destroy(): void;
   snapshot(): BackStackSnapshot;
@@ -139,6 +151,15 @@ type CloseWatcherGlobal = typeof globalThis & { CloseWatcher?: CloseWatcherCtor 
 
 function randomToken(): string {
   return Math.random().toString(36).slice(2, 10);
+}
+
+/** The flow's mark on a history entry's state, or null. */
+function markOf(state: unknown): { t: string; d: number } | null {
+  if (!state || typeof state !== "object") return null;
+  const mark = (state as Record<string, unknown>)[BACK_STATE_KEY];
+  if (!mark || typeof mark !== "object") return null;
+  const { t, d } = mark as { t?: unknown; d?: unknown };
+  return typeof t === "string" && t && typeof d === "number" && d > 0 ? { t, d } : null;
 }
 
 export function createBackStack(o: BackStackOptions): BackStack {
@@ -152,12 +173,15 @@ export function createBackStack(o: BackStackOptions): BackStack {
   // Listener options as an object: Node's EventTarget (the tests) ignores a boolean on remove.
   const capture = { capture: true } as const;
 
-  // Set when a session starts (the first layer after none), so "" never matches an entry.
-  let token = "";
+  // Set when a session starts (the first layer after none), so "" never matches an entry; or taken
+  // from the entries a reloaded page left (`stale` until the flow reuses or drops them).
+  const left = markOf(o.history.state);
+  let token = left?.t ?? "";
+  let stale = left !== null;
   let layers: EntryLayer[] = [];
   let discard = false;
   let dialog = false;
-  let depth = 0;
+  let depth = left?.d ?? 0;
   let swallow = 0;
   let armed = o.armed ?? false;
   let watcher: CloseWatcherLike | null = null;
@@ -174,12 +198,8 @@ export function createBackStack(o: BackStackOptions): BackStack {
 
   /** The d of the current entry when it is one of ours, else 0. */
   const currentDepth = (): number => {
-    const state = o.history.state;
-    if (!state || typeof state !== "object") return 0;
-    const mark = (state as Record<string, unknown>)[BACK_STATE_KEY];
-    if (!mark || typeof mark !== "object") return 0;
-    const { t, d } = mark as { t?: unknown; d?: unknown };
-    return t === token && typeof d === "number" && d > 0 ? d : 0;
+    const mark = markOf(o.history.state);
+    return mark && mark.t === token ? mark.d : 0;
   };
 
   const pump = () => {
@@ -277,6 +297,8 @@ export function createBackStack(o: BackStackOptions): BackStack {
     e.stopImmediatePropagation();
     depth = currentDepth();
     armed = false;
+    // A back before the flow used a reloaded page's entries: the rest come off now.
+    stale = false;
     const closed = closeTop();
     trim();
     if (closed) {
@@ -291,7 +313,15 @@ export function createBackStack(o: BackStackOptions): BackStack {
     if (closed) o.onBack({ layer: closed, animate: true });
   };
 
+  const dropStale = () => {
+    if (!stale) return;
+    stale = false;
+    if (layers.length === 0) trim();
+  };
+
   const onGesture = () => {
+    // A touch with the flow still closed: a reloaded page's entries are not going to be reused.
+    if (layers.length === 0) dropStale();
     armed = true;
     if (depth < target()) fill();
   };
@@ -308,13 +338,18 @@ export function createBackStack(o: BackStackOptions): BackStack {
       if (layers.length === 0 && next.length > 0 && depth === 0 && swallow === 0) {
         token = newToken();
       }
+      // The flow opened on a reloaded page's entries: they are its own now.
+      if (next.length > 0) stale = false;
       layers = [...next];
       dialog = layers.length > 0 && opts?.dialog === true;
       setDiscard(layers.length > 0 && opts?.discard === true);
-      if (layers.length === 0) trim();
-      else if (depth < target()) fill();
+      // A closed flow on a reloaded page's entries keeps them until it has booted (dropStale).
+      if (layers.length === 0) {
+        if (!stale) trim();
+      } else if (depth < target()) fill();
     },
     gesture: onGesture,
+    dropStale,
     forget() {
       queue.length = 0;
       layers = [];
@@ -322,6 +357,7 @@ export function createBackStack(o: BackStackOptions): BackStack {
       setDiscard(false);
       depth = 0;
       token = "";
+      stale = false;
     },
     destroy() {
       if (!attached) return;

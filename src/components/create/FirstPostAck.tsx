@@ -4,6 +4,7 @@ import { FOCUS } from "@/components/collab/ui";
 import { STATE_LAYER } from "./composerHooks";
 import { t } from "./copy";
 import { ComposerModal } from "./DiscardSheet";
+import { GuidelinesLink } from "./GuidelinesLink";
 
 const TEXT_BTN = cn(
   "relative inline-flex min-h-12 items-center rounded-full px-3 text-sm font-semibold text-primary",
@@ -13,8 +14,9 @@ const TEXT_BTN = cn(
 
 /**
  * The first-post acknowledgement (spec S11): before a creator's first post ever, once per phone.
- * The guidelines open in a new tab over the app, so the composer stays. "I understand" saves the
- * acknowledgement and posts; back, Escape or the scrim cancel and stay in the composer.
+ * The guidelines open in a new tab over the app, so the composer stays (in the Android app too:
+ * GuidelinesLink). "I understand" saves the acknowledgement and posts; back, Escape or the scrim
+ * cancel and stay in the composer.
  */
 export function FirstPostAck({
   open,
@@ -49,9 +51,7 @@ export function FirstPostAck({
         {t("ack.body")}
       </p>
       <div className="mt-5 flex items-center justify-end gap-2">
-        <a href="/child-safety" target="_blank" rel="noopener" className={TEXT_BTN}>
-          {t("ack.guidelines")}
-        </a>
+        <GuidelinesLink className={TEXT_BTN}>{t("ack.guidelines")}</GuidelinesLink>
         <button ref={okRef} type="button" onClick={onOk} className={TEXT_BTN}>
           {t("ack.ok")}
         </button>

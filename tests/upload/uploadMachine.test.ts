@@ -1,6 +1,6 @@
 // The upload job (spec 2.4, 5.1 to 5.10): the pure reducer, and the manager driving it against a
 // fake transport, fake server calls, a fake network and a fake clock.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Draft } from "../../src/components/create/types";
 import type { NewPostInput } from "../../src/lib/create/postFields";
 import type { DeliverableCheck, DeliverablePayload } from "../../src/lib/upload/deliver";
@@ -10,6 +10,7 @@ import {
   createUploadManager,
   liveQueryKeys,
   storagePath,
+  type EnqueueInput,
   type UploadDeps,
   type UploadEvent,
 } from "../../src/lib/upload/manager";
@@ -36,6 +37,7 @@ function job(over: Partial<Job> = {}, d: Draft = draft()): Job {
   return {
     ...newJob({
       id: "j1",
+      ownerId: "user-1",
       draft: d,
       thumbUrl: null,
       wasFirstPost: false,
@@ -244,6 +246,10 @@ function harness() {
     wake: [] as Array<() => void>,
   };
   const connListeners = new Set<() => void>();
+  /** Who is signed in now, and the manager's sign-in and sign-out listeners. */
+  let uid: string | null = "user-1";
+  const signedIn = new Set<(userId: string) => void>();
+  const signedOut = new Set<() => void>();
 
   const waitOn = (list: Array<() => void>, signal: AbortSignal) =>
     new Promise<void>((resolve, reject) => {
@@ -266,7 +272,7 @@ function harness() {
   };
 
   const deps: UploadDeps = {
-    userId: async () => "user-1",
+    userId: async () => uid,
     transport: {
       async put(req) {
         puts.push(req);
@@ -333,8 +339,22 @@ function harness() {
     urls: { create: () => "blob:thumb", revoke: () => {} },
     // A new name for every attempt, as Math.random gives.
     random: () => String(seq++).padStart(5, "0"),
+    onSignedIn(cb) {
+      signedIn.add(cb);
+      return () => signedIn.delete(cb);
+    },
+    onSignedOut(cb) {
+      signedOut.add(cb);
+      return () => signedOut.delete(cb);
+    },
   };
-  const manager = createUploadManager(deps);
+  const inner = createUploadManager(deps);
+  // Every post here is user-1's unless a test says otherwise.
+  const manager = {
+    ...inner,
+    enqueue: (input: Omit<EnqueueInput, "ownerId"> & { ownerId?: string }) =>
+      inner.enqueue({ ownerId: "user-1", ...input }),
+  };
   const events: UploadEvent[] = [];
   manager.onEvent((e) => events.push(e));
 
@@ -358,6 +378,18 @@ function harness() {
     storage,
     events,
     setOnline: (v: boolean) => (online = v),
+    /** The session changes with no event (another tab, before its event arrives here). */
+    setUser: (u: string | null) => (uid = u),
+    /** Supabase's SIGNED_IN for `u`. */
+    signIn(u: string) {
+      uid = u;
+      signedIn.forEach((cb) => cb(u));
+    },
+    /** Supabase's SIGNED_OUT: the session is already gone. */
+    signOut() {
+      uid = null;
+      signedOut.forEach((cb) => cb());
+    },
     setType: (t: string | undefined) => {
       type = t;
       connListeners.forEach((l) => l());
@@ -761,7 +793,7 @@ describe("the upload manager", () => {
     expect(saved[0]).toMatchObject({ kind: "Reel", wasFirstPost: true });
     // A new page life (the renderer was killed): the job comes back as killed.
     const next = createUploadManager({ ...h.deps, storage: h.storage });
-    next.restore();
+    next.restore("user-1");
     expect(next.getJobs()).toEqual([
       expect.objectContaining({ status: "failed", error: { code: "killed", retryable: false } }),
     ]);
@@ -871,7 +903,7 @@ describe("the upload manager", () => {
     const next = createUploadManager({ ...h.deps, storage: h.storage });
     const events: string[] = [];
     next.onEvent((e) => events.push(e.type));
-    next.restore();
+    next.restore("user-1");
     await until(() => next.getJobs()[0]?.status === "live", "live");
     expect(h.lookedUp).toEqual([d.id]);
     expect(events).toEqual(["live"]);
@@ -909,5 +941,279 @@ describe("the upload manager", () => {
     ]);
     const booked = job({ status: "live" }, draft({ collab: collab() }));
     expect(liveQueryKeys(booked, "u1")).toContainEqual(["collab", "bookings"]);
+  });
+});
+
+// ---------- a post belongs to the creator who made it ----------
+
+const abortError = () => Object.assign(new Error("Aborted"), { name: "AbortError" });
+
+/** A put that hangs until its signal aborts. */
+const hanging = (req: PutRequest) =>
+  new Promise<void>((_, reject) =>
+    req.signal.addEventListener("abort", () => reject(abortError())),
+  );
+
+describe("posts and the signed-in creator", () => {
+  it("a post waiting for Wi-Fi never goes up under the next creator to sign in", async () => {
+    const h = harness();
+    h.setType("cellular");
+    const id = h.manager.enqueue({
+      draft: reelDraft({ waitForWifi: true }),
+      wasFirstPost: false,
+      creatorName: "Amina",
+    });
+    await until(() => h.waiting("wifi") === 1, "waiting for Wi-Fi");
+    expect(JSON.parse(h.storage.getItem(JOBS_KEY) ?? "[]")).toEqual([
+      expect.objectContaining({ ownerId: "user-1" }),
+    ]);
+    // Amina signed out and Baraka signed in, before any event reached this manager.
+    h.setUser("user-2");
+    h.setType("wifi");
+    h.release("wifi");
+    await until(() => h.manager.getJob(id)?.status === "failed", "failed");
+    expect(h.manager.getJob(id)?.error).toEqual({ code: "other_account", retryable: false });
+    expect(h.puts).toEqual([]);
+    expect(h.created).toEqual([]);
+    // It never comes back by itself: not on a connection, a wake or a Retry.
+    h.release("network");
+    h.release("wake");
+    h.manager.retry(id);
+    await h.manager.idle();
+    expect(h.manager.getJob(id)?.status).toBe("failed");
+    expect(h.puts).toEqual([]);
+    expect(
+      failureCopy("other_account", {
+        kind: "Reel",
+        photos: 0,
+        collab: null,
+        pct: 5,
+        cellular: false,
+      }).actions,
+    ).toEqual(["discard"]);
+    // Discard only lets it go: nothing of Amina's is looked up or deleted as Baraka.
+    expect(h.manager.cancel(id)).toBe(true);
+    expect(h.manager.getJob(id)).toBeUndefined();
+    expect(h.lookedUp).toEqual([]);
+    expect(h.removed).toEqual([]);
+  });
+
+  it("the post isn't created under another account either", async () => {
+    const h = harness();
+    // The first file's check is slow; the session changes while it runs.
+    const validation = { release: () => {} };
+    h.deps.validate = (path) => {
+      h.validated.push(path);
+      if (h.validated.length > 1) return Promise.resolve({ contentType: "x" });
+      return new Promise((resolve) => (validation.release = () => resolve({ contentType: "x" })));
+    };
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.validated.length === 1, "validating");
+    h.setUser("user-2");
+    validation.release();
+    await until(() => h.manager.getJob(id)?.status === "failed", "failed");
+    expect(h.manager.getJob(id)?.error?.code).toBe("other_account");
+    expect(h.created).toEqual([]);
+  });
+
+  it("a sign-in finishes only that creator's posts; another account's sign-in lets them go", async () => {
+    const other = harness();
+    other.setUser(null);
+    const a = other.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => other.manager.getJob(a)?.status === "failed", "failed");
+    expect(other.manager.getJob(a)?.error?.code).toBe("auth");
+    other.signIn("user-2");
+    expect(other.manager.getJob(a)).toBeUndefined();
+    await other.manager.idle();
+    expect(other.puts).toEqual([]);
+    expect(other.created).toEqual([]);
+
+    const same = harness();
+    same.setUser(null);
+    const b = same.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => same.manager.getJob(b)?.status === "failed", "failed");
+    same.signIn("user-1");
+    await until(() => same.manager.getJob(b)?.status === "live", "live");
+    expect(same.puts.every((p) => p.path.startsWith("user-1/"))).toBe(true);
+  });
+
+  it("a sign-out stops a running post where it is; the creator's next sign-in finishes it", async () => {
+    const h = harness();
+    h.putScript.push("ok", hanging);
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.puts.length === 2, "sending the video");
+    h.signOut();
+    expect(h.manager.getJob(id)).toMatchObject({ status: "failed", error: { code: "auth" } });
+    expect(h.puts[1].signal.aborted).toBe(true);
+    await h.manager.idle();
+    h.signIn("user-1");
+    await until(() => h.manager.getJob(id)?.status === "live", "live");
+    expect(h.puts.filter((p) => p.path.endsWith("cover.jpg"))).toHaveLength(1);
+    expect(h.created).toHaveLength(1);
+  });
+
+  it("signing out ends the creator's posts first, while the session can still delete their files", async () => {
+    const session = new Map<string, string>([
+      ["sokosauti.create.draft.v1", "{}"],
+      ["sokosauti.create.pending", "{}"],
+      ["sokosauti.create.justPosted", "{}"],
+    ]);
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => session.get(k) ?? null,
+      setItem: (k: string, v: string) => void session.set(k, v),
+      removeItem: (k: string) => void session.delete(k),
+    });
+    try {
+      const h = harness();
+      h.putScript.push("ok", hanging);
+      const removal = { done: () => {} };
+      h.deps.remove = async (paths) => {
+        h.removed.push(...paths);
+        await new Promise<void>((resolve) => (removal.done = resolve));
+      };
+      const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+      await until(() => h.puts.length === 2, "sending the video");
+      let ended = false;
+      const ending = h.manager.endSession().then(() => (ended = true));
+      expect(h.manager.getJob(id)).toBeUndefined();
+      expect(h.puts[1].signal.aborted).toBe(true);
+      expect(h.removed).toEqual([h.puts[0].path]);
+      // Sign-out waits for the delete (the session must still be there for it).
+      await new Promise((r) => setTimeout(r, 0));
+      expect(ended).toBe(false);
+      removal.done();
+      await ending;
+      expect(JSON.parse(h.storage.getItem(JOBS_KEY) ?? "null")).toEqual([]);
+      expect([...session.keys()]).toEqual([]);
+      await h.manager.idle();
+      expect(h.created).toEqual([]);
+
+      // A delete that never answers holds sign-out for a few seconds at most.
+      const slow = harness();
+      slow.deps.remove = () => new Promise(() => {});
+      const failed = slow.manager.enqueue({
+        draft: reelDraft(),
+        wasFirstPost: false,
+        creatorName: "A",
+      });
+      slow.putScript.push("ok", 400);
+      await until(() => slow.manager.getJob(failed)?.status === "failed", "failed");
+      let done = false;
+      const slowEnding = slow.manager.endSession().then(() => (done = true));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(done).toBe(false);
+      slow.advance(5000);
+      await slowEnding;
+      expect(slow.manager.getJobs()).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a post whose createPost was sent is let go at sign-out, its files kept", async () => {
+    const h = harness();
+    h.deps.createPost = () => new Promise(() => {});
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "creating", "creating");
+    await h.manager.endSession();
+    expect(h.manager.getJobs()).toEqual([]);
+    expect(h.removed).toEqual([]);
+  });
+
+  it("after a reload only the signed-in creator's posts come back", async () => {
+    const h = harness();
+    h.putScript.push("ok", () => new Promise<void>(() => {}));
+    h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.puts.length === 2);
+    const mine = createUploadManager({ ...h.deps, storage: h.storage });
+    mine.restore("user-1");
+    expect(mine.getJobs()).toEqual([
+      expect.objectContaining({ ownerId: "user-1", error: { code: "killed", retryable: false } }),
+    ]);
+    const theirs = createUploadManager({ ...h.deps, storage: h.storage });
+    theirs.restore("user-2");
+    expect(theirs.getJobs()).toEqual([]);
+    // And the other creator's summary is gone from the phone.
+    expect(JSON.parse(h.storage.getItem(JOBS_KEY) ?? "null")).toEqual([]);
+  });
+});
+
+describe("stopping and feed playback", () => {
+  it("Stop posting while the session is read sends no file", async () => {
+    const h = harness();
+    let release: (uid: string) => void = () => {};
+    let id = "";
+    h.deps.userId = () =>
+      h.manager.getJob(id)?.status === "uploading"
+        ? new Promise<string>((r) => (release = r))
+        : Promise.resolve("user-1");
+    id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "uploading", "uploading");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.manager.cancel(id)).toBe(true);
+    release("user-1");
+    await h.manager.idle();
+    expect(h.puts).toEqual([]);
+  });
+
+  it("Stop once the post is being created does nothing, and says so", async () => {
+    const h = harness();
+    h.deps.createPost = () => new Promise(() => {});
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "creating", "creating");
+    expect(h.manager.cancel(id)).toBe(false);
+    expect(h.manager.getJob(id)?.status).toBe("creating");
+    expect(h.removed).toEqual([]);
+  });
+
+  it("a paused or waiting post isn't working: feed reels and the normaliser carry on", async () => {
+    const h = harness();
+    h.setType("cellular");
+    const id = h.manager.enqueue({
+      draft: reelDraft({ waitForWifi: true }),
+      wasFirstPost: false,
+      creatorName: "A",
+    });
+    await until(() => h.manager.getJob(id)?.status === "waiting_wifi", "waiting for Wi-Fi");
+    expect(h.manager.hasActiveJob()).toBe(true);
+    expect(h.manager.hasWorkingJob()).toBe(false);
+
+    const busy = harness();
+    busy.putScript.push(hanging);
+    busy.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => busy.puts.length === 1, "uploading");
+    expect(busy.manager.hasWorkingJob()).toBe(true);
+  });
+});
+
+describe("closed while creating, and the answer never came", () => {
+  it("shows that it is checking, asks again when the phone is back, and never offers Choose again meanwhile", async () => {
+    const h = harness();
+    h.deps.createPost = () => new Promise(() => {});
+    const d = reelDraft();
+    h.manager.enqueue({ draft: d, wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJobs()[0]?.status === "creating", "creating");
+    h.setFound("error");
+    const next = createUploadManager({ ...h.deps, storage: h.storage });
+    next.restore("user-1");
+    await until(() => h.lookedUp.length === 1, "asked once");
+    await new Promise((r) => setTimeout(r, 0));
+    const job = next.getJobs()[0];
+    expect(job).toMatchObject({ status: "failed", createSent: true, error: { code: "killed" } });
+    const copy = failureCopy("killed", {
+      kind: "Reel",
+      photos: 0,
+      collab: null,
+      pct: 96,
+      cellular: false,
+      sent: job.createSent,
+    });
+    expect(copy.title).toBe("Checking whether your reel posted…");
+    expect(copy.actions).toEqual(["discard"]);
+    // The phone is back: asked again, and the post is live.
+    h.setFound({ title: "Reel by A", caption: "Sunday market" });
+    h.release("wake");
+    await until(() => next.getJobs()[0]?.status === "live", "live");
+    expect(h.lookedUp).toEqual([d.id, d.id]);
   });
 });

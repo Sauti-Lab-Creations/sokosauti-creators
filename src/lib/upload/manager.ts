@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
 import type { CropRect, Draft } from "@/components/create/types";
 import { track } from "@/lib/analytics/track";
 import { aspectRatio } from "@/lib/create/compressImage";
-import { clearSavedDraft, writeJustPosted } from "@/lib/create/persist";
+import { clearCreateSession, clearSavedDraft, writeJustPosted } from "@/lib/create/persist";
 import { newPostInput, saveLastTopic, type NewPostInput } from "@/lib/create/postFields";
 import { extForMime } from "@/lib/media/sniff";
 import { browserUploadDeps } from "./browserDeps";
@@ -30,6 +30,7 @@ import {
   estimateEta,
   holdsWakeLock,
   isActive,
+  isWorking,
   newJob,
   reduceJob,
   restoreJob,
@@ -46,6 +47,9 @@ export const JOBS_KEY = "sokosauti.create.jobs.v1";
 
 /** A live job's local URLs are revoked after this long if nothing released them sooner. */
 export const LIVE_URLS_MS = 5 * 60 * 1000;
+
+/** Sign-out waits this long at most for a stopped post's files to be deleted. */
+export const SIGN_OUT_WAIT_MS = 3000;
 
 /** The screen wake lock, where the browser has one. */
 export type WakeLockEnv = {
@@ -87,8 +91,13 @@ export type UploadDeps = {
   urls: { create(blob: Blob): string; revoke(url: string): void };
   /** Five random characters for storage paths. */
   random(): string;
-  /** Subscribes to sign-in, so a job that failed with `auth` resumes; returns the unsubscribe. */
-  onSignedIn?(cb: () => void): () => void;
+  /**
+   * Subscribes to sign-in with the creator's id: their own posts that failed with `auth` resume,
+   * and another creator's are let go. Returns the unsubscribe.
+   */
+  onSignedIn?(cb: (userId: string) => void): () => void;
+  /** Subscribes to sign-out (here, in another tab, or the session ended); returns the unsubscribe. */
+  onSignedOut?(cb: () => void): () => void;
 };
 
 /** What the UI hears about besides the job list. */
@@ -98,8 +107,13 @@ export type UploadEvent =
   | { type: "paused"; job: Job }
   | { type: "failed"; job: Job };
 
-/** A draft handed over by the composer's Post. */
-export type EnqueueInput = { draft: Draft; wasFirstPost: boolean; creatorName: string };
+/** A draft handed over by the composer's Post, with the signed-in creator who posted it. */
+export type EnqueueInput = {
+  draft: Draft;
+  wasFirstPost: boolean;
+  creatorName: string;
+  ownerId: string;
+};
 
 export type UploadManager = {
   /** Starts posting a draft; returns the job id. */
@@ -108,9 +122,10 @@ export type UploadManager = {
   retry(id: string): void;
   /**
    * Stop posting, or Discard a failed job: deletes its uploaded files. When createPost was sent,
-   * the server is asked first, and a post that exists comes back as live with its files.
+   * the server is asked first, and a post that exists comes back as live with its files. Returns
+   * false when the job can't be stopped (it is being created or delivered: it may be live).
    */
-  cancel(id: string): void;
+  cancel(id: string): boolean;
   /** Send again: a live post the brand step didn't reach. */
   sendAgain(id: string): void;
   /** Wi-Fi only on or off for a job (S5-j, the tray's switch). */
@@ -127,8 +142,18 @@ export type UploadManager = {
    * job restored after the app was closed).
    */
   takeDraft(id: string): Draft | null;
-  /** Brings back the job summary after Android closed the app (call once on AppShell mount). */
-  restore(): void;
+  /**
+   * Brings back the job summary after Android closed the app (call once on AppShell mount, once the
+   * session is known): only `ownerId`'s posts; another creator's summaries are dropped.
+   */
+  restore(ownerId: string | null): void;
+  /**
+   * Sign-out, called before the session is cleared: the creator's posts that aren't live yet are
+   * stopped and their files deleted while the session can still do it (a post whose createPost was
+   * sent may be live, so it is let go with its files), and the saved summary, caption, pending pick
+   * and JustPosted are cleared. Resolves once the deletes answered, or after SIGN_OUT_WAIT_MS.
+   */
+  endSession(): Promise<void>;
   /** The jobs as last published to the UI, oldest first (progress at most 4 times a second). */
   getJobs(): Job[];
   /** One job as it is now, unthrottled. */
@@ -137,6 +162,8 @@ export type UploadManager = {
   onEvent(listener: (e: UploadEvent) => void): () => void;
   /** Any job still working or waiting. */
   hasActiveJob(): boolean;
+  /** Any job using the network or the CPU now (isWorking): not paused or waiting. */
+  hasWorkingJob(): boolean;
   /** Resolves when no job is running (tests). */
   idle(): Promise<void>;
 };
@@ -174,11 +201,25 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   let lockPending = false;
   /** Jobs whose post went live (the live side effects run once, even after Send again). */
   const wentLive = new Set<string>();
+  /** Jobs restored unsure whether their post went live, waiting to ask the server again. */
+  const asking = new Map<string, AbortController>();
 
   deps.wakeLock?.onVisibilityChange(() => syncWakeLock());
-  deps.onSignedIn?.(() => {
-    for (const job of jobs.values()) {
-      if (job.status === "failed" && job.error?.code === "auth") retry(job.id);
+  deps.onSignedIn?.((userId) => {
+    for (const job of [...jobs.values()]) {
+      // Another creator's post is never shown or run in this session: it is let go (its files
+      // can't be deleted as someone else).
+      if (job.ownerId !== userId) letGo(job.id);
+      else if (job.status === "failed" && job.error?.code === "auth") retry(job.id);
+    }
+  });
+  deps.onSignedOut?.(() => {
+    // The session is gone: a post still working stops where it is and waits for its creator to
+    // sign in again (`auth`); it never carries on under whoever signs in next.
+    for (const job of [...jobs.values()]) {
+      if (!isActive(job.status)) continue;
+      wake(job.id);
+      update(job.id, { type: "FAIL", code: "auth" });
     }
   });
 
@@ -298,9 +339,9 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   }
 
   /** Deletes what a job stored, best effort (Stop posting, Discard, taking it back to edit). */
-  function removeStored(job: Job) {
+  function removeStored(job: Job): Promise<void> {
     const paths = [...job.uploaded.filter(Boolean), ...job.orphans];
-    if (paths.length) void deps.remove(paths).catch(() => {});
+    return paths.length ? deps.remove(paths).catch(() => {}) : Promise.resolve();
   }
 
   /**
@@ -309,17 +350,11 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
    * and with `bringBack` the job comes back as live (live but not sent, for a booking) so the
    * creator sees it; no answer, they stay.
    */
-  function cleanUp(job: Job, bringBack: boolean) {
-    if (!job.createSent) {
-      removeStored(job);
-      return;
-    }
-    void deps.findPost(job.postId).then(
+  function cleanUp(job: Job, bringBack: boolean): Promise<void> {
+    if (!job.createSent) return removeStored(job);
+    return deps.findPost(job.postId).then(
       (found) => {
-        if (!found) {
-          removeStored(job);
-          return;
-        }
+        if (!found) return removeStored(job);
         if (!bringBack || jobs.has(job.id)) return;
         // Its local media was let go with the job.
         const base: Job = { ...job, draft: null, thumbUrl: null };
@@ -336,10 +371,14 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     );
   }
 
-  /** A job brought back with createSent: the server says whether its post went live. */
+  /**
+   * A job brought back with createSent: the server says whether its post went live. With no
+   * answer (offline, or the request failed) it asks again when the phone is back online or the
+   * page becomes visible; meanwhile the tray says it is checking and offers only Discard.
+   */
   function resolveSent(id: string) {
     const job = jobs.get(id);
-    if (!job) return;
+    if (!job || job.status !== "failed" || !job.createSent) return;
     void deps.findPost(job.postId).then(
       (found) => {
         update(
@@ -347,10 +386,42 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
           found ? { type: "FOUND", at: deps.clock.now(), ...found } : { type: "NOT_FOUND" },
         );
       },
+      () => askAgainOnWake(id),
+    );
+  }
+
+  function askAgainOnWake(id: string) {
+    if (asking.has(id) || !jobs.has(id)) return;
+    const ctl = new AbortController();
+    asking.set(id, ctl);
+    deps.net.waitForWake(ctl.signal).then(
       () => {
-        // No answer: it stays as it is, and Discard asks again.
+        if (asking.get(id) !== ctl) return;
+        asking.delete(id);
+        resolveSent(id);
+      },
+      () => {
+        // Stopped: the job was let go.
       },
     );
+  }
+
+  function stopAsking(id: string) {
+    asking.get(id)?.abort();
+    asking.delete(id);
+  }
+
+  /** Takes a job off the list without touching the server (its files stay). */
+  function letGo(id: string) {
+    if (!jobs.has(id)) return;
+    wake(id);
+    stopAsking(id);
+    prepared.delete(id);
+    releaseUrls(id);
+    jobs.delete(id);
+    persist();
+    flush();
+    drive();
   }
 
   // ---- wake lock ----
@@ -479,7 +550,20 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     }
   }
 
+  /**
+   * The session must still be the creator's who posted: `auth` with none, `other_account` when
+   * someone else signed in. Asked before every step that reaches storage or the server.
+   */
+  async function signedInOwner(job: Job): Promise<string> {
+    const uid = await deps.userId();
+    if (!uid) throw new UploadError("auth", "No session");
+    if (uid !== job.ownerId) throw new UploadError("other_account", "Another account is signed in");
+    return uid;
+  }
+
   async function check(job: Job, signal: AbortSignal) {
+    await signedInOwner(job);
+    if (signal.aborted) return;
     if (job.collab) {
       // Nothing is uploaded and nothing goes public for a booking that can't take it (R10).
       const res = await deps.checkDeliverable(job.collab.bookingId);
@@ -554,8 +638,9 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       update(id, { type: "WIFI_WAIT" });
       return;
     }
-    const uid = await deps.userId();
-    if (!uid) throw new UploadError("auth", "No session");
+    const uid = await signedInOwner(job);
+    // Stopped while the session was read: no file goes.
+    if (signal.aborted) throw abortError();
     const pool = new AbortController();
     const stop = () => pool.abort();
     signal.addEventListener("abort", stop);
@@ -648,6 +733,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   }
 
   async function validate(job: Job, signal: AbortSignal) {
+    await signedInOwner(job);
     for (const path of job.uploaded) {
       if (signal.aborted) return;
       if (path) await deps.validate(path);
@@ -664,6 +750,8 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     }
     const cover = job.paths.cover;
     if (!cover) throw new UploadError("unknown", "No cover path");
+    await signedInOwner(job);
+    if (signal.aborted) return;
     const input = newPostInput(
       draft,
       { cover, media: job.paths.media ?? null, slides: job.paths.slides },
@@ -685,6 +773,8 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       update(job.id, { type: "DELIVER_FAILED", at: deps.clock.now() });
       return;
     }
+    await signedInOwner(job);
+    if (signal.aborted) return;
     const delivery = {
       collab: job.collab,
       postId: job.postId,
@@ -730,6 +820,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     owned.set(id, urls);
     const job = newJob({
       id,
+      ownerId: input.ownerId,
       draft,
       thumbUrl,
       wasFirstPost: input.wasFirstPost,
@@ -752,18 +843,25 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     }
   }
 
-  function cancel(id: string) {
+  function cancel(id: string): boolean {
     const job = jobs.get(id);
-    if (!job || !canCancel(job)) return;
+    if (!job || !canCancel(job)) return false;
+    // Another creator's post: nothing of theirs is looked up or deleted as this session.
+    if (job.error?.code === "other_account") {
+      letGo(id);
+      return true;
+    }
     update(id, { type: "CANCEL" });
     wake(id);
+    stopAsking(id);
     prepared.delete(id);
     releaseUrls(id);
     jobs.delete(id);
     persist();
     flush();
     drive();
-    cleanUp(job, true);
+    void cleanUp(job, true);
+    return true;
   }
 
   function sendAgain(id: string) {
@@ -792,6 +890,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   function dismiss(id: string) {
     const job = jobs.get(id);
     if (!job || isActive(job.status)) return;
+    stopAsking(id);
     prepared.delete(id);
     releaseUrls(id);
     jobs.delete(id);
@@ -802,7 +901,8 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   function takeDraft(id: string): Draft | null {
     const job = jobs.get(id);
     if (!job || job.status !== "failed") return null;
-    cleanUp(job, false);
+    void cleanUp(job, false);
+    stopAsking(id);
     prepared.delete(id);
     // The draft's media URLs go back to the composer; only a thumbnail made here is let go.
     const keep = new Set(
@@ -821,8 +921,9 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     return job.draft;
   }
 
-  function restore() {
-    if (!deps.storage) return;
+  function restore(ownerId: string | null) {
+    // Signed out: nothing is shown, and the summary waits for its creator.
+    if (!deps.storage || !ownerId) return;
     let list: JobSummary[] = [];
     try {
       const raw = deps.storage.getItem(JOBS_KEY);
@@ -835,6 +936,8 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     const unsure: string[] = [];
     for (const summary of list) {
       if (!summary || typeof summary.id !== "string" || jobs.has(summary.id)) continue;
+      // Another creator's post stays theirs: not shown here, and dropped from the phone.
+      if (summary.ownerId !== ownerId) continue;
       const job = restoreJob(summary);
       if (!job) continue;
       // A restored live post already ran its live steps before the app was closed.
@@ -848,6 +951,26 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     unsure.forEach(resolveSent);
   }
 
+  async function endSession(): Promise<void> {
+    const deletes: Promise<void>[] = [];
+    for (const job of [...jobs.values()]) {
+      // What Stop posting or Discard could end goes the same way: stopped, and its files deleted
+      // (for a failed post whose createPost was sent, only if the server has no such post). A post
+      // being created or delivered, or live, may be public: it is let go with its files. Another
+      // creator's post is let go untouched.
+      const clean = canCancel(job) && job.error?.code !== "other_account";
+      letGo(job.id);
+      if (clean) deletes.push(cleanUp(job, false));
+    }
+    persist();
+    clearCreateSession();
+    if (!deletes.length) return;
+    await Promise.race([
+      Promise.allSettled(deletes),
+      new Promise<void>((resolve) => deps.clock.later(resolve, SIGN_OUT_WAIT_MS)),
+    ]);
+  }
+
   return {
     enqueue,
     retry,
@@ -859,6 +982,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     releaseUrls,
     takeDraft,
     restore,
+    endSession,
     getJobs: () => published,
     getJob: (id) => jobs.get(id),
     subscribe(listener) {
@@ -870,6 +994,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       return () => eventListeners.delete(listener);
     },
     hasActiveJob: () => [...jobs.values()].some((j) => isActive(j.status)),
+    hasWorkingJob: () => [...jobs.values()].some((j) => isWorking(j.status)),
     idle() {
       if (!running) return Promise.resolve();
       return new Promise((resolve) => idleWaiters.push(resolve));
@@ -917,16 +1042,19 @@ export function useHasActiveUpload(): boolean {
 export const uploadActions = {
   enqueue: (input: EnqueueInput) => uploads()?.enqueue(input) ?? null,
   retry: (id: string) => uploads()?.retry(id),
-  cancel: (id: string) => uploads()?.cancel(id),
+  cancel: (id: string) => uploads()?.cancel(id) ?? false,
   sendAgain: (id: string) => uploads()?.sendAgain(id),
   setWifiOnly: (id: string, on: boolean) => uploads()?.setWifiOnly(id, on),
   allowMobileData: (id: string) => uploads()?.allowMobileData(id),
   dismiss: (id: string) => uploads()?.dismiss(id),
   releaseUrls: (id: string) => uploads()?.releaseUrls(id),
   takeDraft: (id: string) => uploads()?.takeDraft(id) ?? null,
-  restore: () => uploads()?.restore(),
+  restore: (ownerId: string | null) => uploads()?.restore(ownerId),
+  /** Before signing out (Settings): see UploadManager.endSession. */
+  endSession: () => uploads()?.endSession() ?? Promise.resolve(),
   onEvent: (listener: (e: UploadEvent) => void) => uploads()?.onEvent(listener) ?? (() => {}),
   hasActiveJob: () => uploads()?.hasActiveJob() ?? false,
+  hasWorkingJob: () => uploads()?.hasWorkingJob() ?? false,
   getJobs: () => uploads()?.getJobs() ?? EMPTY,
 };
 

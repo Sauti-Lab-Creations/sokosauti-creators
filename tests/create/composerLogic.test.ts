@@ -2,7 +2,7 @@
 // label follow the draft, the caption counter and accessory buttons, the keyboard state, what a
 // Post problem points at (in S5-d's order), photo reorder, Adjust's pan and zoom, the cover slider,
 // the swipe that closes the preview, the location chips and where the handoff lands.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CAPTION_MAX,
   aspectName,
@@ -27,6 +27,7 @@ import {
   problemView,
   readingPostLabel,
   readingRatio,
+  readingEdits,
   readingTitle,
   reorderTarget,
   savedCrop,
@@ -43,6 +44,7 @@ import {
 import { findProblem } from "../../src/components/create/createMachine";
 import { centerCrop } from "../../src/lib/create/compressImage";
 import { collab, draft, photo, video } from "./fixtures";
+import { draftSeed, saveDraftFields } from "../../src/lib/create/persist";
 
 const close = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
@@ -420,5 +422,47 @@ describe("the handoff (S12)", () => {
     expect(handoffTarget({ pathname: "/", from: "collab", scrollY: 0, innerHeight: 844 })).toEqual(
       pill,
     );
+  });
+});
+
+describe("a caption typed while the pick is read", () => {
+  function memoryStorage(): Storage {
+    const m = new Map<string, string>();
+    return {
+      get length() {
+        return m.size;
+      },
+      clear: () => m.clear(),
+      getItem: (k) => m.get(k) ?? null,
+      key: (i) => [...m.keys()][i] ?? null,
+      removeItem: (k) => void m.delete(k),
+      setItem: (k, v) => void m.set(k, String(v)),
+    };
+  }
+
+  it("is what gets saved (nothing typed, nothing saved)", () => {
+    const seed = draft({ caption: "" });
+    expect(readingEdits(seed, {})).toBeNull();
+    expect(readingEdits(null, { caption: "Sunday market" })).toBeNull();
+    expect(readingEdits(seed, { caption: "Sunday market", topic: "Food" })).toMatchObject({
+      id: seed.id,
+      caption: "Sunday market",
+      topic: "Food",
+    });
+  });
+
+  it("comes back in the next composer after Back from reading", () => {
+    vi.stubGlobal("sessionStorage", memoryStorage());
+    vi.stubGlobal("localStorage", memoryStorage());
+    try {
+      const typed = readingEdits(draft({ caption: "" }), { caption: "Sunday market" });
+      saveDraftFields(typed!, Date.now(), "amina");
+      expect(draftSeed({ me: { id: "amina", niche: null }, collab: null })).toMatchObject({
+        caption: "Sunday market",
+        restored: true,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

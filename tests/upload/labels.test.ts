@@ -28,7 +28,15 @@ const MB = 1_000_000;
 
 function job(over: Partial<Job> = {}, d = draft({ kind: "Reel", media: [video()] })): Job {
   return {
-    ...newJob({ id: "j", draft: d, thumbUrl: null, wasFirstPost: false, creatorName: "A", now: 0 }),
+    ...newJob({
+      id: "j",
+      ownerId: "u1",
+      draft: d,
+      thumbUrl: null,
+      wasFirstPost: false,
+      creatorName: "A",
+      now: 0,
+    }),
     ...over,
   };
 }

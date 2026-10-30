@@ -13,6 +13,7 @@ import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
 import { listingGaps, type ListingGap, type ListingGapKey } from "@/lib/billing/listing-readiness";
 import { PREMIUM_BILLING_KEY } from "@/hooks/usePremiumBilling";
 import { useAppMode } from "@/lib/appMode";
+import { uploadActions } from "@/lib/upload/manager";
 import {
   handleLock,
   profileForm,
@@ -369,7 +370,10 @@ function SettingsPage() {
     target.focus({ preventScroll: true });
   };
 
+  // A post still on its way is ended before the session goes, while it can still delete what was
+  // uploaded; it never carries on under the next creator who signs in on this phone.
   const signOut = async () => {
+    await uploadActions.endSession();
     await supabase.auth.signOut();
     qc.clear();
     navigate({ to: "/" });
@@ -378,6 +382,7 @@ function SettingsPage() {
   const onDisable = async () => {
     try {
       await disableFn();
+      await uploadActions.endSession();
       await supabase.auth.signOut();
       qc.clear();
       toast("Account disabled");
@@ -392,6 +397,7 @@ function SettingsPage() {
   // dialog open and shows that message in it, rather than in a toast that times out.
   const onDelete = async () => {
     await deleteFn();
+    await uploadActions.endSession();
     await supabase.auth.signOut();
     qc.clear();
     toast("Account deleted");

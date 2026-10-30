@@ -123,8 +123,14 @@ export function browserUploadDeps(): UploadDeps {
     },
     random: () => Math.random().toString(36).slice(2, 7).padEnd(5, "0"),
     onSignedIn(cb) {
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === "SIGNED_IN" && session) cb(session.user.id);
+      });
+      return () => data.subscription.unsubscribe();
+    },
+    onSignedOut(cb) {
       const { data } = supabase.auth.onAuthStateChange((event) => {
-        if (event === "SIGNED_IN") cb();
+        if (event === "SIGNED_OUT") cb();
       });
       return () => data.subscription.unsubscribe();
     },

@@ -60,6 +60,12 @@ export type FileRole = "cover" | "media" | "slide";
 /** A post being uploaded. Serialisable apart from `draft` (which holds the files). */
 export type Job = {
   id: string;
+  /**
+   * The signed-in creator who tapped Post (their user id). Every step that reaches storage or the
+   * server checks the session is still theirs (`other_account` if not), so a post left on a shared
+   * phone never goes up, or is created, under the next creator who signs in.
+   */
+  ownerId: string;
   /** The draft's id: posts.id, the same on every retry (createPost is idempotent on it). */
   postId: string;
   kind: PostKind;
@@ -194,9 +200,18 @@ export function holdsWakeLock(status: JobStatus): boolean {
   );
 }
 
+/**
+ * Using the network or the CPU now, or about to (queued): what pauses feed reels and the video
+ * normaliser (2.5). A paused job, or one waiting for a connection or Wi-Fi, uses neither.
+ */
+export function isWorking(status: JobStatus): boolean {
+  return status === "queued" || holdsWakeLock(status);
+}
+
 /** A new job for a draft that was just posted. */
 export function newJob(input: {
   id: string;
+  ownerId: string;
   draft: Draft;
   thumbUrl: string | null;
   wasFirstPost: boolean;
@@ -206,6 +221,7 @@ export function newJob(input: {
   const { draft } = input;
   return {
     id: input.id,
+    ownerId: input.ownerId,
     postId: draft.id,
     kind: draft.kind,
     intent: draft.intent,
@@ -478,9 +494,10 @@ const KEPT_FAILURES: readonly UploadErrorCode[] = [
  * keeps `createSent`: its post may be live, and the manager asks the server (FOUND or NOT_FOUND)
  * before anything is deleted. A live post whose brand step failed keeps its paths for Send again;
  * a post that was being delivered is live, so it is offered Send again too. Finished jobs are
- * dropped.
+ * dropped, and so is a summary that names no creator: whose post it is can't be told.
  */
 export function restoreJob(summary: JobSummary): Job | null {
+  if (typeof summary.ownerId !== "string" || !summary.ownerId) return null;
   const job: Job = {
     ...summary,
     // A summary from an older build has no createSent: one left creating may have sent it.

@@ -1,6 +1,7 @@
 // What the create flow keeps on the phone between screens and app restarts (spec S1-e, S5-j, S5-k,
 // S11, S16 and 5.10). Every read and write is wrapped: storage can be blocked or full, and the flow
-// then simply starts fresh.
+// then simply starts fresh. The pending pick and the saved caption name the creator who left them
+// and come back only for that creator; sign-out clears them (clearCreateSession).
 import type { CollabContext, CreateMe, Draft, Intent, PostKind } from "@/components/create/types";
 import { asTopic, readLastTopic, topicDefault } from "./postFields";
 
@@ -47,25 +48,27 @@ function writeJson(store: () => Storage, key: string, value: unknown): void {
 const session = () => sessionStorage;
 const local = () => localStorage;
 
-/** A picker or camera that was open. */
-export type PendingPick = { intent: Intent; bookingId?: string; at: number };
+/** A picker or camera that was open, and the signed-in creator who opened it (null: nobody). */
+export type PendingPick = { intent: Intent; bookingId?: string; at: number; owner?: string | null };
 
-/** Marks a picker as open (null clears it). */
+/** Marks a picker as open for `owner` (null clears it). */
 export function writePending(
   value: { intent: Intent; bookingId?: string } | null,
   now = Date.now(),
+  owner: string | null = null,
 ) {
-  writeJson(session, PENDING_KEY, value ? { ...value, at: now } : null);
+  writeJson(session, PENDING_KEY, value ? { ...value, at: now, owner } : null);
 }
 
 /**
- * The pick that was open when Android closed the app, if it was less than 10 minutes ago, and
+ * The pick `owner` had open when Android closed the app, if it was less than 10 minutes ago, and
  * clears it. AppShell asks once on mount: a result opens the launcher with its recovery banner.
  */
-export function takePending(now = Date.now()): PendingPick | null {
+export function takePending(now = Date.now(), owner: string | null = null): PendingPick | null {
   const p = readJson<PendingPick>(session, PENDING_KEY);
   writeJson(session, PENDING_KEY, null);
   if (!p || typeof p.at !== "number" || now - p.at > PENDING_MAX_AGE_MS) return null;
+  if ((p.owner ?? null) !== owner) return null;
   return p;
 }
 
@@ -83,10 +86,14 @@ export type SavedDraft = {
   intent: Intent;
   bookingId: string | null;
   at: number;
+  /** The signed-in creator who wrote it (null: nobody). */
+  owner?: string | null;
 };
 
-/** Saves the caption and settings (call 300 ms after each edit, never only on `pagehide`). */
-export function saveDraftFields(draft: Draft, now = Date.now()): void {
+/**
+ * Saves `owner`'s caption and settings (call 300 ms after each edit, never only on `pagehide`).
+ */
+export function saveDraftFields(draft: Draft, now = Date.now(), owner: string | null = null): void {
   const saved: SavedDraft = {
     caption: draft.caption,
     topic: draft.topic,
@@ -95,6 +102,7 @@ export function saveDraftFields(draft: Draft, now = Date.now()): void {
     intent: draft.intent,
     bookingId: draft.collab?.bookingId ?? null,
     at: now,
+    owner,
   };
   writeJson(session, DRAFT_KEY, saved);
 }
@@ -104,17 +112,26 @@ export function clearSavedDraft(): void {
   writeJson(session, DRAFT_KEY, null);
 }
 
+/** Sign-out: the creator's saved caption, pending pick and JustPosted go with them. */
+export function clearCreateSession(): void {
+  writeJson(session, DRAFT_KEY, null);
+  writeJson(session, PENDING_KEY, null);
+  writeJson(session, JUST_POSTED_KEY, null);
+}
+
 /**
- * The saved caption and settings for a new composer: under 30 minutes old and for the same booking
- * (or both for no booking). Matching the booking keeps a brand caption out of a personal post;
- * the intent may differ (a camera round trip comes back through Upload).
+ * The saved caption and settings for `owner`'s new composer: theirs, under 30 minutes old and for
+ * the same booking (or both for no booking). Matching the booking keeps a brand caption out of a
+ * personal post; the intent may differ (a camera round trip comes back through Upload).
  */
 export function readSavedDraft(
   bookingId: string | null,
   now = Date.now(),
+  owner: string | null = null,
 ): Omit<SavedDraft, "at"> | null {
   const d = readJson<SavedDraft>(session, DRAFT_KEY);
   if (!d || typeof d.at !== "number" || now - d.at > DRAFT_MAX_AGE_MS) return null;
+  if ((d.owner ?? null) !== owner) return null;
   if ((d.bookingId ?? null) !== bookingId) return null;
   if (typeof d.caption !== "string") return null;
   const hasSomething = d.caption.trim() !== "" || !!d.location || !!d.paid?.on;
@@ -210,16 +227,17 @@ export function newPostId(): string {
 
 /**
  * The seed for a new draft (4.6 and S5-k): a fresh id, the default topic, the remembered Wi-Fi
- * choice, and the saved caption and settings when they are fresh and for the same booking.
+ * choice, and the creator's saved caption and settings when they are fresh and for the same
+ * booking.
  */
 export function draftSeed(input: {
-  me: Pick<CreateMe, "niche">;
+  me: Pick<CreateMe, "niche"> & { id?: string };
   collab: CollabContext | null;
   now?: number;
 }): DraftSeed {
   const topic = topicDefault({ lastUsed: readLastTopic(), niche: input.me.niche });
   const seed: DraftSeed = { id: newPostId(), topic, waitForWifi: readWifiOnly() };
-  const saved = readSavedDraft(input.collab?.bookingId ?? null, input.now);
+  const saved = readSavedDraft(input.collab?.bookingId ?? null, input.now, input.me.id ?? null);
   if (!saved) return seed;
   return {
     ...seed,

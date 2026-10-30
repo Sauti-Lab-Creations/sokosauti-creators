@@ -81,18 +81,10 @@ export function CreateFlow() {
     if (signedOut && surfaces(getCreateFlow()).composer) closeCreate();
   }, [signedOut]);
 
-  // After Android closed the app mid-pick: the upload summary comes back, and the launcher opens
-  // with its recovery banner. Waits for the session, so a signed-in creator never sees sign-in.
-  useEffect(() => {
-    if (!ready || booted) return;
-    booted = true;
-    bootCreate();
-  }, [ready]);
-
   // ---- Android back ----
   // False when Chrome drew a predictive-back transition: the layer leaves without our animation.
   const animate = useRef(true);
-  const { sync, gesture, forget } = useBackStack({
+  const { sync, gesture, forget, dropStale } = useBackStack({
     layers: backLayers(flow),
     ...backOverlay(flow),
     onBack: (e: BackEvent) => {
@@ -103,6 +95,19 @@ export function CreateFlow() {
   useEffect(() => {
     animate.current = true;
   });
+
+  // After Android closed the app mid-pick: the upload summary comes back, and the launcher opens
+  // with its recovery banner. Waits for the session, so a signed-in creator never sees sign-in.
+  // The history entries the closed page left are that launcher's; when the flow stays closed they
+  // come off, so back works at once (after the back stack was made, which adopted them).
+  useEffect(() => {
+    if (!ready) return;
+    if (!booted) {
+      booted = true;
+      bootCreate();
+    }
+    if (getCreateFlow().s === "closed") dropStale();
+  }, [ready, dropStale]);
 
   // History follows every change at once, inside the tap that made it (the hook's own sync runs a
   // frame later). Opening also notes where focus returns and which page the flow belongs to.

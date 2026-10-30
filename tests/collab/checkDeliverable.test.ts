@@ -4,18 +4,30 @@
 // relay that keeps failing is still an error. publishDeliverable keeps refusing on the same check.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ escrow: null as { escrow_status: string } | null }));
+const h = vi.hoisted(() => ({
+  escrow: null as { escrow_status: string } | null,
+  /** The posts row a delivery names, as the database has it. */
+  post: null as Record<string, unknown> | null,
+  profile: null as { handle: string | null } | null,
+}));
 
 vi.mock("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: {
-    from: () => {
+    from: (table: string) => {
+      const row = () => (table === "posts" ? h.post : table === "profiles" ? h.profile : h.escrow);
       const b = {
         select: () => b,
         or: () => b,
+        eq: () => b,
         limit: () => b,
-        maybeSingle: async () => ({ data: h.escrow, error: null }),
+        maybeSingle: async () => ({ data: row(), error: null }),
       };
       return b;
+    },
+    storage: {
+      from: () => ({
+        getPublicUrl: (path: string) => ({ data: { publicUrl: `https://cdn.test/${path}` } }),
+      }),
     },
   },
 }));
@@ -47,6 +59,8 @@ const bookings = (...rows: unknown[]) => ({
 
 beforeEach(() => {
   h.escrow = null;
+  h.post = null;
+  h.profile = null;
   replies = [];
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
@@ -196,5 +210,110 @@ describe("publishDeliverableForUser", () => {
     ).resolves.toEqual({ ok: true });
     expect(actions()).toEqual(["deliverable.publish"]);
     expect(String(fetchMock.mock.calls[0]![0])).toBe(RELAY_URL);
+  });
+});
+
+describe("publishDeliverableForUser: a delivery that names its post is built from the database", () => {
+  const POST = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const OTHER = "99999999-8888-4777-8666-555555555555";
+  const post = (over: Record<string, unknown> = {}) => ({
+    creator_id: USER,
+    type: "Reel",
+    cover_url: `${USER}/1-abcde-cover.jpg`,
+    media_url: `${USER}/1-fghij-media.mp4`,
+    trailer_url: `${USER}/1-fghij-media.mp4`,
+    slides: [],
+    title: "Sunday market",
+    caption: "Sunday market in Nairobi",
+    collab_brand: "Safaricom",
+    ...over,
+  });
+  /** What the browser sends, with forged URLs, text and handles. */
+  const forged = {
+    booking_id: BOOKING,
+    content_type: "reel",
+    post_id: POST,
+    media_url: "https://elsewhere.test/clip.mp4",
+    thumbnail_url: "https://elsewhere.test/thumb.jpg",
+    caption: "Not what was posted",
+    title: "Not what was posted",
+    creator_handle: "someone_else",
+    brand_handle: "brand",
+  };
+  const sent = () =>
+    JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)) as Record<string, unknown>;
+
+  beforeEach(() => {
+    h.escrow = { escrow_status: "funded" };
+  });
+
+  it("refuses another creator's post, and publishes nothing", async () => {
+    h.post = post({ creator_id: OTHER });
+    await expect(publishDeliverableForUser(USER, forged)).rejects.toThrow(
+      "This post isn't yours to deliver.",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a post that doesn't exist, or wasn't made for a brand", async () => {
+    h.post = null;
+    await expect(publishDeliverableForUser(USER, forged)).rejects.toThrow(
+      "This post isn't yours to deliver.",
+    );
+    h.post = post({ collab_brand: null });
+    await expect(publishDeliverableForUser(USER, forged)).rejects.toThrow(
+      "This post wasn't made for a brand.",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("sends the post's own files, title and caption, and the handle from the profile", async () => {
+    h.post = post();
+    h.profile = { handle: "amina" };
+    replies = [{ status: 200, body: JSON.stringify({ ok: true }) }];
+    await expect(publishDeliverableForUser(USER, forged)).resolves.toEqual({ ok: true });
+    expect(sent()).toEqual({
+      action: "deliverable.publish",
+      external_id: USER,
+      booking_id: BOOKING,
+      post_id: POST,
+      content_type: "reel",
+      media_url: `https://cdn.test/${USER}/1-fghij-media.mp4`,
+      thumbnail_url: `https://cdn.test/${USER}/1-abcde-cover.jpg`,
+      title: "Sunday market",
+      caption: "Sunday market in Nairobi",
+      creator_handle: "amina",
+    });
+  });
+
+  it("a photo post sends its first photo; a creator with no handle sends none", async () => {
+    h.post = post({
+      type: "Photo",
+      media_url: null,
+      trailer_url: null,
+      slides: [`${USER}/1-abcde-cover.jpg`, `${USER}/1-klmno-slide.jpg`],
+      caption: "",
+    });
+    h.profile = { handle: null };
+    replies = [{ status: 200, body: JSON.stringify({ ok: true }) }];
+    await publishDeliverableForUser(USER, { ...forged, content_type: "photo" });
+    const body = sent();
+    expect(body).toMatchObject({
+      media_url: `https://cdn.test/${USER}/1-abcde-cover.jpg`,
+      thumbnail_url: `https://cdn.test/${USER}/1-abcde-cover.jpg`,
+    });
+    expect(body).not.toHaveProperty("creator_handle");
+    expect(body).not.toHaveProperty("caption");
+  });
+
+  it("a delivery that names no post never carries the browser's handles", async () => {
+    replies = [{ status: 200, body: JSON.stringify({ ok: true }) }];
+    const { post_id: _post, ...legacy } = forged;
+    await publishDeliverableForUser(USER, legacy);
+    const body = sent();
+    expect(body).not.toHaveProperty("creator_handle");
+    expect(body).not.toHaveProperty("brand_handle");
+    expect(body).not.toHaveProperty("post_id");
+    expect(body).toMatchObject({ media_url: "https://elsewhere.test/clip.mp4" });
   });
 });

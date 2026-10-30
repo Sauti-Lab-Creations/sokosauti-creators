@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
 import { t } from "./copy";
 import { useConnectionType } from "./hooks";
 import { BarFill, Thumb } from "./parts";
-import { barTone, failCodeFor } from "./uploadUi";
+import { barTone, failCodeFor, stopTarget } from "./uploadUi";
 
 export type UploadTrayProps = {
   open: boolean;
@@ -66,12 +66,16 @@ export function UploadTray({ open, jobId, onClose }: UploadTrayProps) {
   const conn = useConnectionType();
   const [picked, setPicked] = useState<string | null>(null);
   const [stopFor, setStopFor] = useState<string | null>(null);
+  /** A Stop came too late: the post was already being created. */
+  const [tooLate, setTooLate] = useState(false);
   const close = useRef(onClose);
   useEffect(() => {
     close.current = onClose;
   });
   useEffect(() => {
-    if (open) setPicked(null);
+    if (!open) return;
+    setPicked(null);
+    setTooLate(false);
   }, [open, jobId]);
   useBackToClose(open, onClose);
   useEffect(() => (open ? pushThemeColor(THEME_COLORS.sheet) : undefined), [open]);
@@ -145,7 +149,17 @@ export function UploadTray({ open, jobId, onClose }: UploadTrayProps) {
   };
 
   const header = job ? trayHeader(job) : null;
-  const stopping = stopFor ? jobs.find((j) => j.id === stopFor) : undefined;
+  // The Stop dialog stays only while its post can still be stopped. If the post reached creating
+  // while it was open (it may be live now), it closes and says so, rather than offer a Stop that
+  // would do nothing while the tray closed as if it had worked.
+  const stopping = stopTarget(jobs, stopFor);
+  const stoppingGone = stopFor !== null && !stopping;
+  const stoppingMovedOn = stoppingGone && jobs.some((j) => j.id === stopFor);
+  useEffect(() => {
+    if (!stoppingGone) return;
+    setStopFor(null);
+    if (stoppingMovedOn) setTooLate(true);
+  }, [stoppingGone, stoppingMovedOn]);
   const showStop = !!job && !failCodeFor(job) && canCancel(job);
 
   return (
@@ -166,6 +180,11 @@ export function UploadTray({ open, jobId, onClose }: UploadTrayProps) {
       }
     >
       {job ? <JobDetail job={job} conn={conn} title={header?.title ?? ""} onAction={act} /> : null}
+      {tooLate && (
+        <p role="status" className="mt-4 text-[13px] leading-[18px] text-muted-foreground">
+          {t("stop.tooLate")}
+        </p>
+      )}
       {others.length > 0 && (
         <section className={cn(job && "mt-6")}>
           {job && <h3 className={EYEBROW}>{t("tray.more")}</h3>}
@@ -201,9 +220,14 @@ export function UploadTray({ open, jobId, onClose }: UploadTrayProps) {
               <AlertDialog.Action
                 className={cn(DIALOG_BTN, "text-destructive")}
                 onClick={() => {
-                  if (stopping) uploadActions.cancel(stopping.id);
+                  if (!stopping) return;
+                  const stopped = uploadActions.cancel(stopping.id);
                   setStopFor(null);
-                  if (stopping?.id === job?.id) onClose();
+                  if (!stopped) {
+                    setTooLate(true);
+                    return;
+                  }
+                  if (stopping.id === job?.id) onClose();
                 }}
               >
                 {t("stop.stop")}

@@ -91,11 +91,19 @@ class FakeCloseWatcher implements CloseWatcherLike {
 
 const activeWatcher = () => FakeCloseWatcher.all.find((w) => !w.destroyed && !w.closed) ?? null;
 
-function setup(opts: { closeWatcher?: boolean; armed?: boolean } = {}) {
+function setup(opts: { closeWatcher?: boolean; armed?: boolean; stale?: number } = {}) {
   FakeCloseWatcher.all = [];
   const win = new EventTarget();
   const root = new EventTarget();
   const history = new FakeHistory(win);
+  // A page reloaded on the flow's own entries (Android killed the renderer, or discarded the tab):
+  // Chrome keeps them, marks and all, and the new page starts on the top one.
+  for (let d = 1; d <= (opts.stale ?? 0); d++) {
+    history.entries.push({
+      state: { __TSR_index: 0, key: "home", [BACK_STATE_KEY]: { t: "old", d } },
+    });
+    history.index++;
+  }
   const backs: BackEvent[] = [];
   const deferred: Array<() => void> = [];
   let tokens = 0;
@@ -535,5 +543,68 @@ describe("predictive back", () => {
       { layer: "adjust", animate: false },
       { layer: "composer", animate: true },
     ]);
+  });
+});
+
+describe("entries a reloaded page left behind", () => {
+  it("the recovery launcher reuses them, and the first back closes it", () => {
+    const t = setup({ armed: false, stale: 2 });
+    expect(t.stack.snapshot()).toMatchObject({ depth: 2, token: "old" });
+    // The flow is closed while the session loads: the entries wait for the boot.
+    t.stack.sync([]);
+    expect(t.history.gos).toEqual([]);
+    t.stack.sync(["launcher"]);
+    expect(t.history.pushes).toBe(0);
+    t.androidBack();
+    expect(t.backs.map((b) => b.layer)).toEqual(["launcher"]);
+    expect(t.history.index).toBe(0);
+    expect(t.routerSaw()).toBe(0);
+    expect(t.history.exited).toBe(false);
+  });
+
+  it("the X closes the launcher and takes them all off", () => {
+    const t = setup({ armed: false, stale: 3 });
+    t.stack.sync([]);
+    t.stack.sync(["launcher"]);
+    t.tap();
+    t.stack.sync([]);
+    t.settle();
+    expect(t.history.gos).toEqual([-3]);
+    expect(t.history.index).toBe(0);
+    expect(t.routerSaw()).toBe(0);
+  });
+
+  it("a flow that stays closed takes them off with one swallowed pop, so the next back is the page's", () => {
+    const t = setup({ armed: false, stale: 4 });
+    t.stack.sync([]);
+    t.stack.dropStale();
+    t.settle();
+    expect(t.history.gos).toEqual([-4]);
+    expect(t.history.index).toBe(0);
+    expect(t.routerSaw()).toBe(0);
+    t.history.userBack();
+    t.settle();
+    expect(t.history.exited).toBe(true);
+  });
+
+  it("a touch, or a back, before the flow has booted takes them off too", () => {
+    const touched = setup({ armed: false, stale: 3 });
+    touched.stack.sync([]);
+    touched.tap();
+    touched.settle();
+    expect(touched.history.gos).toEqual([-3]);
+    expect(touched.history.index).toBe(0);
+
+    const backed = setup({ armed: false, stale: 3 });
+    backed.stack.sync([]);
+    backed.androidBack();
+    expect(backed.history.index).toBe(0);
+    expect(backed.backs).toEqual([]);
+    expect(backed.routerSaw()).toBe(0);
+  });
+
+  it("a page whose current entry has no mark adopts nothing", () => {
+    const t = setup({ armed: false });
+    expect(t.stack.snapshot()).toMatchObject({ depth: 0, token: "" });
   });
 });

@@ -34,6 +34,8 @@ export interface BackStackControls {
   gesture: () => void;
   /** The route changed while the flow was open: close it without touching history. */
   forget: () => void;
+  /** The flow booted and stays closed: a reloaded page's leftover entries come off. */
+  dropStale: () => void;
 }
 
 /**
@@ -79,5 +81,8 @@ export function useBackStack(o: UseBackStackOptions): BackStackControls {
   const forget = useCallback(() => {
     stackRef.current?.forget();
   }, []);
-  return { sync, gesture, forget };
+  const dropStale = useCallback(() => {
+    stackRef.current?.dropStale();
+  }, []);
+  return { sync, gesture, forget, dropStale };
 }

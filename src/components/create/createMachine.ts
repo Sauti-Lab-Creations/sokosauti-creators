@@ -117,8 +117,8 @@ export type CreateEffect =
   /** sessionStorage `sokosauti.create.pending`: set before a picker opens, cleared after. */
   | { type: "pending"; value: { intent: Intent; bookingId?: string } | null }
   | { type: "clearSavedDraft" }
-  /** Hand the draft to the upload manager. */
-  | { type: "enqueue"; draft: Draft; firstPost: boolean; creatorName: string }
+  /** Hand the draft to the upload manager, as the signed-in creator's (`ownerId`). */
+  | { type: "enqueue"; draft: Draft; firstPost: boolean; creatorName: string; ownerId: string }
   /** Run the thumbnail flight, then send HANDOFF_DONE. */
   | { type: "handoff"; draft: Draft; from: ComposerFrom }
   /** The draft just became dirty: the back stack arms its guard entry. */
@@ -389,7 +389,8 @@ function leaveComposer(flow: ComposingFlow): Flow {
   return flow.from === "launcher" ? LAUNCHER : CLOSED;
 }
 
-function handoff(flow: ComposingFlow, env: MachineEnv): Step {
+/** Post: the draft goes to the upload manager as the signed-in creator's. */
+function handoff(flow: ComposingFlow, me: CreateMe): Step {
   const draft = flow.draft;
   return {
     flow: { s: "handoff", draft, from: flow.from },
@@ -399,8 +400,9 @@ function handoff(flow: ComposingFlow, env: MachineEnv): Step {
       {
         type: "enqueue",
         draft,
-        firstPost: env.me?.postCount === 0,
-        creatorName: env.me?.displayName ?? "",
+        firstPost: me.postCount === 0,
+        creatorName: me.displayName,
+        ownerId: me.id,
       },
       { type: "handoff", draft, from: flow.from },
     ],
@@ -770,7 +772,8 @@ function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv)
       };
 
     case "SUBMIT": {
-      if (flow.empty || flow.layer) return same;
+      // Signed out, nothing can be posted (the composer closes).
+      if (flow.empty || flow.layer || !env.me) return same;
       const problem = findProblem(draft, event.preparing);
       if (problem) {
         // Waiting for media is not an error: the button shimmers and the tap waits.
@@ -779,12 +782,12 @@ function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv)
         return { flow: { ...flow, layer: null, problem }, effects };
       }
       if (event.needsAck) return { flow: { ...flow, layer: "ack", problem: null }, effects: [] };
-      return handoff({ ...flow, layer: null, problem: null }, env);
+      return handoff({ ...flow, layer: null, problem: null }, env.me);
     }
 
     case "ACK_OK":
-      if (flow.layer !== "ack") return same;
-      return handoff({ ...flow, layer: null, problem: null }, env);
+      if (flow.layer !== "ack" || !env.me) return same;
+      return handoff({ ...flow, layer: null, problem: null }, env.me);
 
     default:
       return same;

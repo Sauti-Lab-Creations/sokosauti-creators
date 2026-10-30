@@ -17,7 +17,7 @@ import {
   rowSubtitle,
   rowTitle,
 } from "@/lib/upload/labels";
-import type { Job, JobStatus } from "@/lib/upload/uploadMachine";
+import { canCancel, type Job, type JobStatus } from "@/lib/upload/uploadMachine";
 import { t } from "./copy";
 
 /** The posting row holds its "live" look this long before it turns into JustPosted (S16-a). */
@@ -190,6 +190,16 @@ export function failCodeFor(job: Job): UploadErrorCode | null {
     default:
       return null;
   }
+}
+
+/**
+ * The job the Stop dialog is for, while it can still be stopped. Once the post is being created it
+ * may be live: the dialog closes (with "Too late to stop") instead of offering a Stop that would
+ * do nothing.
+ */
+export function stopTarget(jobs: Job[], id: string | null): Job | null {
+  const job = id ? jobs.find((j) => j.id === id) : undefined;
+  return job && canCancel(job) ? job : null;
 }
 
 /** The creator as a feed card shows them. */

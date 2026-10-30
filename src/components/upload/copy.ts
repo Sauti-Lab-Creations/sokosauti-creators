@@ -67,6 +67,7 @@ const en = {
   "stop.body": "This post won't be shared.",
   "stop.keep": "Keep posting",
   "stop.stop": "Stop",
+  "stop.tooLate": "Too late to stop: it's being posted",
   "tray.list.title": "Your posts",
   "tray.more": "Other posts",
 
@@ -142,6 +143,16 @@ const en = {
   "fail.killed.body":
     "SokoSauti was closed before it finished. Choose the {kind} again and we'll keep your caption.",
   "fail.chooseAgain": "Choose {kind} again",
+  // ...while it was being created: the server is asked whether it went live (Discard asks too)
+  "fail.checking.title": "Checking whether your {kind} posted…",
+  "fail.checking.title.photos": "Checking whether your {n} photos posted…",
+  "fail.checking.body":
+    "SokoSauti was closed while it was posting. We'll check as soon as you're back online.",
+
+  // Another creator signed in on this phone before the post finished
+  "fail.other.title": "This post is from another account",
+  "fail.other.body":
+    "It was started before a different account signed in on this phone, so it wasn't posted.",
 } as const;
 
 export type UploadCopyKey = keyof typeof en;

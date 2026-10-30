@@ -39,6 +39,7 @@ import {
   photoCount,
   postLabel,
   problemView,
+  readingEdits,
   readingPostLabel,
   readingTitle,
   titleA11y,
@@ -68,6 +69,7 @@ import {
 import { DiscardSheet } from "./DiscardSheet";
 import { FirstPostAck } from "./FirstPostAck";
 import { FullPreview } from "./FullPreview";
+import { GuidelinesLink } from "./GuidelinesLink";
 import { MediaStage, type StageLayer } from "./MediaStage";
 import { PostSettings } from "./PostSettings";
 import { leaveCreateThen } from "./shellUi";
@@ -302,9 +304,30 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
   useEffect(() => {
     if (!editing) return;
     if (!editing.dirty && !editing.caption.trim()) return;
-    const timer = setTimeout(() => saveDraftFields(editing), 300);
+    const timer = setTimeout(() => saveDraftFields(editing, Date.now(), me.id), 300);
     return () => clearTimeout(timer);
-  }, [editing]);
+  }, [editing, me.id]);
+
+  // While a fresh pick is read the edits wait in `buffer`. They are saved the same way, 300 ms
+  // after each edit and when the composer goes, because Back from reading drops this composer:
+  // the next one restores them instead of losing them without a word.
+  const typedWhileReading = reading && !reading.composer ? readingEdits(seedDraft, buffer) : null;
+  const typedRef = useLatest(typedWhileReading);
+  useEffect(() => {
+    if (!typedRef.current) return;
+    const timer = setTimeout(() => {
+      const typed = typedRef.current;
+      if (typed) saveDraftFields(typed, Date.now(), meRef.current.id);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [buffer, typedRef, meRef]);
+  useEffect(
+    () => () => {
+      const typed = typedRef.current;
+      if (typed) saveDraftFields(typed, Date.now(), meRef.current.id);
+    },
+    [typedRef, meRef],
+  );
 
   // The stage under the app bar: the bar darkens and shows a small thumbnail.
   useEffect(() => {
@@ -851,17 +874,14 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
           <p className="mt-2">
             {t("footer.guidelines")}{" "}
             {/* The pseudo-element gives the inline link a 48 px tall hit area without moving it. */}
-            <a
-              href="/child-safety"
-              target="_blank"
-              rel="noopener"
+            <GuidelinesLink
               className={cn(
                 "relative font-semibold text-foreground underline underline-offset-2 before:absolute before:-inset-x-2 before:-inset-y-4 before:content-['']",
                 FOCUS,
               )}
             >
               {t("footer.guidelinesLink")}
-            </a>
+            </GuidelinesLink>
           </p>
         </footer>
         <div

@@ -19,7 +19,12 @@ export type UploadErrorCode =
   | "relay"
   | "unknown"
   /** The app was closed before the post finished (5.10): the files are gone from memory. */
-  | "killed";
+  | "killed"
+  /**
+   * Another creator is signed in now: the post stays its creator's, so it is never sent, created or
+   * resumed under this session.
+   */
+  | "other_account";
 
 export const UPLOAD_ERROR_CODES: readonly UploadErrorCode[] = [
   "network",
@@ -33,11 +38,13 @@ export const UPLOAD_ERROR_CODES: readonly UploadErrorCode[] = [
   "relay",
   "unknown",
   "killed",
+  "other_account",
 ];
 
 /**
  * Whether the tray's Retry can fix it. Network and offline also retry by themselves; auth retries
- * after sign-in; relay has Send again instead; killed needs the media picked again.
+ * after its creator signs in; relay has Send again instead; killed needs the media picked again;
+ * other_account is never posted from this session.
  */
 export const RETRYABLE: Record<UploadErrorCode, boolean> = {
   network: true,
@@ -51,6 +58,7 @@ export const RETRYABLE: Record<UploadErrorCode, boolean> = {
   relay: false,
   unknown: true,
   killed: false,
+  other_account: false,
 };
 
 /** An error that already knows its code (a refused booking check, a refused relay). */
@@ -200,6 +208,9 @@ export function failureCopy(
   const carousel = ctx.kind === "Photo" && ctx.photos > 1;
   // "the video", "the photos": what is chosen again.
   const again = carousel ? kindPlural(ctx.kind) : kindNoun(ctx.kind);
+  // A post that may be live is never chosen again (that would post it twice): Discard asks the
+  // server first, and brings it back if it is live.
+  const choose: FailAction[] = ctx.sent ? ["discard"] : ["choose", "discard"];
   switch (code) {
     case "network":
       return {
@@ -219,7 +230,7 @@ export function failureCopy(
       return {
         title: t("fail.large.title"),
         body: t("fail.large.body", { limit: MAX_VIDEO_LABEL }),
-        actions: ["choose", "discard"],
+        actions: choose,
       };
     case "bad_file":
       return {
@@ -229,7 +240,7 @@ export function failureCopy(
           ctx.kind === "Photo"
             ? t("fail.bad.body.photo")
             : t("fail.bad.body", { kind: kindNoun(ctx.kind) }),
-        actions: ["choose", "discard"],
+        actions: choose,
       };
     case "moderation":
       return { title: t("fail.mod.title"), body: t("fail.mod.body"), actions: ["edit", "discard"] };
@@ -256,6 +267,17 @@ export function failureCopy(
       };
     }
     case "killed":
+      // createPost was sent before the app closed and the server hasn't answered yet: the post may
+      // be live, so it isn't chosen again (that would post it twice). Discard asks the server too.
+      if (ctx.sent) {
+        return {
+          title: carousel
+            ? t("fail.checking.title.photos", { n: ctx.photos })
+            : t("fail.checking.title", { kind: kindNoun(ctx.kind) }),
+          body: t("fail.checking.body"),
+          actions: ["discard"],
+        };
+      }
       return {
         title: carousel
           ? t("fail.killed.title.photos", { n: ctx.photos })
@@ -263,6 +285,8 @@ export function failureCopy(
         body: t("fail.killed.body", { kind: again }),
         actions: ["chooseAgain", "discard"],
       };
+    case "other_account":
+      return { title: t("fail.other.title"), body: t("fail.other.body"), actions: ["discard"] };
     case "unknown":
       return {
         title: t("fail.unknown.title"),

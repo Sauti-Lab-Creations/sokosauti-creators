@@ -138,6 +138,17 @@ export function postLabel(draft: Pick<Draft, "kind" | "media" | "collab">): stri
   return n > 1 ? t("post.photos", { n }) : t("post.photo");
 }
 
+/**
+ * What is saved while a fresh pick is read (no composer yet): the seed with the caption and
+ * settings typed meanwhile, or null when nothing was typed. Back from reading drops this composer,
+ * so the edits are kept like the composer's own (saveDraftFields) and the next composer restores
+ * them (S5-k): Back never silently discards work.
+ */
+export function readingEdits(seed: Draft | null, buffer: Partial<Draft>): Draft | null {
+  if (!seed || Object.keys(buffer).length === 0) return null;
+  return { ...seed, ...buffer };
+}
+
 /** A best guess at the kind while the pick is read: videos are usually reels. */
 export function readingKind(files: readonly Pick<File, "type">[]): PostKind {
   return files.some((f) => f.type.startsWith("video/")) ? "Reel" : "Photo";

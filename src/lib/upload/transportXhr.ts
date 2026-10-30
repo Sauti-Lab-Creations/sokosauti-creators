@@ -101,6 +101,12 @@ export function xhrTransport(env: XhrEnv): Transport {
         xhr.ontimeout = () => done(named("TimeoutError", "Upload timed out"));
         xhr.onabort = () => done(named("AbortError", "Aborted"));
         req.signal.addEventListener("abort", onAbort);
+        // An abort during the URL or header round trip fired before the listener was added: the
+        // file is never sent (Stop posting, or Wi-Fi only switched on, in that window).
+        if (req.signal.aborted) {
+          done(named("AbortError", "Aborted"));
+          return;
+        }
         xhr.send(body);
       });
     },
