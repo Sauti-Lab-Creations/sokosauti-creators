@@ -32,6 +32,12 @@
 // and back fires its close instead of popping history. Without it, back pops the entry under the
 // sheet, which counts as Keep editing and leaves the stack short until the next touch.
 //
+// The reserve. While the draft is dirty (the guard is up, or the discard sheet is open) one spare
+// entry sits above the layers, pushed with the guard and put back at every touch. Back with no
+// touches in between alternates the sheet and Keep editing, each taking an entry; the reserve buys
+// one more back before nothing is left to stop the next one (Chrome lets nothing be pushed without
+// a gesture, so no number of entries makes that impossible).
+//
 // One queue runs every go() and push, so a push asked for while a swallowed pop is on its way waits
 // for it (a tap's activation lasts about 5 s, so the push is still inside the gesture).
 
@@ -103,7 +109,7 @@ export interface BackStackSnapshot {
   /** Clean-up pops on their way. */
   swallow: number;
   armed: boolean;
-  /** Fewer entries than layers: the rest are pushed at the next touch. */
+  /** Fewer entries than layers (and the reserve): the rest are pushed at the next touch. */
   short: boolean;
   token: string;
 }
@@ -180,10 +186,13 @@ export function createBackStack(o: BackStackOptions): BackStack {
     while (attached && swallow === 0 && queue.length > 0) queue.shift()!();
   };
 
-  /** Takes off the entries above the layers, as one swallowed pop. */
+  /** The entries the flow wants: one per layer, and the reserve while the draft is dirty. */
+  const target = () => layers.length + (discard || layers.includes("guard") ? 1 : 0);
+
+  /** Takes off the entries above the layers (and the reserve), as one swallowed pop. */
   const trim = () => {
     queue.push(() => {
-      const extra = depth - layers.length;
+      const extra = depth - target();
       if (extra <= 0) return;
       swallow++;
       o.history.go(-extra);
@@ -195,7 +204,7 @@ export function createBackStack(o: BackStackOptions): BackStack {
   const fill = () => {
     queue.push(() => {
       if (!armed) return;
-      while (depth < layers.length) {
+      while (depth < target()) {
         depth++;
         const base = o.history.state && typeof o.history.state === "object" ? o.history.state : {};
         push({ ...base, [BACK_STATE_KEY]: { t: token, d: depth } });
@@ -258,7 +267,7 @@ export function createBackStack(o: BackStackOptions): BackStack {
       }
       depth = currentDepth();
       defer(() => {
-        if (depth < layers.length) fill();
+        if (depth < target()) fill();
         else pump();
       });
       return;
@@ -284,7 +293,7 @@ export function createBackStack(o: BackStackOptions): BackStack {
 
   const onGesture = () => {
     armed = true;
-    if (depth < layers.length) fill();
+    if (depth < target()) fill();
   };
 
   o.target.addEventListener("popstate", onPop, capture);
@@ -303,7 +312,7 @@ export function createBackStack(o: BackStackOptions): BackStack {
       dialog = layers.length > 0 && opts?.dialog === true;
       setDiscard(layers.length > 0 && opts?.discard === true);
       if (layers.length === 0) trim();
-      else if (depth < layers.length) fill();
+      else if (depth < target()) fill();
     },
     gesture: onGesture,
     forget() {
@@ -331,7 +340,7 @@ export function createBackStack(o: BackStackOptions): BackStack {
       depth,
       swallow,
       armed,
-      short: depth < layers.length,
+      short: depth < target(),
       token,
     }),
   };

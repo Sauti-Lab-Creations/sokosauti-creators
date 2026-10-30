@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Draft } from "../../src/components/create/types";
 import type { NewPostInput } from "../../src/lib/create/postFields";
 import type { DeliverableCheck, DeliverablePayload } from "../../src/lib/upload/deliver";
-import { UploadError } from "../../src/lib/upload/errors";
+import { UploadError, failureCopy } from "../../src/lib/upload/errors";
 import {
   JOBS_KEY,
   createUploadManager,
@@ -17,6 +17,7 @@ import type { NetEnv } from "../../src/lib/upload/netPolicy";
 import type { PutRequest } from "../../src/lib/upload/transportXhr";
 import {
   RETRY_DELAYS_MS,
+  canCancel,
   computePct,
   estimateEta,
   newJob,
@@ -86,10 +87,14 @@ describe("the job reducer", () => {
   it("progress never goes backwards, whatever the bytes say", () => {
     const half = reduceJob(uploading, { type: "PROGRESS", sentBytes: 500 });
     expect(half.displayPct).toBeCloseTo(5 + 87 * 0.5);
-    // A retried file starts again from 0; the bar holds until real progress passes it.
+    // A retried file starts again from 0; the bar and the MB figure hold until real progress
+    // passes them.
     const restarted = reduceJob(half, { type: "PROGRESS", sentBytes: 100 });
-    expect(restarted.sentBytes).toBe(100);
+    expect(restarted.sentBytes).toBe(500);
     expect(restarted.displayPct).toBe(half.displayPct);
+    const past = reduceJob(restarted, { type: "PROGRESS", sentBytes: 600 });
+    expect(past.sentBytes).toBe(600);
+    expect(past.displayPct).toBeGreaterThan(half.displayPct);
     const reconnecting = reduceJob(half, { type: "NET_ERROR", offline: false });
     expect(reconnecting.displayPct).toBe(half.displayPct);
   });
@@ -147,10 +152,17 @@ describe("the job reducer", () => {
 
   it("Stop works until the post is being created, never after", () => {
     expect(reduceJob(uploading, { type: "CANCEL" }).status).toBe("cancelled");
-    const creating = { ...uploading, status: "creating" as const };
+    const creating = reduce({ ...uploading, status: "validating" }, { type: "VALIDATED" });
+    expect(creating).toMatchObject({ status: "creating", createSent: true });
     expect(reduceJob(creating, { type: "CANCEL" })).toBe(creating);
     const delivering = { ...uploading, status: "delivering" as const };
     expect(reduceJob(delivering, { type: "CANCEL" })).toBe(delivering);
+    // Waiting to send createPost again: the post may be live, so no Stop either.
+    const paused = { ...creating, status: "paused" as const, resume: "creating" as const };
+    expect(canCancel(paused)).toBe(false);
+    expect(reduceJob(paused, { type: "CANCEL" })).toBe(paused);
+    // A failed job can always be discarded (the manager asks the server first).
+    expect(canCancel({ ...creating, status: "failed" })).toBe(true);
   });
 
   it("time left shows after 5 s of uploading", () => {
@@ -215,6 +227,9 @@ function harness() {
   const publishScript: Array<"ok" | "fail"> = [];
   const checks: string[] = [];
   let check: DeliverableCheck = { ok: true };
+  /** What findPost answers: the post, none, or no answer at all. */
+  let found: { title: string; caption: string } | null | "error" = null;
+  const lookedUp: string[] = [];
   const validated: string[] = [];
   const removed: string[] = [];
   const sleeps: number[] = [];
@@ -279,6 +294,11 @@ function harness() {
       if (b === "lost") throw new TypeError("Failed to fetch");
       return b === "dup" ? { id: input.id, duplicate: true } : { id: input.id };
     },
+    async findPost(postId) {
+      lookedUp.push(postId);
+      if (found === "error") throw new TypeError("Failed to fetch");
+      return found;
+    },
     async publishDeliverable(payload) {
       published.push(payload);
       if ((publishScript.shift() ?? "ok") === "fail") throw new Error("relay down");
@@ -329,6 +349,8 @@ function harness() {
     publishScript,
     checks,
     setCheck: (c: DeliverableCheck) => (check = c),
+    setFound: (f: typeof found) => (found = f),
+    lookedUp,
     validated,
     removed,
     sleeps,
@@ -602,6 +624,8 @@ describe("the upload manager", () => {
     expect(h.published).toEqual([
       {
         booking_id: c.bookingId,
+        // The post, so the relay keeps one deliverable per post (v2 dedupes on it).
+        post_id: h.created[0].id,
         content_type: "video",
         media_url: `https://cdn.test/${h.puts[1].path}`,
         thumbnail_url: `https://cdn.test/${h.puts[0].path}`,
@@ -611,9 +635,10 @@ describe("the upload manager", () => {
     ]);
   });
 
-  it("the relay failing three times leaves the post live but not sent; Send again sends it", async () => {
+  it("a failed publish is never sent again by itself: live but not sent; Send again sends it", async () => {
     const h = harness();
-    h.publishScript.push("fail", "fail", "fail");
+    // The relay may have saved it before its answer was lost: one post, one deliverable.
+    h.publishScript.push("fail");
     const c = collab();
     const id = h.manager.enqueue({
       draft: reelDraft({ collab: c, contentType: "reel" }),
@@ -621,13 +646,36 @@ describe("the upload manager", () => {
       creatorName: "A",
     });
     await until(() => h.manager.getJob(id)?.status === "live_unsent");
-    expect(h.published).toHaveLength(3);
+    expect(h.published).toHaveLength(1);
+    expect(h.sleeps).toEqual([]);
     expect(h.created).toHaveLength(1);
     expect(h.events.map((e) => e.type)).toEqual(["unsent"]);
     h.manager.sendAgain(id);
     await until(() => h.manager.getJob(id)?.status === "live");
-    expect(h.published).toHaveLength(4);
+    expect(h.published).toHaveLength(2);
+    expect(h.published[1].post_id).toBe(h.published[0].post_id);
     expect(h.created).toHaveLength(1);
+  });
+
+  it("a booking check that fails while delivering is tried twice more by itself", async () => {
+    const h = harness();
+    const c = collab();
+    let calls = 0;
+    h.deps.checkDeliverable = async () => {
+      calls++;
+      // The first check (before any upload) passes; the next two, while delivering, get no answer.
+      if (calls === 2 || calls === 3) throw new TypeError("Failed to fetch");
+      return { ok: true };
+    };
+    const id = h.manager.enqueue({
+      draft: reelDraft({ collab: c, contentType: "reel" }),
+      wasFirstPost: false,
+      creatorName: "A",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(calls).toBe(4);
+    expect(h.sleeps).toEqual([RETRY_DELAYS_MS[0], RETRY_DELAYS_MS[1]]);
+    expect(h.published).toHaveLength(1);
   });
 
   it("one job runs at a time; the next waits as queued", async () => {
@@ -729,7 +777,116 @@ describe("the upload manager", () => {
     expect(h.manager.getJob(id)?.error?.code).toBe("moderation");
     expect(h.manager.takeDraft(id)).toBe(d);
     expect(h.manager.getJob(id)).toBeUndefined();
+    // createPost was sent, so the server is asked before the files go: it has no such post.
+    await until(() => h.removed.length > 0, "removed");
+    expect(h.lookedUp).toEqual([d.id]);
     expect(h.removed).toEqual(h.puts.map((p) => p.path));
+  });
+
+  it("createPost's answer lost every time: paused with no Stop, and Retry finishes it as one post", async () => {
+    const h = harness();
+    h.createScript.push("lost", "lost", "lost", "lost", "dup");
+    const d = reelDraft();
+    const id = h.manager.enqueue({ draft: d, wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "paused", "paused");
+    const paused = h.manager.getJob(id)!;
+    expect(paused).toMatchObject({ resume: "creating", createSent: true });
+    expect(canCancel(paused)).toBe(false);
+    expect(
+      failureCopy("network", {
+        kind: "Reel",
+        photos: 0,
+        collab: null,
+        pct: 96,
+        cellular: false,
+        sent: true,
+      }).actions,
+    ).toEqual(["retry"]);
+    // Stop does nothing: the post may already be live with these files.
+    h.manager.cancel(id);
+    expect(h.manager.getJob(id)?.status).toBe("paused");
+    expect(h.removed).toEqual([]);
+    h.manager.retry(id);
+    await until(() => h.manager.getJob(id)?.status === "live", "live");
+    expect(new Set(h.created.map((c) => c.id))).toEqual(new Set([d.id]));
+    expect(h.removed).toEqual([]);
+  });
+
+  it("failed after createPost was sent: Discard asks the server, and a live post comes back with its files", async () => {
+    const h = harness();
+    h.createScript.push(new Error("Internal error"));
+    const d = reelDraft();
+    const id = h.manager.enqueue({ draft: d, wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "failed", "failed");
+    expect(h.manager.getJob(id)).toMatchObject({ error: { code: "unknown" }, createSent: true });
+    expect(
+      failureCopy("unknown", {
+        kind: "Reel",
+        photos: 0,
+        collab: null,
+        pct: 96,
+        cellular: false,
+        sent: true,
+      }).actions,
+    ).toEqual(["retry", "discard"]);
+    h.setFound({ title: "Reel by A", caption: "Sunday market" });
+    h.manager.cancel(id);
+    await until(() => h.manager.getJob(id)?.status === "live", "live again");
+    expect(h.lookedUp).toEqual([d.id]);
+    expect(h.removed).toEqual([]);
+    expect(h.events.map((e) => e.type)).toEqual(["failed", "live"]);
+  });
+
+  it("…and a post the server doesn't have, or no answer, decides whether the files go", async () => {
+    const gone = harness();
+    gone.createScript.push(new Error("Internal error"));
+    const a = gone.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => gone.manager.getJob(a)?.status === "failed", "failed");
+    gone.manager.cancel(a);
+    await until(() => gone.removed.length > 0, "removed");
+    expect(gone.removed).toEqual(gone.puts.map((p) => p.path));
+    expect(gone.manager.getJob(a)).toBeUndefined();
+
+    const silent = harness();
+    silent.createScript.push(new Error("Internal error"));
+    silent.setFound("error");
+    const b = silent.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => silent.manager.getJob(b)?.status === "failed", "failed");
+    silent.manager.cancel(b);
+    await until(() => silent.lookedUp.length > 0, "looked up");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(silent.removed).toEqual([]);
+    expect(silent.manager.getJob(b)).toBeUndefined();
+  });
+
+  it("closed while creating: on restore the server is asked, and a live post shows as live", async () => {
+    const h = harness();
+    h.putScript.push("ok", "ok");
+    h.deps.createPost = () => new Promise(() => {});
+    const d = reelDraft();
+    h.manager.enqueue({ draft: d, wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJobs()[0]?.status === "creating", "creating");
+    // A new page life: the job comes back killed but unsure, and the server has the post.
+    h.setFound({ title: "Reel by A", caption: "Sunday market" });
+    const next = createUploadManager({ ...h.deps, storage: h.storage });
+    const events: string[] = [];
+    next.onEvent((e) => events.push(e.type));
+    next.restore();
+    await until(() => next.getJobs()[0]?.status === "live", "live");
+    expect(h.lookedUp).toEqual([d.id]);
+    expect(events).toEqual(["live"]);
+
+    // A booking's post comes back live but not sent, with Send again.
+    const booked = restoreJob(
+      summarize({ ...job({ status: "creating" }, draft({ collab: collab() })), createSent: true }),
+    )!;
+    expect(booked).toMatchObject({ status: "failed", error: { code: "killed" }, createSent: true });
+    expect(reduceJob(booked, { type: "FOUND", at: 5, title: "t", caption: "c" })).toMatchObject({
+      status: "live_unsent",
+      post: { title: "t", caption: "c" },
+    });
+    // No post: its files can go.
+    expect(reduceJob(booked, { type: "NOT_FOUND" })).toMatchObject({ createSent: false });
   });
 
   it("an UploadError from a dependency keeps its code", async () => {

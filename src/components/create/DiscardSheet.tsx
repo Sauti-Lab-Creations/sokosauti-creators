@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/utils";
-import { BTN_DANGER, FOCUS, SEGMENT_ON } from "@/components/collab/ui";
+import { BTN_DANGER, SEGMENT_ON } from "@/components/collab/ui";
 import { t } from "./copy";
 import {
   EASE_ACCEL,
@@ -10,6 +10,13 @@ import {
   trapKeys,
   usePresence,
 } from "./composerHooks";
+
+/**
+ * Keep editing takes focus when the sheet opens, and focus comes from the caption, so Chrome draws
+ * its focus ring. A neutral ring: this sheet carries no orange next to the red Discard.
+ */
+const KEEP_FOCUS =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/70 focus-visible:ring-offset-2 focus-visible:ring-offset-popover";
 
 /**
  * A modal over the composer: the 60% scrim and the surface, entering and leaving with the Material
@@ -161,7 +168,7 @@ export function DiscardSheet({
           className={cn(
             "relative inline-flex min-h-12 w-full items-center justify-center rounded-2xl px-4 text-[15px] font-bold text-white transition active:scale-[0.98] motion-reduce:transition-none",
             SEGMENT_ON,
-            FOCUS,
+            KEEP_FOCUS,
             STATE_LAYER,
           )}
         >

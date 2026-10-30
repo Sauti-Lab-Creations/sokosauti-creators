@@ -141,6 +141,29 @@ export function useCreate(): Flow {
 }
 
 /** Whether the flow is open (feed autoplay pauses, 2.5). */
+// The composer's app bar: whether it shows its scrolled surface (the status bar follows it).
+let appBar = false;
+const appBarListeners = new Set<() => void>();
+
+/** The composer scrolled past its stage (true) or back to it, or closed (false). */
+export function setComposerAppBar(on: boolean): void {
+  if (on === appBar) return;
+  appBar = on;
+  appBarListeners.forEach((l) => l());
+}
+
+/** Whether the composer's app bar shows its scrolled surface (themeFor's `appBar`). */
+export function useComposerAppBar(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      appBarListeners.add(listener);
+      return () => appBarListeners.delete(listener);
+    },
+    () => appBar,
+    () => false,
+  );
+}
+
 export function isCreateActive(): boolean {
   return flow.s !== "closed";
 }

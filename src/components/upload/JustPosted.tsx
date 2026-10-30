@@ -24,10 +24,10 @@ import { Thumb } from "./parts";
 import { RateNudge } from "./RateNudge";
 import {
   CROSSFADE_MS,
-  GLOW_MS,
   LOW_FADE_MS,
   RELEASE_LOCAL_MS,
   creatorOf,
+  glowTransition,
   localPost,
 } from "./uploadUi";
 
@@ -167,11 +167,8 @@ export function JustPosted({ postId, job, onGone }: JustPostedProps) {
           <FeedPost post={post} />
           <span
             aria-hidden
-            className="pointer-events-none absolute inset-0 rounded-[inherit] ring-2 ring-inset ring-primary/40"
-            style={{
-              opacity: entered ? 0 : 1,
-              transition: `opacity ${lowTier ? LOW_FADE_MS : GLOW_MS}ms cubic-bezier(0.2, 0, 0, 1)`,
-            }}
+            className="pointer-events-none absolute inset-0 rounded-[inherit] ring-2 ring-inset ring-primary/60"
+            style={{ opacity: entered ? 0 : 1, transition: glowTransition(lowTier) }}
           />
         </div>
       ) : (

@@ -28,7 +28,11 @@ export type JobStatus =
 export const RETRY_DELAYS_MS = [2000, 8000, 20000] as const;
 export const MAX_AUTO_RETRIES = RETRY_DELAYS_MS.length;
 
-/** Delivering to the brand is tried this many times in all (2 silent retries) before live_unsent. */
+/**
+ * Delivering to the brand is tried this many times in all (2 silent retries) before live_unsent,
+ * while the booking check is what fails. A failed publish goes to live_unsent at once: the relay
+ * may have saved it, so only Send again sends it again.
+ */
 export const DELIVER_TRIES = 3;
 
 /** Where each stage sits on the bar, in percent (5.2). */
@@ -74,6 +78,7 @@ export type Job = {
   status: JobStatus;
   /** The status to go back to after reconnecting, waiting or pausing. */
   resume: JobStatus | null;
+  /** Bytes sent, as shown: like displayPct, it never goes backwards. */
   sentBytes: number;
   totalBytes: number;
   /** What the bar shows: never goes backwards. */
@@ -97,6 +102,11 @@ export type Job = {
   etaSeconds: number | null;
   /** The title and caption the post was created with (Send again sends them to the brand). */
   post: { title: string; caption: string } | null;
+  /**
+   * createPost was sent at least once, so the post may be live even if no answer came back. Its
+   * files are then never deleted without asking the server first (5.10).
+   */
+  createSent: boolean;
   createdAt: number;
   liveAt: number | null;
   /** postCount was 0 when Post was tapped: the first-post sheet follows. */
@@ -133,7 +143,11 @@ export type JobEvent =
   | { type: "FAIL"; code: UploadErrorCode }
   | { type: "RETRY" }
   | { type: "CANCEL" }
-  | { type: "SET_WIFI_ONLY"; on: boolean };
+  | { type: "SET_WIFI_ONLY"; on: boolean }
+  /** The server has the post after all (a lost answer, or the app closed while creating). */
+  | { type: "FOUND"; at: number; title: string; caption: string }
+  /** The server has no post with this id: its files can go. */
+  | { type: "NOT_FOUND" };
 
 const ENDED: readonly JobStatus[] = ["live", "live_unsent", "failed", "cancelled"];
 
@@ -151,7 +165,9 @@ export function isWaiting(status: JobStatus): boolean {
 
 /**
  * Stop posting is offered until the post is being created: after that it may already be live, and
- * deleting its files would break it.
+ * deleting its files would break it. A job waiting to send createPost again (paused, reconnecting
+ * or offline with `createSent`) can't be stopped either: Retry finishes it, as one post. A failed
+ * job can always be discarded; the manager asks the server before it deletes anything.
  */
 const CANCELLABLE: readonly JobStatus[] = [
   "queued",
@@ -166,8 +182,9 @@ const CANCELLABLE: readonly JobStatus[] = [
   "failed",
 ];
 
-export function canCancel(status: JobStatus): boolean {
-  return CANCELLABLE.includes(status);
+export function canCancel(job: Pick<Job, "status" | "createSent">): boolean {
+  if (!CANCELLABLE.includes(job.status)) return false;
+  return !(job.createSent && isActive(job.status));
 }
 
 /** The wake lock is held while one of these runs and the page is visible (5.1). */
@@ -214,6 +231,7 @@ export function newJob(input: {
     wifiOnly: draft.waitForWifi,
     etaSeconds: null,
     post: null,
+    createSent: false,
     createdAt: input.now,
     liveAt: null,
     wasFirstPost: input.wasFirstPost,
@@ -283,7 +301,8 @@ export function reduceJob(job: Job, e: JobEvent): Job {
       if (s !== "uploading") return job;
       if (e.sentBytes === null) return { ...job, indeterminate: true };
       return settle(job, {
-        sentBytes: Math.min(e.sentBytes, job.totalBytes || e.sentBytes),
+        // Shown like the bar: a file sent again after a reconnect never takes the MB back down.
+        sentBytes: Math.max(job.sentBytes, Math.min(e.sentBytes, job.totalBytes || e.sentBytes)),
         etaSeconds: e.etaSeconds === undefined ? job.etaSeconds : e.etaSeconds,
       });
     case "FILE_DONE": {
@@ -341,7 +360,9 @@ export function reduceJob(job: Job, e: JobEvent): Job {
         ? settle(job, { status: "validating", sentBytes: job.totalBytes, etaSeconds: null })
         : job;
     case "VALIDATED":
-      return s === "validating" ? settle(job, { status: "creating", attempts: 0 }) : job;
+      return s === "validating"
+        ? settle(job, { status: "creating", attempts: 0, createSent: true })
+        : job;
     case "CREATED": {
       if (s !== "creating") return job;
       const post = { title: e.title, caption: e.caption };
@@ -379,7 +400,22 @@ export function reduceJob(job: Job, e: JobEvent): Job {
       }
       return job;
     case "CANCEL":
-      return canCancel(s) ? { ...job, status: "cancelled", resume: null, etaSeconds: null } : job;
+      return canCancel(job) ? { ...job, status: "cancelled", resume: null, etaSeconds: null } : job;
+    case "FOUND": {
+      if (!job.createSent || (s !== "failed" && s !== "cancelled")) return job;
+      const post = { title: e.title, caption: e.caption };
+      const live = { resume: null, etaSeconds: null, liveAt: job.liveAt ?? e.at, post };
+      // A booking's post still has to reach the brand: Send again, as after a kill (restoreJob).
+      return job.collab
+        ? settle(job, {
+            ...live,
+            status: "live_unsent",
+            error: { code: "relay", retryable: false },
+          })
+        : settle(job, { ...live, status: "live", error: null });
+    }
+    case "NOT_FOUND":
+      return job.createSent && s === "failed" ? { ...job, createSent: false } : job;
   }
 }
 
@@ -438,12 +474,20 @@ const KEPT_FAILURES: readonly UploadErrorCode[] = [
 /**
  * A job brought back after Android closed the app (5.10). Its files are gone from memory, so a job
  * that was still working becomes failed with `killed` (choose the media again; the caption is kept
- * in the saved draft), as does a failure only Retry or Edit could fix. A live post whose brand step
- * failed keeps its paths for Send again; a post that was being delivered is live, so it is offered
- * Send again too. Finished jobs are dropped.
+ * in the saved draft), as does a failure only Retry or Edit could fix. A job closed while creating
+ * keeps `createSent`: its post may be live, and the manager asks the server (FOUND or NOT_FOUND)
+ * before anything is deleted. A live post whose brand step failed keeps its paths for Send again;
+ * a post that was being delivered is live, so it is offered Send again too. Finished jobs are
+ * dropped.
  */
 export function restoreJob(summary: JobSummary): Job | null {
-  const job: Job = { ...summary, draft: null, thumbUrl: null };
+  const job: Job = {
+    ...summary,
+    // A summary from an older build has no createSent: one left creating may have sent it.
+    createSent: summary.createSent === true || summary.status === "creating",
+    draft: null,
+    thumbUrl: null,
+  };
   if (job.status === "live" || job.status === "cancelled") return null;
   if (job.status === "live_unsent" || job.status === "delivering") {
     return job.post

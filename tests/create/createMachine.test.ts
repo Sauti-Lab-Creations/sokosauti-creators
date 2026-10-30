@@ -439,6 +439,7 @@ describe("editing", () => {
     }
     const adjust = run(composer, [{ type: "OPEN_LAYER", layer: "adjust" }]).flow;
     expect(themeFor(adjust)).toBe("#000000");
+    expect(themeFor(adjust, { appBar: true })).toBe("#000000");
     for (const layer of ["discard", "mixed", "ack"] as const) {
       expect(run(composer, [{ type: "OPEN_LAYER", layer }]).flow).toBe(composer);
     }
@@ -681,5 +682,18 @@ describe("pickerFor (S2)", () => {
       accept: "image/*",
       multiple: true,
     });
+  });
+});
+
+describe("the status bar (2.5)", () => {
+  it("darkens under the composer's scrims and follows its scrolled app bar", () => {
+    const composer = composingFrom({ draft: draft({ media: [photo()] }) });
+    expect(themeFor(composer)).toBe("#0B0907");
+    expect(themeFor(composer, { appBar: true })).toBe("#14110E");
+    for (const layer of ["discard", "mixed", "ack"] as const) {
+      expect(themeFor({ ...composer, layer })).toBe("#040403");
+      expect(themeFor({ ...composer, layer }, { appBar: true })).toBe("#040403");
+    }
+    expect(themeFor({ ...composer, layer: "typeMenu" }, { appBar: true })).toBe("#14110E");
   });
 });

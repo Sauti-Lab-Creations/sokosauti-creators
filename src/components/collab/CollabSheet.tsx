@@ -19,6 +19,7 @@ export function CollabSheet({
   children,
   onEscapeKeyDown,
   onOpenAutoFocus,
+  contentClassName = "bg-background",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -32,6 +33,8 @@ export function CollabSheet({
   children: ReactNode;
   onEscapeKeyDown?: (event: KeyboardEvent) => void;
   onOpenAutoFocus?: (event: Event) => void;
+  /** The sheet's surface. The create flow's sheets sit on `bg-popover`, the nav bar's colour. */
+  contentClassName?: string;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -41,7 +44,10 @@ export function CollabSheet({
           onEscapeKeyDown={onEscapeKeyDown}
           onOpenAutoFocus={onOpenAutoFocus}
           {...(description ? {} : { "aria-describedby": undefined })}
-          className="fixed inset-x-0 bottom-0 z-[100] mx-auto flex max-h-[92dvh] w-full max-w-[480px] flex-col rounded-t-[28px] bg-background shadow-2xl ring-1 ring-border duration-300 ease-out focus:outline-none data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-8 data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom-8 motion-reduce:animate-none"
+          className={cn(
+            "fixed inset-x-0 bottom-0 z-[100] mx-auto flex max-h-[92dvh] w-full max-w-[480px] flex-col rounded-t-[28px] shadow-2xl ring-1 ring-border duration-300 ease-out focus:outline-none data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom-8 data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom-8 motion-reduce:animate-none",
+            contentClassName,
+          )}
         >
           <div className="shrink-0 px-5 pb-3 pt-5">
             <div className={cn("flex gap-3", leading ? "items-center" : "items-start")}>

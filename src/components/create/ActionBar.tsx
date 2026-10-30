@@ -56,7 +56,8 @@ export function ActionBar({
   onPost,
   onInsert,
 }: {
-  label: string;
+  /** The button's text, or null for a skeleton while the kind isn't known (the mixed dialog). */
+  label: string | null;
   /** No usable media yet: the one allowed disabled state. */
   disabled: boolean;
   /** The tap is queued while the media is made ready: "Preparing…" in a shimmer. */
@@ -94,7 +95,14 @@ export function ActionBar({
         )}
       >
         {preparing && <Shimmer lowTier={lowTier} />}
-        <span className="relative">{text}</span>
+        {text === null ? (
+          <span
+            aria-hidden
+            className="relative mx-auto block h-[18px] w-24 rounded-sm bg-white/10"
+          />
+        ) : (
+          <span className="relative">{text}</span>
+        )}
       </button>
     );
   };
@@ -134,7 +142,7 @@ export function ActionBar({
               checked={dataLine.waitForWifi}
               labelledBy="composer-wifi-label"
               onChange={dataLine.onWait}
-              className="-mr-1.5"
+              className="-mr-1"
             />
           </span>
         </div>

@@ -12,7 +12,12 @@ import { clearSavedDraft, writeJustPosted } from "@/lib/create/persist";
 import { newPostInput, saveLastTopic, type NewPostInput } from "@/lib/create/postFields";
 import { extForMime } from "@/lib/media/sniff";
 import { browserUploadDeps } from "./browserDeps";
-import { deliverToBrand, type DeliverableCheck, type DeliverablePayload } from "./deliver";
+import {
+  DeliveryUnsure,
+  deliverToBrand,
+  type DeliverableCheck,
+  type DeliverablePayload,
+} from "./deliver";
 import { UploadError, blockCode, classifyError, isAbort } from "./errors";
 import { concurrencyFor, mustWaitForWifi, type NetEnv } from "./netPolicy";
 import type { Transport } from "./transportXhr";
@@ -57,6 +62,11 @@ export type UploadDeps = {
   checkDeliverable(bookingId: string): Promise<DeliverableCheck>;
   validate(path: string): Promise<unknown>;
   createPost(input: NewPostInput): Promise<{ id: string; duplicate?: boolean }>;
+  /**
+   * The post with this id as the server has it (its title and caption), or null when there is
+   * none. Asked before deleting the files of a post whose createPost was sent (5.10).
+   */
+  findPost(postId: string): Promise<{ title: string; caption: string } | null>;
   publishDeliverable(payload: DeliverablePayload): Promise<unknown>;
   publicUrl(path: string): string;
   /** Best-effort delete of stored paths (Stop posting, Discard, leftovers). */
@@ -96,7 +106,10 @@ export type UploadManager = {
   enqueue(input: EnqueueInput): string;
   /** Retry now: a paused, waiting or retryable failed job. */
   retry(id: string): void;
-  /** Stop posting, or Discard a failed job: deletes its uploaded files. */
+  /**
+   * Stop posting, or Discard a failed job: deletes its uploaded files. When createPost was sent,
+   * the server is asked first, and a post that exists comes back as live with its files.
+   */
   cancel(id: string): void;
   /** Send again: a live post the brand step didn't reach. */
   sendAgain(id: string): void;
@@ -110,7 +123,8 @@ export type UploadManager = {
   releaseUrls(id: string): void;
   /**
    * Takes a failed job back for "Edit post" or "Choose another file": removes it and its uploaded
-   * files, and returns its draft (null for a job restored after the app was closed).
+   * files (asking the server first when createPost was sent), and returns its draft (null for a
+   * job restored after the app was closed).
    */
   takeDraft(id: string): Draft | null;
   /** Brings back the job summary after Android closed the app (call once on AppShell mount). */
@@ -287,6 +301,56 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   function removeStored(job: Job) {
     const paths = [...job.uploaded.filter(Boolean), ...job.orphans];
     if (paths.length) void deps.remove(paths).catch(() => {});
+  }
+
+  /**
+   * Cleans up after a job that was let go. A job whose createPost was sent may be live with these
+   * very files, so the server is asked first (5.10): no post, the files go; a post, they stay,
+   * and with `bringBack` the job comes back as live (live but not sent, for a booking) so the
+   * creator sees it; no answer, they stay.
+   */
+  function cleanUp(job: Job, bringBack: boolean) {
+    if (!job.createSent) {
+      removeStored(job);
+      return;
+    }
+    void deps.findPost(job.postId).then(
+      (found) => {
+        if (!found) {
+          removeStored(job);
+          return;
+        }
+        if (!bringBack || jobs.has(job.id)) return;
+        // Its local media was let go with the job.
+        const base: Job = { ...job, draft: null, thumbUrl: null };
+        const back = reduceJob(base, { type: "FOUND", at: deps.clock.now(), ...found });
+        if (back === base) return;
+        jobs.set(job.id, back);
+        persist();
+        onStatus(back);
+        flush();
+      },
+      () => {
+        // No answer: the files stay, so a live post never loses them.
+      },
+    );
+  }
+
+  /** A job brought back with createSent: the server says whether its post went live. */
+  function resolveSent(id: string) {
+    const job = jobs.get(id);
+    if (!job) return;
+    void deps.findPost(job.postId).then(
+      (found) => {
+        update(
+          id,
+          found ? { type: "FOUND", at: deps.clock.now(), ...found } : { type: "NOT_FOUND" },
+        );
+      },
+      () => {
+        // No answer: it stays as it is, and Discard asks again.
+      },
+    );
   }
 
   // ---- wake lock ----
@@ -623,6 +687,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     }
     const delivery = {
       collab: job.collab,
+      postId: job.postId,
       contentType: job.contentType,
       kind: job.kind,
       paths: job.paths,
@@ -635,9 +700,10 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
         if (signal.aborted) return;
         update(job.id, { type: "DELIVERED", at: deps.clock.now() });
         return;
-      } catch {
+      } catch (e) {
         if (signal.aborted) return;
-        if (attempt >= DELIVER_TRIES) {
+        // Only the booking check is tried again by itself: a publish may have reached the brand.
+        if (e instanceof DeliveryUnsure || attempt >= DELIVER_TRIES) {
           update(job.id, { type: "DELIVER_FAILED", at: deps.clock.now() });
           return;
         }
@@ -688,16 +754,16 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
 
   function cancel(id: string) {
     const job = jobs.get(id);
-    if (!job || !canCancel(job.status)) return;
+    if (!job || !canCancel(job)) return;
     update(id, { type: "CANCEL" });
     wake(id);
-    removeStored(job);
     prepared.delete(id);
     releaseUrls(id);
     jobs.delete(id);
     persist();
     flush();
     drive();
+    cleanUp(job, true);
   }
 
   function sendAgain(id: string) {
@@ -736,7 +802,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   function takeDraft(id: string): Draft | null {
     const job = jobs.get(id);
     if (!job || job.status !== "failed") return null;
-    removeStored(job);
+    cleanUp(job, false);
     prepared.delete(id);
     // The draft's media URLs go back to the composer; only a thumbnail made here is let go.
     const keep = new Set(
@@ -766,6 +832,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       return;
     }
     let changed = false;
+    const unsure: string[] = [];
     for (const summary of list) {
       if (!summary || typeof summary.id !== "string" || jobs.has(summary.id)) continue;
       const job = restoreJob(summary);
@@ -773,10 +840,12 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       // A restored live post already ran its live steps before the app was closed.
       if (job.status === "live_unsent") wentLive.add(job.id);
       jobs.set(job.id, job);
+      if (job.status === "failed" && job.createSent) unsure.push(job.id);
       changed = true;
     }
     persist();
     if (changed) flush();
+    unsure.forEach(resolveSent);
   }
 
   return {

@@ -68,11 +68,26 @@ async function readHead(
 }
 
 /**
+ * A video stored under another video type: a .m4v's "video/x-m4v" on MP4 bytes, an MKV's
+ * "video/x-matroska" on its WebM bytes (Chat stories and the rollback sheet upload with the
+ * browser's File.type). A browser can't run either as a page or script, so it is served as stored.
+ */
+function videoUnderVideoType(stored: string | null, sniffed: string): boolean {
+  return (
+    !!stored &&
+    stored.startsWith("video/") &&
+    sniffed.startsWith("video/") &&
+    !/xml|html|script/.test(stored)
+  );
+}
+
+/**
  * Checks a stored upload and returns its real type. A file that is too large, isn't a supported
  * image or video, or whose stored type doesn't match its bytes is removed at once, so its public URL
  * can't serve it. A small mismatched file (avatars, stories, older clients) is re-uploaded with the
- * sniffed type instead, as before; the create flow always sends the sniffed type, so its videos
- * never take that path.
+ * sniffed type instead, as before. A bigger one is too big to re-upload in a Worker: a video under
+ * another video type stays as it is, anything else is removed. The create flow always sends the
+ * sniffed type, so its videos never take either path.
  */
 export async function validateStoredMedia(
   bucket: MediaBucket,
@@ -105,6 +120,7 @@ export async function validateStoredMedia(
   }
   if (stored !== sniffed) {
     if (size > MAX_REUPLOAD_BYTES) {
+      if (videoUnderVideoType(stored, sniffed)) return { contentType: sniffed };
       await bucket.remove([path]);
       throw new Error(MISMATCH);
     }

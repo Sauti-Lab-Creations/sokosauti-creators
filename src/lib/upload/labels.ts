@@ -23,7 +23,7 @@ export function pctOf(job: Job): number {
   return Math.round(job.displayPct);
 }
 
-/** "about {n} min left" and its variants, with the MB figures (S13). */
+/** "About {n} min left" and its variants, then the MB figures (S13). */
 function bytesLine(job: Job): string {
   const sent = formatMB(job.sentBytes);
   const total = formatMB(job.totalBytes);
@@ -72,7 +72,8 @@ export function rowSubtitle(job: Job): string {
     case "waiting_network":
       return t("st.offline", { pct: pctOf(job) });
     case "waiting_wifi":
-      return t("st.wifi", { size: formatSize(Math.max(0, job.totalBytes - job.sentBytes)) });
+      // The post's size, as the composer's data line said it (S5-j).
+      return t("st.wifi", { size: formatSize(job.totalBytes) });
     case "validating":
     case "creating":
       return t("st.finishing");

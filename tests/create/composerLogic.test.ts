@@ -25,6 +25,7 @@ import {
   positionOf,
   postLabel,
   problemView,
+  readingPostLabel,
   readingRatio,
   readingTitle,
   reorderTarget,
@@ -154,6 +155,14 @@ describe("words that follow the draft", () => {
     expect(readingTitle([{ type: "image/jpeg" }], null)).toBe("New photo");
     expect(readingTitle(Array(12).fill({ type: "image/jpeg" }), null)).toBe("10 photos");
     expect(readingTitle([{ type: "video/mp4" }], collab())).toBe("Reel for Safaricom");
+  });
+
+  it("the Post label agrees with that title while the pick is read", () => {
+    expect(readingPostLabel([{ type: "video/mp4" }], null)).toBe("Post reel");
+    expect(readingPostLabel([{ type: "image/jpeg" }], null)).toBe("Post photo");
+    expect(readingPostLabel(Array(4).fill({ type: "image/jpeg" }), null)).toBe("Post 4 photos");
+    expect(readingPostLabel(Array(12).fill({ type: "image/jpeg" }), null)).toBe("Post 10 photos");
+    expect(readingPostLabel([{ type: "video/mp4" }], collab())).toBe("Deliver to Safaricom");
   });
 
   it("puts the type in the Post button, and the brand for a booking (S5 item 9)", () => {

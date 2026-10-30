@@ -27,6 +27,9 @@ const CHIP = cn(
 );
 const CHIP_OFF = "bg-surface-elevated text-chip-foreground ring-1 ring-inset ring-hairline";
 
+/** A field with an error keeps its red ring while focused (the well's own focus ring is orange). */
+const ERROR_RING = "ring-destructive/70 focus-within:ring-destructive/70";
+
 /** A field's inline error, 13/18 in destructive. */
 function FieldError({ id, text }: { id: string; text: string }) {
   return (
@@ -218,7 +221,7 @@ function LocationRow({
         <div className="px-4 pb-4">
           {other ? (
             <>
-              <div className={FIELD_WELL}>
+              <div className={cn(FIELD_WELL, error && ERROR_RING)}>
                 <input
                   ref={inputRef}
                   value={text}
@@ -314,7 +317,7 @@ function PaidRow({
           >
             {t("paid.brand")}
           </label>
-          <div className={cn(FIELD_WELL, error && "ring-destructive/70")}>
+          <div className={cn(FIELD_WELL, error && ERROR_RING)}>
             <input
               ref={inputRef}
               id="composer-paid-brand"

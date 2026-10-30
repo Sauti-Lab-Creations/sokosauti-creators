@@ -106,7 +106,8 @@
   --dim-outside: rgb(0 0 0 / 0.6);
   --highlight-top: inset 0 1px 0 rgb(255 255 255 / 0.06);
   --orange-leak: radial-gradient(120% 90% at 100% 0%, rgb(255 117 39 / 0.18), transparent 60%);
-  --shadow-post: 0 8px 24px -8px rgb(255 117 39 / 0.45);
+  /* Ends about 10 px below the button, inside the action bar's 12 px bottom padding. */
+  --shadow-post: 0 4px 14px -8px rgb(255 117 39 / 0.45);
 }
 
 .dark {

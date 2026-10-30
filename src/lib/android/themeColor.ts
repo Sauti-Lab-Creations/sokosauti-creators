@@ -12,6 +12,12 @@ export const THEME_COLORS = {
   app: "#0B0907",
   /** The launcher: its 60% scrim over the background. */
   launcher: "#040403",
+  /** The composer's discard sheet, mixed dialog and first-post acknowledgement: the same scrim. */
+  scrim: "#040403",
+  /** The upload tray and the first-post sheet: CollabSheet's 70% overlay over the background. */
+  sheet: "#030302",
+  /** The composer scrolled past its stage: the app bar's #14110E surface. */
+  appBar: "#14110E",
   /** Adjust, Cover and Full preview. */
   media: "#000000",
 } as const;

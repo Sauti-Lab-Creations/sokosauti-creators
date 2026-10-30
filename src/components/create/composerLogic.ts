@@ -155,6 +155,17 @@ export function readingTitle(
   return n > 1 ? t("title.photos", { n }) : t("title.photo");
 }
 
+/** The Post label while the pick is read, so it agrees with readingTitle. */
+export function readingPostLabel(
+  files: readonly Pick<File, "type">[],
+  collab: Draft["collab"],
+): string {
+  if (collab) return collabPostLabel(collab);
+  if (readingKind(files) === "Reel") return t("post.reel");
+  const n = Math.min(files.length, MAX_PHOTOS);
+  return n > 1 ? t("post.photos", { n }) : t("post.photo");
+}
+
 // ---- the caption (S5 item 6) ----
 
 export const CAPTION_MAX = MAX_CAPTION_LENGTH;

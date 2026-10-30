@@ -27,8 +27,17 @@ export type PostingRowProps = {
 /** The row counts as on screen when half of it shows between the header and the dock. */
 const VISIBLE_MARGIN = "-76px 0px -88px 0px";
 
-/** Where the row says the percentage on the right (the offline subtitle already carries it). */
-const NO_PCT: readonly JobStatus[] = ["queued", "waiting_network", "live_unsent", "cancelled"];
+/**
+ * Where the row shows no percentage on the right: the offline subtitle already carries it, and a
+ * failed post isn't moving (the red dot and subtitle say so; the grey bar shows how far it got).
+ */
+const NO_PCT: readonly JobStatus[] = [
+  "queued",
+  "waiting_network",
+  "failed",
+  "live_unsent",
+  "cancelled",
+];
 
 /** A red dot leads the subtitle of a post that stopped. */
 const STOPPED: readonly JobStatus[] = ["paused", "failed", "live_unsent"];

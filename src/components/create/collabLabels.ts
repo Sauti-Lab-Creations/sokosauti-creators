@@ -108,9 +108,13 @@ export function collabSending(collab: CollabContext, where: "row" | "pill"): str
   return where === "row" ? tu("st.delivering", { brand }) : tu("pill.delivering", { brand });
 }
 
-/** A live post the brand step didn't reach, in the row (`row`) or the pill (`pill`). */
-export function collabUnsentStatus(collab: CollabContext, where: "row" | "pill"): string {
+/**
+ * A live post the brand step didn't reach, in the row (`row`), the pill (`pill`), or read aloud
+ * without the tap hint (`a11y`).
+ */
+export function collabUnsentStatus(collab: CollabContext, where: "row" | "pill" | "a11y"): string {
   const brand = brandOf(collab);
+  if (where === "a11y") return tu("a11y.unsent", { brand });
   return where === "row" ? tu("st.unsent", { brand }) : tu("pill.unsent", { brand });
 }
 

@@ -57,7 +57,14 @@ describe("status bar colour stack", () => {
   });
 
   it("uses the spec's colours, and the root head starts on the app colour", () => {
-    expect(THEME_COLORS).toEqual({ app: "#0B0907", launcher: "#040403", media: "#000000" });
+    expect(THEME_COLORS).toEqual({
+      app: "#0B0907",
+      launcher: "#040403",
+      scrim: "#040403",
+      sheet: "#030302",
+      appBar: "#14110E",
+      media: "#000000",
+    });
     const root = readFileSync(new URL("../../src/routes/__root.tsx", import.meta.url), "utf8");
     expect(root).toContain('{ name: "theme-color", content: "#0B0907" }');
     expect(root).toContain(

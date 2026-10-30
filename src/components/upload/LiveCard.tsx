@@ -16,12 +16,12 @@ import { LiveCheck, ProgressRing, Thumb } from "./parts";
 import {
   CHECK_MS,
   CROSSFADE_MS,
-  GLOW_MS,
   LIVE_CARD_EXIT_MS,
   LIVE_CARD_MS,
   LOW_FADE_MS,
   PILL_ANCHOR,
   SHEEN_MS,
+  glowTransition,
 } from "./uploadUi";
 
 export type LiveCardProps = {
@@ -161,11 +161,8 @@ export function LiveCard({ job, lowTier, onDone }: LiveCardProps) {
           {success && (
             <span
               aria-hidden
-              className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-primary/30"
-              style={{
-                opacity: cardIn ? 0 : 1,
-                transition: `opacity ${lowTier ? LOW_FADE_MS : GLOW_MS}ms cubic-bezier(0.2, 0, 0, 1)`,
-              }}
+              className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-primary/60"
+              style={{ opacity: cardIn ? 0 : 1, transition: glowTransition(lowTier) }}
             />
           )}
           {animated && (

@@ -91,6 +91,11 @@ export function browserUploadDeps(): UploadDeps {
       const { createPost } = await import("@/lib/posts.functions");
       return await createPost({ data: input });
     },
+    async findPost(postId) {
+      const { getPostById } = await import("@/lib/posts.functions");
+      const post = await getPostById({ data: { id: postId } });
+      return post ? { title: post.title, caption: post.caption } : null;
+    },
     async publishDeliverable(payload) {
       const { publishDeliverable } = await import("@/lib/collab.functions");
       return await publishDeliverable({ data: payload });

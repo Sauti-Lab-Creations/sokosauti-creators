@@ -185,6 +185,11 @@ export type FailContext = {
   pct: number;
   /** On mobile data now: "Retry on Wi-Fi" is offered. */
   cellular: boolean;
+  /**
+   * createPost was sent, so the post may be live: no Stop posting. Retry finishes it as one post,
+   * and Discard asks the server before deleting anything.
+   */
+  sent?: boolean;
 };
 
 /** The tray's failure block for a code: title, body and actions (5.8 and 5.10). */
@@ -202,7 +207,11 @@ export function failureCopy(
           ? t("fail.network.title.photos", { n: ctx.photos })
           : t("fail.network.title", { kind: kindNoun(ctx.kind) }),
         body: t("fail.network.body", { pct: Math.round(ctx.pct) }),
-        actions: ctx.cellular ? ["retry", "retryWifi", "stop"] : ["retry", "stop"],
+        actions: [
+          "retry",
+          ...(ctx.cellular ? (["retryWifi"] as const) : []),
+          ...(ctx.sent ? [] : (["stop"] as const)),
+        ],
       };
     case "offline":
       return { title: t("fail.offline.title"), body: t("fail.offline.body"), actions: ["retry"] };
@@ -215,7 +224,11 @@ export function failureCopy(
     case "bad_file":
       return {
         title: t("fail.bad.title"),
-        body: t("fail.bad.body", { kind: kindNoun(ctx.kind) }),
+        // "Save it as MP4" is advice for a video only.
+        body:
+          ctx.kind === "Photo"
+            ? t("fail.bad.body.photo")
+            : t("fail.bad.body", { kind: kindNoun(ctx.kind) }),
         actions: ["choose", "discard"],
       };
     case "moderation":
@@ -254,7 +267,7 @@ export function failureCopy(
       return {
         title: t("fail.unknown.title"),
         body: t("fail.unknown.body"),
-        actions: ["retry", "stop"],
+        actions: ["retry", ctx.sent ? "discard" : "stop"],
       };
   }
 }

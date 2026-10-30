@@ -39,6 +39,7 @@ import {
   photoCount,
   postLabel,
   problemView,
+  readingPostLabel,
   readingTitle,
   titleA11y,
   titleText,
@@ -57,7 +58,13 @@ import {
 import { formatSize, t } from "./copy";
 import { CoverPicker } from "./CoverPicker";
 import { newDraft, type DraftPatch } from "./createMachine";
-import { dispatchCreate, getCreateFlow, onCreateEffect, useCreate } from "./createStore";
+import {
+  dispatchCreate,
+  getCreateFlow,
+  onCreateEffect,
+  setComposerAppBar,
+  useCreate,
+} from "./createStore";
 import { DiscardSheet } from "./DiscardSheet";
 import { FirstPostAck } from "./FirstPostAck";
 import { FullPreview } from "./FullPreview";
@@ -208,6 +215,11 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
   const [slide, setSlide] = useState(0);
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const [stageHidden, setStageHidden] = useState(false);
+  // The status bar follows the app bar's scrolled surface (CreateFlow's themeFor).
+  useEffect(() => {
+    setComposerAppBar(stageHidden);
+    return () => setComposerAppBar(false);
+  }, [stageHidden]);
   const [captionFocused, setCaptionFocused] = useState(false);
   const [alertText, setAlertText] = useState("");
   const [statusText, setStatusText] = useState("");
@@ -527,6 +539,15 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
     });
   const title =
     reading && !first ? readingTitle(reading.files, reading.collab) : draft ? titleText(draft) : "";
+  // Behind the mixed dialog the kind isn't chosen yet: the title and Post wait as skeletons.
+  const mixedOpen = layer === "mixed";
+  const postText = mixedOpen
+    ? null
+    : reading && !first
+      ? readingPostLabel(reading.files, reading.collab)
+      : draft
+        ? postLabel(draft)
+        : "";
   const notes = draft && first && !reading ? stageNotes(draft, shownSlide) : [];
   const blocked = !!draft?.collab && typeof draft.preflight === "object";
   const restoredShown =
@@ -636,7 +657,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
             tabIndex={-1}
             className="relative min-w-0 max-w-[274px] outline-none"
           >
-            {freshRead && !titleReady ? (
+            {(freshRead && !titleReady) || mixedOpen ? (
               <span
                 aria-hidden
                 className="block h-[18px] w-[120px] rounded-sm bg-surface-elevated"
@@ -829,11 +850,15 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
           </p>
           <p className="mt-2">
             {t("footer.guidelines")}{" "}
+            {/* The pseudo-element gives the inline link a 48 px tall hit area without moving it. */}
             <a
               href="/child-safety"
               target="_blank"
               rel="noopener"
-              className={cn("font-semibold text-foreground underline underline-offset-2", FOCUS)}
+              className={cn(
+                "relative font-semibold text-foreground underline underline-offset-2 before:absolute before:-inset-x-2 before:-inset-y-4 before:content-['']",
+                FOCUS,
+              )}
             >
               {t("footer.guidelinesLink")}
             </a>
@@ -847,7 +872,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
 
       <div inert={covered}>
         <ActionBar
-          label={postLabel(draft)}
+          label={postText}
           disabled={!composer || composer.empty || !!reading}
           preparing={problem?.code === "preparing"}
           keyboard={kbOpen && captionFocused}

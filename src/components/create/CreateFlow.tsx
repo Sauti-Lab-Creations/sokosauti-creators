@@ -33,6 +33,7 @@ import {
   onCreateEffect,
   setCreateEnv,
   subscribeCreate,
+  useComposerAppBar,
   useCreate,
 } from "./createStore";
 import { composerFlowOf } from "./flowShell";
@@ -195,7 +196,8 @@ export function CreateFlow() {
 
   // ---- Status bar, scrolling and focus ----
   const open = flow.s !== "closed";
-  const themeHex = themeFor(flow);
+  const appBar = useComposerAppBar();
+  const themeHex = themeFor(flow, { appBar });
   useEffect(() => (open ? pushThemeColor(themeHex) : undefined), [open, themeHex]);
 
   // The feed stays put under the flow: a swipe on the launcher never scrolls the page behind it.

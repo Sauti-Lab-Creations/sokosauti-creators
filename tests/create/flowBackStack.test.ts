@@ -195,7 +195,8 @@ describe("the flow and the back stack together", () => {
       const t = setup({ closeWatcher });
       toComposer(t);
       t.tap({ type: "EDIT", patch: { caption: "Sunday market" } });
-      expect(t.history.ours()).toBe(3);
+      // The guard and the dirty draft's reserve.
+      expect(t.history.ours()).toBe(4);
 
       t.androidBack();
       expect(t.flow()).toMatchObject({ s: "composing", layer: "discard" });
@@ -205,7 +206,7 @@ describe("the flow and the back stack together", () => {
 
       // The next touch puts back whatever the keep-editing back used up.
       t.tap();
-      expect(t.history.ours()).toBe(3);
+      expect(t.history.ours()).toBe(4);
       t.androidBack();
       expect(t.flow()).toMatchObject({ layer: "discard" });
 

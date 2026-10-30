@@ -156,6 +156,32 @@ describe("validateStoredMedia", () => {
     expect(downloads).toEqual([]);
   });
 
+  it("keeps a big video stored under another video type (a .m4v story, an MKV)", async () => {
+    for (const mimetype of ["video/x-m4v", "video/x-matroska"]) {
+      const { bucket, removed, downloads, uploads } = fakeBucket({
+        head: MP4,
+        size: 60 * MB,
+        mimetype,
+      });
+      const f = fakeFetch(padded(MP4), "206");
+      await expect(validateStoredMedia(bucket, PATH, f.impl)).resolves.toEqual({
+        contentType: "video/mp4",
+      });
+      expect(removed).toEqual([]);
+      expect(downloads).toEqual([]);
+      expect(uploads).toEqual([]);
+    }
+  });
+
+  it("still removes a big video stored under a type a browser could run", async () => {
+    for (const mimetype of ["text/html", "image/svg+xml", "video/x-script"]) {
+      const { bucket, removed } = fakeBucket({ head: MP4, size: 60 * MB, mimetype });
+      const f = fakeFetch(padded(MP4), "206");
+      await expect(validateStoredMedia(bucket, PATH, f.impl)).rejects.toThrow(MISMATCH);
+      expect(removed).toEqual([PATH]);
+    }
+  });
+
   it("removes a file the sniffer doesn't recognise", async () => {
     const { bucket, removed } = fakeBucket({ head: SVG, size: 2048, mimetype: "image/png" });
     const f = fakeFetch(padded(SVG), "206");

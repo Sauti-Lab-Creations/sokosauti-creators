@@ -288,7 +288,11 @@ export function t(key: CreateCopyKey, vars?: CopyVars): string {
   return fill(createCopy.en[key], vars);
 }
 
-const MB = 1024 * 1024;
+/**
+ * A megabyte for display: 1,000,000 bytes, as Android's Files and Gallery count, so a creator can
+ * match the number to their phone. Limits (src/lib/media/limits.ts) keep their own units.
+ */
+const MB = 1_000_000;
 
 /** A whole number for display: "1,812". */
 export function formatCount(n: number): string {

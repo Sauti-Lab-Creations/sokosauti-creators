@@ -255,7 +255,7 @@ export function ContentCard({
             </div>
           )}
           {hasSlides && (
-            <span className="absolute right-2 top-2 z-20 flex items-center gap-1 rounded-full bg-black/55 px-2 py-1 text-[10px] font-semibold text-white backdrop-blur-md">
+            <span className="absolute right-2 top-2 z-20 flex items-center gap-1 rounded-full bg-black/55 px-2 py-1 text-xs font-semibold text-white backdrop-blur-md">
               <Layers className="h-3 w-3" /> {allSlides.length}
             </span>
           )}
@@ -360,7 +360,7 @@ export function ContentCard({
           {/* Reel overlays: countdown top-left, mute toggle top-right */}
           {isReel && (
             <>
-              <span className="absolute left-2 top-2 z-20 rounded-md bg-black/55 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white backdrop-blur-md">
+              <span className="absolute left-2 top-2 z-20 rounded-md bg-black/55 px-2 py-0.5 text-xs font-semibold tabular-nums text-white backdrop-blur-md">
                 {fmtTime(remaining ?? 0)}
               </span>
               <button

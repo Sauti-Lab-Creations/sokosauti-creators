@@ -131,12 +131,19 @@ export function M3Menu({
             className={cn(
               "relative flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left outline-none hover:bg-white/[0.04] focus-visible:bg-white/[0.08]",
               STATE_LAYER,
-              item.disabled && "opacity-[0.38]",
               FOCUS,
             )}
           >
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-semibold leading-5">{item.title}</span>
+              {/* Only the title dims: the reason under a disabled kind stays readable (4.5:1). */}
+              <span
+                className={cn(
+                  "block text-[15px] font-semibold leading-5",
+                  item.disabled && "opacity-[0.38]",
+                )}
+              >
+                {item.title}
+              </span>
               {item.sub && (
                 <span className="block text-[13px] leading-[18px] text-muted-foreground">
                   {item.sub}

@@ -263,19 +263,29 @@ describe("spare entries", () => {
 });
 
 describe("the guard and the discard sheet without CloseWatcher", () => {
+  it("a dirty draft keeps a reserve entry above its layers", () => {
+    const t = setup();
+    t.stack.sync(LC);
+    expect(t.history.pushes).toBe(2);
+    t.stack.sync(LCG); // the first edit: the guard and the reserve, in the same gesture
+    expect(t.history.marks().map((m) => m.d)).toEqual([1, 2, 3, 4]);
+    expect(t.stack.snapshot()).toMatchObject({ depth: 4, short: false });
+  });
+
   it("back on a dirty composer opens the discard sheet; back on the sheet keeps editing", () => {
     const t = setup();
     t.stack.sync(LCG);
     t.androidBack();
     expect(t.backs.map((b) => b.layer)).toEqual(["guard"]);
-    expect(t.stack.snapshot()).toMatchObject({ layers: LC, discard: true, depth: 2 });
+    // The reserve went; the guard's entry stays under the sheet.
+    expect(t.stack.snapshot()).toMatchObject({ layers: LC, discard: true, depth: 3 });
 
     t.androidBack();
     expect(t.backs.map((b) => b.layer)).toEqual(["guard", "discard"]);
     expect(t.stack.snapshot()).toMatchObject({
       layers: LCG,
       discard: false,
-      depth: 1,
+      depth: 2,
       short: true,
     });
   });
@@ -288,7 +298,33 @@ describe("the guard and the discard sheet without CloseWatcher", () => {
     t.androidBack();
     expect(t.backs.map((b) => b.layer)).toEqual(["guard", "discard", "guard"]);
     expect(t.stack.snapshot().discard).toBe(true);
-    expect(t.history.index).toBe(0);
+    expect(t.history.index).toBe(1);
+    expect(t.history.exited).toBe(false);
+    expect(t.routerSaw()).toBe(0);
+  });
+
+  it("with no touches at all, the fourth back keeps editing and only the fifth can leave", () => {
+    const t = setup();
+    t.stack.sync(LCG);
+    for (let i = 0; i < 4; i++) t.androidBack();
+    expect(t.backs.map((b) => b.layer)).toEqual(["guard", "discard", "guard", "discard"]);
+    // Keep editing with the draft on screen, and no entry left to stop the next back.
+    expect(t.stack.snapshot()).toMatchObject({ layers: LCG, discard: false, depth: 0 });
+    expect(t.history.exited).toBe(false);
+    t.androidBack();
+    expect(t.history.exited).toBe(true);
+    expect(t.backs).toHaveLength(4);
+  });
+
+  it("any touch between backs puts the entries back, so back never runs out", () => {
+    const t = setup();
+    t.stack.sync(LCG);
+    for (let i = 0; i < 12; i++) {
+      t.androidBack();
+      t.tap();
+    }
+    expect(t.backs.map((b) => b.layer)).toEqual(Array(6).fill(["guard", "discard"]).flat());
+    expect(t.stack.snapshot()).toMatchObject({ layers: LCG, depth: 4, short: false });
     expect(t.history.exited).toBe(false);
     expect(t.routerSaw()).toBe(0);
   });
@@ -299,10 +335,10 @@ describe("the guard and the discard sheet without CloseWatcher", () => {
     t.androidBack();
     t.androidBack();
     t.stack.sync(LCG); // the flow agrees: Keep editing
-    expect(t.history.pushes).toBe(3);
+    expect(t.history.pushes).toBe(4);
     t.tap();
-    expect(t.history.pushes).toBe(5);
-    expect(t.history.marks().map((m) => m.d)).toEqual([1, 2, 3]);
+    expect(t.history.pushes).toBe(6);
+    expect(t.history.marks().map((m) => m.d)).toEqual([1, 2, 3, 4]);
     expect(t.stack.snapshot().short).toBe(false);
   });
 });
@@ -323,7 +359,7 @@ describe("the guard and the discard sheet with CloseWatcher", () => {
     expect(activeWatcher()).toBeNull();
 
     t.tap();
-    expect(t.stack.snapshot()).toMatchObject({ depth: 3, short: false });
+    expect(t.stack.snapshot()).toMatchObject({ depth: 4, short: false });
   });
 
   it("a sheet opened by a tap holds a watcher until it closes", () => {
@@ -347,6 +383,17 @@ describe("the guard and the discard sheet with CloseWatcher", () => {
     expect(t.history.index).toBeGreaterThan(0);
     expect(t.history.exited).toBe(false);
   });
+
+  it("with no touches at all, eight backs alternate the sheet and Keep editing; the ninth can leave", () => {
+    const t = setup({ closeWatcher: true });
+    t.stack.sync(LCG);
+    for (let i = 0; i < 8; i++) t.androidBack();
+    expect(t.backs.map((b) => b.layer)).toEqual(Array(4).fill(["guard", "discard"]).flat());
+    expect(t.stack.snapshot()).toMatchObject({ layers: LCG, discard: false, depth: 0 });
+    expect(t.history.exited).toBe(false);
+    t.androidBack();
+    expect(t.history.exited).toBe(true);
+  });
 });
 
 describe("the queue", () => {
@@ -354,16 +401,16 @@ describe("the queue", () => {
     const t = setup();
     t.stack.sync(LCG);
     t.stack.sync([]); // closed by a tap
-    expect(t.history.gos).toEqual([-3]);
+    expect(t.history.gos).toEqual([-4]);
     t.stack.sync(["launcher"]); // opened again before the pop landed
-    expect(t.history.pushes).toBe(3);
+    expect(t.history.pushes).toBe(4);
 
     t.history.flush();
     // Not inside the popstate listener: right after it.
-    expect(t.history.pushes).toBe(3);
+    expect(t.history.pushes).toBe(4);
     expect(t.deferred).toHaveLength(1);
     t.settle();
-    expect(t.history.pushes).toBe(4);
+    expect(t.history.pushes).toBe(5);
     expect(t.history.index).toBe(1);
     expect(t.history.marks().map((m) => m.d)).toEqual([1]);
     expect(t.routerSaw()).toBe(0);
@@ -409,7 +456,8 @@ describe("leaving the flow", () => {
     t.stack.sync(LCG);
     t.stack.sync([]);
     t.history.flush();
-    expect(t.history.gos).toEqual([-3]);
+    // The layers' entries and the dirty draft's reserve.
+    expect(t.history.gos).toEqual([-4]);
     expect(t.history.index).toBe(0);
     expect(t.stack.snapshot()).toMatchObject({ depth: 0, swallow: 0, layers: [] });
     expect(t.backs).toEqual([]);
@@ -472,7 +520,8 @@ describe("leaving the flow", () => {
     t.history.flush();
     expect(t.routerSaw()).toBe(1);
     t.stack.sync([...LC, "adjust"]);
-    expect(t.history.pushes).toBe(2);
+    // The two layers and the reserve, pushed before destroy; nothing after.
+    expect(t.history.pushes).toBe(3);
   });
 });
 

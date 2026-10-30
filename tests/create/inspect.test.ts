@@ -158,7 +158,8 @@ function env(
   };
 }
 
-const MB = 1024 * 1024;
+// Sizes are shown in decimal megabytes, as Android counts them.
+const MB = 1_000_000;
 
 describe("the validation table (4.5)", () => {
   // [case, file, browser, the rejection's card title (or null when the file is usable)]
@@ -248,7 +249,8 @@ describe("the validation table (4.5)", () => {
 
   it("the video limit is 500 MB, shared with the server", () => {
     expect(MAX_VIDEO_BYTES).toBe(500 * MB);
-    expect(MAX_IMAGE_BYTES).toBe(25 * MB);
+    // Images keep their binary 25 MiB (their copy is fixed text, and only GIFs come close).
+    expect(MAX_IMAGE_BYTES).toBe(25 * 1024 * 1024);
     const big = { reason: "bigVideo", bytes: 734 * MB } as const;
     expect(rejectionCopy(big).body).toBe(
       "The limit is 500 MB. Export it at 1080p in your editor, then choose it again.",

@@ -356,13 +356,15 @@ function AdjustScreen({
         {canvas.w > 0 && (
           <div
             aria-hidden
-            className="pointer-events-none absolute ring-1 ring-white/80"
+            className="pointer-events-none absolute"
             style={{
               left: winLeft,
               top: winTop,
               width: win.w,
               height: win.h,
-              boxShadow: "0 0 0 9999px var(--dim-outside)",
+              // One shadow list: the 1 px white/80 frame, then the dimmed outside. A Tailwind ring
+              // is a box-shadow too, so an inline shadow would replace it.
+              boxShadow: "0 0 0 1px rgb(255 255 255 / 0.8), 0 0 0 9999px var(--dim-outside)",
             }}
           >
             <div

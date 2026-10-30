@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { ArrowLeft } from "lucide-react";
 import { haptic } from "@/lib/android/haptics";
 import { THEME_COLORS, pushThemeColor } from "@/lib/android/themeColor";
@@ -13,17 +19,27 @@ import { FOCUS, SEGMENT_ON } from "@/components/collab/ui";
 import { formatDuration, t } from "./copy";
 import { coverKeyStep, positionOf, stageFit, stageRatio, timeAt } from "./composerLogic";
 import { LOW_TIER_MS, STATE_LAYER, seekFrame, usePresence, whenVideoReady } from "./composerHooks";
-import { VideoSlot } from "./MediaStage";
+import { Skeleton, VideoSlot } from "./MediaStage";
 import type { Draft } from "./types";
 
 /** The selector over the filmstrip: 56×76. */
 const SELECTOR_W = 56;
+
+/** How often the filmstrip checks whether the creator has let go of the video. */
+const WAIT_MS = 60;
+
+/** The still that covers the preview while the strip is still being made: its longest edge. */
+const STILL_EDGE = 560;
 
 /**
  * The cover picker (spec S8): a full-screen layer on black. The flow's video shows the chosen time
  * at the stage's shape; a selector is dragged along a filmstrip of 8 frames (5 on the low tier),
  * seeking at most once a frame, with `tick` on release. The selector is a slider for TalkBack and
  * the keyboard. Back and Done keep the time; the composer captures the full-size cover on close.
+ *
+ * The strip fills in frame by frame, and the selector works from the first touch: the frames are
+ * made between the creator's drags (both use the one video), and a still of the chosen frame
+ * covers the preview while they are.
  */
 export function CoverPicker({
   open,
@@ -93,9 +109,19 @@ function CoverScreen({
   const count = lowTier ? FILMSTRIP_FRAMES_LOW : FILMSTRIP_FRAMES;
   const [startAt] = useState(() => draft.coverAt ?? 0);
   const [time, setTime] = useState(startAt);
+  const timeRef = useRef(startAt);
   const clipKey = clip?.key ?? null;
-  // Null until the strip is made and the video sits at the cover time.
-  const [frames, setFrames] = useState<string[] | null>(null);
+  // The frames made so far, in order.
+  const [frames, setFrames] = useState<string[]>([]);
+  // The strip is made and the video sits at the chosen time.
+  const [stripDone, setStripDone] = useState(false);
+  // The creator moved the selector before the strip was done.
+  const [touched, setTouched] = useState(false);
+  const touchedRef = useRef(false);
+  // A still of the chosen frame covers the preview while the strip borrows the video.
+  const [still, setStill] = useState(false);
+  const stillDrawn = useRef(false);
+  const stillRef = useRef<HTMLCanvasElement>(null);
   const [stripW, setStripW] = useState(0);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
@@ -103,6 +129,26 @@ function CoverScreen({
   const dragging = useRef<number | null>(null);
   const seekQueued = useRef<number | null>(null);
   const seekBusy = useRef(false);
+  const videoQueue = useRef<Promise<unknown>>(Promise.resolve());
+
+  /** Runs `job` on the shared video once whatever is using it now has finished. */
+  const onVideo = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
+    const run = videoQueue.current.then(job, job);
+    videoQueue.current = run.catch(() => undefined);
+    return run;
+  }, []);
+
+  /** The selector moved: the strip pauses, and the preview shows the video again. */
+  const choose = (at: number) => {
+    timeRef.current = at;
+    setTime(at);
+    if (!touchedRef.current) {
+      touchedRef.current = true;
+      setTouched(true);
+    }
+    stillDrawn.current = false;
+    setStill(false);
+  };
 
   useEffect(() => pushThemeColor(THEME_COLORS.media), []);
 
@@ -123,22 +169,52 @@ function CoverScreen({
     return () => ro.disconnect();
   }, []);
 
-  // The filmstrip: made once per clip with sequential seeks, then the video goes to the cover time.
+  // The filmstrip: made once per clip with sequential seeks, each frame shown as it is made, then
+  // the video goes to the chosen time.
   useEffect(() => {
     if (!video || !clipKey || duration <= 0) return;
     const key = `${clipKey}:${count}`;
     let cancelled = false;
+    /** Draws the frame the creator chose over the preview, once per pause in their dragging. */
+    const holdStill = () => {
+      const c = stillRef.current;
+      if (stillDrawn.current || !touchedRef.current || !c || !video.videoWidth) return;
+      const scale = Math.min(1, STILL_EDGE / Math.max(video.videoWidth, video.videoHeight));
+      c.width = Math.round(video.videoWidth * scale);
+      c.height = Math.round(video.videoHeight * scale);
+      try {
+        c.getContext("2d")?.drawImage(video, 0, 0, c.width, c.height);
+        stillDrawn.current = true;
+        setStill(true);
+      } catch {
+        // No still: the preview shows the strip's seeks for a moment.
+      }
+    };
     (async () => {
       video.pause();
       await whenVideoReady(video);
-      if (!strips.has(key)) {
+      const kept = strips.get(key);
+      if (kept) setFrames(kept);
+      else {
         const urls: string[] = [];
         for (const at of filmstripTimes(duration, count)) {
+          // The creator has the video (a drag, or its seek still on its way): wait for them.
+          while (!cancelled && (dragging.current !== null || seekBusy.current)) {
+            await new Promise((r) => setTimeout(r, WAIT_MS));
+          }
           if (cancelled) break;
-          // Seeked here first, so the frame grab doesn't wait on a frame callback.
-          await seekFrame(video, at);
-          const blob = await filmstripFrame(video, at);
+          const blob = await onVideo(async () => {
+            if (touchedRef.current && !stillDrawn.current) {
+              // The still is the creator's frame: its seek lands before it is drawn.
+              await seekFrame(video, timeRef.current);
+              holdStill();
+            }
+            // Seeked here first, so the frame grab doesn't wait on a frame callback.
+            await seekFrame(video, at);
+            return filmstripFrame(video, at);
+          });
           urls.push(blob ? URL.createObjectURL(blob) : "");
+          if (!cancelled) setFrames([...urls]);
         }
         if (cancelled) {
           urls.forEach((u) => u && URL.revokeObjectURL(u));
@@ -147,20 +223,23 @@ function CoverScreen({
         strips.set(key, urls);
       }
       if (cancelled) return;
-      await seekFrame(video, startAt);
-      if (!cancelled) setFrames(strips.get(key) ?? []);
+      await onVideo(() => seekFrame(video, timeRef.current));
+      if (cancelled) return;
+      stillDrawn.current = false;
+      setStill(false);
+      setStripDone(true);
     })();
     return () => {
       cancelled = true;
     };
-  }, [video, clipKey, duration, count, startAt, strips]);
+  }, [video, clipKey, duration, count, strips, onVideo]);
 
   /**
    * Seeks the preview while dragging: at most one seek in flight and one per frame, the latest wish
-   * wins.
+   * wins. A frame the strip is making finishes first.
    */
   const seek = (at: number) => {
-    if (!video || !frames) return;
+    if (!video) return;
     seekQueued.current = at;
     if (seekBusy.current) return;
     seekBusy.current = true;
@@ -168,7 +247,7 @@ function CoverScreen({
       while (seekQueued.current !== null) {
         const next = seekQueued.current;
         seekQueued.current = null;
-        await seekFrame(video, next, 500);
+        await onVideo(() => seekFrame(video, next, 500));
         await new Promise((r) => requestAnimationFrame(() => r(null)));
       }
       seekBusy.current = false;
@@ -193,7 +272,8 @@ function CoverScreen({
   const fade = lowTier
     ? "transition-opacity duration-[120ms]"
     : "transition-opacity duration-200 ease-standard";
-  const ready = !!frames;
+  // The video shows once the strip is done or the creator has moved the selector.
+  const ready = stripDone || touched;
 
   return (
     <div
@@ -255,6 +335,15 @@ function CoverScreen({
             fit={stageFit(draft.kind)}
             className={cn("h-full w-full", !ready && "opacity-0")}
           />
+          <canvas
+            ref={stillRef}
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute inset-0 h-full w-full",
+              stageFit(draft.kind) === "cover" ? "object-cover" : "object-contain",
+              !still && "invisible",
+            )}
+          />
         </div>
 
         <div className="mt-8 w-full max-w-[358px]">
@@ -263,25 +352,24 @@ function CoverScreen({
             className="relative h-16 w-full touch-none select-none"
             onMouseDown={(e) => e.preventDefault()}
             onPointerDown={(e) => {
-              if (!ready) return;
               sliderRef.current?.focus({ preventScroll: true });
               e.currentTarget.setPointerCapture(e.pointerId);
               dragging.current = e.pointerId;
               const at = timeFromPointer(e);
-              setTime(at);
+              choose(at);
               seek(at);
             }}
             onPointerMove={(e) => {
               if (dragging.current !== e.pointerId) return;
               const at = timeFromPointer(e);
-              setTime(at);
+              choose(at);
               seek(at);
             }}
             onPointerUp={(e) => {
               if (dragging.current !== e.pointerId) return;
               dragging.current = null;
               const at = timeFromPointer(e);
-              setTime(at);
+              choose(at);
               seek(at);
               release(at);
             }}
@@ -292,15 +380,17 @@ function CoverScreen({
             <div className="flex h-16 w-full overflow-hidden rounded-sm bg-surface">
               {Array.from({ length: count }, (_, i) => (
                 <div key={i} className="h-full min-w-0 flex-1">
-                  {frames?.[i] ? (
+                  {frames[i] ? (
                     <img
                       src={frames[i]}
                       alt=""
                       draggable={false}
                       className="h-full w-full object-cover"
                     />
-                  ) : (
+                  ) : i < frames.length ? (
                     <div className="h-full w-full bg-surface-elevated" />
+                  ) : (
+                    <Skeleton lowTier={lowTier} className="h-full w-full bg-surface-elevated" />
                   )}
                 </div>
               ))}
@@ -314,13 +404,11 @@ function CoverScreen({
               aria-valuenow={Math.round(time * 10) / 10}
               aria-valuetext={t("cover.a11y", { time: formatDuration(time) })}
               aria-label={t("cover.title")}
-              aria-disabled={!ready || undefined}
               onKeyDown={(e) => {
-                if (!ready) return;
                 const next = coverKeyStep(e.key, time, duration, count);
                 if (next === null) return;
                 e.preventDefault();
-                setTime(next);
+                choose(next);
                 seek(next);
                 release(next);
               }}

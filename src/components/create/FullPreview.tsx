@@ -205,14 +205,15 @@ function PreviewScreen({
               <div
                 aria-hidden
                 className={cn(
-                  "pointer-events-none absolute left-1/2 top-1/2 ring-1 ring-white/60 transition-opacity duration-300",
+                  "pointer-events-none absolute left-1/2 top-1/2 transition-opacity duration-300",
                   windowOn ? "opacity-100" : "opacity-0",
                 )}
                 style={{
                   width: box.w,
                   height: Math.min(box.h, box.w / MIN_RATIO),
                   transform: "translate(-50%, -50%)",
-                  boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.45)",
+                  // The 1 px white/60 frame and the dimmed outside in one shadow list.
+                  boxShadow: "0 0 0 1px rgb(255 255 255 / 0.6), 0 0 0 9999px rgb(0 0 0 / 0.45)",
                 }}
               />
             )}

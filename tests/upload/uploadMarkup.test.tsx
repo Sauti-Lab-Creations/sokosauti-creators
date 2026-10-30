@@ -67,7 +67,8 @@ const { RateNudge } = await import("../../src/components/upload/RateNudge");
 const { newJob } = await import("../../src/lib/upload/uploadMachine");
 const { collab, draft, photo, video } = await import("../create/fixtures");
 
-const MB = 1024 * 1024;
+// Sizes are shown in decimal megabytes, as Android counts them.
+const MB = 1_000_000;
 
 function job(over: Partial<Job> = {}, d = draft({ kind: "Reel", media: [video()] })): Job {
   return {
@@ -116,7 +117,7 @@ describe("the posting row (S13)", () => {
     const out = html(
       createElement(PostingRow, { job: { ...up, status: "waiting_wifi" }, onOpen: () => {} }),
     );
-    expect(out).toContain("Waiting for Wi-Fi · 19 MB");
+    expect(out).toContain("Waiting for Wi-Fi · 31 MB");
     expect(out).toContain(">Use data</button>");
     expect(out).not.toContain("42%");
   });
@@ -233,7 +234,7 @@ describe("JustPosted (S16-a)", () => {
     expect(out).toContain(`data-feed-post="${d.id}"`);
     expect(out).toContain('data-cover="blob:p1"');
     expect(out).toContain("First one");
-    expect(out).toContain("ring-primary/40");
+    expect(out).toContain("ring-primary/60");
   });
 
   it("switches to the server's copy", () => {

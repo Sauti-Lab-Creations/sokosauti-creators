@@ -91,9 +91,12 @@ export function BrandWorkList({
           onClick={onSeeAll}
           className={cn(
             FOCUS,
-            "mt-1 inline-flex min-h-10 items-center rounded-lg text-[14px] font-semibold leading-5 text-primary",
+            "group relative -ml-2 mt-1 inline-flex min-h-10 items-center rounded-lg px-2 text-[14px] font-semibold leading-5 text-primary",
+            // 40 px tall on screen, 48 px to the touch.
+            "before:absolute before:inset-x-0 before:-inset-y-1 before:content-['']",
           )}
         >
+          <span aria-hidden className={STATE_LAYER} />
           {t("launcher.brand.more")}
         </button>
       ) : null}

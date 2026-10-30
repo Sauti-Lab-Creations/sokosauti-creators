@@ -148,6 +148,16 @@ describe("every code has its copy and actions", () => {
       actions: ["chooseAgain", "discard"],
     });
     expect(failActionLabel("chooseAgain", { kind: "Video" })).toBe("Choose video again");
+    // "Save it as MP4" is for a video; a photo gets photo advice (a fix to the spec's 5.8 copy).
+    expect(failureCopy("bad_file", ctx).body).toBe(
+      "SokoSauti couldn't read this reel. Save it as MP4 in your editor and try again.",
+    );
+    expect(failureCopy("bad_file", { ...ctx, kind: "Video" }).body).toBe(
+      "SokoSauti couldn't read this video. Save it as MP4 in your editor and try again.",
+    );
+    expect(failureCopy("bad_file", { ...ctx, kind: "Photo", photos: 1 }).body).toBe(
+      "SokoSauti couldn't read this photo. Save it as a JPG, or choose another photo.",
+    );
     expect(failureCopy("network", { ...ctx, kind: "Photo", photos: 4 }).title).toBe(
       "Your 4 photos aren't posted yet",
     );

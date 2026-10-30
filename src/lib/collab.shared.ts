@@ -25,4 +25,7 @@ export const PublishSchema = z.object({
   brand_handle: z.string().optional(),
   creator_handle: z.string().optional(),
   title: z.string().max(140).optional(),
+  // The creators post this delivers (posts.id). The relay's v2 publish is idempotent on it, so a
+  // retry after a lost answer never makes a second deliverable; the live relay ignores it.
+  post_id: z.string().uuid().optional(),
 });

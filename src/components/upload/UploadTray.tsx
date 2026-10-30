@@ -5,21 +5,15 @@
 // shown. Back closes it (useBackToClose). Actions that open the composer or another page wait for
 // the tray's own history entry to go first, so the two never pop each other's.
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
-import * as SwitchPrimitive from "@radix-ui/react-switch";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { CollabSheet } from "@/components/collab/CollabSheet";
-import {
-  BTN_DANGER,
-  BTN_GRADIENT,
-  BTN_QUIET,
-  BTN_SECONDARY,
-  EYEBROW,
-  FOCUS,
-} from "@/components/collab/ui";
+import { BTN_GRADIENT, BTN_QUIET, BTN_SECONDARY, EYEBROW, FOCUS } from "@/components/collab/ui";
 import { useBackToClose } from "@/components/collab/useBackToClose";
+import { STATE_LAYER } from "@/components/create/composerHooks";
 import { chooseAgain, editUpload } from "@/components/create/createStore";
-import { haptic } from "@/lib/android/haptics";
+import { M3Switch } from "@/components/create/M3Switch";
+import { THEME_COLORS, pushThemeColor } from "@/lib/android/themeColor";
 import { SAFETY_EMAIL } from "@/lib/reports";
 import { failActionLabel, failureCopy, type FailAction } from "@/lib/upload/errors";
 import {
@@ -53,8 +47,18 @@ const LEAVE_FALLBACK_MS = 400;
 /** The primary action is the screen's one gradient button; the rest step down. */
 const ACTION_CLASS = [BTN_GRADIENT, BTN_SECONDARY, cn(BTN_QUIET, "w-full")];
 
-/** "Stop posting" is never the primary action, and always reads as destructive. */
+/**
+ * "Stop posting" is never the primary action, and always reads as destructive: the same quiet red
+ * text in the footer and in a failure block.
+ */
 const STOP_CLASS = cn(BTN_QUIET, "w-full text-destructive");
+
+/** The Stop dialog's text buttons, as in the composer's M3 dialogs (MixedDialog, FirstPostAck). */
+const DIALOG_BTN = cn(
+  "relative inline-flex min-h-12 items-center rounded-full px-3 text-sm font-semibold",
+  FOCUS,
+  STATE_LAYER,
+);
 
 export function UploadTray({ open, jobId, onClose }: UploadTrayProps) {
   const navigate = useNavigate();
@@ -70,6 +74,7 @@ export function UploadTray({ open, jobId, onClose }: UploadTrayProps) {
     if (open) setPicked(null);
   }, [open, jobId]);
   useBackToClose(open, onClose);
+  useEffect(() => (open ? pushThemeColor(THEME_COLORS.sheet) : undefined), [open]);
 
   const pending = pendingJobs(jobs);
   const id = picked ?? jobId ?? (pending.length === 1 ? pending[0].id : null);
@@ -141,7 +146,7 @@ export function UploadTray({ open, jobId, onClose }: UploadTrayProps) {
 
   const header = job ? trayHeader(job) : null;
   const stopping = stopFor ? jobs.find((j) => j.id === stopFor) : undefined;
-  const showStop = !!job && !failCodeFor(job) && canCancel(job.status);
+  const showStop = !!job && !failCodeFor(job) && canCancel(job);
 
   return (
     <CollabSheet
@@ -151,9 +156,10 @@ export function UploadTray({ open, jobId, onClose }: UploadTrayProps) {
       }}
       title={header?.title ?? t("tray.list.title")}
       description={header?.description}
+      contentClassName="bg-popover"
       footer={
         showStop && job ? (
-          <button type="button" onClick={() => setStopFor(job.id)} className={BTN_DANGER}>
+          <button type="button" onClick={() => setStopFor(job.id)} className={STOP_CLASS}>
             {t("tray.stop")}
           </button>
         ) : undefined
@@ -180,18 +186,20 @@ export function UploadTray({ open, jobId, onClose }: UploadTrayProps) {
         }}
       >
         <AlertDialog.Portal>
-          <AlertDialog.Overlay className="fixed inset-0 z-[110] bg-black/70 motion-reduce:animate-none" />
-          <AlertDialog.Content className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[120] mx-auto max-w-[440px] rounded-3xl bg-background p-5 shadow-2xl ring-1 ring-border focus:outline-none">
-            <AlertDialog.Title className="font-display text-[20px] font-bold leading-[26px] tracking-tight">
+          <AlertDialog.Overlay className="fixed inset-0 z-[110] bg-scrim motion-reduce:animate-none" />
+          <AlertDialog.Content className="fixed left-1/2 top-1/2 z-[120] w-[312px] max-w-[calc(100%-32px)] -translate-x-1/2 -translate-y-1/2 rounded-[28px] bg-surface-elevated p-6 focus:outline-none">
+            <AlertDialog.Title className="font-display text-[20px] font-bold leading-[26px]">
               {t("stop.title")}
             </AlertDialog.Title>
-            <AlertDialog.Description className="mt-2 text-[15px] leading-[22px] text-muted-foreground">
+            <AlertDialog.Description className="mt-3 text-[15px] leading-[22px] text-muted-foreground">
               {t("stop.body")}
             </AlertDialog.Description>
-            <div className="mt-5 grid grid-cols-2 gap-2">
-              <AlertDialog.Cancel className={BTN_SECONDARY}>{t("stop.keep")}</AlertDialog.Cancel>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <AlertDialog.Cancel className={cn(DIALOG_BTN, "text-primary")}>
+                {t("stop.keep")}
+              </AlertDialog.Cancel>
               <AlertDialog.Action
-                className={BTN_DANGER}
+                className={cn(DIALOG_BTN, "text-destructive")}
                 onClick={() => {
                   if (stopping) uploadActions.cancel(stopping.id);
                   setStopFor(null);
@@ -220,7 +228,8 @@ function JobDetail({
   title: string;
   onAction: (action: FailAction, job: Job) => void;
 }) {
-  const switchId = useId();
+  const labelId = useId();
+  const subId = useId();
   const pct = pctOf(job);
   const code = failCodeFor(job);
   const cellular = isCellular(conn);
@@ -231,6 +240,7 @@ function JobDetail({
         collab: job.collab,
         pct: job.displayPct,
         cellular,
+        sent: job.createSent,
       })
     : null;
   const meta = job.status === "uploading" && !job.indeterminate ? trayMeta(job) : rowSubtitle(job);
@@ -261,28 +271,27 @@ function JobDetail({
       </div>
 
       {wifiSwitch && (
-        <label
-          htmlFor={switchId}
-          className="mt-5 flex min-h-16 cursor-pointer items-center gap-3 border-t border-border/60 pt-4"
-        >
+        <div className="mt-5 flex min-h-16 items-center gap-3 border-t border-border/60 pt-4">
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold leading-5">{t("tray.wifiOnly")}</span>
-            <span className="mt-0.5 block text-pretty text-[13px] leading-[18px] text-muted-foreground">
+            <span id={labelId} className="block text-[15px] font-semibold leading-5">
+              {t("tray.wifiOnly")}
+            </span>
+            <span
+              id={subId}
+              className="mt-0.5 block text-pretty text-[13px] leading-[18px] text-muted-foreground"
+            >
               {t("tray.wifiOnly.sub")}
             </span>
           </span>
-          <SwitchPrimitive.Root
-            id={switchId}
+          {/* The composer's switch (S5-j), so the one setting looks the same in both places. */}
+          <M3Switch
             checked={job.wifiOnly}
-            onCheckedChange={(on) => {
-              haptic("tick");
-              uploadActions.setWifiOnly(job.id, on);
-            }}
-            className="relative h-8 w-[52px] shrink-0 rounded-full bg-surface-elevated ring-2 ring-inset ring-foreground/40 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-primary data-[state=checked]:bg-foreground data-[state=checked]:ring-foreground motion-reduce:transition-none"
-          >
-            <SwitchPrimitive.Thumb className="block h-4 w-4 translate-x-2 rounded-full bg-foreground/70 transition-transform duration-200 data-[state=checked]:h-6 data-[state=checked]:w-6 data-[state=checked]:translate-x-[24px] data-[state=checked]:bg-background motion-reduce:transition-none" />
-          </SwitchPrimitive.Root>
-        </label>
+            labelledBy={labelId}
+            describedBy={subId}
+            onChange={(on) => uploadActions.setWifiOnly(job.id, on)}
+            className="-mr-1"
+          />
+        </div>
       )}
 
       {fail && (

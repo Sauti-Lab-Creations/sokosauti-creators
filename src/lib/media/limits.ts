@@ -4,8 +4,12 @@
 
 const MB = 1024 * 1024;
 
-/** The largest video (or any stored file) we accept. */
-export const MAX_VIDEO_BYTES = 500 * MB;
+/**
+ * The largest video (or any stored file) we accept: 500 MB as the app shows sizes and as Android
+ * counts them (1 MB = 1,000,000 bytes, src/components/create/copy.ts formatSize), so the copy says
+ * "500 MB" and a creator's file manager agrees with it.
+ */
+export const MAX_VIDEO_BYTES = 500_000_000;
 
 /** The largest stored image. Photos are re-encoded to JPEG on the phone, so only GIFs come close. */
 export const MAX_IMAGE_BYTES = 25 * MB;

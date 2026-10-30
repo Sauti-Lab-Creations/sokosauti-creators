@@ -5,8 +5,11 @@
 /** While waiting for a network, a probe is sent this often (only while the page is visible). */
 export const PROBE_EVERY_MS = 15_000;
 
-/** A video at least this big on mobile data or Save-Data shows the data line (S5-j). */
-export const DATA_LINE_BYTES = 50 * 1024 * 1024;
+/**
+ * A video at least this big on mobile data or Save-Data shows the data line (S5-j): 50 MB as the
+ * app shows sizes (1 MB = 1,000,000 bytes).
+ */
+export const DATA_LINE_BYTES = 50_000_000;
 
 /** What `navigator.connection` reports, where Chrome has it. */
 export type ConnectionInfo = { type?: string; saveData?: boolean };

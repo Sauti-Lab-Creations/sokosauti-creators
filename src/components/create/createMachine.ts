@@ -298,17 +298,24 @@ export function backOverlay(flow: Flow): SyncOptions {
   return { discard: layer === "discard", dialog: layer === "mixed" || layer === "ack" };
 }
 
-/** The status bar colour for this state (spec 2.5). */
-export function themeFor(flow: Flow): string {
+/**
+ * The status bar colour for this state (spec 2.5). `appBar`: the composer is scrolled past its
+ * stage, so its app bar shows the #14110E surface.
+ */
+export function themeFor(flow: Flow, opts: { appBar?: boolean } = {}): string {
   if (flow.s === "launcher") return THEME_COLORS.launcher;
   if (flow.s === "picking" && !flow.composer && flow.from === "launcher") {
     return THEME_COLORS.launcher;
   }
-  if (
-    flow.s === "composing" &&
-    (flow.layer === "adjust" || flow.layer === "cover" || flow.layer === "preview")
-  ) {
-    return THEME_COLORS.media;
+  if (flow.s === "composing") {
+    if (flow.layer === "adjust" || flow.layer === "cover" || flow.layer === "preview") {
+      return THEME_COLORS.media;
+    }
+    if (flow.layer === "discard" || flow.layer === "mixed" || flow.layer === "ack") {
+      return THEME_COLORS.scrim;
+    }
+    // The menus leave the app bar on screen.
+    if (opts.appBar) return THEME_COLORS.appBar;
   }
   return THEME_COLORS.app;
 }

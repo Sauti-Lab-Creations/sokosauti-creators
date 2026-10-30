@@ -10,14 +10,20 @@ const en = {
   "row.title": "Posting your {kind}",
   "row.title.collab": "Delivering to {brand}",
   "row.a11y": "Posting your {kind}, {pct} percent. Double-tap for details.",
+  // A stopped or waiting post, read aloud: the row's title, then its state without the tap hint.
+  "row.a11y.stopped": "{title}. {state}. Double-tap for details.",
+  "a11y.paused": "Post paused",
+  "a11y.failed": "Not posted",
+  "a11y.unsent": "Live, but not sent to {brand}",
   "st.queued": "Waiting to post · after your other post",
   "st.checking": "Checking the booking…",
   "st.preparing": "Preparing…",
   "st.preparingPhotos": "Preparing photo {i} of {n}",
-  "st.uploading": "{sent} of {total} MB · about {min} min left",
+  // The time left leads, so a narrow row only ever cuts the MB figures (the tray shows them).
+  "st.uploading": "About {min} min left · {sent} of {total} MB",
   "st.uploading.noTime": "{sent} of {total} MB",
-  "st.lessThanMin": "{sent} of {total} MB · less than a minute left",
-  "st.longTime": "{sent} of {total} MB · this may take a while",
+  "st.lessThanMin": "Less than a minute left · {sent} of {total} MB",
+  "st.longTime": "This may take a while · {sent} of {total} MB",
   "st.uploadingPhotos": "Photo {i} of {n} · {sent} of {total} MB",
   "st.posting": "Posting…",
   "st.reconnecting": "Reconnecting…",
@@ -112,6 +118,8 @@ const en = {
   "fail.bad.title": "We couldn't post this file",
   "fail.bad.body":
     "SokoSauti couldn't read this {kind}. Save it as MP4 in your editor and try again.",
+  "fail.bad.body.photo":
+    "SokoSauti couldn't read this photo. Save it as a JPG, or choose another photo.",
   "fail.mod.title": "Links aren't allowed in captions",
   "fail.mod.body": "Remove the link and post again.",
   "fail.edit": "Edit post",

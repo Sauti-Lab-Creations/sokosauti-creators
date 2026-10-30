@@ -10,6 +10,7 @@ import { useBackToClose } from "@/components/collab/useBackToClose";
 import { useCreateActive } from "@/components/create/createStore";
 import { track } from "@/lib/analytics/track";
 import { haptic } from "@/lib/android/haptics";
+import { THEME_COLORS, pushThemeColor } from "@/lib/android/themeColor";
 import type { Job } from "@/lib/upload/uploadMachine";
 import { cn } from "@/lib/utils";
 import { t } from "./copy";
@@ -62,6 +63,7 @@ export function FirstPostSheet({ open, job, handle, onClose }: FirstPostSheetPro
   }, [shown]);
 
   useBackToClose(shown, onClose);
+  useEffect(() => (shown ? pushThemeColor(THEME_COLORS.sheet) : undefined), [shown]);
 
   const share = async () => {
     if (!url) return;
@@ -89,7 +91,9 @@ export function FirstPostSheet({ open, job, handle, onClose }: FirstPostSheetPro
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title={t("first.title")}
+      // The title names the sheet for TalkBack; on screen it sits under the thumbnail (S16-c).
+      title={<span className="sr-only">{t("first.title")}</span>}
+      contentClassName="bg-popover"
       footer={
         <div className="flex flex-col gap-2">
           {url && (
@@ -97,7 +101,12 @@ export function FirstPostSheet({ open, job, handle, onClose }: FirstPostSheetPro
               {t("first.share")}
             </button>
           )}
-          <button type="button" onClick={onClose} className={cn(BTN_QUIET, "w-full")}>
+          {/* Neutral text: the share button is the sheet's one accent. */}
+          <button
+            type="button"
+            onClick={onClose}
+            className={cn(BTN_QUIET, "w-full text-foreground")}
+          >
             {t("first.done")}
           </button>
         </div>
@@ -109,7 +118,10 @@ export function FirstPostSheet({ open, job, handle, onClose }: FirstPostSheetPro
           kind={job?.kind ?? "Photo"}
           className="h-[120px] w-24 rounded-lg"
         />
-        <p className="mt-4 text-[15px] leading-[22px] text-muted-foreground">{t("first.body")}</p>
+        <p aria-hidden className="mt-4 font-display text-[20px] font-bold leading-[26px]">
+          {t("first.title")}
+        </p>
+        <p className="mt-2 text-[15px] leading-[22px] text-muted-foreground">{t("first.body")}</p>
         <p
           role="status"
           className="mt-3 min-h-[18px] select-all text-[13px] font-semibold leading-[18px] text-foreground [overflow-wrap:anywhere]"

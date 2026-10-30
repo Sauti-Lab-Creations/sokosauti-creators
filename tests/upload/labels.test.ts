@@ -23,7 +23,8 @@ import {
 import { newJob, type Job } from "../../src/lib/upload/uploadMachine";
 import { collab, draft, photo, video } from "../create/fixtures";
 
-const MB = 1024 * 1024;
+// Sizes are shown in decimal megabytes, as Android counts them.
+const MB = 1_000_000;
 
 function job(over: Partial<Job> = {}, d = draft({ kind: "Reel", media: [video()] })): Job {
   return {
@@ -50,13 +51,18 @@ describe("the posting row (S13)", () => {
     [{ status: "checking" }, "Checking the booking…"],
     [{ status: "preparing" }, "Preparing…"],
     [{ etaSeconds: null }, "12.4 of 31 MB"],
-    [{ etaSeconds: 50 }, "12.4 of 31 MB · less than a minute left"],
-    [{ etaSeconds: 61 }, "12.4 of 31 MB · about 2 min left"],
-    [{ etaSeconds: 4000 }, "12.4 of 31 MB · this may take a while"],
+    [{ etaSeconds: 50 }, "Less than a minute left · 12.4 of 31 MB"],
+    [{ etaSeconds: 61 }, "About 2 min left · 12.4 of 31 MB"],
+    [{ etaSeconds: 4000 }, "This may take a while · 12.4 of 31 MB"],
     [{ indeterminate: true }, "Posting…"],
     [{ status: "reconnecting" }, "Reconnecting…"],
     [{ status: "waiting_network", displayPct: 38.2 }, "Waiting for a connection · 38%"],
     [{ status: "waiting_wifi", sentBytes: 0, totalBytes: 148 * MB }, "Waiting for Wi-Fi · 148 MB"],
+    // The post's size, as the composer said it, not what is left to send.
+    [
+      { status: "waiting_wifi", sentBytes: 11 * MB, totalBytes: 36.6 * MB },
+      "Waiting for Wi-Fi · 37 MB",
+    ],
     [{ status: "validating" }, "Almost done…"],
     [{ status: "creating" }, "Almost done…"],
     [{ status: "paused" }, "Post paused · tap to retry"],

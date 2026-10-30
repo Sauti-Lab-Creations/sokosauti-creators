@@ -4,6 +4,7 @@
 // src/lib/upload/labels.ts and errors.ts; these only choose between them. Tested in
 // tests/upload/uploadUi.test.ts.
 import type { CSSProperties } from "react";
+import { collabUnsentStatus } from "@/components/create/collabLabels";
 import { profileLinkFor } from "@/lib/collab/share";
 import { newPostInput } from "@/lib/create/postFields";
 import type { FeedPost } from "@/lib/posts.functions";
@@ -29,6 +30,16 @@ export const LOW_FADE_MS = 120;
 export const CHECK_MS = 240;
 /** The JustPosted and Live card glow eases out over this long. */
 export const GLOW_MS = 1200;
+
+/**
+ * The glow's fade: it holds until the entrance (CROSSFADE_MS) has ended, then eases out slowly
+ * at first (emphasised accelerate), so the creator sees it. The low tier fades it at once.
+ */
+export function glowTransition(lowTier: boolean): string {
+  return lowTier
+    ? `opacity ${LOW_FADE_MS}ms linear`
+    : `opacity ${GLOW_MS}ms cubic-bezier(0.3, 0, 0.8, 0.15) ${CROSSFADE_MS}ms`;
+}
 /** The Live card's one sheen. */
 export const SHEEN_MS = 700;
 /** The Live card stays this long unless tapped. */
@@ -65,13 +76,31 @@ const PROGRESS: readonly JobStatus[] = [
 ];
 
 /**
+ * What a stopped or waiting post's row says, read aloud: no "tap" hint (a tap opens the tray, it
+ * doesn't retry) and no "·" for TalkBack to read out.
+ */
+function spokenState(job: Job): string {
+  switch (job.status) {
+    case "paused":
+      return t("a11y.paused");
+    case "failed":
+      return t("a11y.failed");
+    case "live_unsent":
+      return job.collab ? collabUnsentStatus(job.collab, "a11y") : t("a11y.failed");
+    default:
+      return rowSubtitle(job).replaceAll(" · ", ", ");
+  }
+}
+
+/**
  * The row's and pill's spoken label: the progress while the post is moving, else what the row
- * shows (a wait, a failure, live), so TalkBack never reads a stale percentage for a stopped post.
+ * shows (a wait, a failure), so TalkBack never reads a stale percentage for a stopped post. A live
+ * post is its title.
  */
 export function spokenLabel(job: Job): string {
   if (PROGRESS.includes(job.status)) return rowA11y(job);
-  const sub = rowSubtitle(job);
-  return sub ? `${rowTitle(job)}. ${sub}` : rowTitle(job);
+  if (job.status === "live" || job.status === "cancelled") return rowTitle(job);
+  return t("row.a11y.stopped", { title: rowTitle(job), state: spokenState(job) });
 }
 
 /** How the progress bar and ring look. */
