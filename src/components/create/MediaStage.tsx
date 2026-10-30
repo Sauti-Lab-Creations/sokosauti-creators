@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { BTN_SECONDARY, FOCUS, ICON_TILE } from "@/components/collab/ui";
 import { rejectionCopy } from "@/lib/create/validatePicked";
 import { collabEmpty } from "./collabLabels";
-import { STATE_LAYER } from "./composerHooks";
+import { STATE_LAYER, asideWhen } from "./composerHooks";
 import { formatDuration, formatSize, t } from "./copy";
 import {
   aspectName,
@@ -123,15 +123,6 @@ const PILL = cn(
   FOCUS,
   STATE_LAYER,
 );
-/**
- * While a menu hangs over the stage its other chips step aside (create-v3 1.4 item 4), so nothing
- * shows half covered under the menu: 120 ms, instant with reduced motion.
- */
-const asideWhen = (hidden: boolean) =>
-  cn(
-    "transition-opacity duration-[120ms] motion-reduce:transition-none",
-    hidden && "pointer-events-none opacity-0",
-  );
 
 /**
  * The stage (spec S5 item 3): the media exactly as the feed card will show it. Reels and photos

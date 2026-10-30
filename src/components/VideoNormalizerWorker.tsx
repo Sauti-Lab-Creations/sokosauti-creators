@@ -336,8 +336,9 @@ function useNormalizerStatus(): NormalizerStatus | null {
 }
 
 /**
- * /account's row in own mode (create-v3 4 item 3): 56 px under the profile header, the spinner,
- * the honest percent and Pause. Screen readers hear the percent in steps of 10.
+ * /account's row in own mode (create-v3 4 item 3): 56 px under the profile header (taller when
+ * larger text wraps it), the spinner, the honest percent and Pause. Screen readers hear the percent
+ * in steps of 10.
  */
 export function NormalizerRow({ className }: { className?: string }) {
   const status = useNormalizerStatus();
@@ -347,7 +348,7 @@ export function NormalizerRow({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        "relative flex h-14 items-center gap-3 overflow-hidden rounded-xl bg-surface pl-4 pr-1 ring-1 ring-inset ring-hairline",
+        "relative flex min-h-14 items-center gap-3 overflow-hidden rounded-xl bg-surface py-1.5 pl-4 pr-1 ring-1 ring-inset ring-hairline",
         className,
       )}
     >
@@ -357,7 +358,7 @@ export function NormalizerRow({ className }: { className?: string }) {
       />
       <p
         role="status"
-        className="line-clamp-2 min-w-0 flex-1 text-[13px] leading-[18px] tabular-nums text-foreground/90"
+        className="min-w-0 flex-1 text-[13px] leading-[18px] tabular-nums text-foreground/90"
       >
         <span aria-hidden>{ownLine(progress.pct)}</span>
         <span className="sr-only">{ownLine(tens(progress.pct))}</span>

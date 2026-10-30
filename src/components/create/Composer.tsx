@@ -56,6 +56,7 @@ import {
   EASE_DECEL,
   LOW_TIER_MS,
   STATE_LAYER,
+  asideWhen,
   shake,
   useAfter,
   useFlowVideo,
@@ -605,6 +606,8 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
   const thumbOps = first?.type === "photo" && !first.gif ? opsFor(draft?.edit).ops : [];
   const thumbFilter = thumbOps.length ? cssFilter(thumbOps) : undefined;
   const covered = !!layer;
+  // The aspect or type menu hangs over the stage (create-v3 1.4 item 4).
+  const menuOpen = layer === "aspectMenu" || layer === "typeMenu";
   const dataLine =
     clip && draft && showDataLine(clip.bytes, conn)
       ? {
@@ -862,7 +865,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
             canPlay={!layer && !preparing}
             preparing={making}
             lowTier={lowTier}
-            menu={layer === "aspectMenu" || layer === "typeMenu" ? layer : null}
+            menu={menuOpen ? layer : null}
             boxRef={stageRef}
             onOpen={openLayer}
             onPick={pickForStage}
@@ -878,7 +881,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         )}
 
         {notes.length > 0 && (
-          <ul className="mx-4 mt-2 space-y-1">
+          <ul inert={menuOpen} className={cn("mx-4 mt-2 space-y-1", asideWhen(menuOpen))}>
             {notes.map((note) => (
               <li
                 key={note}
@@ -892,7 +895,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         )}
 
         {EDIT_TOOLS && first && !reading && (
-          <div className="mt-3">
+          <div inert={menuOpen} className={cn("mt-3", asideWhen(menuOpen))}>
             <ToolsRow
               draft={draft}
               slide={shownSlide}

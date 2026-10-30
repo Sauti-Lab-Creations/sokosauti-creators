@@ -45,7 +45,7 @@ describe("/account's row (own mode)", () => {
       '<span class="sr-only">Getting your video ready to play smoothly · 60%</span>',
     );
     expect(html).toMatch(/<button type="button"[^>]*>Pause<\/button>/);
-    expect(html).toContain("h-14");
+    expect(html).toContain("min-h-14");
     expect(html).toContain("scaleX(0.65)");
   });
 
