@@ -2,7 +2,7 @@
 // same centred crop Home shows; square without GRID_45), a 2× thumbnail rather than the full-size
 // cover, the kind's badge top-right, the paid chip top-left, and one button that opens the post
 // sheet. For the owner a 500 ms press opens Post options when the page gives it (`onOptions`).
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Clapperboard, Layers, Loader2, Play } from "lucide-react";
 import { FOCUS } from "@/components/collab/ui";
@@ -103,12 +103,13 @@ export function PostTile({
   const swallowClick = useRef(false);
   useEffect(() => () => clearTimeout(press.current?.timer), []);
 
-  // A 2× thumbnail of the tile (1× on Save-Data), never the full-size cover.
-  const [src] = useState(() => {
+  // A 2× thumbnail of the tile (1× on Save-Data), never the full-size cover. The width is read
+  // once; the URL follows the cover (a re-signed link after the grid refetches).
+  const [tileW] = useState(() => {
     const vw = typeof window === "undefined" ? 390 : window.innerWidth;
-    const w = tileSize(vw).w * (saveData() ? 1 : 2);
-    return thumb(post.cover_url, w);
+    return tileSize(vw).w * (saveData() ? 1 : 2);
   });
+  const src = useMemo(() => thumb(post.cover_url, tileW), [post.cover_url, tileW]);
 
   const open = async () => {
     if (opening) return;
