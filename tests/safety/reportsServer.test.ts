@@ -350,10 +350,13 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
       return { data: { status, action_taken: args._action }, error: null };
     }
     if (fn === "revoke_user_sessions") return { data: 1, error: null };
-    // purge_brand_ad_copy (migration 0023): a moderator's purge is never held.
+    // purge_brand_ad_copy (migration 0023): a report hold refuses every purge but a moderator's.
     if (fn === "purge_brand_ad_copy") {
       const c = (db.brand_ad_copies ?? []).find((x) => x.asset_id === args.p_asset);
       if (!c || c.status === "purged") return { data: [], error: null };
+      if (c.hold_until && Date.parse(String(c.hold_until)) > Date.now() && !args.p_moderator) {
+        return { data: null, error: { code: "55006", message: "held_for_report" } };
+      }
       const paths = ((c.files as Row[]) ?? []).map((x) => x.path as string);
       Object.assign(c, {
         status: "purged",
@@ -1223,6 +1226,36 @@ describe("moderation", () => {
     const detail = String((f.db.content_reports![0]!.history as Row[])[0]!.detail);
     expect(detail).toContain("the brand's SokoSauti ads held");
     expect(detail).toContain("1 brand ad copies copied to evidence and deleted");
+  });
+
+  it("suspend holds the brand copies before the directory hide, so SokoSauti's purge waits for the evidence copy", async () => {
+    const f = await reported("post", "child_safety", withAdCopy());
+    f.storage["brand-ads"]!.add(AD_FILE);
+    const { d, calls } = deps();
+    const answers: string[] = [];
+    d.hideInDirectory = async (id, reason) => {
+      calls.push(`directory:${id}:${reason}`);
+      // SokoSauti hears the hide, blocks the ad file and asks for it to be deleted (asset.delete).
+      const ads = await import("../../src/lib/brand-ads.server");
+      try {
+        await ads.purgeCopy(f.admin, AD, "admin");
+        answers.push("purged");
+      } catch (e) {
+        answers.push(e instanceof ads.HeldForReport ? "held_for_report" : String(e));
+      }
+      return true;
+    };
+    await act(f.admin, f.reportId, "suspend", {}, d);
+    expect(answers).toEqual(["held_for_report"]);
+    expect(f.storage[EVIDENCE_BUCKET]!.has(evidenceDest(f.reportId, `brand-ads:${AD_FILE}`))).toBe(
+      true,
+    );
+    expect(f.db.brand_ad_copies![0]).toMatchObject({
+      status: "purged",
+      purged_reason: "child_safety",
+      notice_reason: "child_safety",
+      hold_until: null,
+    });
   });
 
   it("before migration 0023 a takedown is as before: no brand copies, no line in the history", async () => {

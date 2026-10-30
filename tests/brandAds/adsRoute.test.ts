@@ -245,6 +245,71 @@ describe("asset.save", () => {
     ]);
   });
 
+  describe("a delivered post with no post_bookings row yet (delivered before 0021, not bound)", () => {
+    const P8 = "00000000-0000-4000-8000-000000000008";
+    const bindP8 = () =>
+      f.db.rows("post_bookings").push({
+        ...f.db.rows("post_bookings")[0]!,
+        post_id: P8,
+        deliverable_id: null,
+      });
+
+    it("binds it with the creator's Collabs reconcile, then copies it", async () => {
+      f.db.rows("posts").push({ id: P8, creator_id: CREATOR });
+      const { status, body } = await send("asset.save", saveBody({ source_post_id: P8 }), {
+        reconcile: async (id) => {
+          reconciled.push(id);
+          bindP8();
+        },
+      });
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ ok: true, status: "ready", media_kind: "video" });
+      expect(reconciled).toEqual([CREATOR]);
+      expect(f.db.rows("brand_ad_copies")[0]).toMatchObject({ source_post_id: P8 });
+    });
+
+    it("answers copying while SokoSauti can't be asked, so it asks again; nothing is planned", async () => {
+      f.db.rows("posts").push({ id: P8, creator_id: CREATOR });
+      const { status, body } = await send("asset.save", saveBody({ source_post_id: P8 }), {
+        reconcile: async () => {
+          throw new Error("Relay bookings.list failed: HTTP 503");
+        },
+      });
+      expect(status).toBe(200);
+      expect(body).toEqual({ ok: true, status: "copying" });
+      expect(f.db.rows("brand_ad_copies")).toEqual([]);
+      // Bound by the next Collabs visit: the next asset.save copies it.
+      bindP8();
+      expect((await send("asset.save", saveBody({ source_post_id: P8 }))).body).toMatchObject({
+        status: "ready",
+      });
+    });
+
+    it("a post that is gone is copied from the paths SokoSauti holds, when it sends them", async () => {
+      f.storage.objects["creator-media"]!.add(`${CREATOR}/8.mp4`).add(`${CREATOR}/8-cover.jpg`);
+      const { status, body } = await send(
+        "asset.save",
+        saveBody({
+          source_post_id: P8,
+          legacy_paths: [`${CREATOR}/8.mp4`, `${CREATOR}/8-cover.jpg`],
+        }),
+      );
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ status: "ready", media_kind: "video" });
+      expect(f.db.rows("brand_ad_copies")[0]).toMatchObject({ source_post_id: null });
+      // Without them it stays not_a_booked_post.
+      const other = await send(
+        "asset.save",
+        saveBody({
+          asset_id: crypto.randomUUID(),
+          deliverable_id: crypto.randomUUID(),
+          source_post_id: "00000000-0000-4000-8000-000000000009",
+        }),
+      );
+      expect(other).toEqual({ status: 409, body: { ok: false, error: "not_a_booked_post" } });
+    });
+  });
+
   it.each([
     ["no booked post", { source_post_id: "00000000-0000-4000-8000-000000000099" }],
     ["another creator", { creator_external_id: OTHER_CREATOR }],
@@ -259,9 +324,15 @@ describe("asset.save", () => {
     expect(f.storage.copies).toEqual([]);
   });
 
-  it("refuses a post a moderator removed (409 moderated)", async () => {
-    f.db.rows("post_bookings")[0]!.removed_reason = "child_safety";
+  it("refuses a post a moderator removed (409 moderated), saying when it was for child safety", async () => {
+    f.db.rows("post_bookings")[0]!.removed_reason = "moderation";
     expect((await send("asset.save", saveBody())).body).toEqual({ ok: false, error: "moderated" });
+    f.db.rows("post_bookings")[0]!.removed_reason = "child_safety";
+    expect((await send("asset.save", saveBody())).body).toEqual({
+      ok: false,
+      error: "moderated",
+      child_safety: true,
+    });
   });
 
   it("copies a post the creator deleted after approval (the licence survives the delete)", async () => {
@@ -289,6 +360,12 @@ describe("asset.save", () => {
     f.db.rows("brand_ad_copies")[0]!.status = "purged";
     f.db.rows("brand_ad_copies")[0]!.purged_reason = "moderation";
     expect((await send("asset.save", saveBody())).body).toEqual({ ok: false, error: "moderated" });
+    f.db.rows("brand_ad_copies")[0]!.purged_reason = "child_safety";
+    expect((await send("asset.save", saveBody())).body).toEqual({
+      ok: false,
+      error: "moderated",
+      child_safety: true,
+    });
     f.db.rows("brand_ad_copies")[0]!.purged_reason = "creator_suspended";
     expect((await send("asset.save", saveBody())).body).toEqual({
       ok: false,

@@ -758,9 +758,14 @@ async function withdrawUnbound(
   return { booked: true, outcome: "none", brand };
 }
 
-/** Rows a run of the outbox takes, and the attempts after which a row is left alone. */
+/**
+ * Rows a run of the outbox takes, and the quick attempts (every 10 minutes) after which a row is
+ * tried once an hour (OUTBOX_SLOW_MS) and each failure logged as an error: a withdraw, which may
+ * carry a child-safety removal, is never given up.
+ */
 export const OUTBOX_BATCH = 20;
 export const OUTBOX_MAX_ATTEMPTS = 10;
+export const OUTBOX_SLOW_MS = 3_600_000;
 
 export type OutboxResult = { sent: number; failed: number };
 
@@ -773,12 +778,13 @@ export async function runWithdrawOutbox(
   admin: SupabaseClient,
   withdraw: Withdraw,
 ): Promise<OutboxResult> {
+  const slowSince = new Date(Date.now() - OUTBOX_SLOW_MS).toISOString();
   const { data, error } = await admin
     .from("post_bookings")
     .select("post_id,creator_id,removed_reason,notice_attempts")
     .not("removed_at", "is", null)
     .is("notice_sent_at", null)
-    .lt("notice_attempts", OUTBOX_MAX_ATTEMPTS)
+    .or(`notice_attempts.lt.${OUTBOX_MAX_ATTEMPTS},updated_at.lt.${slowSince}`)
     .order("removed_at", { ascending: true })
     .limit(OUTBOX_BATCH);
   if (error) {
@@ -800,6 +806,14 @@ export async function runWithdrawOutbox(
       await recordWithdrawn(admin, r.post_id, answer);
       result.sent += 1;
     } catch (e) {
+      if ((r.notice_attempts ?? 0) + 1 >= OUTBOX_MAX_ATTEMPTS) {
+        console.error(
+          "[booked-posts] ALERT withdraw still not taken after every quick try (hourly now)",
+          r.post_id,
+          r.removed_reason,
+          errorText(e),
+        );
+      }
       await admin
         .from("post_bookings")
         .update({

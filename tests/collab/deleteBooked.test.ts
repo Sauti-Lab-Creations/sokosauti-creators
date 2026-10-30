@@ -80,6 +80,21 @@ function fakeDb(tables: Record<string, Row[]>) {
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), b),
       not: (c: string, _op: string, v: unknown) => (filters.push((r) => (r[c] ?? null) !== v), b),
       lt: (c: string, v: number) => (filters.push((r) => Number(r[c]) < v), b),
+      // Only `col.lt.value` terms, numbers or times; a missing value never matches (as in SQL).
+      or: (expr: string) => (
+        filters.push((r) =>
+          expr.split(",").some((term) => {
+            const [c, op, ...rest] = term.split(".");
+            const v = rest.join(".");
+            if (op !== "lt" || r[c!] == null) return false;
+            const at = Date.parse(v);
+            return Number.isNaN(at) || /^\d+$/.test(v)
+              ? Number(r[c!]) < Number(v)
+              : Date.parse(String(r[c!])) < at;
+          }),
+        ),
+        b
+      ),
       order: () => b,
       limit: (n: number) => ((limitN = n), b),
       maybeSingle: async () => {
@@ -381,6 +396,7 @@ describe("the withdraw outbox", () => {
           removed_at: "t",
           removed_reason: "creator",
           notice_attempts: 10,
+          updated_at: new Date().toISOString(),
         }),
       ],
     });
@@ -406,6 +422,35 @@ describe("the withdraw outbox", () => {
     });
     expect(byId.get("p-unknown")!.notice_sent_at).toBeTruthy();
     expect(byId.get("p-creator")).toMatchObject({ review_status: "withdrawn" });
+  });
+
+  it("after the quick tries a withdraw goes once an hour, with an alert, and is never given up", async () => {
+    const db = fakeDb({
+      post_bookings: [
+        row({
+          post_id: "p-child",
+          removed_at: "t",
+          removed_reason: "child_safety",
+          notice_attempts: 10,
+          updated_at: new Date(Date.now() - 3_600_000 - 1000).toISOString(),
+        }),
+      ],
+    });
+    const failing = vi.fn<Withdraw>(async () => {
+      throw new Error("HTTP 401");
+    });
+    await expect(runWithdrawOutbox(db.client, failing)).resolves.toEqual({ sent: 0, failed: 1 });
+    expect(failing).toHaveBeenCalledWith(ME, "p-child", "moderation", true);
+    expect(vi.mocked(console.error).mock.calls[0]![0]).toMatch(/ALERT withdraw still not taken/);
+    // Tried just now: not again within the hour.
+    await expect(runWithdrawOutbox(db.client, failing)).resolves.toEqual({ sent: 0, failed: 0 });
+    db.tables.post_bookings![0]!.updated_at = new Date(Date.now() - 3_600_000 - 1000).toISOString();
+    await expect(
+      runWithdrawOutbox(
+        db.client,
+        vi.fn<Withdraw>(async () => ({ status: "ok", deliverableStatus: "withdrawn" })),
+      ),
+    ).resolves.toEqual({ sent: 1, failed: 0 });
   });
 
   it("before 0021 there is nothing to send", async () => {

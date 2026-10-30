@@ -1402,6 +1402,24 @@ async function takeDownBrandCopies(
 }
 
 /**
+ * Every live brand copy of a creator being suspended is held from all but a moderator's purge
+ * (holdForEvidence), so the purge SokoSauti asks for after the directory hide is refused (409
+ * held_for_report) until takeDownBrandCopies has copied them into evidence. Nothing before 0023.
+ */
+async function holdBrandCopies(admin: SupabaseClient, owner: string): Promise<string | null> {
+  try {
+    const ads = await import("@/lib/brand-ads.server");
+    for (const c of await ads.liveCopies(admin, { creatorId: owner })) {
+      await ads.holdForEvidence(admin, c.assetId);
+    }
+    return null;
+  } catch (e) {
+    console.error("[reports] brand ad copies not held", owner, e);
+    return "brand ad copies NOT held before the directory hide: repeat the suspension steps";
+  }
+}
+
+/**
  * A brand's own account here (it signed in from SokoSauti) is being suspended: SokoSauti holds the
  * brand's ads (brand.hold); its saved copies stay. Nothing for a creator's account.
  */
@@ -1465,6 +1483,12 @@ async function suspendAccount(
   const { error: sessionError } = await admin.rpc("revoke_user_sessions", { _user_id: owner });
   if (sessionError) throw sessionError;
   done.push("suspended, sign-in banned, sessions ended");
+
+  // The brands' copies of the account's work are held first: the hide below makes SokoSauti block
+  // their ad files and ask for them to be deleted (asset.delete) within minutes, and only the
+  // takedown further down (a moderator's purge) may delete them, after their evidence copy.
+  const copiesHeld = await holdBrandCopies(admin, owner);
+  if (copiesHeld) done.push(copiesHeld);
 
   // The listing and billing don't depend on the evidence: they go next, so a failure in the file
   // steps below never leaves the account listed or paying.

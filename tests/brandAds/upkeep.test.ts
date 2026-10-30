@@ -138,18 +138,30 @@ describe("the asset.blocked outbox", () => {
     await expect(sendBlockedNotices(f.admin)).resolves.toEqual({ sent: 0, failed: 0 });
   });
 
-  it("counts an attempt when SokoSauti doesn't take it, and stops after the last one", async () => {
+  it("counts an attempt when SokoSauti doesn't take it; after the quick tries, once an hour with an alert", async () => {
     answer = () => ({ status: 500, json: { ok: false, error: "server_error" } });
-    f.db.seed("brand_ad_copies", copy(ASSET, { status: "purged", notice_reason: "moderation" }));
+    f.db.seed("brand_ad_copies", copy(ASSET, { status: "purged", notice_reason: "child_safety" }));
     await expect(sendBlockedNotices(f.admin)).resolves.toEqual({ sent: 0, failed: 1 });
     expect(f.db.rows("brand_ad_copies")[0]).toMatchObject({
       notice_attempts: 1,
       notice_sent_at: null,
     });
+    // Every quick try used: not again within the hour...
     f.db.rows("brand_ad_copies")[0]!.notice_attempts = NOTICE_MAX_ATTEMPTS;
     calls = [];
     await sendBlockedNotices(f.admin);
     expect(calls).toEqual([]);
+    // ...but never given up: an hour on it goes again, and a failure is an alert.
+    const alert = vi.spyOn(console, "error").mockImplementation(() => {});
+    f.db.rows("brand_ad_copies")[0]!.updated_at = new Date(Date.now() - HOUR - 1000).toISOString();
+    await expect(sendBlockedNotices(f.admin)).resolves.toEqual({ sent: 0, failed: 1 });
+    expect(calls).toHaveLength(1);
+    expect(alert.mock.calls[0]![0]).toMatch(/ALERT asset\.blocked still not taken/);
+    answer = () => ({ status: 200, json: { ok: true } });
+    f.db.rows("brand_ad_copies")[0]!.updated_at = new Date(Date.now() - HOUR - 1000).toISOString();
+    await expect(sendBlockedNotices(f.admin)).resolves.toEqual({ sent: 1, failed: 0 });
+    expect(f.db.rows("brand_ad_copies")[0]!.notice_sent_at).toBeTruthy();
+    alert.mockRestore();
   });
 
   it("counts nothing while the sync secret isn't set, and does nothing before 0023", async () => {

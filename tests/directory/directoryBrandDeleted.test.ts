@@ -135,7 +135,7 @@ describe("brand.deleted: removal", () => {
     expect(s.db.tables.brand_identities).toEqual([]);
   });
 
-  it("purges the brand's Ad Manager copies first (brand_account_deleted), then removes the brand", async () => {
+  it("removes the brand's account first, then purges its Ad Manager copies (brand_account_deleted)", async () => {
     const s = await setup();
     s.db.seed(
       "brand_ad_copies",
@@ -149,20 +149,35 @@ describe("brand.deleted: removal", () => {
     const res = await handleDirectoryCollabRequest(delivery(DELETED));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ ad_copies: { purged: 1, held: 0 } });
-    expect(s.order).toEqual(["purge:e7:brand_account_deleted", "rpc", "auth"]);
+    // The account can't be left behind by a slow purge of many copies (SokoSauti sends this once).
+    expect(s.order).toEqual(["rpc", "auth", "purge:e7:brand_account_deleted"]);
   });
 
-  it("answers 500 and removes nothing more when a copy can't be purged, so SokoSauti retries", async () => {
+  it("answers 500 when a copy can't be purged, so SokoSauti retries; the retry finishes the copies", async () => {
     const s = await setup();
     s.db.seed("brand_ad_copies", {
       asset_id: "e7",
       sokosauti_brand_user_id: BRAND,
       status: "ready",
+      files: [],
     });
     s.db.rpcs["purge_brand_ad_copy"] = () => ({ data: null, error: { message: "db down" } });
     const res = await handleDirectoryCollabRequest(delivery(DELETED));
     expect(res.status).toBe(500);
-    expect(s.order).toEqual([]);
+    // The account is gone already.
+    expect(s.order).toEqual(["rpc", "auth"]);
+    expect(s.db.tables.brand_identities).toEqual([]);
+    s.db.rpcs["purge_brand_ad_copy"] = (args) => {
+      s.order.push(`purge:${String(args.p_asset)}`);
+      return { data: [], error: null };
+    };
+    const retry = await handleDirectoryCollabRequest(delivery(DELETED));
+    expect(retry.status).toBe(200);
+    await expect(retry.json()).resolves.toMatchObject({
+      status: "absent",
+      ad_copies: { purged: 1, held: 0 },
+    });
+    expect(s.order).toEqual(["rpc", "auth", "purge:e7"]);
   });
 
   it("is idempotent: a repeated delivery answers 200 absent and repeats no delete", async () => {

@@ -17,6 +17,8 @@
 //                   creator_external_id, brand_user_id, kind}
 //                  -> 200 {ok, status: 'ready', media_kind, files: [{role, index, path}]} | {ok, status: 'copying'}
 //                     409 not_a_booked_post | files_gone | moderated | creator_suspended
+//                  A post with no post_bookings row is bound first by the Collabs reconcile for its
+//                  creator; 'copying' while SokoSauti can't be asked, legacy_paths for one that's gone.
 //   asset.delete   {asset_id, reason: brand_deleted | refunded | expired | admin}
 //                  -> 200 {ok, status: 'purged' | 'absent'}; 409 held_for_report
 //   asset.preview  {asset_ids: [<= 60], poster_only?}  -> 200 {ok, assets: {id: {poster, files: [{role, index, url}]}}}
@@ -38,7 +40,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
-import { isMissingSchema } from "@/lib/booked-posts.server";
+import { isMissingSchema, OUTBOX_SLOW_MS } from "@/lib/booked-posts.server";
 import {
   callSokoSautiAds,
   SOKOSAUTI_ADS_PATH,
@@ -53,6 +55,7 @@ export const SAVE_BUDGET_MS = 6_000;
 export const CRON_COPY_BUDGET_MS = 20_000;
 /** Ad Manager and review previews (AD-SPEC 3.9). */
 export const PREVIEW_URL_SECONDS = 600;
+/** Tries 10 minutes apart; after that a notice is tried once an hour (OUTBOX_SLOW_MS) and alerted. */
 export const NOTICE_MAX_ATTEMPTS = 10;
 export const NOTICE_TIMEOUT_MS = 8_000;
 /** assets.known asks about a copy at most once an hour, and only once it is an hour old. */
@@ -432,8 +435,9 @@ export async function brandAdPathsInUse(
 /**
  * The asset.blocked outbox: purged copies with a notice not yet sent, one message per reason and
  * report. `only` limits it to these copies (a moderator's action sends its own at once). A message
- * SokoSauti didn't take counts an attempt (up to NOTICE_MAX_ATTEMPTS); without the sync secret
- * nothing is counted. Never throws.
+ * SokoSauti didn't take counts an attempt; after NOTICE_MAX_ATTEMPTS it is tried once an hour and
+ * each failure is logged as an error (a long outage or a secret mismatch must not lose a
+ * child-safety notice). Without the sync secret nothing is counted. Never throws.
  */
 export async function sendBlockedNotices(
   admin: SupabaseClient,
@@ -442,12 +446,13 @@ export async function sendBlockedNotices(
   const result = { sent: 0, failed: 0 };
   if (only && !only.length) return result;
   try {
+    const slowSince = new Date(Date.now() - OUTBOX_SLOW_MS).toISOString();
     let q = admin
       .from("brand_ad_copies")
       .select("asset_id,notice_reason,notice_report_id,notice_attempts")
       .not("notice_reason", "is", null)
       .is("notice_sent_at", null)
-      .lt("notice_attempts", NOTICE_MAX_ATTEMPTS);
+      .or(`notice_attempts.lt.${NOTICE_MAX_ATTEMPTS},updated_at.lt.${slowSince}`);
     if (only) q = q.in("asset_id", only.slice(0, ID_BATCH));
     const { data, error } = await q.order("purged_at", { ascending: true }).limit(200);
     if (error) {
@@ -487,7 +492,16 @@ export async function sendBlockedNotices(
         result.sent += ids.length;
         continue;
       }
-      console.warn("[brand-ads] asset.blocked not taken", res.status, res.json?.error ?? res.error);
+      const late = group.some((r) => (r.notice_attempts ?? 0) + 1 >= NOTICE_MAX_ATTEMPTS);
+      (late ? console.error : console.warn)(
+        late
+          ? "[brand-ads] ALERT asset.blocked still not taken after every quick try (hourly now)"
+          : "[brand-ads] asset.blocked not taken",
+        first.notice_reason,
+        ids.length,
+        res.status,
+        res.json?.error ?? res.error,
+      );
       for (const r of group) {
         await admin
           .from("brand_ad_copies")
@@ -753,8 +767,12 @@ function reply(body: Record<string, unknown>, status = 200): Response {
   });
 }
 
-function refuse(error: SaveRefusal): Response {
-  return reply({ ok: false, error }, 409);
+/**
+ * A refusal. `child_safety` rides along with moderated when the removal was a child-safety one, so
+ * SokoSauti can record it as such (its finish_ad_copy otherwise records moderation).
+ */
+function refuse(error: SaveRefusal, childSafety = false): Response {
+  return reply({ ok: false, error, ...(childSafety ? { child_safety: true } : {}) }, 409);
 }
 
 function readyReply(mediaKind: MediaKind, files: PlannedFile[]): Response {
@@ -775,31 +793,81 @@ function purgedRefusal(reason: string | null | undefined): SaveRefusal {
 
 type Source =
   | { creatorId: string; postId: string | null; files: SourceFile[]; mediaKind: MediaKind }
-  | { refusal: SaveRefusal };
+  | { refusal: SaveRefusal; childSafety?: boolean }
+  /** The creator's post, not bound to its booking yet: SokoSauti asks again. */
+  | { pending: true };
 
-/** The files asset.save copies: the booked post's, or a legacy delivery's paths. */
-async function sourceFor(admin: SupabaseClient, input: Input<"asset.save">): Promise<Source> {
+type BookedSourceRow = {
+  creator_id: string;
+  booking_id: string;
+  deliverable_id: string | null;
+  brand_user_id: string | null;
+  files_by_role: unknown;
+  removed_reason: string | null;
+};
+
+async function bookedSourceRow(
+  admin: SupabaseClient,
+  postId: string,
+): Promise<BookedSourceRow | null> {
+  const { data, error } = await admin
+    .from("post_bookings")
+    .select(
+      "post_id,creator_id,booking_id,deliverable_id,brand_user_id,files_by_role,removed_reason",
+    )
+    .eq("post_id", postId)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as BookedSourceRow | null) ?? null;
+}
+
+/**
+ * A delivered post with no post_bookings row yet (delivered by an older build, or before 0021, and
+ * not bound by a Collabs visit): the Collabs reconcile for its creator binds it, within what is
+ * left of asset.save's budget. True when the reconcile ran to the end.
+ */
+async function reconcileFor(deps: AdsDeps, creatorId: string, deadline: number): Promise<boolean> {
+  try {
+    return (await within(deps.reconcile(creatorId), deadline - Date.now())) !== "timeout";
+  } catch (e) {
+    console.warn("[brand-ads] asset.save reconcile failed", creatorId, errorText(e));
+    return false;
+  }
+}
+
+/**
+ * The files asset.save copies: the booked post's, or a legacy delivery's paths (also for a post
+ * that is gone and was never bound, when SokoSauti sends them).
+ */
+async function sourceFor(
+  deps: AdsDeps,
+  input: Input<"asset.save">,
+  deadline: number,
+): Promise<Source> {
+  const { admin } = deps;
   const creatorId = input.creator_external_id?.toLowerCase() ?? null;
   if (!creatorId) return { refusal: "not_a_booked_post" };
   if (input.source_post_id) {
-    const { data, error } = await admin
-      .from("post_bookings")
-      .select(
-        "post_id,creator_id,booking_id,deliverable_id,brand_user_id,files_by_role,removed_reason",
-      )
-      .eq("post_id", input.source_post_id.toLowerCase())
-      .maybeSingle();
-    if (error) throw error;
-    const row = data as {
-      creator_id: string;
-      booking_id: string;
-      deliverable_id: string | null;
-      brand_user_id: string | null;
-      files_by_role: unknown;
-      removed_reason: string | null;
-    } | null;
+    const postId = input.source_post_id.toLowerCase();
+    let row = await bookedSourceRow(admin, postId);
+    if (!row) {
+      const reconciled = await reconcileFor(deps, creatorId, deadline);
+      row = await bookedSourceRow(admin, postId);
+      if (!row) {
+        const { data: post, error } = await admin
+          .from("posts")
+          .select("id,creator_id")
+          .eq("id", postId)
+          .maybeSingle();
+        if (error) throw error;
+        const mine = (post as { creator_id?: string } | null)?.creator_id === creatorId;
+        // SokoSauti couldn't be asked just now: the post is there, so it is asked again later.
+        if (mine && !reconciled) return { pending: true };
+        if (!input.legacy_paths?.length) return { refusal: "not_a_booked_post" };
+      }
+    }
+    if (!row) return await legacySource(admin, creatorId, input.legacy_paths ?? []);
     if (
-      !row ||
       row.creator_id !== creatorId ||
       row.booking_id !== input.booking_id.toLowerCase() ||
       (row.deliverable_id && row.deliverable_id !== input.deliverable_id.toLowerCase()) ||
@@ -808,13 +876,22 @@ async function sourceFor(admin: SupabaseClient, input: Input<"asset.save">): Pro
       return { refusal: "not_a_booked_post" };
     }
     if (row.removed_reason === "moderation" || row.removed_reason === "child_safety") {
-      return { refusal: "moderated" };
+      return { refusal: "moderated", childSafety: row.removed_reason === "child_safety" };
     }
     const { files, mediaKind } = filesFromRoles(creatorId, row.files_by_role);
     if (!files.length) return { refusal: "files_gone" };
-    return { creatorId, postId: input.source_post_id.toLowerCase(), files, mediaKind };
+    return { creatorId, postId, files, mediaKind };
   }
-  const { files, mediaKind } = filesFromLegacy(creatorId, input.legacy_paths ?? []);
+  return await legacySource(admin, creatorId, input.legacy_paths ?? []);
+}
+
+/** A legacy delivery's paths, each in the creator's own folder, for a creator who still exists. */
+async function legacySource(
+  admin: SupabaseClient,
+  creatorId: string,
+  paths: string[],
+): Promise<Source> {
+  const { files, mediaKind } = filesFromLegacy(creatorId, paths);
   if (!files.length) return { refusal: "not_a_booked_post" };
   const { data: profile, error } = await admin
     .from("profiles")
@@ -842,10 +919,16 @@ async function assetSave(
     }
     // A ready copy answers as it is, even after the post or the account went (O2).
     if (existing.status === "ready") return readyReply(existing.media_kind, existing.files);
-    if (existing.status === "purged") return refuse(purgedRefusal(existing.purged_reason));
+    if (existing.status === "purged") {
+      return refuse(
+        purgedRefusal(existing.purged_reason),
+        existing.purged_reason === "child_safety",
+      );
+    }
   }
-  const source = await sourceFor(admin, input);
-  if ("refusal" in source) return refuse(source.refusal);
+  const source = await sourceFor(deps, input, deadline);
+  if ("pending" in source) return reply({ ok: true, status: "copying" });
+  if ("refusal" in source) return refuse(source.refusal, source.childSafety);
   if ((await deps.suspended([source.creatorId])).has(source.creatorId)) {
     return refuse("creator_suspended");
   }
@@ -872,7 +955,9 @@ async function assetSave(
   if (started.status === "ready") {
     return readyReply(started.media_kind ?? source.mediaKind, started.files ?? plan);
   }
-  if (started.status === "purged") return refuse(purgedRefusal(started.reason));
+  if (started.status === "purged") {
+    return refuse(purgedRefusal(started.reason), started.reason === "child_safety");
+  }
   if (started.status !== "copying") return refuse("not_a_booked_post");
 
   const status = await settle(admin, input.asset_id, plan, await copyPlan(admin, plan, deadline));
