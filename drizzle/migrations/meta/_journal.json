@@ -155,6 +155,13 @@
       "when": 1792417080287,
       "tag": "0021_booked_posts",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1792417082287,
+      "tag": "0023_brand_ad_copies",
+      "breakpoints": true
     }
   ]
 }
