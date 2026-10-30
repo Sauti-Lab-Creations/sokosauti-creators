@@ -11,7 +11,7 @@ import { track } from "@/lib/analytics/track";
 import { isPhotoBlack } from "@/lib/create/blackGuard";
 import { aspectRatio, type BakeLook } from "@/lib/create/compressImage";
 import { isIdentity, opsFor } from "@/lib/create/looks";
-import { draftPhotoRatio } from "@/lib/media/frames";
+import { draftPhotoRatio, photoFit } from "@/lib/media/frames";
 import {
   clearCreateSession,
   clearSavedDraft,
@@ -110,8 +110,14 @@ export type UploadDeps = {
     /**
      * `black`: the creator posts a photo whose preview was black anyway (create-v3 2.6).
      * `rotation` and `look`: Crop › Rotate and the post's look and light, baked in (5.10).
+     * `fit`: "contain" bakes the whole photo inside `ratio` over a soft fill (owner, 30 Oct 2026).
      */
-    opts?: { black?: boolean; rotation?: Rotation; look?: BakeLook | null },
+    opts?: {
+      black?: boolean;
+      rotation?: Rotation;
+      look?: BakeLook | null;
+      fit?: "cover" | "contain";
+    },
   ): Promise<{ blob: Blob; width?: number; height?: number; filter?: "ctx" | "cpu" }>;
   placeholderCover(name: string): Promise<Blob>;
   net: NetEnv;
@@ -719,6 +725,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       } else {
         const photos = draft.media.filter((m) => m.type === "photo");
         // One shape for every photo (create-v3 1.4 item 3): R from photo 1, as the stage showed.
+        // A photo of another shape the creator hasn't cropped goes whole inside R (photoFit).
         const postR = draftPhotoRatio(draft);
         // One look and light for every photo (5.4), baked into each JPEG (V-1). GIFs post as they are.
         const look: BakeLook | null = isIdentity(draft.edit) ? null : opsFor(draft.edit);
@@ -738,10 +745,13 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
           let made: { blob: Blob; width?: number; height?: number; filter?: "ctx" | "cpu" };
           try {
             const ratio = FEED_FRAMES ? postR : aspectRatio(draft.aspect, p.width, p.height);
-            made = await deps.compressPhoto(p.file, draft.crops[p.key] ?? null, ratio, {
+            const crop = draft.crops[p.key] ?? null;
+            const fit = photoFit(draft.aspect, p, ratio, crop);
+            made = await deps.compressPhoto(p.file, crop, ratio, {
               black: !!p.black,
               rotation: p.rotation ?? 0,
               look,
+              ...(fit === "contain" ? { fit } : {}),
             });
             if (made.filter === "cpu") cpu = true;
             if (look || p.rotation) edited = true;

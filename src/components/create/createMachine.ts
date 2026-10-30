@@ -208,7 +208,8 @@ export function newDraft(seed: DraftSeed, intent: Intent, collab: CollabContext 
     intent,
     kind,
     media: [],
-    aspect: "4:5",
+    // Nothing is cut unless the creator chooses to (owner, 30 Oct 2026): every photo starts whole.
+    aspect: "original",
     crops: {},
     edit: DEFAULT_EDIT,
     coverAt: null,

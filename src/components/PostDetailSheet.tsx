@@ -27,14 +27,10 @@ import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
 import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
+import { PhotoFill } from "@/components/posts/PhotoFill";
 import { openPostOptions, useWhenDeleted } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
-import {
-  DETAIL_MAX_HEIGHT_DVH,
-  detailFrame,
-  detailSlideFit,
-  type FrameKind,
-} from "@/lib/media/frames";
+import { DETAIL_MAX_HEIGHT_DVH, detailFrame, viewFit, type FrameKind } from "@/lib/media/frames";
 import { ReportSheet, type ReportSubject } from "./report/ReportSheet";
 import { DetailPaidRow } from "./PaidLabel";
 import { labelOf } from "@/lib/paidLabel";
@@ -151,6 +147,15 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
         ? "Write"
         : "Photo";
   const frame = detailFrame(frameKind, mediaSize?.w ?? 0, mediaSize?.h ?? 0);
+  // Every photo is shown whole (contain), GIF slides too; one whose file isn't the box's shape (an
+  // older post, a GIF) gets the soft fill behind it rather than bare bars (owner, 30 Oct 2026).
+  const [slideRatios, setSlideRatios] = useState<Record<number, number>>({});
+  const noteSlide = (i: number, w: number, h: number) => {
+    if (i === 0) noteSize(w, h);
+    if (w > 0 && h > 0) setSlideRatios((r) => (r[i] === w / h ? r : { ...r, [i]: w / h }));
+  };
+  const filled = (raw: number | undefined) =>
+    !isMotion && viewFit(raw, mediaSize ? frame.ratio : null) === "contain";
 
   const { data: mediaData } = useQuery({
     queryKey: ["post-media", post.id, user?.id ?? "anon"],
@@ -363,15 +368,18 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                   }}
                 >
                   {slides.map((src, i) => (
-                    <img key={i} src={src} alt={`${post.title} ${i + 1}`} draggable={false}
-                      onLoad={
-                        i === 0
-                          ? (e) =>
-                              noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
-                          : undefined
-                      }
-                      className={`h-full w-full shrink-0 ${detailSlideFit(src) === "cover" ? "object-cover object-center" : "object-contain"}`}
-                    />
+                    <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
+                      {filled(slideRatios[i]) && <PhotoFill src={src} />}
+                      <img
+                        src={src}
+                        alt={`${post.title} ${i + 1}`}
+                        draggable={false}
+                        onLoad={(e) =>
+                          noteSlide(i, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+                        }
+                        className="relative h-full w-full object-contain"
+                      />
+                    </div>
                   ))}
                 </div>
                 <div className="pointer-events-none absolute left-0 right-0 top-2 flex items-center justify-center gap-1">
@@ -382,15 +390,20 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 </div>
               </>
             ) : (
-              <img
-                src={post.cover_url}
-                alt={post.title}
-                draggable={false}
-                onLoad={(e) =>
-                  noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
-                }
-                className="h-full w-full object-contain"
-              />
+              <>
+                {post.cover_url && filled(mediaSize ? mediaSize.w / mediaSize.h : undefined) && (
+                  <PhotoFill src={post.cover_url} />
+                )}
+                <img
+                  src={post.cover_url}
+                  alt={post.title}
+                  draggable={false}
+                  onLoad={(e) =>
+                    noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+                  }
+                  className="relative h-full w-full object-contain"
+                />
+              </>
             )}
 
             {/* Mute toggle for reel/video */}

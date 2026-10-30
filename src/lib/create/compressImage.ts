@@ -8,15 +8,20 @@
 // into the JPEG, so the file is what the stage showed (V-1). The look goes through `ctx.filter`
 // when BAKE_CTX_FILTER is on and a probe shows the canvas honours it, else (as it ships) through
 // the same functions on the CPU (filterCpu.ts).
+//
+// Nothing is cut unless the creator chooses to crop (owner, 30 Oct 2026): a photo the composer
+// shows whole (`fit: "contain"`, frames.ts `photoFit`) is baked whole inside an R-shaped JPEG, over
+// a soft fill made from the same photo (softFill.ts), on the worker and the main thread alike.
 import type { Aspect, CropRect, Rotation } from "@/components/create/types";
 import { track } from "@/lib/analytics/track";
-import { centerCrop, clampCrop, postRatio } from "@/lib/media/frames";
+import { centerCrop, clampCrop, fillSize, postRatio, wholeBox } from "@/lib/media/frames";
 import { PhotoBlackError, looksBlack } from "./blackGuard";
 import { applyChain, type FilterOp } from "./filterCpu";
 import { blobHeader } from "./imageHeader";
 import type { DecodedImage } from "./inspect";
 import { cssFilter, whiteUnder } from "./looks";
 import { drawTransform, rotatedSize, sourceRect, swapsSides } from "./rotate";
+import { paintFill } from "./softFill";
 
 /** The longest edge of a posted photo. */
 export const PHOTO_MAX_EDGE = 1440;
@@ -60,6 +65,11 @@ export type ImageJob =
       /** Pixels after orientation and `rotation`; null crops to `ratio`, centred. */
       crop: CropRect | null;
       ratio: number;
+      /**
+       * "contain": the whole photo inside a `ratio` box over the soft fill, `crop` unused (owner,
+       * 30 Oct 2026); "cover" (or none): the crop fills the box, as before.
+       */
+      fit?: "cover" | "contain";
       maxEdge: number;
       quality: number;
       rotation?: Rotation;
@@ -216,9 +226,16 @@ function drawVignette(
 }
 
 /**
+ * A whole photo's place in the JPEG (`at`, output pixels) and what its soft fill is drawn from:
+ * the source's own size, the decode's scale of it, and R.
+ */
+type Whole = { at: CropRect; w: number; h: number; scale: number; ratio: number };
+
+/**
  * Draws part of `source` into a `dw` × `dh` JPEG, turned by `rotation` and through the look, on
  * an OffscreenCanvas when there is one, or on a software (CPU) canvas on the main thread when
- * `software` (the black guard's redo, 2.6). `s` is in the source's own (unturned) pixels.
+ * `software` (the black guard's redo, 2.6). `s` is in the source's own (unturned) pixels. With
+ * `whole`, the photo goes into `whole.at` over the soft fill, which covers the rest of the JPEG.
  */
 async function drawJpeg(
   source: CanvasImageSource,
@@ -227,7 +244,7 @@ async function drawJpeg(
   dh: number,
   quality: number,
   software = false,
-  edit: { rotation?: Rotation; look?: BakeLook | null; lossless?: boolean } = {},
+  edit: { rotation?: Rotation; look?: BakeLook | null; lossless?: boolean; whole?: Whole } = {},
 ): Promise<{ blob: Blob; filter?: FilterPath }> {
   const ops = edit.look?.ops ?? [];
   const viaCtx = ops.length > 0 && lookPath(software) === "ctx";
@@ -242,9 +259,22 @@ async function drawJpeg(
   const [r, g, b] = viaCtx ? whiteUnder(ops) : [255, 255, 255];
   ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
   ctx.fillRect(0, 0, dw, dh);
+  const whole = edit.whole;
+  const at = whole?.at ?? { x: 0, y: 0, w: dw, h: dh };
+  if (whole) {
+    // The soft fill: the photo very small, scaled back up over the whole JPEG (through the look,
+    // as the photo is), then white again under the photo itself, as a transparent PNG gets.
+    const size = fillSize(whole.ratio);
+    const small = canvas2d(size.w, size.h, software, false);
+    paintFill(small.ctx, source, whole.w, whole.h, whole.ratio, edit.rotation, whole.scale);
+    if (viaCtx) ctx.filter = cssFilter(ops);
+    ctx.drawImage(small.ctx.canvas, 0, 0, size.w, size.h, 0, 0, dw, dh);
+    ctx.filter = "none";
+    ctx.fillRect(at.x, at.y, at.w, at.h);
+  }
   if (viaCtx) ctx.filter = cssFilter(ops);
-  const t = drawTransform(edit.rotation, dw, dh);
-  ctx.setTransform(...t.m);
+  const t = drawTransform(edit.rotation, at.w, at.h);
+  ctx.setTransform(t.m[0], t.m[1], t.m[2], t.m[3], t.m[4] + at.x, t.m[5] + at.y);
   ctx.drawImage(source, s.x, s.y, s.w, s.h, 0, 0, t.w, t.h);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.filter = "none";
@@ -358,13 +388,43 @@ export async function runImageJob(
         srcHeight: turnedSrc.height,
       };
     }
-    // The crop is in turned pixels at the source's size: back to the file's own pixels, then to a
-    // smaller decode's scale.
     const tw = turnedSrc.width;
     const th = turnedSrc.height;
+    const k = bw / sw;
+    if (job.fit === "contain") {
+      // The whole photo, centred in a box of R's shape, over the soft fill: nothing is cut.
+      const box = wholeBox(tw, th, job.ratio);
+      const out = fitLongEdge(box.w, box.h, job.maxEdge);
+      const pw = (tw * out.width) / box.w;
+      const ph = (th * out.height) / box.h;
+      const at = { x: (out.width - pw) / 2, y: (out.height - ph) / 2, w: pw, h: ph };
+      const { blob, filter } = await drawJpeg(
+        bitmap,
+        { x: 0, y: 0, w: bw, h: bh },
+        out.width,
+        out.height,
+        job.quality,
+        opts.software,
+        {
+          rotation,
+          look: job.look,
+          lossless: job.lossless,
+          whole: { at, w: sw, h: sh, scale: k, ratio: job.ratio },
+        },
+      );
+      return {
+        blob,
+        width: out.width,
+        height: out.height,
+        srcWidth: tw,
+        srcHeight: th,
+        ...(filter ? { filter } : {}),
+      };
+    }
+    // The crop is in turned pixels at the source's size: back to the file's own pixels, then to a
+    // smaller decode's scale.
     const framed = clampCrop(job.crop ?? centerCrop(tw, th, job.ratio), tw, th);
     const full = sourceRect(framed, rotation, sw, sh);
-    const k = bw / sw;
     const crop =
       k === 1
         ? full
@@ -530,7 +590,11 @@ async function frameLooksBlack(job: Extract<ImageJob, { op: "compress" }>): Prom
   );
   const tw = preview.srcWidth;
   const th = preview.srcHeight;
-  const framed = clampCrop(job.crop ?? centerCrop(tw, th, job.ratio), tw, th);
+  // A whole photo's frame is all of it.
+  const framed =
+    job.fit === "contain"
+      ? { x: 0, y: 0, w: tw, h: th }
+      : clampCrop(job.crop ?? centerCrop(tw, th, job.ratio), tw, th);
   const s = preview.width / Math.max(tw, 1);
   return looksBlack(preview.blob, {
     x: framed.x * s,
@@ -587,22 +651,30 @@ export async function decodePreview(
 }
 
 /**
- * The photo as posted: cropped to the creator's frame (or centred at `ratio`), turned, with its
- * look and light, 1440 max, JPEG 0.85. A black output is made again on the software canvas; still
- * black where the stage showed the frame with light in it, it fails (PhotoBlackError), so a black
- * photo is never posted by mistake.
+ * The photo as posted: cropped to the creator's frame (or centred at `ratio`), or with `fit:
+ * "contain"` whole inside a `ratio` box over the soft fill; turned, with its look and light, 1440
+ * max, JPEG 0.85. A black output is made again on the software canvas; still black where the stage
+ * showed the frame with light in it, it fails (PhotoBlackError), so a black photo is never posted
+ * by mistake.
  */
 export async function compressPhoto(
   file: Blob,
   crop: CropRect | null,
   ratio: number,
-  opts: { black?: boolean; rotation?: Rotation; look?: BakeLook | null } = {},
+  opts: {
+    black?: boolean;
+    rotation?: Rotation;
+    look?: BakeLook | null;
+    fit?: "cover" | "contain";
+  } = {},
 ): Promise<ImageResult> {
+  const contain = opts.fit === "contain";
   const job: ImageJob = {
     op: "compress",
     file,
-    crop,
+    crop: contain ? null : crop,
     ratio,
+    ...(contain ? { fit: "contain" as const } : {}),
     maxEdge: PHOTO_MAX_EDGE,
     quality: PHOTO_QUALITY,
     rotation: opts.rotation ?? 0,

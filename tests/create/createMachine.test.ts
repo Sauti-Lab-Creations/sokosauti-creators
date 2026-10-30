@@ -7,6 +7,7 @@ import {
   backLayers,
   editTabs,
   findProblem,
+  newDraft,
   pickerFor,
   step,
   surfaces,
@@ -981,5 +982,22 @@ describe("the status bar (2.5)", () => {
       expect(themeFor({ ...composer, layer }, { appBar: true })).toBe("#040403");
     }
     expect(themeFor({ ...composer, layer: "typeMenu" }, { appBar: true })).toBe("#14110E");
+  });
+});
+
+describe("a new draft's photo shape (owner, 30 Oct 2026)", () => {
+  it("starts at Original, so nothing is cut unless the creator chooses 4:5, 1:1 or a crop", () => {
+    expect(newDraft(SEED, "upload", null).aspect).toBe("original");
+    expect(newDraft(SEED, "photo", null).aspect).toBe("original");
+    expect(newDraft(SEED, "brand", collab()).aspect).toBe("original");
+    // A restored caption brings no shape with it: the draft starts at Original as well.
+    const restored = newDraft({ ...SEED, caption: "Kept", restored: true }, "upload", null);
+    expect(restored.aspect).toBe("original");
+    expect(restored.crops).toEqual({});
+  });
+
+  it("the composer a pick opens from the launcher starts at Original", () => {
+    const { flow } = toComposer(ok({ media: [photo({ width: 3000, height: 2000 })] }));
+    expect((flow as ComposingFlow).draft.aspect).toBe("original");
   });
 });

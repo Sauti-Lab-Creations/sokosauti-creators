@@ -181,6 +181,13 @@ describe("the black guard on a prepared photo", () => {
     expect((await mod.imageJob(previewJob(file))).path).toBe("worker");
   });
 
+  it("keeps a whole photo's light edges in the posted file: no black output, no redo (owner, 30 Oct)", async () => {
+    // The same night-edges photo baked whole inside 4:5 over its fill, as Original does now.
+    const file = photo(nightEdges);
+    const posted = await mod.compressPhoto(file, null, 0.8, { black: false, fit: "contain" });
+    expect(posted).toMatchObject({ path: "worker", width: 1152, height: 1440 });
+  });
+
   it("fails a frame the stage showed with light in it that comes out black on both canvases", async () => {
     env.wholeBlack = true;
     const file = photo(flat(LIGHT));

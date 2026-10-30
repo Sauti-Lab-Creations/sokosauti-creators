@@ -17,7 +17,7 @@ import type {
 } from "@/components/create/types";
 import { FEED_FRAMES } from "@/components/create/flags";
 import { MAX_RATIO, MIN_RATIO } from "@/lib/media/feedRatio";
-import { clampHome, differs, draftPhotoRatio, homeFrame, ratioName } from "@/lib/media/frames";
+import { differs, draftPhotoRatio, homeFrame, photoFit, ratioName } from "@/lib/media/frames";
 import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
 import {
   MAX_PHOTOS,
@@ -214,8 +214,9 @@ function outsideFeed(p: PickedPhoto): boolean {
  * Every note under the stage, in order (S5 item 4; create-v3 1.4 item 11): the pick's notes, then
  * the ones the draft implies. A video: over 90 s posts as a Video, Home shows a tall Reel's middle
  * at 4:5, a landscape Video fills the Videos screen's width. Photos: the shown photo looks black,
- * a carousel at Original cuts photos to photo 1's shape, a single photo at Original goes past
- * Home's limits, and a GIF posts as it is (cut to R in a carousel).
+ * a carousel at Original shows photos of another shape whole in photo 1's, a single photo at
+ * Original past Home's limits shows whole (owner, 30 Oct 2026: nothing is cut unless the creator
+ * crops), and a GIF posts as it is (whole in a carousel of another shape).
  */
 export function stageNotes(draft: Draft, slide = 0): string[] {
   const out = draft.notes.map(pickNoteText);
@@ -247,14 +248,13 @@ export function stageNotes(draft: Draft, slide = 0): string[] {
   const R = draftPhotoRatio(draft);
   const shown = photos[Math.min(slide, photos.length - 1)];
   if (shown?.black) out.push(t("note.photoBlack"));
+  // Shown whole over the soft fill (photoFit): a photo of another shape nobody cropped.
+  const whole = (p: PickedPhoto) =>
+    !p.gif && photoFit(draft.aspect, p, R, draft.crops[p.key]) === "contain";
   if (photos.length > 1) {
-    const cut = (p: PickedPhoto) =>
-      !p.gif && p.width > 0 && p.height > 0 && differs(clampHome(p.width / p.height), R);
-    if (draft.aspect === "original" && photos.some(cut)) {
-      out.push(t("note.carouselShape", { ratio: ratioName(R) }));
-    }
-  } else if (shown && draft.aspect === "original" && outsideFeed(shown)) {
-    out.push(t("note.photoCrop"));
+    if (photos.some(whole)) out.push(t("note.carouselShape", { ratio: ratioName(R) }));
+  } else if (shown && whole(shown)) {
+    out.push(t("note.photoWhole"));
   }
   if (shown?.gif) {
     const own = shown.width > 0 && shown.height > 0 ? shown.width / shown.height : R;

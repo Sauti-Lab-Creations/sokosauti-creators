@@ -1,5 +1,7 @@
 // One frame rule per kind (create-v3 spec section 1): the boxes every surface takes from
 // src/lib/media/frames.ts, for every kind against the shapes phones make, and the sizes in 1.3.
+// Since the owner's report of 30 Oct 2026, nothing is cut unless the creator chooses to crop: the
+// whole-photo rules (photoFit, wholeBox, wholeIn, viewFit, the soft fill) and a Reel's whole stage.
 import { describe, expect, it } from "vitest";
 import {
   DETAIL_MIN,
@@ -11,12 +13,16 @@ import {
   coverSize,
   detailFrame,
   detailSize,
-  detailSlideFit,
   differs,
   draftPhotoRatio,
+  FILL_DIM,
+  FILL_EDGE,
+  fillSize,
   gifSetsShape,
   homeCardSize,
   homeFrame,
+  homeWindow,
+  photoFit,
   postRatio,
   ratioName,
   refitCrop,
@@ -25,6 +31,9 @@ import {
   tileFrame,
   tileSize,
   videosBand,
+  viewFit,
+  wholeBox,
+  wholeIn,
 } from "../../src/lib/media/frames";
 import { clampFeedRatio, MAX_RATIO, MIN_RATIO } from "../../src/lib/media/feedRatio";
 import { draft, photo, video } from "../create/fixtures";
@@ -118,11 +127,19 @@ describe("detailFrame: the post sheet", () => {
 });
 
 describe("stageFrame: the composer's stage", () => {
-  it("is the Home card for a Reel, cover, centred", () => {
+  it("shows a Reel whole from 9:20 to 16:9, saying when Home cuts it (owner, 30 Oct)", () => {
     for (const [name, w, h] of SHAPES) {
       const f = stageFrame(draft({ kind: "Reel", media: [video({ width: w, height: h })] }));
-      expect(f, name).toEqual(homeFrame("Reel", w, h));
+      expect(f.fit, name).toBe("contain");
+      expect(f.ratio, name).toBeCloseTo(
+        Math.min(VIDEO_STAGE_MAX, Math.max(VIDEO_STAGE_MIN, w / h)),
+      );
+      expect(f.cropped, name).toBe(homeFrame("Reel", w, h).cropped);
     }
+    // The owner's tall Reel: the stage is 9:16, not a 4:5 slice of it.
+    const tall = stageFrame(draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] }));
+    expect(tall.ratio).toBeCloseTo(9 / 16);
+    expect(tall.cropped).toBe(true);
   });
 
   it("shows a Video whole from 9:20 to 16:9", () => {
@@ -197,12 +214,104 @@ describe("postRatio: one shape for every photo", () => {
   });
 });
 
-describe("detailSlideFit: a carousel slide in the post sheet", () => {
-  it("centre-cuts a GIF slide as every other surface does, and shows a JPEG slide whole", () => {
-    expect(detailSlideFit("https://x.co/u/1-slide-2.gif")).toBe("cover");
-    expect(detailSlideFit("https://x.co/u/1-slide-2.GIF?token=a")).toBe("cover");
-    expect(detailSlideFit("https://x.co/u/1-slide-1.jpg")).toBe("contain");
-    expect(detailSlideFit("https://x.co/u/gif/1-slide-1.jpg")).toBe("contain");
+describe("photoFit: nothing is cut unless the creator crops (owner, 30 Oct)", () => {
+  const wide = { width: 3000, height: 2000 };
+  const wide169 = { width: 1920, height: 1080 };
+  const phone = { width: 1080, height: 1920 };
+  const square = { width: 2000, height: 2000 };
+  const crop = { x: 0, y: 0, w: 1500, h: 1000 };
+
+  it("shows a photo of another shape whole at Original, with no crop of the creator's", () => {
+    // The owner's carousel: photo 1 is 3:2 (R 1.5); a 16:9, a 9:16 and a square sit inside it.
+    expect(photoFit("original", wide169, 1.5)).toBe("contain");
+    expect(photoFit("original", phone, 1.5)).toBe("contain");
+    expect(photoFit("original", square, 1.5)).toBe("contain");
+    // A single 9:16 phone photo, or a panorama, past Home's limits: whole inside the clamped R.
+    expect(photoFit("original", phone, 0.8)).toBe("contain");
+    expect(photoFit("original", { width: 6000, height: 1500 }, 1.91)).toBe("contain");
+  });
+
+  it("fills R when the photo is already R's shape (within 1 %)", () => {
+    expect(photoFit("original", wide, 1.5)).toBe("cover");
+    expect(photoFit("original", { width: 3000, height: 2010 }, 1.5)).toBe("cover");
+    expect(photoFit("original", { width: 3000, height: 2040 }, 1.5)).toBe("contain");
+  });
+
+  it("4:5 and 1:1 are explicit choices that crop; a creator's own crop fills R", () => {
+    expect(photoFit("4:5", wide, 0.8)).toBe("cover");
+    expect(photoFit("1:1", wide, 1)).toBe("cover");
+    expect(photoFit("original", phone, 1.5, crop)).toBe("cover");
+    expect(photoFit("original", phone, 1.5, null)).toBe("contain");
+  });
+
+  it("never cuts a GIF (it posts as it is): whole at any aspect when its shape isn't R", () => {
+    expect(photoFit("4:5", { ...square, gif: true }, 0.8)).toBe("contain");
+    expect(photoFit("original", { ...square, gif: true }, 1.5, crop)).toBe("contain");
+    expect(photoFit("1:1", { ...square, gif: true }, 1)).toBe("cover");
+  });
+
+  it("an unknown size fills, as before", () => {
+    expect(photoFit("original", { width: 0, height: 0 }, 0.8)).toBe("cover");
+  });
+});
+
+describe("wholeBox, wholeIn and homeWindow", () => {
+  it("grows a photo on one side to R's shape, so it fills the box one way", () => {
+    expect(wholeBox(3000, 2000, 0.8)).toEqual({ w: 3000, h: 3750 });
+    expect(wholeBox(1080, 1920, 0.8)).toEqual({ w: 1536, h: 1920 });
+    expect(wholeBox(6000, 1500, 1.91).w).toBe(6000);
+    expect(wholeBox(6000, 1500, 1.91).h).toBeCloseTo(3141.36, 1);
+    expect(wholeBox(2000, 3000, 1.5)).toEqual({ w: 4500, h: 3000 });
+  });
+
+  it("places media whole and centred in a box, as fractions", () => {
+    expect(wholeIn(1.5, 0.8)).toEqual({ x: 0, y: (1 - 0.8 / 1.5) / 2, w: 1, h: 0.8 / 1.5 });
+    const tall = wholeIn(9 / 16, 1.5);
+    expect(tall.h).toBe(1);
+    expect(tall.w).toBeCloseTo(0.375);
+    expect(tall.x).toBeCloseTo(0.3125);
+    expect(wholeIn(1.5, 1.5)).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+  });
+
+  it("outlines the part of a tall or very wide Reel Home shows, and nothing for one Home shows whole", () => {
+    // A 9:16 Reel in its own 9:16 box: the full width, the middle 70.3 % of the height.
+    const tall = homeWindow(9 / 16, 9 / 16)!;
+    expect(tall.w).toBeCloseTo(1);
+    expect(tall.h).toBeCloseTo(0.5625 / 0.8);
+    expect(tall.y).toBeCloseTo((1 - 0.5625 / 0.8) / 2);
+    // A 2.39:1 Reel shown at 16:9 (bars above and below): the middle 79.9 % of its width.
+    const wide = homeWindow(2.39, 16 / 9)!;
+    expect(wide.w).toBeCloseTo(1.91 / 2.39, 3);
+    expect(wide.h).toBeCloseTo(16 / 9 / 2.39, 3);
+    expect(homeWindow(16 / 9, 16 / 9)).toBeNull();
+    expect(homeWindow(0.8, 0.8)).toBeNull();
+  });
+});
+
+describe("viewFit: viewers never cut a photo (owner, 30 Oct)", () => {
+  it("shows a file whole (contain) when it isn't within 1 % of its box", () => {
+    // An older post's 9:16 photo in a 4:5 Home card, a 1:1 GIF slide in a 3:2 carousel.
+    expect(viewFit(9 / 16, 0.8)).toBe("contain");
+    expect(viewFit(1, 1.5)).toBe("contain");
+    expect(viewFit(3, 1.91)).toBe("contain");
+  });
+
+  it("fills the box with a file baked to it, and before the file's size is known", () => {
+    expect(viewFit(0.8, 0.8)).toBe("cover");
+    expect(viewFit(1.505, 1.5)).toBe("cover");
+    expect(viewFit(null, 0.8)).toBe("cover");
+    expect(viewFit(1.5, null)).toBe("cover");
+  });
+});
+
+describe("the soft fill's size", () => {
+  it("is FILL_EDGE on the long edge at the box's shape, darkened by FILL_DIM", () => {
+    expect(fillSize(0.8)).toEqual({ w: Math.round(FILL_EDGE * 0.8), h: FILL_EDGE });
+    expect(fillSize(1.5)).toEqual({ w: FILL_EDGE, h: Math.round(FILL_EDGE / 1.5) });
+    expect(fillSize(1.91).h).toBeGreaterThanOrEqual(1);
+    expect(FILL_EDGE).toBeLessThanOrEqual(16);
+    expect(FILL_DIM).toBeGreaterThan(0);
+    expect(FILL_DIM).toBeLessThan(0.5);
   });
 });
 

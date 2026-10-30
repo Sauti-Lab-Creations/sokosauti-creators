@@ -8,7 +8,14 @@ import type { Aspect, CropRect, Draft, PickedPhoto, PostKind, Problem } from "./
 import { aspectRatio, centerCrop, clampCrop } from "@/lib/create/compressImage";
 import { MAX_PHOTOS } from "@/lib/create/inferType";
 import { clampFeedRatio } from "@/lib/media/feedRatio";
-import { VIDEO_STAGE_MAX, VIDEO_STAGE_MIN, draftPhotoRatio, stageFrame } from "@/lib/media/frames";
+import {
+  VIDEO_STAGE_MAX,
+  VIDEO_STAGE_MIN,
+  draftPhotoRatio,
+  photoFit,
+  stageFrame,
+  wholeIn,
+} from "@/lib/media/frames";
 import { FEED_FRAMES } from "./flags";
 import type { PaidLabel } from "@/lib/paidLabel";
 import { MAX_CAPTION_LENGTH } from "@/lib/posts.shared";
@@ -84,9 +91,36 @@ export function aspectName(aspect: Aspect): string {
   return t("aspect.orig");
 }
 
-/** Whether the stage fills its box (the feed's object-cover) or shows the media whole (Video). */
+/**
+ * Whether the stage fills its box (the feed's object-cover) or shows the media whole: a Video, and
+ * with FEED_FRAMES a Reel too (the owner, 30 Oct 2026: the creator sees all of what they picked; the
+ * part Home shows is outlined on it).
+ */
 export function stageFit(kind: PostKind): "cover" | "contain" {
-  return kind === "Video" ? "contain" : "cover";
+  return kind === "Video" || (FEED_FRAMES && kind === "Reel") ? "contain" : "cover";
+}
+
+/**
+ * How a photo shows in its R box (frames.ts `photoFit`): whole over the soft fill ("contain") at
+ * Original when its shape isn't R and the creator hasn't cropped it, else filling R ("cover").
+ */
+export function slideFit(
+  draft: Pick<Draft, "aspect" | "crops">,
+  photo: Pick<PickedPhoto, "key" | "width" | "height" | "gif">,
+  ratio: number,
+): "cover" | "contain" {
+  return photoFit(draft.aspect, photo, ratio, draft.crops[photo.key]);
+}
+
+/** Where a whole photo of `width` × `height` sits in a box of `ratio` (contain), in percent. */
+export function wholeBoxStyle(
+  width: number,
+  height: number,
+  ratio: number,
+): { left: string; top: string; width: string; height: string } {
+  const pct = (n: number) => `${Number((n * 100).toFixed(4))}%`;
+  const at = wholeIn(width > 0 && height > 0 ? width / height : ratio, ratio);
+  return { left: pct(at.x), top: pct(at.y), width: pct(at.w), height: pct(at.h) };
 }
 
 /**
