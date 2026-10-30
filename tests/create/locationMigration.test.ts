@@ -34,7 +34,7 @@ const snapshot = (n: string) =>
   } & Record<string, unknown>;
 
 describe("flags (owner decisions, 29 and 30 Oct 2026)", () => {
-  it("ships P1 only: no contest, no location until 0020 is applied; v3a frames, 4:5 tiles, the post menu and the edit tools", () => {
+  it("ships P1 only: no contest, no location until 0020 is applied; v3a frames, 4:5 tiles, the post menu, the edit tools and the quiet normaliser", () => {
     expect({ ...flags }).toEqual({
       CREATE_V2: true,
       CONTEST_ENABLED: false,
@@ -49,6 +49,7 @@ describe("flags (owner decisions, 29 and 30 Oct 2026)", () => {
       EDIT_TOOLS: true,
       PHOTO_LOOKS: true,
       PHOTO_ROTATE: true,
+      NORMALIZER_QUIET: true,
     });
   });
 });
