@@ -10,11 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/reports.server", () => ({ suspendedIds: async () => new Set<string>() }));
 
 import {
+  DELETE_RETRY,
   applyBookingEvent,
   deleteOwnPost,
   labelsFor,
   markRemovedByModeration,
+  ownerBookings,
   reconcileBookedPosts,
+  refreshOwnerBooking,
   releaseBookedFiles,
   runWithdrawOutbox,
   type Withdraw,
@@ -163,6 +166,8 @@ describe("deleteOwnPost: never refused (O3)", () => {
       booked: true,
       outcome: "withdrawn",
       brand: { username: "kilimofresh", name: "Kilimo Fresh Ltd", handle: null },
+      bookingState: "open",
+      endsAt: null,
     });
     expect(withdraw).toHaveBeenCalledWith(ME, POST, "creator", false);
     expect(db.tables.posts).toEqual([]);
@@ -247,6 +252,105 @@ describe("deleteOwnPost: never refused (O3)", () => {
       expect(own.calls).toContainEqual({ table: "posts", op: "delete" });
       expect(db.calls).not.toContainEqual({ table: "posts", op: "delete" });
     }
+  });
+
+  it("a post with no row that names a brand (before 0021, or delivered and not bound yet): SokoSauti still withdraws it", async () => {
+    for (const bookings of [[], null]) {
+      const db = fakeDb({
+        posts: [{ id: POST, creator_id: ME, collab_brand: "Kilimo Fresh Ltd" }],
+        ...(bookings ? { post_bookings: bookings } : {}),
+      });
+      const own = fakeDb({ posts: db.tables.posts! });
+      const withdraw = withdrawing({ status: "ok", deliverableStatus: "withdrawn" });
+      await expect(deleteOwnPost(own.client, db.client, ME, POST, withdraw)).resolves.toEqual({
+        booked: true,
+        outcome: "withdrawn",
+        brand: { username: null, name: "Kilimo Fresh Ltd", handle: null },
+        bookingState: null,
+        endsAt: null,
+      });
+      expect(withdraw).toHaveBeenCalledWith(ME, POST, "creator", false);
+      expect(own.calls).toContainEqual({ table: "posts", op: "delete" });
+    }
+    const approved = fakeDb({ posts: [{ id: POST, creator_id: ME, collab_brand: "Kilimo" }] });
+    expect(
+      await deleteOwnPost(
+        fakeDb({ posts: approved.tables.posts! }).client,
+        approved.client,
+        ME,
+        POST,
+        withdrawing({ status: "ok", deliverableStatus: "approved" }),
+      ),
+    ).toMatchObject({ booked: true, outcome: "kept" });
+  });
+
+  it("a brand SokoSauti doesn't know it by (the creator's own Brand deal), or SokoSauti down: a plain delete", async () => {
+    for (const withdraw of [
+      withdrawing({ status: "not_found" }),
+      vi.fn<Withdraw>(async () => {
+        throw new Error("HTTP 503");
+      }),
+    ]) {
+      const db = fakeDb({ posts: [{ id: POST, creator_id: ME, collab_brand: "Java House" }] });
+      const own = fakeDb({ posts: db.tables.posts! });
+      await expect(deleteOwnPost(own.client, db.client, ME, POST, withdraw)).resolves.toEqual({
+        booked: false,
+      });
+      expect(own.tables.posts).toEqual([]);
+    }
+  });
+
+  it("post_bookings can't be read: nothing is deleted, and the creator is asked to try again", async () => {
+    const db = fakeDb({ posts: [{ id: POST, creator_id: ME }], post_bookings: [row()] });
+    const failing = {
+      ...db.client,
+      from: (t: string) =>
+        t === "post_bookings"
+          ? {
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({
+                    data: null,
+                    error: {
+                      code: "57014",
+                      message: "canceling statement due to statement timeout",
+                    },
+                  }),
+                }),
+              }),
+            }
+          : db.client.from(t),
+    } as unknown as SupabaseClient;
+    const own = fakeDb({ posts: db.tables.posts! });
+    const withdraw = vi.fn<Withdraw>();
+    await expect(deleteOwnPost(own.client, failing, ME, POST, withdraw)).rejects.toThrow(
+      DELETE_RETRY,
+    );
+    expect(db.tables.posts).toHaveLength(1);
+    expect(own.calls).not.toContainEqual({ table: "posts", op: "delete" });
+    expect(withdraw).not.toHaveBeenCalled();
+  });
+
+  it("bound between the read and the delete (the guard refuses the creator's session): deleted the booked way", async () => {
+    const db = fakeDb({ posts: [{ id: POST, creator_id: ME }], post_bookings: [] });
+    const locked = {
+      from: () => ({
+        delete: () => ({
+          eq: async () => {
+            // A Collabs backfill bound it meanwhile.
+            db.tables.post_bookings!.push(row());
+            return { data: null, error: { code: "42501", message: "booked_post_locked" } };
+          },
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const withdraw = withdrawing({ status: "ok", deliverableStatus: "withdrawn" });
+    await expect(deleteOwnPost(locked, db.client, ME, POST, withdraw)).resolves.toMatchObject({
+      booked: true,
+      outcome: "withdrawn",
+    });
+    expect(db.tables.posts).toEqual([]);
+    expect(db.tables.post_bookings![0]).toMatchObject({ removed_reason: "creator" });
   });
 
   it("another creator's post is refused", async () => {
@@ -539,5 +643,144 @@ describe("the read paths' labels", () => {
     const labels = await labelsFor(fakeDb({}).client, posts);
     expect(labels.get("booked")).toEqual({ kind: "deal", brand: "Kilimo Fresh Ltd" });
     expect(labels.get("plain")).toBeNull();
+  });
+
+  it("a post with no row whose brand is one of the creator's SokoSauti bookings is no claim of theirs", async () => {
+    const mine = (id: string, brand: string | null, creator = ME) => ({
+      id,
+      collab_brand: brand,
+      creator: { id: creator },
+    });
+    const db = fakeDb({
+      post_bookings: [],
+      collab_escrow_state: [
+        {
+          creator_id: ME,
+          brand_name: "Wanjiru Kamau",
+          brand_company: "Kilimo Fresh Ltd",
+          escrow_status: "released",
+          booking_status: "completed",
+        },
+        {
+          creator_id: ME,
+          brand_name: null,
+          brand_company: "Gone Brand",
+          escrow_status: "refunded",
+          booking_status: "cancelled",
+        },
+      ],
+    });
+    const labels = await labelsFor(db.client, [
+      mine("legacy", " kilimo  fresh ltd "),
+      mine("own", "Java House"),
+      mine("refunded", "Gone Brand"),
+      mine("someone-else", "Kilimo Fresh Ltd", "other-creator"),
+    ]);
+    expect(labels.get("legacy")).toEqual({
+      kind: "deal",
+      brand: "kilimo  fresh ltd",
+      fromBooking: true,
+    });
+    expect(labels.get("own")).toEqual({ kind: "deal", brand: "Java House" });
+    // Every booking with that brand was refunded: nothing, as for a booked post.
+    expect(labels.get("refunded")).toBeNull();
+    expect(labels.get("someone-else")).toEqual({ kind: "deal", brand: "Kilimo Fresh Ltd" });
+  });
+});
+
+describe("the delete dialog's booking (owner only)", () => {
+  const listed = (over: Row = {}, post: Row = {}) => ({
+    ok: true,
+    bookings: [
+      {
+        id: BOOKING,
+        escrow_status: "funded",
+        delivered_posts: [
+          { deliverable_id: "dlv-1", source_post_id: POST, status: "approved", ...post },
+        ],
+        ...over,
+      },
+    ],
+  });
+
+  it("names the brand by its handle here when it has a profile, as fans see it", async () => {
+    const db = fakeDb({
+      post_bookings: [row()],
+      brand_identities: [{ sokosauti_brand_user_id: "brand-1", user_id: "brand-profile" }],
+      profiles: [{ id: "brand-profile", handle: "kilimofresh", disabled: false }],
+    });
+    const mine = await ownerBookings(db.client, ME, [POST]);
+    expect(mine.get(POST)!.brand).toEqual({
+      username: "kilimofresh",
+      name: "Kilimo Fresh Ltd",
+      handle: "kilimofresh",
+    });
+    expect(
+      (await ownerBookings(fakeDb({ post_bookings: [row()] }).client, ME, [POST])).get(POST)!.brand
+        .handle,
+    ).toBeNull();
+  });
+
+  it("a review SokoSauti made that the row hasn't heard of: approved, with the licence the creator agreed to", async () => {
+    // The brand approved it on SokoSauti and the release made the booking paid; no reconcile ran.
+    const db = fakeDb({ post_bookings: [row({ booking_state: "paid" })] });
+    const out = await refreshOwnerBooking(db.client, ME, POST, async () =>
+      listed({
+        escrow_status: "released",
+        ad_terms: { version: "v1", months: 12, summary: "x", creator_accepted_at: "2026-11-01" },
+        payout: { status: "processing" },
+      }),
+    );
+    expect(out.fresh).toBe(true);
+    expect(out.booking).toMatchObject({
+      bookingState: "paid",
+      reviewStatus: "approved",
+      adLicence: { months: 12, paid: false },
+    });
+    const paid = await refreshOwnerBooking(db.client, ME, POST, async () =>
+      listed({
+        ad_terms: { version: "v1", months: 12, summary: "x", creator_accepted_at: "2026-11-01" },
+        payout: { status: "paid" },
+      }),
+    );
+    expect(paid.booking!.adLicence).toEqual({ months: 12, paid: true });
+    const noLicence = await refreshOwnerBooking(db.client, ME, POST, async () =>
+      listed({ ad_terms: { version: "v1", months: 12, summary: "x", creator_accepted_at: null } }),
+    );
+    expect(noLicence.booking!.adLicence).toBeNull();
+  });
+
+  it("SokoSauti down, slow or not listing it: not fresh, so the dialog says what it can't know", async () => {
+    const db = fakeDb({ post_bookings: [row()] });
+    for (const list of [
+      async () => {
+        throw new Error("HTTP 503");
+      },
+      async () => ({ ok: true, bookings: [] }),
+      async () => listed({}, { source_post_id: "another-post" }),
+    ]) {
+      const out = await refreshOwnerBooking(db.client, ME, POST, list);
+      expect(out).toMatchObject({ fresh: false, booking: { reviewStatus: "pending_review" } });
+    }
+  });
+
+  it("a post this app never sent, or a settled booking: nothing to ask", async () => {
+    const unsent = fakeDb({
+      post_bookings: [row({ delivery_status: "unsent", review_status: "none" })],
+    });
+    const out = await refreshOwnerBooking(unsent.client, ME, POST, async () =>
+      listed({}, { source_post_id: "another-post" }),
+    );
+    expect(out).toMatchObject({ fresh: true, booking: { reviewStatus: "none" } });
+    const list = vi.fn(async () => listed());
+    const refunded = fakeDb({ post_bookings: [row({ booking_state: "refunded" })] });
+    expect(await refreshOwnerBooking(refunded.client, ME, POST, list)).toMatchObject({
+      fresh: true,
+    });
+    expect(await refreshOwnerBooking(fakeDb({}).client, ME, POST, list)).toEqual({
+      booking: null,
+      fresh: true,
+    });
+    expect(list).not.toHaveBeenCalled();
   });
 });

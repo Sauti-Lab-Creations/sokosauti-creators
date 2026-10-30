@@ -83,7 +83,10 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
     const { labelsFor } = await import("@/lib/booked-posts.server");
     const labels = await labelsFor(
       supabaseAdmin as unknown as SupabaseClient,
-      (posts ?? []) as Array<{ id: string; collab_brand: string | null }>,
+      ((posts ?? []) as Array<{ id: string; collab_brand: string | null }>).map((x) => ({
+        ...x,
+        creator_id: p.id,
+      })),
     );
 
     return {

@@ -12,6 +12,7 @@ import { useSession } from "@/hooks/use-session";
 import {
   myProfile,
   myPosts,
+  myPostBooking,
   deletePost,
   getPostById,
   type FeedPost,
@@ -20,7 +21,7 @@ import {
 import { PostDetailSheet } from "@/components/PostDetailSheet";
 import { BrandWorkChips, TilePaidChip } from "@/components/PaidLabel";
 import { BTN_DANGER, BTN_SECONDARY } from "@/components/collab/ui";
-import { deleteDialogCopy, deletedToast } from "@/lib/bookedPostCopy";
+import { brandWord, deleteDialogCopy, deleteErrorText, deletedToast } from "@/lib/bookedPostCopy";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 
 import { myEngagement } from "@/lib/account.functions";
@@ -177,7 +178,7 @@ function PortfolioTile({ post, you }: { post: MyPost; you: string | null }) {
       qc.invalidateQueries({ queryKey: ["posts"] });
       if (outcome.booked) qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
     },
-    onError: (e: any) => toast.error(e?.message ?? "Couldn't delete"),
+    onError: (e: unknown) => toast.error(deleteErrorText(e)),
   });
   const open = async () => {
     if (opening) return;
@@ -245,6 +246,8 @@ function PortfolioTile({ post, you }: { post: MyPost; you: string | null }) {
 /**
  * "Delete this post?" (AD-SPEC 2.4). Never refused: for a booked post it says what the delete does
  * to the booking (withdrawn and the slot reopens before approval; the brand keeps its copy after).
+ * A live booking is checked with SokoSauti as the dialog opens (myPostBooking), since the grid's
+ * review status can be older than the brand's review; when that fails the words hold either way.
  */
 function DeletePostDialog({
   open,
@@ -259,7 +262,24 @@ function DeletePostDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const copy = deleteDialogCopy(post.booking, you);
+  const live =
+    !!post.booking &&
+    post.booking.bookingState !== "refunded" &&
+    post.booking.bookingState !== "cancelled";
+  const checkFn = useServerFn(myPostBooking);
+  const check = useQuery({
+    queryKey: ["my-post-booking", post.id],
+    queryFn: () => checkFn({ data: { post_id: post.id } }),
+    enabled: open && live,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const checking = live && check.isPending;
+  const copy = check.data
+    ? deleteDialogCopy(check.data.booking, you, new Date(), check.data.fresh)
+    : deleteDialogCopy(post.booking, you, new Date(), !live);
+  const body = checking ? `Checking this post with ${brandWord(post.booking!.brand)}…` : copy.body;
   return (
     <AlertDialog.Root open={open} onOpenChange={(o) => !o && onCancel()}>
       <AlertDialog.Portal>
@@ -268,12 +288,16 @@ function DeletePostDialog({
           <AlertDialog.Title className="font-display text-[20px] font-bold leading-[26px] tracking-tight">
             {copy.title}
           </AlertDialog.Title>
-          <AlertDialog.Description className="mt-2 text-[15px] leading-[22px] text-muted-foreground">
-            {copy.body}
+          <AlertDialog.Description
+            aria-live="polite"
+            className="mt-2 flex items-start gap-2 text-[15px] leading-[22px] text-muted-foreground"
+          >
+            {checking && <Loader2 className="mt-[3px] h-4 w-4 shrink-0 animate-spin" />}
+            <span>{body}</span>
           </AlertDialog.Description>
           <div className="mt-5 grid grid-cols-2 gap-2">
             <AlertDialog.Cancel className={BTN_SECONDARY}>{copy.cancel}</AlertDialog.Cancel>
-            <AlertDialog.Action className={BTN_DANGER} onClick={onConfirm}>
+            <AlertDialog.Action className={BTN_DANGER} disabled={checking} onClick={onConfirm}>
               {copy.confirm}
             </AlertDialog.Action>
           </div>

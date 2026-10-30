@@ -106,8 +106,11 @@ export type Job = {
   wifiOnly: boolean;
   /** Seconds left, once the estimate is stable (after 5 s of uploading), else null. */
   etaSeconds: number | null;
-  /** The title and caption the post was created with (Send again sends them to the brand). */
-  post: { title: string; caption: string } | null;
+  /**
+   * The title and caption the post was created with (Send again sends them to the brand), and
+   * whether createPost wrote its booking (post_bookings): only then is it labelled booked at once.
+   */
+  post: { title: string; caption: string; booked?: boolean } | null;
   /**
    * createPost was sent at least once, so the post may be live even if no answer came back. Its
    * files are then never deleted without asking the server first (5.10).
@@ -142,7 +145,7 @@ export type JobEvent =
   | { type: "ALLOW_DATA" }
   | { type: "UPLOADED" }
   | { type: "VALIDATED" }
-  | { type: "CREATED"; at: number; title: string; caption: string }
+  | { type: "CREATED"; at: number; title: string; caption: string; booked?: boolean }
   | { type: "DELIVERED"; at: number }
   | { type: "DELIVER_FAILED"; at: number }
   | { type: "SEND_AGAIN" }
@@ -382,7 +385,7 @@ export function reduceJob(job: Job, e: JobEvent): Job {
         : job;
     case "CREATED": {
       if (s !== "creating") return job;
-      const post = { title: e.title, caption: e.caption };
+      const post = { title: e.title, caption: e.caption, booked: e.booked === true };
       return job.collab
         ? settle(job, { status: "delivering", attempts: 0, post })
         : settle(job, { status: "live", liveAt: e.at, post });

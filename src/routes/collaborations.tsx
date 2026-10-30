@@ -61,7 +61,13 @@ import {
   upsertRateCard,
   type Json,
 } from "@/lib/collab.functions";
-import { acceptSheetView, needsAgreement } from "@/lib/collab/acceptTerms";
+import {
+  acceptSheetView,
+  needsAgreement,
+  termsMissing,
+  TERMS_UNAVAILABLE,
+} from "@/lib/collab/acceptTerms";
+import { LICENCE_REQUIRED } from "@/lib/collab.shared";
 import { accountLabel, formatMoney, relativeUpdated } from "@/lib/collab/format";
 import {
   EMPTY_RATE_ROW,
@@ -422,6 +428,12 @@ function PremiumCollabs({
       toast.error(e.message);
       // The terms may have changed (licence_changed): the sheet shows the booking's current ones.
       if (v.adTerms) qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
+      // A one-tap accept of a booking that carries the licence (licence_required): reloaded, and
+      // the Accept sheet opens once its terms are there.
+      if (!v.adTerms && e.message === LICENCE_REQUIRED) {
+        qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
+        setSheet({ kind: "accept", id: v.booking.id });
+      }
     },
   });
 
@@ -556,9 +568,13 @@ function PremiumCollabs({
   const onAction = (b: Booking, action: CollabAction) => {
     switch (action) {
       case "accept":
-        // A booking with the brand ad licence opens the Accept sheet; any other is one tap.
+        // A booking with the brand ad licence opens the Accept sheet; any other is one tap. One
+        // whose licence terms didn't load is neither: reloaded, so it can be agreed to.
         if (needsAgreement(b)) setSheet({ kind: "accept", id: b.id });
-        else if (!statusMut.isPending) statusMut.mutate({ booking: b, status: "accepted" });
+        else if (termsMissing(b)) {
+          toast.error(TERMS_UNAVAILABLE);
+          qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
+        } else if (!statusMut.isPending) statusMut.mutate({ booking: b, status: "accepted" });
         break;
       case "decline":
         if (!statusMut.isPending) setDeclineFor(b);

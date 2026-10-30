@@ -7,6 +7,9 @@
 // - deal: the creator says a brand paid them or sent them something (posts.collab_brand, their own
 //   text). "Brand deal · {brand}", muted, no shield. SokoSauti didn't arrange it and hasn't checked
 //   it.
+//   A post with no row whose brand is one the creator has a SokoSauti booking with (fromBooking:
+//   made by an older build, before 0021, or delivered and not bound yet) is no claim of theirs: it
+//   keeps "Brand deal · {brand}" with words that say only what is known.
 // - null: nothing to say. A booked post whose booking was refunded or cancelled shows nothing: its
 //   collab_brand was SokoSauti's text, not the creator's claim.
 
@@ -27,7 +30,12 @@ export type PaidLabel =
       /** When SokoSauti confirmed the booking (post_bookings.verified_at). */
       since: string;
     }
-  | { kind: "deal"; brand: string }
+  | {
+      kind: "deal";
+      brand: string;
+      /** The brand matches one of the creator's SokoSauti bookings, so it may not be their text. */
+      fromBooking?: true;
+    }
   | null;
 
 /** The post_bookings columns a label is built from. */

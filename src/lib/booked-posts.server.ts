@@ -208,13 +208,73 @@ function asBookedRow(r: PostBookingRow): BookedRow {
   };
 }
 
+/** A brand name as compared with a booking's: trimmed, lower case, single spaces, no "@". */
+function brandKey(name: string | null | undefined): string {
+  return (name ?? "").trim().replace(/^@/, "").replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * The brands each creator has SokoSauti bookings with (collab_escrow_state, written by SokoSauti's
+ * escrow pushes): per creator, each brand key and whether one of its bookings is still standing
+ * (not refunded or cancelled). A failed read knows nothing.
+ */
+async function bookingBrands(
+  admin: SupabaseClient,
+  creatorIds: string[],
+): Promise<Map<string, Map<string, boolean>>> {
+  const out = new Map<string, Map<string, boolean>>();
+  const ids = Array.from(new Set(creatorIds.filter(Boolean)));
+  try {
+    for (let i = 0; i < ids.length; i += ID_BATCH) {
+      const { data, error } = await admin
+        .from("collab_escrow_state")
+        .select("creator_id,brand_name,brand_company,escrow_status,booking_status")
+        .in("creator_id", ids.slice(i, i + ID_BATCH));
+      if (error) throw error;
+      for (const r of (data ?? []) as Array<{
+        creator_id: string | null;
+        brand_name: string | null;
+        brand_company: string | null;
+        escrow_status: string | null;
+        booking_status: string | null;
+      }>) {
+        if (!r.creator_id) continue;
+        const standing =
+          !["refunded", "cancelled"].includes(r.escrow_status ?? "") &&
+          r.booking_status !== "cancelled";
+        const brands = out.get(r.creator_id) ?? new Map<string, boolean>();
+        for (const key of [brandKey(r.brand_company), brandKey(r.brand_name)]) {
+          if (key) brands.set(key, (brands.get(key) ?? false) || standing);
+        }
+        // SokoSauti's "Brand" stands for a booking whose brand gave no name.
+        brands.set("brand", (brands.get("brand") ?? false) || standing);
+        out.set(r.creator_id, brands);
+      }
+    }
+  } catch (e) {
+    console.warn("[booked-posts] booking brands not read", errorText(e));
+  }
+  return out;
+}
+
+/** A post as labelsFor needs it: its creator from creator_id or the feed's creator join. */
+export type LabelPost = {
+  id: string;
+  collab_brand: string | null;
+  creator_id?: string | null;
+  creator?: { id?: string | null } | null;
+};
+
 /**
  * Every post's label (paidLabel): booked from its post_bookings row, else a Brand deal from the
- * creator's own collab_brand, else none.
+ * creator's own collab_brand, else none. A Brand deal whose brand is one the creator has a SokoSauti
+ * booking with is marked fromBooking (a booked post made by an older build, before 0021, or not
+ * bound yet: not the creator's own claim), and shows nothing once every such booking was refunded
+ * or cancelled, as a booked post does.
  */
 export async function labelsFor(
   admin: SupabaseClient,
-  posts: Array<{ id: string; collab_brand: string | null }>,
+  posts: LabelPost[],
 ): Promise<Map<string, PaidLabel>> {
   const rows =
     (await readBookedRows(
@@ -225,17 +285,31 @@ export async function labelsFor(
     admin,
     [...rows.values()].map((r) => r.brand_user_id ?? "").filter(Boolean),
   );
+  const creatorOf = (p: LabelPost) => p.creator_id ?? p.creator?.id ?? null;
+  const unbound = posts.filter((p) => !rows.has(p.id) && p.collab_brand?.trim() && creatorOf(p));
+  const brands = unbound.length
+    ? await bookingBrands(
+        admin,
+        unbound.map((p) => creatorOf(p)!),
+      )
+    : new Map<string, Map<string, boolean>>();
   const out = new Map<string, PaidLabel>();
   for (const p of posts) {
     const row = rows.get(p.id);
-    out.set(
-      p.id,
-      paidLabel(
-        p.collab_brand,
-        row ? asBookedRow(row) : null,
-        row?.brand_user_id ? handles.get(row.brand_user_id) : null,
-      ),
+    const label = paidLabel(
+      p.collab_brand,
+      row ? asBookedRow(row) : null,
+      row?.brand_user_id ? handles.get(row.brand_user_id) : null,
     );
+    const standing =
+      label?.kind === "deal"
+        ? brands.get(creatorOf(p) ?? "")?.get(brandKey(label.brand))
+        : undefined;
+    if (label?.kind === "deal" && standing !== undefined) {
+      out.set(p.id, standing ? { ...label, fromBooking: true } : null);
+    } else {
+      out.set(p.id, label);
+    }
   }
   return out;
 }
@@ -244,6 +318,7 @@ export async function labelsFor(
 export type OwnerBooking = {
   campaignCode: string;
   bookingId: string;
+  /** As fans see it: `handle` is set when the brand has a profile here (labelsFor's rule). */
   brand: PaidBrand;
   contentType: DeliverableType;
   bookingState: BookingState;
@@ -253,6 +328,11 @@ export type OwnerBooking = {
   reviewedAt: string | null;
   paidAt: string | null;
   endsAt: string | null;
+  /**
+   * The brand ad licence the creator agreed to for this booking (bookings.list ad_terms), with
+   * whether they have been paid; only refreshOwnerBooking fills it.
+   */
+  adLicence?: { months: number; paid: boolean } | null;
 };
 
 /** The owner's view of their booked posts, by post id; empty when it can't be read. */
@@ -262,13 +342,18 @@ export async function ownerBookings(
   postIds: string[],
 ): Promise<Map<string, OwnerBooking>> {
   const rows = (await readBookedRows(admin, postIds)) ?? new Map<string, PostBookingRow>();
+  const mine = [...rows.values()].filter((r) => r.creator_id === userId);
+  const handles = await brandHandles(admin, mine.map((r) => r.brand_user_id ?? "").filter(Boolean));
   const out = new Map<string, OwnerBooking>();
-  for (const r of rows.values()) {
-    if (r.creator_id !== userId) continue;
+  for (const r of mine) {
     out.set(r.post_id, {
       campaignCode: r.campaign_code,
       bookingId: r.booking_id,
-      brand: { username: r.brand_username, name: r.brand_name, handle: null },
+      brand: {
+        username: r.brand_username,
+        name: r.brand_name,
+        handle: (r.brand_user_id ? handles.get(r.brand_user_id) : null) ?? null,
+      },
       contentType: r.content_type,
       bookingState: r.booking_state,
       deliveryStatus: r.delivery_status,
@@ -476,8 +561,17 @@ export type Withdraw = (
 export type DeleteOutcome =
   /** Not a booked post (or 0021 not applied): deleted as before. */
   | { booked: false }
-  /** Before approval: withdrawn from the booking, the slot reopens. */
-  | { booked: true; outcome: "withdrawn"; brand: PaidBrand }
+  /**
+   * Before approval: withdrawn from the booking. The slot reopens while the booking is open and not
+   * past its end (bookingState and endsAt; null when this app doesn't know the booking).
+   */
+  | {
+      booked: true;
+      outcome: "withdrawn";
+      brand: PaidBrand;
+      bookingState: BookingState | null;
+      endsAt: string | null;
+    }
   /** After approval: the post goes, the brand keeps what it approved. */
   | { booked: true; outcome: "kept"; brand: PaidBrand }
   /** Never reached the brand, or the booking was refunded: nothing to tell. */
@@ -506,13 +600,60 @@ async function recordWithdrawn(
     .eq("post_id", postId);
 }
 
+/** What deletePost throws when it can't tell whether the post is booked: nothing was deleted. */
+export const DELETE_RETRY = "Couldn't delete this post. Try again.";
+
+/** The guard of a live booked post refused the creator's own delete (0021, 42501). */
+function isBookedLock(error: unknown): boolean {
+  return /booked_post_locked/.test(errorText(error));
+}
+
+/**
+ * The post's row for a delete: null when it has none or 0021 isn't applied. Any other failed read
+ * throws DELETE_RETRY: deleting it as a plain post would meet the delete guard (O3: never refused).
+ */
+async function rowForDelete(admin: SupabaseClient, postId: string): Promise<PostBookingRow | null> {
+  const { data, error } = await admin
+    .from("post_bookings")
+    .select(ROW_COLUMNS)
+    .eq("post_id", postId)
+    .maybeSingle();
+  if (error) {
+    if (isMissingSchema(error)) return null;
+    console.warn("[booked-posts] row not read for a delete", postId, error.message);
+    throw new Error(DELETE_RETRY);
+  }
+  return (data as unknown as PostBookingRow | null) ?? null;
+}
+
+/** relay deliverable.withdraw within WITHDRAW_TIMEOUT_MS; throws on a failure or the timeout. */
+async function withdrawSoon(
+  withdraw: Withdraw,
+  userId: string,
+  postId: string,
+): Promise<WithdrawResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      withdraw(userId, postId, "creator", false),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("withdraw timed out")), WITHDRAW_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * The creator deletes their own post (deletePost). Never refused (O3): a booked post is deleted with
  * the service role after recording why (the delete trigger refuses the creator's own session for a
  * live booked post), then SokoSauti is told at once; if it doesn't answer, the outbox tells it
  * within 10 minutes. Before approval the delivery is withdrawn and the slot reopens; after it, the
  * post goes and the brand keeps what it approved. Any other post is deleted as before, with the
- * creator's own session.
+ * creator's own session; when it names a brand, SokoSauti is still asked to withdraw it, since it
+ * may hold a delivery of a post with no row here (made before 0021, or delivered by an older build
+ * and not bound yet).
  */
 export async function deleteOwnPost(
   supabase: SupabaseClient,
@@ -523,19 +664,23 @@ export async function deleteOwnPost(
 ): Promise<DeleteOutcome> {
   const { data: post, error: readError } = await admin
     .from("posts")
-    .select("id,creator_id")
+    .select("id,creator_id,collab_brand")
     .eq("id", postId)
     .maybeSingle();
   if (readError) throw readError;
   if (!post || (post as { creator_id: string }).creator_id !== userId)
     throw new Error("Not authorized");
 
-  const rows = await readBookedRows(admin, [postId]);
-  const row = rows?.get(postId) ?? null;
+  let row = await rowForDelete(admin, postId);
   if (!row || row.removed_at) {
     const { error } = await supabase.from("posts").delete().eq("id", postId);
-    if (error) throw error;
-    return { booked: false };
+    if (!error) {
+      return await withdrawUnbound(withdraw, userId, postId, (post as PostBrand).collab_brand);
+    }
+    if (!isBookedLock(error)) throw error;
+    // Bound meanwhile (a Collabs backfill): deleted the booked way below.
+    row = await rowForDelete(admin, postId);
+    if (!row || row.removed_at) throw new Error(DELETE_RETRY);
   }
 
   const brand: PaidBrand = { username: row.brand_username, name: row.brand_name, handle: null };
@@ -552,19 +697,11 @@ export async function deleteOwnPost(
   // the outbox still confirms it, but there is nothing to say.
   const settled = row.booking_state === "refunded" || row.booking_state === "cancelled";
   let result: WithdrawResult;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    result = await Promise.race([
-      withdraw(userId, postId, "creator", false),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("withdraw timed out")), WITHDRAW_TIMEOUT_MS);
-      }),
-    ]);
+    result = await withdrawSoon(withdraw, userId, postId);
   } catch (e) {
     console.warn("[booked-posts] withdraw left to the outbox", postId, errorText(e));
     return { booked: true, outcome: settled ? "none" : "pending", brand };
-  } finally {
-    clearTimeout(timer);
   }
   try {
     await recordWithdrawn(admin, postId, result);
@@ -575,7 +712,49 @@ export async function deleteOwnPost(
   const status = result.deliverableStatus;
   if (status === "approved" || status === "launched")
     return { booked: true, outcome: "kept", brand };
-  if (status === "withdrawn") return { booked: true, outcome: "withdrawn", brand };
+  if (status === "withdrawn") {
+    return {
+      booked: true,
+      outcome: "withdrawn",
+      brand,
+      bookingState: row.booking_state,
+      endsAt: row.ends_at,
+    };
+  }
+  return { booked: true, outcome: "none", brand };
+}
+
+type PostBrand = { collab_brand: string | null };
+
+/**
+ * A deleted post with no row here that names a brand: SokoSauti withdraws a delivery it holds of it
+ * (by source_post_id) and answers not_found otherwise. Best effort and not retried (there is no row
+ * for the outbox): a failure leaves the delete as it was.
+ */
+async function withdrawUnbound(
+  withdraw: Withdraw,
+  userId: string,
+  postId: string,
+  collabBrand: string | null,
+): Promise<DeleteOutcome> {
+  const name = collabBrand?.trim();
+  if (!name) return { booked: false };
+  let result: WithdrawResult;
+  try {
+    result = await withdrawSoon(withdraw, userId, postId);
+  } catch (e) {
+    console.warn("[booked-posts] withdraw of an unbound post not sent", postId, errorText(e));
+    return { booked: false };
+  }
+  if (result.status === "not_found") return { booked: false };
+  const brand: PaidBrand = { username: null, name, handle: null };
+  const status = result.deliverableStatus;
+  if (status === "approved" || status === "launched") {
+    return { booked: true, outcome: "kept", brand };
+  }
+  if (status === "withdrawn") {
+    return { booked: true, outcome: "withdrawn", brand, bookingState: null, endsAt: null };
+  }
   return { booked: true, outcome: "none", brand };
 }
 
@@ -879,4 +1058,83 @@ export async function reconcileBookedPosts(
   } catch (e) {
     console.error("[booked-posts] reconcile failed", errorText(e));
   }
+}
+
+/** How long the delete dialog waits for bookings.list before it says what it can't know. */
+export const REFRESH_TIMEOUT_MS = 5000;
+
+/** The licence a booking carries that the creator agreed to (bookings.list ad_terms), or null. */
+function acceptedLicence(b: RelayBooking): { months: number; paid: boolean } | null {
+  const t =
+    b.ad_terms && typeof b.ad_terms === "object" ? (b.ad_terms as Record<string, unknown>) : null;
+  if (!t || typeof t.creator_accepted_at !== "string" || !t.creator_accepted_at) return null;
+  const months = t.months;
+  if (typeof months !== "number" || !Number.isInteger(months) || months < 1 || months > 60) {
+    return null;
+  }
+  const payout =
+    b.payout && typeof b.payout === "object" ? (b.payout as Record<string, unknown>) : null;
+  return { months, paid: payout?.status === "paid" };
+}
+
+/**
+ * The delete dialog's view of one booked post, as SokoSauti holds it now (AD-SPEC 2.4, O3).
+ * post_bookings learns a brand's review only from the Collabs reconcile (SokoSauti pushes no review
+ * event), so the row can say "waiting" for a post the brand approved. This asks bookings.list (which
+ * also runs the reconcile) and takes the review status and the booking's state from its answer.
+ * `fresh` is false when SokoSauti didn't answer in time or doesn't list the post: the dialog then
+ * says what it can't know instead of guessing. Never throws.
+ */
+export async function refreshOwnerBooking(
+  admin: SupabaseClient,
+  userId: string,
+  postId: string,
+  listBookings: (userId: string) => Promise<unknown>,
+): Promise<{ booking: OwnerBooking | null; fresh: boolean }> {
+  const before = (await ownerBookings(admin, userId, [postId])).get(postId) ?? null;
+  if (!before || before.bookingState === "refunded" || before.bookingState === "cancelled") {
+    return { booking: before, fresh: true };
+  }
+  let answer: unknown;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    answer = await Promise.race([
+      listBookings(userId),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("bookings.list timed out")), REFRESH_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (e) {
+    console.warn("[booked-posts] delete dialog not refreshed", postId, errorText(e));
+    return { booking: before, fresh: false };
+  } finally {
+    clearTimeout(timer);
+  }
+  const bookings =
+    answer && typeof answer === "object" && Array.isArray((answer as RelayBooking).bookings)
+      ? ((answer as RelayBooking).bookings as unknown[])
+      : [];
+  const b = bookings.find(
+    (x): x is RelayBooking =>
+      !!x &&
+      typeof x === "object" &&
+      String((x as RelayBooking).id ?? "").toLowerCase() === before.bookingId,
+  );
+  if (!b) return { booking: before, fresh: false };
+  const after = (await ownerBookings(admin, userId, [postId])).get(postId) ?? before;
+  const state = bookingStateOf(b);
+  const d = (Array.isArray(b.delivered_posts) ? (b.delivered_posts as RelayBooking[]) : []).find(
+    (x) => String(x?.source_post_id ?? "").toLowerCase() === postId.toLowerCase(),
+  );
+  const review = d ? reviewStatusOf(d.status) : null;
+  const booking: OwnerBooking = {
+    ...after,
+    bookingState: after.bookingState === "open" && state ? state : after.bookingState,
+    reviewStatus: review ?? after.reviewStatus,
+    deliveryStatus: review ? deliveryFor(review, after.deliveryStatus) : after.deliveryStatus,
+    adLicence: acceptedLicence(b),
+  };
+  // SokoSauti holds no delivery of this post: certain only for one this app never sent.
+  const fresh = !!review || (after.reviewStatus === "none" && after.deliveryStatus !== "delivered");
+  return { booking, fresh };
 }

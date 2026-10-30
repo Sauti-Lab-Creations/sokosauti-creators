@@ -112,7 +112,12 @@ type FeedPostRow = {
  * (migration 0021 not applied, or a failed read) leaves only the creators' own Brand deal labels.
  */
 async function paidLabels(
-  posts: Array<{ id: string; collab_brand: string | null }>,
+  posts: Array<{
+    id: string;
+    collab_brand: string | null;
+    creator_id?: string | null;
+    creator?: { id?: string | null } | null;
+  }>,
 ): Promise<Map<string, PaidLabel>> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { labelsFor } = await import("@/lib/booked-posts.server");
@@ -1016,7 +1021,7 @@ export const myPosts = createServerFn({ method: "GET" })
     const { ownerBookings } = await import("@/lib/booked-posts.server");
     const [signed, labels, bookings] = await Promise.all([
       signMany(rows.map((p) => p.cover_url)),
-      paidLabels(rows),
+      paidLabels(rows.map((p) => ({ ...p, creator_id: userId }))),
       ownerBookings(
         supabaseAdmin as unknown as SupabaseClient,
         userId,
@@ -1029,6 +1034,25 @@ export const myPosts = createServerFn({ method: "GET" })
       paid: labels.get(p.id) ?? null,
       booking: bookings.get(p.id) ?? null,
     }));
+  });
+
+/**
+ * The delete dialog's booking for one of the creator's posts, checked with SokoSauti just now
+ * (refreshOwnerBooking): a brand's review reaches this app only through the Collabs reconcile.
+ */
+export const myPostBooking = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<{ booking: OwnerBooking | null; fresh: boolean }> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { refreshOwnerBooking } = await import("@/lib/booked-posts.server");
+    const { listBookingsForUser } = await import("@/lib/collab.server");
+    return await refreshOwnerBooking(
+      supabaseAdmin as unknown as SupabaseClient,
+      context.userId,
+      data.post_id,
+      listBookingsForUser,
+    );
   });
 
 export const myInteractions = createServerFn({ method: "GET" })

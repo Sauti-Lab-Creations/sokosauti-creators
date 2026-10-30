@@ -10,6 +10,13 @@ export const RateCardSchema = z.object({
   currency: z.literal("USD").optional(),
 });
 
+/**
+ * SokoSauti refused a one-tap accept of a booking that carries the brand ad licence (409
+ * licence_required): Collabs reloads it and opens the Accept sheet.
+ */
+export const LICENCE_REQUIRED =
+  "This booking has terms to agree to first. Check them, then accept.";
+
 export const StatusSchema = z
   .object({
     booking_id: z.string().uuid(),

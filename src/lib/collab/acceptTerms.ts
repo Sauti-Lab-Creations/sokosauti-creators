@@ -12,6 +12,18 @@ export function needsAgreement(b: Booking): b is Booking & { ad_terms: AdTerms }
   return b.status === "pending" && !!b.ad_terms && !b.ad_terms.creatorAcceptedAt;
 }
 
+/** What Collabs says when a booking's licence can't be shown, so it can't be accepted yet. */
+export const TERMS_UNAVAILABLE = "We couldn't load this booking's terms. Try again.";
+
+/**
+ * A pending booking that carries a licence whose terms didn't arrive (SokoSauti's read failed, or
+ * they didn't parse): neither the sheet nor the one-tap accept, which would skip the agreement.
+ */
+export function termsMissing(b: Booking): boolean {
+  if (b.status !== "pending" || b.ad_terms) return false;
+  return b.ad_terms_unavailable === true || !!b.ad_licence_version;
+}
+
 export type AcceptSheetView = {
   title: string;
   bullets: Array<{ key: "make" | "label" | "ads" | "free"; text: string }>;

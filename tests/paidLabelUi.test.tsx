@@ -114,6 +114,29 @@ describe("Videos, the post detail and the grid", () => {
     expect(text(deal)).toBe("Brand deal · Java House Added by @amina");
   });
 
+  it("a Brand deal that matches one of the creator's bookings is never put in their mouth", () => {
+    const label: PaidLabel = { kind: "deal", brand: "Kilimo Fresh Ltd", fromBooking: true };
+    const row = renderToStaticMarkup(
+      createElement(DetailPaidRow, { label, creatorHandle: "amina", postId: "p1", postName: "x" }),
+    );
+    expect(text(row)).toBe("Brand deal · Kilimo Fresh Ltd Not checked by SokoSauti");
+    expect(row).toContain('aria-label="Brand deal with Kilimo Fresh Ltd. About this label"');
+    const html = header(label);
+    expect(text(html)).toBe("Amina Wanjiru @amina · Brand deal · Kilimo Fresh Ltd");
+    expect(html).not.toContain("added by");
+    const own = renderToStaticMarkup(
+      createElement(DetailPaidRow, {
+        label: { kind: "deal", brand: "Java House" },
+        creatorHandle: "amina",
+        postId: "p1",
+        postName: "x",
+      }),
+    );
+    expect(own).toContain(
+      'aria-label="Brand deal with Java House, added by @amina. About this label"',
+    );
+  });
+
   it("the grid chip: PAID with a shield, a muted Brand deal, or nothing", () => {
     expect(text(renderToStaticMarkup(createElement(TilePaidChip, { label: booked() })))).toBe(
       "Paid partnership",

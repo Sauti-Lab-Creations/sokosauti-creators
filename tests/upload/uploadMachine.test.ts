@@ -83,6 +83,8 @@ describe("the job reducer", () => {
       { type: "CREATED", at: 1, title: "t", caption: "c" },
     );
     expect(c.status).toBe("delivering");
+    // createPost's answer said whether it wrote the booking: JustPosted's label follows it.
+    expect(c.post).toEqual({ title: "t", caption: "c", booked: false });
     const unsent = reduceJob(c, { type: "DELIVER_FAILED", at: 2 });
     expect(unsent).toMatchObject({ status: "live_unsent", error: { code: "relay" } });
     expect(reduceJob(unsent, { type: "SEND_AGAIN" }).status).toBe("delivering");
@@ -226,7 +228,7 @@ function harness() {
   const puts: PutRequest[] = [];
   const putScript: Behaviour[] = [];
   const created: NewPostInput[] = [];
-  const createScript: Array<"ok" | "lost" | "dup" | Error> = [];
+  const createScript: Array<"ok" | "lost" | "dup" | "booked" | Error> = [];
   const published: DeliverablePayload[] = [];
   const publishScript: Array<"ok" | "fail"> = [];
   const checks: string[] = [];
@@ -300,6 +302,12 @@ function harness() {
       if (b instanceof Error) throw b;
       // A lost answer: the server made the post, the phone never heard.
       if (b === "lost") throw new TypeError("Failed to fetch");
+      if (b === "booked") {
+        return {
+          id: input.id,
+          booked: { campaignCode: "SS-1", brandName: "B", brandUsername: null },
+        };
+      }
       return b === "dup" ? { id: input.id, duplicate: true } : { id: input.id };
     },
     async findPost(postId) {
@@ -1270,6 +1278,25 @@ function held<T>() {
 }
 
 const bookingDraft = () => reelDraft({ collab: collab(), contentType: "reel" });
+
+describe("a booking's post and its label", () => {
+  it("keeps whether createPost wrote the booking, for JustPosted's label", async () => {
+    for (const [answer, booked] of [
+      ["booked", true],
+      ["ok", false],
+    ] as const) {
+      const h = harness();
+      h.createScript.push(answer);
+      const id = h.manager.enqueue({
+        draft: bookingDraft(),
+        wasFirstPost: false,
+        creatorName: "A",
+      });
+      await until(() => h.manager.getJob(id)?.status === "live", "live");
+      expect(h.manager.getJob(id)?.post?.booked).toBe(booked);
+    }
+  });
+});
 
 /** A summary storage of a booking post that went live but didn't reach the brand (Send again). */
 async function liveUnsentSummary(): Promise<{ saved: string; id: string }> {

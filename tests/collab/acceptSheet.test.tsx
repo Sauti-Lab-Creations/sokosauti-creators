@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { acceptSheetView, needsAgreement } from "../../src/lib/collab/acceptTerms";
+import { acceptSheetView, needsAgreement, termsMissing } from "../../src/lib/collab/acceptTerms";
 import { deliverablesSentence } from "../../src/lib/collab/format";
 import { adTermsOf, asBookings, type Booking } from "../../src/lib/collab/model";
 import { StatusSchema } from "../../src/lib/collab.shared";
@@ -106,6 +106,31 @@ describe("bookings.list's ad_terms", () => {
     }
     expect(booking({ ad_terms: null }).ad_terms).toBeNull();
     expect(booking({ ad_terms: undefined }).ad_terms).toBeNull();
+  });
+
+  it("never one-taps an invite that carries a licence whose terms didn't arrive", () => {
+    // SokoSauti's licence read failed (ad_terms_unavailable), or terms that didn't parse beside the
+    // booking's own licence version: neither the sheet nor the one-tap accept.
+    for (const raw of [{ ad_terms_unavailable: true }, { ad_licence_version: "v1" }]) {
+      const b = { ...booking({ ad_terms: null }), ...raw };
+      expect(needsAgreement(b)).toBe(false);
+      expect(termsMissing(b)).toBe(true);
+    }
+    expect(
+      termsMissing({
+        ...booking({ ad_terms: { version: "v1", months: 0 } }),
+        ad_licence_version: "v1",
+      }),
+    ).toBe(true);
+    // A booking without a licence, one with its terms, or one no longer pending: as before.
+    expect(termsMissing(booking({ ad_terms: null }))).toBe(false);
+    expect(termsMissing({ ...booking(), ad_licence_version: "v1" })).toBe(false);
+    expect(
+      termsMissing({
+        ...booking({ ad_terms: null, status: "accepted" }),
+        ad_licence_version: "v1",
+      }),
+    ).toBe(false);
   });
 
   it("opens the sheet only for an invite with a licence the creator hasn't agreed to", () => {

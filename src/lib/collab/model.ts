@@ -105,6 +105,10 @@ export type Booking = {
   cancelled_by?: string | null;
   /** The brand ad licence to agree to when accepting, or null (the old one-tap accept). */
   ad_terms: AdTerms | null;
+  /** SokoSauti's raw licence version on the booking (kept from bookings.list), when it sent it. */
+  ad_licence_version?: string | null;
+  /** SokoSauti couldn't read the licence of a booking that carries one (bookings.list). */
+  ad_terms_unavailable?: boolean;
 };
 
 export const DELIVERABLE_TYPES = ["photo", "reel", "video", "post"] as const;

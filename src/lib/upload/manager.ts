@@ -82,7 +82,8 @@ export type UploadDeps = {
     contentType?: DeliverableType | null,
   ): Promise<DeliverableCheck>;
   validate(path: string): Promise<unknown>;
-  createPost(input: NewPostInput): Promise<{ id: string; duplicate?: boolean }>;
+  /** `booked` is set when the server wrote the post's booking (CreatedPost in posts.server.ts). */
+  createPost(input: NewPostInput): Promise<{ id: string; duplicate?: boolean; booked?: unknown }>;
   /**
    * The post with this id as the server has it (its title and caption), or null when there is
    * none. Asked before deleting the files of a post whose createPost was sent (5.10).
@@ -854,13 +855,14 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       job.creatorName,
     );
     // Same id on every try: a lost answer followed by a retry is still one post.
-    await deps.createPost(input);
+    const created = await deps.createPost(input);
     if (signal.aborted) return;
     update(job.id, {
       type: "CREATED",
       at: deps.clock.now(),
       title: input.title,
       caption: input.caption,
+      booked: !!created?.booked,
     });
   }
 

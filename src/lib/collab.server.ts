@@ -8,7 +8,7 @@ import {
   type PostBookingRow,
   type Withdraw,
 } from "@/lib/booked-posts.server";
-import type { Json } from "@/lib/collab.shared";
+import { LICENCE_REQUIRED, type Json } from "@/lib/collab.shared";
 import { SECRET_NOT_CONFIGURED, signDirectoryBody } from "@/lib/directory-webhook.server";
 import { sokosautiBaseUrl } from "@/lib/sokosauti-sync.server";
 
@@ -392,6 +392,7 @@ export async function updateBookingForUser(
   } catch (e) {
     // Nothing was accepted: the sheet shows the booking's current terms after a reload.
     if (e instanceof RelayError && e.code === "licence_changed") throw new Error(LICENCE_CHANGED);
+    if (e instanceof RelayError && e.code === "licence_required") throw new Error(LICENCE_REQUIRED);
     throw e;
   }
 }

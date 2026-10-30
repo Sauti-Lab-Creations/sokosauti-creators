@@ -164,7 +164,7 @@ export function FeedPaidHeader({
             <button
               type="button"
               onClick={() => about.setOpen(true)}
-              aria-label={`Brand deal with ${label.brand}, added by @${creator.handle}. About this label`}
+              aria-label={dealAria(label, creator.handle)}
               className={cn("min-w-0 truncate rounded-sm", FOCUS)}
             >
               Brand deal · {label.brand}
@@ -220,9 +220,7 @@ export function VideoPaidLabel({
         type="button"
         onClick={() => about.setOpen(true)}
         aria-label={
-          booked
-            ? partnershipAria(label.brand, creator.handle)
-            : `Brand deal with ${label.brand}, added by @${creator.handle}. About this label`
+          booked ? partnershipAria(label.brand, creator.handle) : dealAria(label, creator.handle)
         }
         className={cn(
           "mt-1 inline-flex min-h-6 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold backdrop-blur-md",
@@ -266,9 +264,7 @@ export function DetailPaidRow({
         type="button"
         onClick={() => about.setOpen(true)}
         aria-label={
-          booked
-            ? partnershipAria(label.brand, creatorHandle)
-            : `Brand deal with ${label.brand}, added by @${creatorHandle}. About this label`
+          booked ? partnershipAria(label.brand, creatorHandle) : dealAria(label, creatorHandle)
         }
         className={cn(
           "flex min-h-14 w-full items-center gap-3 rounded-2xl bg-surface px-3 py-2 text-left ring-1 ring-inset ring-border/60",
@@ -290,7 +286,9 @@ export function DetailPaidRow({
           <span className="block truncate text-xs text-muted-foreground">
             {booked
               ? `${partnershipLine(label.brand, creatorHandle)} · Booked on SokoSauti · ${bookedMonth(label.since)}`
-              : `Added by @${creatorHandle}`}
+              : label.fromBooking
+                ? "Not checked by SokoSauti"
+                : `Added by @${creatorHandle}`}
           </span>
         </span>
         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -368,6 +366,16 @@ export function BrandWorkChips({
   );
 }
 
+/**
+ * A Brand deal's accessible name: the creator's own claim, or (fromBooking) a brand that matches one
+ * of their SokoSauti bookings, which they may never have typed.
+ */
+function dealAria(label: Extract<PaidLabel, { kind: "deal" }>, creatorHandle: string): string {
+  return label.fromBooking
+    ? `Brand deal with ${label.brand}. About this label`
+    : `Brand deal with ${label.brand}, added by @${creatorHandle}. About this label`;
+}
+
 /** Who booked, in a sentence: "Kilimo Fresh Ltd (@kilimofresh)", or what SokoSauti gave of it. */
 function brandSentenceName(brand: PaidBrand): string {
   if (brand.name && brand.username) return `${brand.name} (@${brand.username})`;
@@ -439,6 +447,11 @@ export function AboutLabelSheet({
               </span>
             </div>
           </>
+        ) : label.fromBooking ? (
+          <p className="text-[15px] leading-[22px] text-foreground/90">
+            This post names {label.brand} as a brand @{creatorHandle} worked with. SokoSauti hasn't
+            checked this label.
+          </p>
         ) : (
           <p className="text-[15px] leading-[22px] text-foreground/90">
             @{creatorHandle} says a brand paid them or sent them something for this post. SokoSauti
