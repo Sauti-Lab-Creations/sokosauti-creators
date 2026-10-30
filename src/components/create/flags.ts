@@ -35,3 +35,13 @@ export const FEED_FRAMES: boolean = true;
 
 /** Profile grid tiles at 4:5, the crop Home shows (owner decision OD-1). Off: square tiles. */
 export const GRID_45: boolean = true;
+
+/**
+ * Post options and the Delete sheet (create-v3 section 3): your own posts get "⋯" on Home, the
+ * post sheet and Videos, and a long press on a profile tile; Delete opens one branded sheet on
+ * every surface. Off brings back phase 1b's tile delete button and its dialog (never confirm()).
+ */
+export const POST_MENU: boolean = true;
+
+/** "Edit caption" in Post options (v3b, 3.7). Off: the row is hidden. */
+export const CAPTION_EDIT: boolean = false;

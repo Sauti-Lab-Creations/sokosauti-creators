@@ -29,6 +29,9 @@ import {
 } from "@/lib/creator-profile.functions";
 import { getMessagingRule, startDirectConversation } from "@/lib/chat.functions";
 import { BrandWorkChips } from "@/components/PaidLabel";
+import { POST_MENU } from "@/components/create/flags";
+import { openPostOptions } from "@/components/posts/postActions";
+import { targetFromTile } from "@/components/posts/postOptions";
 import { PostTile } from "@/components/posts/PostTile";
 import { labelOf, type PaidLabel } from "@/lib/paidLabel";
 import { supabase } from "@/integrations/supabase/client";
@@ -293,7 +296,15 @@ function CreatorProfilePage() {
                     ? brandWork
                     : creator.posts_list
                   ).map((p) => (
-                    <PostTile key={p.id} post={p} />
+                    <PostTile
+                      key={p.id}
+                      post={p}
+                      onOptions={
+                        isMe && POST_MENU
+                          ? () => openPostOptions(targetFromTile(p, handle), "profile")
+                          : undefined
+                      }
+                    />
                   ))}
                 </div>
 

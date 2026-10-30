@@ -11,6 +11,7 @@ import {
   markCommunityVideoUnprocessable,
 } from "@/lib/posts.functions";
 import { abortTranscode, isTranscodeAbort, transcodeToMp4 } from "@/lib/transcode-video";
+import { normalizerCurrentPostId, setNormalizerCurrent } from "@/lib/normalizerCurrent";
 import { useSession } from "@/hooks/use-session";
 import { isUploadBusy, subscribeUploadBusy } from "@/components/create/createStore";
 import { COMMUNITY_GATE } from "@/components/create/flags";
@@ -150,6 +151,14 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
       attempts.current.set(post.id, attempt);
       setBusy(true);
       setProgress(0);
+      // A delete of this post stops the encode and the download first (create-v3 3.5).
+      setNormalizerCurrent({
+        postId: post.id,
+        abort: () => {
+          abortRef.current?.abort();
+          abortTranscode();
+        },
+      });
       try {
         const { data: pub } = supabase.storage.from(BUCKET).getPublicUrl(post.media_url);
         const result = await runTranscode(
@@ -176,6 +185,7 @@ export function VideoNormalizerWorker({ compact = false }: { compact?: boolean }
           try { await skipFn({ data: { post_id: post.id } }); } catch { /* noop */ }
         }
       } finally {
+        if (normalizerCurrentPostId() === post.id) setNormalizerCurrent(null);
         setBusy(false);
         setProgress(null);
       }

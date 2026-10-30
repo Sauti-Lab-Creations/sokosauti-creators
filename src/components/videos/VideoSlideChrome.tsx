@@ -7,7 +7,7 @@ import { useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Eye, Flag, Heart, MessageCircle, Sparkles } from "lucide-react";
+import { Eye, Flag, Heart, MessageCircle, MoreHorizontal, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { VideoPaidHandle, VideoPaidLabel } from "@/components/PaidLabel";
@@ -21,6 +21,7 @@ import { noteAttention, SIGNAL } from "@/lib/feed-taste";
 import type { PaidLabel } from "@/lib/paidLabel";
 import { toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
 import { cn } from "@/lib/utils";
+import { t } from "@/components/posts/copy";
 
 /** Over media, white icons and the handle keep a soft shadow so they read on a bright frame. */
 const ON_MEDIA = "drop-shadow-[0_1px_2px_rgb(0_0_0/0.8)]";
@@ -359,6 +360,25 @@ function SubscribeButton({ post }: { post: FeedPost }) {
       <span className="flex items-center gap-1">
         <Sparkles className="h-3 w-3" />
         {subscribed ? "Subscribed" : "Subscribe"}
+      </span>
+    </button>
+  );
+}
+
+/** The owner's "More" in the Report slot (create-v3 3.1): Post options, a 48 px target. */
+export function RailMore({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={t("rail.more.a11y")}
+      className="-mx-1.5 -my-1 flex min-h-12 min-w-12 flex-col items-center justify-center gap-0.5 text-white"
+    >
+      <span className={cn("grid h-9 w-9 place-items-center", ON_MEDIA)}>
+        <MoreHorizontal className="h-6 w-6" aria-hidden />
+      </span>
+      <span className="text-[10px] font-semibold leading-none [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
+        {t("rail.more")}
       </span>
     </button>
   );

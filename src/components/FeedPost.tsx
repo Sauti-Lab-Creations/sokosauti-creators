@@ -8,7 +8,10 @@ import { toggleLike, toggleSave, toggleSubscribe, type FeedPost as FeedPostData 
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { formatCount } from "@/lib/creator-data";
 import { feedCaption } from "@/lib/feed-caption";
-import { LOCATION_ENABLED } from "@/components/create/flags";
+import { LOCATION_ENABLED, POST_MENU } from "@/components/create/flags";
+import { t as tp } from "@/components/posts/copy";
+import { openPostOptions } from "@/components/posts/postActions";
+import { targetFromFeed } from "@/components/posts/postOptions";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { publishPostMetricsRefresh, usePostMetrics } from "@/hooks/use-notifications";
@@ -199,7 +202,7 @@ export function FeedPost({
             </button>
           )
         )}
-        {!isOwn && (
+        {!isOwn ? (
           <button
             type="button"
             onClick={() => setReportOpen(true)}
@@ -208,7 +211,22 @@ export function FeedPost({
           >
             <MoreHorizontal className="h-5 w-5" />
           </button>
-        )}
+        ) : POST_MENU ? (
+          // Your own post: Post options (create-v3 3.1), a 48 px target.
+          <button
+            type="button"
+            onClick={() =>
+              openPostOptions(
+                { ...targetFromFeed(post), likes, comments: metrics.comments },
+                "home",
+              )
+            }
+            aria-label={tp("options.a11y")}
+            className="-mr-3 grid h-12 w-12 shrink-0 place-items-center rounded-full text-muted-foreground active:bg-surface"
+          >
+            <MoreHorizontal className="h-5 w-5" />
+          </button>
+        ) : null}
       </header>
 
       {/* Media, edge to edge */}

@@ -7,6 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { FeedPost } from "@/components/FeedPost";
 import { CategoryChips } from "@/components/CategoryChips";
 import { PostDetailSheet } from "@/components/PostDetailSheet";
+import { useWhenDeleted } from "@/components/posts/postActions";
 import { SearchBar } from "@/components/SearchBar";
 import { CREATE_V2 } from "@/components/create/flags";
 import { showSnack } from "@/components/create/snackStore";
@@ -232,9 +233,14 @@ function SharedPost({ id }: { id: string }) {
   const close = useCallback(() => {
     void navigate({ to: "/", search: {}, replace: true });
   }, [navigate]);
+  // The creator deleted it from this sheet: the delete's own snackbar stays.
+  const deleted = useRef(false);
+  useWhenDeleted(id, () => {
+    deleted.current = true;
+  });
   const gone = (isSuccess && !data) || isError;
   useEffect(() => {
-    if (!gone) return;
+    if (!gone || deleted.current) return;
     showSnack(t("home.postGone"));
     close();
   }, [gone, close]);

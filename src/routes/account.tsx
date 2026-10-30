@@ -1,29 +1,26 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
-import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Grid3X3, Loader2, Plus, Settings, Trash2 } from "lucide-react";
+import { Grid3X3, Loader2, Plus, Settings } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 
-import {
-  myProfile,
-  myPosts,
-  myPostBooking,
-  deletePost,
-  type MyPost,
-} from "@/lib/posts.functions";
+import { myProfile, myPosts, type MyPost } from "@/lib/posts.functions";
 import { BrandWorkChips } from "@/components/PaidLabel";
-import { BTN_DANGER, BTN_SECONDARY, BTN_PRIMARY } from "@/components/collab/ui";
+import { BTN_PRIMARY } from "@/components/collab/ui";
 import { openCreate } from "@/components/create/createStore";
-import { CREATE_V2 } from "@/components/create/flags";
+import { CREATE_V2, POST_MENU } from "@/components/create/flags";
+import { useLowTier } from "@/components/create/shellUi";
 import { t } from "@/components/posts/copy";
+import { LegacyPortfolioTile } from "@/components/posts/LegacyTileDelete";
+import { onPostDeleted, openPostOptions } from "@/components/posts/postActions";
+import { targetFromTile } from "@/components/posts/postOptions";
 import { PostTile } from "@/components/posts/PostTile";
-import { brandWord, deleteDialogCopy, deleteErrorText, deletedToast } from "@/lib/bookedPostCopy";
-import * as AlertDialog from "@radix-ui/react-alert-dialog";
+import { LEAVE_LOW_MS, LEAVE_MS } from "@/components/posts/usePostActions";
+import { cn } from "@/lib/utils";
 
 import { myEngagement } from "@/lib/account.functions";
 import { formatCount } from "@/lib/creator-data";
@@ -80,6 +77,37 @@ function AccountPage() {
     enabled: !!user,
   });
   const [filter, setFilter] = useState<"all" | "brand">("all");
+  const lowTier = useLowTier();
+
+  // A deleted post's tile leaves (3.5 item 5), then focus moves to the next tile, or to the Posts
+  // heading when none is left.
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
+  const shownRef = useRef<MyPost[]>([]);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLDivElement>(null);
+  const leaveMs = lowTier ? LEAVE_LOW_MS : LEAVE_MS;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = onPostDeleted((id) => {
+      const list = shownRef.current;
+      const at = list.findIndex((p) => p.id === id);
+      if (at < 0) return;
+      setLeaving((s) => new Set(s).add(id));
+      const next = list[at + 1] ?? list[at - 1] ?? null;
+      timer = setTimeout(() => {
+        requestAnimationFrame(() => {
+          const tile = next
+            ? gridRef.current?.querySelector<HTMLElement>(`[data-post-id="${next.id}"]`)
+            : null;
+          (tile ?? headingRef.current)?.focus({ preventScroll: true });
+        });
+      }, leaveMs + 60);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [leaveMs]);
 
   if (loading) return <AppShell title="Profile"><Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" /></AppShell>;
 
@@ -100,6 +128,7 @@ function AccountPage() {
   const profile = prof?.profile;
   const brandWork = (posts ?? []).filter((p) => p.paid?.kind === "booked");
   const shown = filter === "brand" && brandWork.length > 0 ? brandWork : (posts ?? []);
+  shownRef.current = shown;
 
   return (
     <AppShell showHeader={false}>
@@ -141,16 +170,29 @@ function AccountPage() {
         </section>
 
         <section className="border-b border-border">
-          <div className="mx-auto grid h-14 w-1/3 place-items-center border-b-2 border-primary" aria-label="Posts">
+          <div
+            ref={headingRef}
+            tabIndex={-1}
+            role="heading"
+            aria-level={2}
+            aria-label="Posts"
+            className="mx-auto grid h-14 w-1/3 place-items-center border-b-2 border-primary focus:outline-none"
+          >
             <Grid3X3 className="h-5 w-5" />
           </div>
         </section>
         <section>
           <BrandWorkChips count={brandWork.length} value={filter} onChange={setFilter} />
           {posts && posts.length > 0 ? (
-            <div className="grid grid-cols-3 gap-0.5">
+            <div ref={gridRef} className="grid grid-cols-3 gap-0.5">
               {shown.map((p) => (
-                <PortfolioTile key={p.id} post={p} you={profile?.handle ?? null} />
+                <PortfolioTile
+                  key={p.id}
+                  post={p}
+                  you={profile?.handle ?? null}
+                  leaving={leaving.has(p.id)}
+                  lowTier={lowTier}
+                />
               ))}
             </div>
           ) : posts ? (
@@ -177,112 +219,30 @@ function AccountPage() {
 }
 
 /**
- * The creator's own tile: the shared PostTile, with phase 1b's delete button on it until Post
- * options replace it (v3a-2).
+ * The creator's own tile (create-v3 1.5, 3.5): a long press opens Post options; after a delete the
+ * tile scales to 0.9 and fades (a fade only on the low tier) while its neighbours wait to reflow.
  */
-function PortfolioTile({ post, you }: { post: MyPost; you: string | null }) {
-  const qc = useQueryClient();
-  const delFn = useServerFn(deletePost);
-  const [confirming, setConfirming] = useState(false);
-  const delMut = useMutation({
-    mutationFn: () => delFn({ data: { post_id: post.id } }),
-    onSuccess: (outcome) => {
-      toast.success(deletedToast(outcome));
-      qc.invalidateQueries({ queryKey: ["my-posts"] });
-      qc.invalidateQueries({ queryKey: ["posts"] });
-      if (outcome.booked) qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
-    },
-    onError: (e: unknown) => toast.error(deleteErrorText(e)),
-  });
-  return (
-    <>
-      <PostTile
-        post={post}
-        action={
-          <button
-            type="button"
-            aria-label="Delete post"
-            onClick={() => setConfirming(true)}
-            className="relative grid h-7 w-7 place-items-center rounded-full bg-background/70 text-foreground backdrop-blur-md transition before:absolute before:-inset-2.5 before:content-[''] active:scale-95"
-          >
-            {delMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-          </button>
-        }
-      />
-      <DeletePostDialog
-        open={confirming}
-        post={post}
-        you={you}
-        onCancel={() => setConfirming(false)}
-        onConfirm={() => {
-          setConfirming(false);
-          delMut.mutate();
-        }}
-      />
-    </>
-  );
-}
-
-/**
- * "Delete this post?" (AD-SPEC 2.4). Never refused: for a booked post it says what the delete does
- * to the booking (withdrawn and the slot reopens before approval; the brand keeps its copy after).
- * A live booking is checked with SokoSauti as the dialog opens (myPostBooking), since the grid's
- * review status can be older than the brand's review; when that fails the words hold either way.
- */
-function DeletePostDialog({
-  open,
+function PortfolioTile({
   post,
   you,
-  onCancel,
-  onConfirm,
+  leaving,
+  lowTier,
 }: {
-  open: boolean;
   post: MyPost;
   you: string | null;
-  onCancel: () => void;
-  onConfirm: () => void;
+  leaving: boolean;
+  lowTier: boolean;
 }) {
-  const live =
-    !!post.booking &&
-    post.booking.bookingState !== "refunded" &&
-    post.booking.bookingState !== "cancelled";
-  const checkFn = useServerFn(myPostBooking);
-  const check = useQuery({
-    queryKey: ["my-post-booking", post.id],
-    queryFn: () => checkFn({ data: { post_id: post.id } }),
-    enabled: open && live,
-    staleTime: 0,
-    gcTime: 0,
-    retry: false,
-  });
-  const checking = live && check.isPending;
-  const copy = check.data
-    ? deleteDialogCopy(check.data.booking, you, new Date(), check.data.fresh)
-    : deleteDialogCopy(post.booking, you, new Date(), !live);
-  const body = checking ? `Checking this post with ${brandWord(post.booking!.brand)}…` : copy.body;
+  if (!POST_MENU) return <LegacyPortfolioTile post={post} you={you} />;
   return (
-    <AlertDialog.Root open={open} onOpenChange={(o) => !o && onCancel()}>
-      <AlertDialog.Portal>
-        <AlertDialog.Overlay className="fixed inset-0 z-[110] bg-black/70 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none" />
-        <AlertDialog.Content className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[120] mx-auto max-w-[440px] rounded-3xl bg-background p-5 shadow-2xl ring-1 ring-border focus:outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom-4 motion-reduce:animate-none">
-          <AlertDialog.Title className="font-display text-[20px] font-bold leading-[26px] tracking-tight">
-            {copy.title}
-          </AlertDialog.Title>
-          <AlertDialog.Description
-            aria-live="polite"
-            className="mt-2 flex items-start gap-2 text-[15px] leading-[22px] text-muted-foreground"
-          >
-            {checking && <Loader2 className="mt-[3px] h-4 w-4 shrink-0 animate-spin" />}
-            <span>{body}</span>
-          </AlertDialog.Description>
-          <div className="mt-5 grid grid-cols-2 gap-2">
-            <AlertDialog.Cancel className={BTN_SECONDARY}>{copy.cancel}</AlertDialog.Cancel>
-            <AlertDialog.Action className={BTN_DANGER} disabled={checking} onClick={onConfirm}>
-              {copy.confirm}
-            </AlertDialog.Action>
-          </div>
-        </AlertDialog.Content>
-      </AlertDialog.Portal>
-    </AlertDialog.Root>
+    <div
+      className={cn(
+        "transition-[opacity,scale] ease-out motion-reduce:transition-opacity",
+        leaving && (lowTier ? "opacity-0" : "scale-90 opacity-0"),
+      )}
+      style={{ transitionDuration: `${lowTier ? LEAVE_LOW_MS : LEAVE_MS}ms` }}
+    >
+      <PostTile post={post} onOptions={() => openPostOptions(targetFromTile(post, you), "grid")} />
+    </div>
   );
 }

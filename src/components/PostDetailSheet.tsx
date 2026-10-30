@@ -5,6 +5,7 @@ import {
   Bookmark,
   ChevronDown,
   Flag,
+  MoreHorizontal,
   Send,
   Volume2,
   VolumeX,
@@ -24,7 +25,10 @@ import { formatCount } from "@/lib/creator-data";
 import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, toggleCommentLike, listPosts, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
-import { FEED_FRAMES } from "@/components/create/flags";
+import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
+import { t as tp } from "@/components/posts/copy";
+import { openPostOptions, useWhenDeleted } from "@/components/posts/postActions";
+import { targetFromFeed } from "@/components/posts/postOptions";
 import { DETAIL_MAX_HEIGHT_DVH, detailFrame, type FrameKind } from "@/lib/media/frames";
 import { ReportSheet, type ReportSubject } from "./report/ReportSheet";
 import { DetailPaidRow } from "./PaidLabel";
@@ -62,6 +66,8 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
           setReporting([{ type: "comment", id: c.id, name: `Comment by ${c.user.display_name}` }]);
   const videoRef = useRef<HTMLVideoElement>(null);
   useWatchTracker(post.id, videoRef, { post, inGrid: false });
+  // Deleted (from this sheet's Post options, or anywhere): the sheet closes (create-v3 3.5).
+  useWhenDeleted(post.id, onClose);
 
   useEffect(() => { setLiked(likedPostIds.has(post.id)); }, [likedPostIds, post.id]);
   useEffect(() => { setFollowing(followingIds.has(post.creator.id)); }, [followingIds, post.creator.id]);
@@ -241,7 +247,29 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
-          {user?.id !== post.creator.id && (
+          {user?.id === post.creator.id ? (
+            POST_MENU && (
+              <button
+                type="button"
+                onClick={() =>
+                  openPostOptions(
+                    {
+                      ...targetFromFeed(post),
+                      likes: Math.max(
+                        0,
+                        post.likes + (liked ? 1 : 0) - (likedPostIds.has(post.id) ? 1 : 0),
+                      ),
+                    },
+                    "sheet",
+                  )
+                }
+                aria-label={tp("options.a11y")}
+                className="grid h-12 w-12 place-items-center rounded-full bg-surface-elevated text-muted-foreground shadow-card"
+              >
+                <MoreHorizontal className="h-5 w-5" />
+              </button>
+            )
+          ) : (
             <button
               type="button"
               onClick={() =>

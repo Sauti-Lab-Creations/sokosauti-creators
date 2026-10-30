@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
 import { STATE_LAYER } from "./composerHooks";
 import { t } from "./copy";
-import { ComposerModal } from "./DiscardSheet";
+import { ComposerModal } from "@/components/m3/Modal";
 import { GuidelinesLink } from "./GuidelinesLink";
 
 const TEXT_BTN = cn(

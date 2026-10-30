@@ -20,7 +20,12 @@ const DIRS = [
   "src/routes",
 ];
 /** Post surfaces outside those folders that use a copy module. */
-const FILES = ["src/components/ContentCard.tsx", "src/components/PostDetailSheet.tsx"];
+const FILES = [
+  "src/components/ContentCard.tsx",
+  "src/components/PostDetailSheet.tsx",
+  "src/components/FeedPost.tsx",
+  "src/lib/bookedPostCopy.ts",
+];
 const MODULES = {
   create: createCopy.en as Record<string, string>,
   upload: uploadCopy.en as Record<string, string>,

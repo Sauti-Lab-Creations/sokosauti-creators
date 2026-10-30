@@ -1,15 +1,9 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useRef } from "react";
 import { cn } from "@/lib/utils";
 import { BTN_DANGER, SEGMENT_ON } from "@/components/collab/ui";
+import { ComposerModal } from "@/components/m3/Modal";
 import { t } from "./copy";
-import {
-  EASE_ACCEL,
-  EASE_DECEL,
-  LOW_TIER_MS,
-  STATE_LAYER,
-  trapKeys,
-  usePresence,
-} from "./composerHooks";
+import { STATE_LAYER } from "./composerHooks";
 
 /**
  * Keep editing takes focus when the sheet opens, and focus comes from the caption, so Chrome draws
@@ -17,92 +11,6 @@ import {
  */
 const KEEP_FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/70 focus-visible:ring-offset-2 focus-visible:ring-offset-popover";
-
-/**
- * A modal over the composer: the 60% scrim and the surface, entering and leaving with the Material
- * 3 curves (or a 120 ms fade on the low tier). A tap that starts and ends on the scrim calls
- * `onScrim`.
- */
-export function ComposerModal({
-  open,
-  lowTier,
-  enterMs,
-  exitMs,
-  role,
-  labelledBy,
-  describedBy,
-  initialFocus,
-  onScrim,
-  className,
-  closedClass,
-  children,
-}: {
-  open: boolean;
-  lowTier: boolean;
-  enterMs: number;
-  exitMs: number;
-  role: "dialog" | "alertdialog";
-  labelledBy: string;
-  describedBy: string;
-  initialFocus: RefObject<HTMLElement | null>;
-  onScrim: () => void;
-  className: string;
-  /** The surface's look before it enters and after it leaves (besides opacity 0). */
-  closedClass: string;
-  children: ReactNode;
-}) {
-  const { mounted, shown } = usePresence(open, lowTier ? LOW_TIER_MS : exitMs);
-  const downOnScrim = useRef(false);
-
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.activeElement as HTMLElement | null;
-    const raf = requestAnimationFrame(() => initialFocus.current?.focus({ preventScroll: true }));
-    return () => {
-      cancelAnimationFrame(raf);
-      prev?.focus?.({ preventScroll: true });
-    };
-  }, [open, initialFocus]);
-
-  if (!mounted) return null;
-  const ms = lowTier ? LOW_TIER_MS : shown ? enterMs : exitMs;
-  const ease = lowTier ? "linear" : shown ? EASE_DECEL : EASE_ACCEL;
-  return (
-    <>
-      <div
-        aria-hidden
-        className={cn(
-          "fixed inset-0 z-[85] bg-scrim transition-opacity ease-linear motion-reduce:transition-none",
-          shown ? "opacity-100" : "opacity-0",
-        )}
-        style={{ transitionDuration: `${lowTier ? LOW_TIER_MS : 200}ms` }}
-        onPointerDown={(e) => {
-          downOnScrim.current = e.target === e.currentTarget;
-        }}
-        onClick={(e) => {
-          if (open && downOnScrim.current && e.target === e.currentTarget) onScrim();
-          downOnScrim.current = false;
-        }}
-      />
-      <div
-        role={role}
-        aria-modal="true"
-        aria-labelledby={labelledBy}
-        aria-describedby={describedBy}
-        onKeyDown={(e) => trapKeys(e, onScrim)}
-        className={cn(
-          "fixed z-[86] motion-reduce:transition-none",
-          lowTier ? "transition-opacity" : "transition-[opacity,transform,translate,scale]",
-          className,
-          shown ? "opacity-100" : cn("opacity-0", !lowTier && closedClass),
-        )}
-        style={{ transitionDuration: `${ms}ms`, transitionTimingFunction: ease }}
-      >
-        {children}
-      </div>
-    </>
-  );
-}
 
 /**
  * The discard sheet (spec S10): back on a composer with changes asks before anything is lost. "Keep

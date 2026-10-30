@@ -8,6 +8,7 @@ import { VideoNormalizerWorker } from "./VideoNormalizerWorker";
 import { CreateFlow } from "./create/CreateFlow";
 import { PickerInputs } from "./create/PickerInputs";
 import { RootSnackbar } from "./create/RootSnackbar";
+import { PostActionsHost } from "./posts/PostActionsHost";
 import { t as tc } from "./create/copy";
 import { getCreateMe, openCreate, useCreateActive } from "./create/createStore";
 import { CREATE_V2, PLUS_HOLD_TO_UPLOAD } from "./create/flags";
@@ -297,6 +298,7 @@ export function AppShell({
           <RootSnackbar lowTier={lowTier} />
         </>
       )}
+      <PostActionsHost />
     </>
   );
 }

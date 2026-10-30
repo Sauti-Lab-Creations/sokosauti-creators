@@ -16,11 +16,14 @@ import { noteAttention, noteImpression, SIGNAL, tastePayload } from "@/lib/feed-
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 import { BottomNav } from "@/components/AppShell";
 import { CommentsPanel } from "@/components/CommentsPanel";
-import { CREATE_V2 } from "@/components/create/flags";
+import { CREATE_V2, POST_MENU } from "@/components/create/flags";
 import { RootSnackbar } from "@/components/create/RootSnackbar";
 import { useLowTier } from "@/components/create/shellUi";
 import { t } from "@/components/posts/copy";
-import { VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
+import { openPostOptions } from "@/components/posts/postActions";
+import { PostActionsHost } from "@/components/posts/PostActionsHost";
+import { targetFromFeed } from "@/components/posts/postOptions";
+import { RailMore, VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
 import { labelOf } from "@/lib/paidLabel";
 
 
@@ -167,8 +170,9 @@ function VideosPage() {
         )}
       </div>
       <BottomNav dark />
-      {/* /videos has no AppShell: the page mounts the snackbar itself, above its own dock. */}
+      {/* /videos has no AppShell: the page mounts the snackbar and the post sheets itself. */}
       {CREATE_V2 && <RootSnackbar lowTier={lowTier} />}
+      <PostActionsHost />
     </div>
 
   );
@@ -355,6 +359,18 @@ function VideoSlide({
             }}
             captionExpanded={captionExpanded}
             onToggleCaption={() => setCaptionExpanded((v) => !v)}
+            more={
+              POST_MENU ? (
+                <RailMore
+                  onClick={() =>
+                    openPostOptions(
+                      { ...targetFromFeed(post), likes: metrics.likes, comments: metrics.comments },
+                      "videos",
+                    )
+                  }
+                />
+              ) : null
+            }
           />
         )}
 
