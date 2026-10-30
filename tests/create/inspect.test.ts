@@ -247,8 +247,8 @@ describe("the validation table (4.5)", () => {
     expect(rejectionCopy(out.rejection).title).toBe(title);
   });
 
-  it("the video limit is 500 MB, shared with the server", () => {
-    expect(MAX_VIDEO_BYTES).toBe(500 * MB);
+  it("the video limit is 500 MB as before (500 MiB), shared with the server", () => {
+    expect(MAX_VIDEO_BYTES).toBe(500 * 1024 * 1024);
     // Images keep their binary 25 MiB (their copy is fixed text, and only GIFs come close).
     expect(MAX_IMAGE_BYTES).toBe(25 * 1024 * 1024);
     const big = { reason: "bigVideo", bytes: 734 * MB } as const;

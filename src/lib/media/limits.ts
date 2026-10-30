@@ -5,11 +5,15 @@
 const MB = 1024 * 1024;
 
 /**
- * The largest video (or any stored file) we accept: 500 MB as the app shows sizes and as Android
- * counts them (1 MB = 1,000,000 bytes, src/components/create/copy.ts formatSize), so the copy says
- * "500 MB" and a creator's file manager agrees with it.
+ * The largest video (or any stored file) we accept: 500 MiB, the limit the app had before the new
+ * create flow (owner decision O5: keep it as it was). The app shows sizes the way Android counts them
+ * (1 MB = 1,000,000 bytes, formatSize), so a file just over 500 MB on the phone is still accepted;
+ * the copy names the limit as MAX_VIDEO_LABEL rather than formatting these bytes ("524 MB").
  */
-export const MAX_VIDEO_BYTES = 500_000_000;
+export const MAX_VIDEO_BYTES = 500 * MB;
+
+/** How the copy names MAX_VIDEO_BYTES. */
+export const MAX_VIDEO_LABEL = "500 MB";
 
 /** The largest stored image. Photos are re-encoded to JPEG on the phone, so only GIFs come close. */
 export const MAX_IMAGE_BYTES = 25 * MB;

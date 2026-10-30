@@ -16,7 +16,7 @@ import type {
   Rejection,
 } from "@/components/create/types";
 import { MAX_RATIO, MIN_RATIO } from "@/lib/media/feedRatio";
-import { MAX_VIDEO_BYTES } from "@/lib/media/limits";
+import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
 import {
   MAX_PHOTOS,
   REEL_MAX_SECONDS,
@@ -153,7 +153,7 @@ export function rejectionCopy(r: Rejection): { title: string; body: string } {
     case "bigVideo":
       return {
         title: t("rej.bigVideo.title", { size: formatSize(r.bytes) }),
-        body: t("rej.bigVideo.body", { limit: formatSize(MAX_VIDEO_BYTES) }),
+        body: t("rej.bigVideo.body", { limit: MAX_VIDEO_LABEL }),
       };
     case "bigPhoto":
       return { title: t("rej.bigPhoto.title"), body: t("rej.bigPhoto.body") };

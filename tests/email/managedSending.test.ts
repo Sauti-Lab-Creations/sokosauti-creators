@@ -46,7 +46,7 @@ describe('managed email compatibility', () => {
     expect(fake.send).toHaveBeenCalledWith(expect.objectContaining({
       to: 'creator@example.test',
       from: { name: 'SokoSauti Bookings', address: 'bookings@creators.sokosauti.com' },
-      sender_domain: 'notification.creators.sokosauti.com',
+      sender_domain: 'notify.creators.sokosauti.com',
       idempotency_key: 'booking-request-booking1', purpose: 'transactional',
     }), expect.objectContaining({ apiKey: 'local-test-key' }));
     expect(fake.insert).toHaveBeenCalledWith(expect.objectContaining({ status: 'sent', message_id: null }));

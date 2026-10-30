@@ -2,10 +2,10 @@
 // network error maps to one code; each code has its own copy and actions in the tray, so raw RLS or
 // `account_suspended` text is never shown.
 import { collabLiveUnsent, collabUnfundedFailure } from "@/components/create/collabLabels";
-import { formatSize, kindNoun } from "@/components/create/copy";
+import { kindNoun } from "@/components/create/copy";
 import type { CollabContext, DeliverableBlock, PostKind } from "@/components/create/types";
 import { kindPlural, t } from "@/components/upload/copy";
-import { MAX_VIDEO_BYTES } from "@/lib/media/limits";
+import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
 
 export type UploadErrorCode =
   | "network"
@@ -218,7 +218,7 @@ export function failureCopy(
     case "too_large":
       return {
         title: t("fail.large.title"),
-        body: t("fail.large.body", { limit: formatSize(MAX_VIDEO_BYTES) }),
+        body: t("fail.large.body", { limit: MAX_VIDEO_LABEL }),
         actions: ["choose", "discard"],
       };
     case "bad_file":
