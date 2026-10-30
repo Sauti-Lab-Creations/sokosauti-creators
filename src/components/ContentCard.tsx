@@ -180,7 +180,8 @@ export function ContentCard({
   // same; they only differ for capped shapes (feed fills, centred; grid letterboxes).
   const singleMediaFit = isFeed ? "object-cover object-center" : "object-contain";
   // Home cuts a tall (or very wide) Reel to its frame: the "Full" chip opens it whole in the post
-  // sheet (create-v3 1.5).
+  // sheet (create-v3 1.5). Bottom-left, where Home's floating + button can't cover it (it sat
+  // under the button on JustPosted's card at 390 px).
   const fullChip =
     FEED_FRAMES && isFeed && isReel && rawRatio !== null && homeFrame("Reel", rawRatio, 1).cropped;
   // The box before the media is known: 4:5, the shape most posts have (3:4 before FEED_FRAMES).
@@ -377,7 +378,7 @@ export function ContentCard({
                     noteAttention(post, SIGNAL.open);
                     setOpen(true);
                   }}
-                  className="absolute bottom-2.5 right-2.5 z-20 inline-flex h-7 items-center gap-1 rounded-full bg-black/55 px-2.5 text-[12px] font-semibold leading-4 text-white backdrop-blur-md before:absolute before:-inset-2.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  className="absolute bottom-2.5 left-2.5 z-20 inline-flex h-7 items-center gap-1 rounded-full bg-black/55 px-2.5 text-[12px] font-semibold leading-4 text-white backdrop-blur-md before:absolute before:-inset-2.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 >
                   <Maximize2 className="h-3.5 w-3.5" aria-hidden />
                   {t("card.full")}

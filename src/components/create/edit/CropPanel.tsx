@@ -325,6 +325,7 @@ export function CropPanel({
   count,
   canReset,
   rotating,
+  shapeNote = null,
   onAspect,
   onRotate,
   onReset,
@@ -335,15 +336,27 @@ export function CropPanel({
   count: number;
   canReset: boolean;
   rotating: boolean;
+  /** Why the shape can't change (a GIF first keeps its own), shown in the control's place. */
+  shapeNote?: string | null;
   onAspect: (a: Aspect) => void;
   onRotate: () => void;
   onReset: () => void;
 }) {
   return (
     <div className="px-4 pt-2">
-      <ShapeControl aspect={aspect} onAspect={onAspect} />
-      {count > 1 && (
-        <p className="mt-1.5 text-[12px] leading-4 text-muted-foreground">{t("crop.shapeAll")}</p>
+      {shapeNote ? (
+        <p className="flex min-h-12 items-center rounded-2xl bg-surface px-4 py-2 text-[13px] leading-[18px] text-muted-foreground">
+          {shapeNote}
+        </p>
+      ) : (
+        <>
+          <ShapeControl aspect={aspect} onAspect={onAspect} />
+          {count > 1 && (
+            <p className="mt-1.5 text-[12px] leading-4 text-muted-foreground">
+              {t("crop.shapeAll")}
+            </p>
+          )}
+        </>
       )}
       <div className="mt-2 flex items-center justify-between gap-2">
         {PHOTO_ROTATE ? (

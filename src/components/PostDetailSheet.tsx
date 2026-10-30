@@ -29,7 +29,12 @@ import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
 import { openPostOptions, useWhenDeleted } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
-import { DETAIL_MAX_HEIGHT_DVH, detailFrame, type FrameKind } from "@/lib/media/frames";
+import {
+  DETAIL_MAX_HEIGHT_DVH,
+  detailFrame,
+  detailSlideFit,
+  type FrameKind,
+} from "@/lib/media/frames";
 import { ReportSheet, type ReportSubject } from "./report/ReportSheet";
 import { DetailPaidRow } from "./PaidLabel";
 import { labelOf } from "@/lib/paidLabel";
@@ -365,7 +370,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                               noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
                           : undefined
                       }
-                      className="h-full w-full shrink-0 object-contain" />
+                      className={`h-full w-full shrink-0 ${detailSlideFit(src) === "cover" ? "object-cover object-center" : "object-contain"}`} />
                   ))}
                 </div>
                 <div className="pointer-events-none absolute left-0 right-0 top-2 flex items-center justify-center gap-1">

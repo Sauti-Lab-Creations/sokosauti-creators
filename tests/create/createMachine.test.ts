@@ -466,6 +466,16 @@ describe("editing", () => {
       expect(effects).toContainEqual({ type: "shapeSnack" });
     });
 
+    it("Undo after removing photo 1 keeps its own framing, and refits only the others back", () => {
+      // Photo 1 zoomed 2.5× at Original (R 1.5); removing it makes R 0.8, Undo makes it 1.5 again.
+      const removed = run(at("original"), [{ type: "EDIT", patch: { media: [tall, square] } }]);
+      const undone = run(removed.flow, [{ type: "EDIT", patch: { media: [wide, tall, square] } }]);
+      const d = after(undone.flow);
+      expect(d.crops.w).toEqual(crops.w);
+      expect(d.crops.t.w / d.crops.t.h).toBeCloseTo(1.5, 2);
+      expect(d.crops.t.y + d.crops.t.h / 2).toBeCloseTo(crops.t.y + crops.t.h / 2, -1);
+    });
+
     it("leaves crops alone when R stays, or when the edit sets them itself", () => {
       const same = run(at("4:5"), [{ type: "EDIT", patch: { media: [tall, wide, square] } }]);
       expect(after(same.flow).crops).toEqual(crops);

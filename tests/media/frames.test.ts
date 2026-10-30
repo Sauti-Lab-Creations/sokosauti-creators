@@ -11,8 +11,10 @@ import {
   coverSize,
   detailFrame,
   detailSize,
+  detailSlideFit,
   differs,
   draftPhotoRatio,
+  gifSetsShape,
   homeCardSize,
   homeFrame,
   postRatio,
@@ -176,12 +178,31 @@ describe("postRatio: one shape for every photo", () => {
     expect(postRatio("1:1", { width: 400, height: 400, gif: true })).toBe(1);
   });
 
+  it("says when a GIF first sets the shape, so the composer doesn't offer one it won't apply", () => {
+    const gif = photo({ key: "g", width: 400, height: 400, gif: true });
+    const wide = photo({ key: "w", width: 3000, height: 2000 });
+    expect(gifSetsShape(draft({ media: [gif] }))).toBe(true);
+    expect(gifSetsShape(draft({ media: [gif, wide] }))).toBe(true);
+    expect(gifSetsShape(draft({ media: [wide, gif] }))).toBe(false);
+    expect(gifSetsShape(draft({ media: [photo({ gif: true, width: 0, height: 0 })] }))).toBe(false);
+    expect(gifSetsShape(draft({ media: [] }))).toBe(false);
+  });
+
   it("is the same for every photo of a draft", () => {
     const d = draft({
       media: [photo({ width: 3000, height: 2000 }), photo({ width: 1080, height: 1920 })],
       aspect: "original",
     });
     expect(draftPhotoRatio(d)).toBeCloseTo(1.5);
+  });
+});
+
+describe("detailSlideFit: a carousel slide in the post sheet", () => {
+  it("centre-cuts a GIF slide as every other surface does, and shows a JPEG slide whole", () => {
+    expect(detailSlideFit("https://x.co/u/1-slide-2.gif")).toBe("cover");
+    expect(detailSlideFit("https://x.co/u/1-slide-2.GIF?token=a")).toBe("cover");
+    expect(detailSlideFit("https://x.co/u/1-slide-1.jpg")).toBe("contain");
+    expect(detailSlideFit("https://x.co/u/gif/1-slide-1.jpg")).toBe("contain");
   });
 });
 

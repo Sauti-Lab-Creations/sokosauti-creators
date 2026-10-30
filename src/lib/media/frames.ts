@@ -7,7 +7,7 @@
 // The only crop a viewer surface applies is a centred `object-fit: cover` (Home card, profile
 // tile). Photos are cut to their box when they are baked; video files are never cropped.
 import type { Aspect, CropRect, Draft, PickedMedia } from "@/components/create/types";
-import { GRID_45 } from "@/components/create/flags";
+import { FEED_FRAMES, GRID_45 } from "@/components/create/flags";
 
 /** The tallest Home card: 4:5. */
 export const HOME_MIN = 4 / 5;
@@ -84,6 +84,15 @@ export function postRatio(
   return raw === null ? HOME_MIN : clampHome(raw);
 }
 
+/**
+ * Whether a draft's R is a GIF's own shape (a GIF first posts uncut), so the aspect can't change
+ * it: the composer says so instead of offering a shape it wouldn't apply.
+ */
+export function gifSetsShape(draft: Pick<Draft, "media">): boolean {
+  const first = draft.media.find((m) => m.type === "photo");
+  return first?.type === "photo" && !!first.gif && rawRatio(first.width, first.height) !== null;
+}
+
 /** R for a draft's photos: from its first photo, or 4:5 with none. */
 export function draftPhotoRatio(draft: Pick<Draft, "media" | "aspect">): number {
   const first = draft.media.find((m) => m.type === "photo");
@@ -122,6 +131,15 @@ export function detailFrame(kind: FrameKind, w: number, h: number): Frame {
         ? clamp(raw, DETAIL_MIN, DETAIL_MAX_VIDEO)
         : clampHome(raw);
   return frame(raw, ratio, "contain");
+}
+
+/**
+ * How the post sheet fits a carousel slide in its box (slide 1's shape). A GIF slide keeps its own
+ * shape, so it is centre-cut as every other surface cuts it (1.7); a JPEG slide is R already, and
+ * an older carousel's mixed shapes are shown whole.
+ */
+export function detailSlideFit(url: string): Frame["fit"] {
+  return FEED_FRAMES && /\.gif([?#]|$)/i.test(url) ? "cover" : "contain";
 }
 
 /** Profile tile: 4:5 (GRID_45) or 1:1, cover, centred. */

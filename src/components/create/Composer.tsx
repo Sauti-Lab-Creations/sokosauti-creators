@@ -869,6 +869,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
             boxRef={stageRef}
             onOpen={openLayer}
             onPick={pickForStage}
+            onGifShape={() => showSnack(t("aspect.gif"))}
           />
         </div>
 

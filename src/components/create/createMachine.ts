@@ -427,11 +427,14 @@ function refitCrops(
   const from = draftPhotoRatio(before);
   const to = draftPhotoRatio(after);
   if (from === to) return { draft: after, snack: false };
-  // A removed photo's crop is kept as it was, so Undo puts it back where R is its own again.
+  // A removed photo's crop is kept as it was. When Undo puts it back, R is the one it was framed
+  // at again: a crop already at the new R (and not at the old) keeps the creator's framing.
   const crops: Draft["crops"] = { ...after.crops };
   for (const m of after.media) {
     const crop = after.crops[m.key];
     if (m.type !== "photo" || m.gif || !crop) continue;
+    const shape = crop.h > 0 ? crop.w / crop.h : 0;
+    if (!differs(shape, to) && differs(shape, from)) continue;
     crops[m.key] = refitCrop(crop, m.width, m.height, from, to);
   }
   const photos = after.media.filter((m) => m.type === "photo").length;

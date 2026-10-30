@@ -7,6 +7,7 @@ import { ArrowLeft, Check, Columns2, Crop, SunMedium, Wand2 } from "lucide-react
 import { haptic } from "@/lib/android/haptics";
 import { THEME_COLORS, pushThemeColor } from "@/lib/android/themeColor";
 import { cssFilter, editOf, lookById, opsFor } from "@/lib/create/looks";
+import { gifSetsShape } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
 import { fitWindow, slideRatio, stripThumbHeight } from "./composerLogic";
@@ -438,6 +439,7 @@ function EditScreen({
             count={photos.length}
             canReset={!!draft.crops[photo.key] || !!photo.rotation}
             rotating={rotating === photo.key}
+            shapeNote={FEED_FRAMES && gifSetsShape(draft) ? t("aspect.gif") : null}
             onAspect={(a) => onEdit(FEED_FRAMES ? { aspect: a } : { aspect: a, crops: {} })}
             onRotate={() => onRotate(photo, (((photo.rotation ?? 0) + 90) % 360) as Rotation)}
             onReset={() => {

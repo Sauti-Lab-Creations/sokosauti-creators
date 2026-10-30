@@ -86,6 +86,8 @@ const en = {
   "stage.adjust": "Adjust",
   "stage.aspect": "{aspect}",
   "stage.aspect.a11y": "Photo shape: {aspect}. Change",
+  "stage.aspect.gif.a11y": "Photo shape: {aspect}, the GIF's own",
+  "aspect.gif": "GIFs post as they are, so the post keeps the GIF's shape.",
   "stage.count": "{i}/{n}",
   "stage.dest.home": "Home feed",
   "stage.dest.videos": "Videos tab",

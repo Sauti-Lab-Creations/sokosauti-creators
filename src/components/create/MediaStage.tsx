@@ -29,6 +29,7 @@ import {
   visibleRect,
 } from "./composerLogic";
 import { cssFilter, opsFor, vignetteBackground } from "@/lib/create/looks";
+import { gifSetsShape, ratioName } from "@/lib/media/frames";
 import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
 import type { Draft, LookEdit, PickedPhoto, Rejection } from "./types";
 
@@ -149,6 +150,7 @@ export function MediaStage({
   boxRef,
   onOpen,
   onPick,
+  onGifShape,
 }: {
   /** The draft shown; null while the first pick is read. */
   draft: Draft | null;
@@ -173,6 +175,8 @@ export function MediaStage({
   onOpen: (layer: StageLayer, anchor: HTMLElement | null) => void;
   /** The empty stage or the card's "Choose another": the picker again, in this tap. */
   onPick: () => void;
+  /** The shape chip while a GIF first sets R: why it can't change (FEED_FRAMES). */
+  onGifShape?: () => void;
 }) {
   if (readingFiles && (!draft || draft.media.length === 0)) {
     const ratio = readingRatio(readingFiles);
@@ -341,6 +345,7 @@ export function MediaStage({
       menu={menu}
       boxRef={boxRef}
       onOpen={onOpen}
+      onGifShape={onGifShape}
     />
   );
 }
@@ -407,6 +412,7 @@ function PhotoStage({
   menu,
   boxRef,
   onOpen,
+  onGifShape,
 }: {
   draft: Draft;
   photos: PickedPhoto[];
@@ -418,6 +424,7 @@ function PhotoStage({
   menu: "aspectMenu" | "typeMenu" | null;
   boxRef: Ref<HTMLDivElement>;
   onOpen: (layer: StageLayer, anchor: HTMLElement | null) => void;
+  onGifShape?: () => void;
 }) {
   const [viewport, embla] = useEmblaCarousel({ align: "start", containScroll: "trimSnaps" });
   const onSlideRef = useRef(onSlide);
@@ -441,7 +448,9 @@ function PhotoStage({
 
   const carousel = photos.length > 1;
   const shown = photos[slide] ?? photos[0];
-  const aspect = aspectName(draft.aspect);
+  // A GIF first keeps its own shape: the chip names that shape, and a tap says why it stays.
+  const gifShape = FEED_FRAMES && gifSetsShape(draft);
+  const aspect = gifShape ? ratioName(ratio) : aspectName(draft.aspect);
   return (
     <div className="px-4">
       <div
@@ -478,14 +487,20 @@ function PhotoStage({
         <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-2">
           <button
             type="button"
-            aria-label={t("stage.aspect.a11y", { aspect })}
-            aria-haspopup="menu"
-            aria-expanded={menu === "aspectMenu"}
-            onClick={(e) => onOpen("aspectMenu", e.currentTarget)}
-            className={cn(PILL, "pointer-events-auto gap-1 pr-2.5", asideWhen(menu === "typeMenu"))}
+            aria-label={t(gifShape ? "stage.aspect.gif.a11y" : "stage.aspect.a11y", { aspect })}
+            aria-haspopup={gifShape ? undefined : "menu"}
+            aria-expanded={gifShape ? undefined : menu === "aspectMenu"}
+            aria-disabled={gifShape || undefined}
+            onClick={(e) => (gifShape ? onGifShape?.() : onOpen("aspectMenu", e.currentTarget))}
+            className={cn(
+              PILL,
+              "pointer-events-auto gap-1",
+              !gifShape && "pr-2.5",
+              asideWhen(menu === "typeMenu"),
+            )}
           >
             {t("stage.aspect", { aspect })}
-            <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {!gifShape && <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />}
           </button>
           {carousel && (
             <span className={cn(CHIP, asideWhen(!!menu))} aria-hidden>
