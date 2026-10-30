@@ -3,10 +3,12 @@ import { formatPlanDate, pendingChangeOf } from "@/components/billing/premium-st
 import { ENDED_NOTICE_DAYS, periodEnd } from "@/lib/billing/plan-lifecycle";
 
 /**
- * Wording that differs in the Android app (src/lib/appMode.ts): the same
- * facts with no "upgrade", "update your card", "renew" call to action, "pay"
- * or pointer to a website. On the web, callers keep today's wording and never
- * call these helpers.
+ * Wording that differs in the Android app under Play Billing
+ * (`APP_PURCHASES = "play_billing"`, src/lib/appPurchases.ts): the same facts
+ * with no "upgrade", "update your card", "renew" call to action, "pay" or
+ * pointer to a website. On the web, and in the app while it takes payments
+ * like the web ("web_checkout", today), callers keep the web's wording and
+ * never call these helpers.
  */
 
 const DAY_MS = 86_400_000;
@@ -70,9 +72,9 @@ export function appModeStatus(row: PremiumRow | null, now: Date): AppModeStatus 
   return { tone: "neutral", line: "Premium is active." };
 }
 
-/** Collabs for a Free account, in the app: no plan to buy, so no card to show. */
+/** Collabs for a Free account, in the app under Play Billing: no plan to buy, so no card to show. */
 export const APP_COLLABS_NOT_AVAILABLE = "Collabs aren't available on your account yet.";
 
-/** Sign-up in the app is a button to the web: this is the line beside it. */
+/** Sign-up in the app under Play Billing is a button to the web: this is the line beside it. */
 export const APP_SIGNUP_NOTE =
   "Opens in your browser. Come back here and sign in when you're done.";

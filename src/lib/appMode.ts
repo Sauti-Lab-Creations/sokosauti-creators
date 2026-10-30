@@ -1,11 +1,16 @@
 import { useSyncExternalStore } from "react";
+import { APP_PURCHASES, APP_PURCHASES_ATTR, type AppPurchases } from "@/lib/appPurchases";
 
 /**
  * Android app mode for SokoSauti Creators. The creators Android app is a
- * Trusted Web Activity that opens `/auth?source=android` in Chrome. Inside it,
- * nothing buys: no Premium upgrade, renewal, card management or checkout.
- * Sign-in stays; sign-up is a button that opens the web in the phone's
- * browser. A port of the business app's mode (its src/lib/app-mode.ts).
+ * Trusted Web Activity that opens `/auth?source=android` in Chrome. App mode
+ * keeps the app's shell (the allowlist below, the status bar, the back
+ * stack, same-site links kept in the app tab). Whether the app also sells
+ * Premium and signs people up is a separate switch, `APP_PURCHASES` in
+ * src/lib/appPurchases.ts: today ("web_checkout") the app works exactly like
+ * the web, Paystack checkout and sign-up included; under "play_billing"
+ * nothing buys in the app and sign-up is a button that opens the web in the
+ * phone's browser. A port of the business app's mode (its src/lib/app-mode.ts).
  *
  * Detection (first match wins):
  * 1. sessionStorage `sokosauti.app-mode`: "android" → on, "web" → off.
@@ -16,15 +21,19 @@ import { useSyncExternalStore } from "react";
  * The flag is kept in this tab's sessionStorage only, never in localStorage
  * or a cookie: the TWA shares those with the user's normal Chrome tabs, and
  * the website must keep full behaviour there. A pre-paint script in the root
- * head (`appModeScript`) sets `<html data-app-mode="android">`; React reads
- * that attribute (`useAppMode`, server snapshot false).
+ * head (`appModeScript`) sets `<html data-app-mode="android">` and
+ * `data-app-purchases` (the switch's value); React reads the first
+ * (`useAppMode`, server snapshot false).
  */
 
 export const APP_MODE_KEY = "sokosauti.app-mode";
 export const APP_REFERRER = /^android-app:\/\/com\.sokosauti\.creators(\/|$)/;
 /**
  * Pages the app may show: the home feed and the creators pages. Anything else
- * goes to the home feed in app mode.
+ * goes to the home feed in app mode. Every page a purchase, sign-up or
+ * payment return needs is here: /auth, /~oauth (Google) and / (its return and
+ * the email-confirm link), /reset-password, /billing (Paystack's callback and
+ * cancel return), /settings and /account (the way in to Premium).
  */
 export const APP_PATHS =
   /^\/(?:$|(?:auth|reset-password|account|settings|billing|collaborations|chat|videos|search|c|privacy|terms|unsubscribe|delete-account|child-safety|admin|~oauth|\.lovable)(?:\/|$))/;
@@ -47,10 +56,17 @@ export function detectAppMode(i: {
  * it agrees with `detectAppMode`.
  * Web branch: no stored "android" and `source=web` → store "web", strip
  * `source` from the URL (replaceState), stop. App branch: store "android",
- * set the attribute, and send pages outside `APP_PATHS` to the home feed
+ * set `data-app-mode` and `data-app-purchases` (the `APP_PURCHASES` switch,
+ * which styles.css reads to hide sign-up markup before hydration under
+ * "play_billing"), and send pages outside `APP_PATHS` to the home feed
  * (keeping the hash, which can carry sign-in tokens).
  */
-export const appModeScript = `(function(){try{var k=${JSON.stringify(APP_MODE_KEY)},s=null;try{s=sessionStorage.getItem(k)}catch(e){}var p=new URLSearchParams(location.search),q=p.get("source");if(s!=="android"&&q==="web"){try{sessionStorage.setItem(k,"web")}catch(e){}p.delete("source");var r=p.toString();try{history.replaceState(history.state,"",location.pathname+(r?"?"+r:"")+location.hash)}catch(e){}return}var on=s==="android"||(s!=="web"&&(q!==null?q==="android":/${APP_REFERRER.source}/.test(document.referrer)));if(!on)return;try{sessionStorage.setItem(k,"android")}catch(e){}document.documentElement.setAttribute("data-app-mode","android");if(!/${APP_PATHS.source}/.test(location.pathname))location.replace(${JSON.stringify(APP_HOME)}+location.hash)}catch(e){}})();`;
+export function buildAppModeScript(purchases: AppPurchases): string {
+  return `(function(){try{var k=${JSON.stringify(APP_MODE_KEY)},s=null;try{s=sessionStorage.getItem(k)}catch(e){}var p=new URLSearchParams(location.search),q=p.get("source");if(s!=="android"&&q==="web"){try{sessionStorage.setItem(k,"web")}catch(e){}p.delete("source");var r=p.toString();try{history.replaceState(history.state,"",location.pathname+(r?"?"+r:"")+location.hash)}catch(e){}return}var on=s==="android"||(s!=="web"&&(q!==null?q==="android":/${APP_REFERRER.source}/.test(document.referrer)));if(!on)return;try{sessionStorage.setItem(k,"android")}catch(e){}var d=document.documentElement;d.setAttribute("data-app-mode","android");d.setAttribute(${JSON.stringify(APP_PURCHASES_ATTR)},${JSON.stringify(purchases)});if(!/${APP_PATHS.source}/.test(location.pathname))location.replace(${JSON.stringify(APP_HOME)}+location.hash)}catch(e){}})();`;
+}
+
+/** The script the root head runs, for the switch's current position. */
+export const appModeScript = buildAppModeScript(APP_PURCHASES);
 
 const read = () => document.documentElement.getAttribute("data-app-mode") === "android";
 const subscribe = () => () => {};
@@ -94,6 +110,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
           /* storage blocked: app mode lasts for this document */
         }
         root.setAttribute("data-app-mode", "android");
+        root.setAttribute(APP_PURCHASES_ATTR, APP_PURCHASES);
       }
     }
   } catch {
@@ -147,8 +164,8 @@ export function sameSiteRewrite({
 /**
  * The href of a same-site page opened in a new tab over the app (target=_blank), such as the
  * guidelines from the create flow, so the app tab is never unloaded. In app mode it carries
- * `source=android`: the new tab detects app mode itself (no purchase pages), and the link guard
- * leaves it alone. On the web it is the plain path.
+ * `source=android`: the new tab detects app mode itself (the app's allowlist and purchase
+ * switch), and the link guard leaves it alone. On the web it is the plain path.
  */
 export function newTabHref(path: string, appMode: boolean): string {
   if (!appMode) return path;
@@ -156,7 +173,8 @@ export function newTabHref(path: string, appMode: boolean): string {
 }
 
 // ---------------------------------------------------------------------------
-// Opening the web in the phone's browser
+// Opening the web in the phone's browser. Used only while APP_PURCHASES is
+// "play_billing" (sign-up then opens on the web); today nothing links out.
 // ---------------------------------------------------------------------------
 
 /** The TWA host (the Trusted Web Activity's start origin). */
@@ -165,9 +183,10 @@ export const WEB_ORIGIN = "https://creators.sokosauti.com";
 export const BROWSER_PACKAGE = "com.android.chrome";
 
 /**
- * The only pages the app may open in the browser. Plans, renewals and
- * checkout are deliberately absent (Google Play payments policy). A new
- * target needs an owner decision.
+ * The only pages the app may open in the browser under "play_billing". Plans,
+ * renewals and checkout are deliberately absent (Google Play payments policy:
+ * an app on Play Billing may not steer to another way to pay). A new target
+ * needs an owner decision.
  */
 export type LinkOut = { kind: "signup" };
 

@@ -25,6 +25,7 @@ import {
   type PlanKey,
 } from "@/lib/billing/pricing";
 import { CURRENCY_CHANNELS } from "@/lib/billing/payment-methods";
+import { withCancelledReference } from "@/lib/billing/checkout-return";
 import { isDowngrade, periodEnd } from "@/lib/billing/plan-lifecycle";
 import {
   listingGaps as listingGapsOf,
@@ -42,6 +43,8 @@ const SECRETS = "premium_subscription_secrets";
 
 /** Where Paystack's hosted checkout sends the buyer back to. */
 const DEFAULT_CALLBACK_URL = "https://creators.sokosauti.com/billing?checkout=success";
+/** Where its cancel button sends them (`metadata.cancel_action`). */
+const DEFAULT_CANCEL_URL = "https://creators.sokosauti.com/billing?checkout=cancelled";
 const ALLOWED_CALLBACK_ORIGINS = [
   "https://creators.sokosauti.com",
   "https://sokosauti-creators.lovable.app",
@@ -138,7 +141,8 @@ function isRealEmail(email: string | null | undefined): boolean {
   return z.string().email().safeParse(email).success;
 }
 
-function safeCallbackUrl(url: string | null | undefined): string {
+/** The page's callback URL on an allowed origin (the app's own), else the default. */
+export function safeCallbackUrl(url: string | null | undefined): string {
   if (!url) return DEFAULT_CALLBACK_URL;
   try {
     const parsed = new URL(url);
@@ -148,6 +152,35 @@ function safeCallbackUrl(url: string | null | undefined): string {
   } catch {
     return DEFAULT_CALLBACK_URL;
   }
+}
+
+/**
+ * The hosted checkout's cancel URL, or null when the page asked for none (the
+ * popup, which closes itself). Same origin rule as the callback. Without it a
+ * buyer who cancels on Paystack's hosted page, in the Android app above all,
+ * has no way back but the Back button.
+ */
+export function safeCancelUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return ALLOWED_CALLBACK_ORIGINS.includes(parsed.origin)
+      ? parsed.toString()
+      : DEFAULT_CANCEL_URL;
+  } catch {
+    return DEFAULT_CANCEL_URL;
+  }
+}
+
+/**
+ * `metadata.cancel_action` for a checkout: safeCancelUrl's URL with the
+ * checkout's reference added (`cancelled_ref`), or null for the popup. The
+ * cancel return verifies that reference, because cancelling Paystack's page
+ * does not stop an M-Pesa prompt already approved or a transfer already sent.
+ */
+export function cancelActionUrl(url: string | null | undefined, reference: string): string | null {
+  const safe = safeCancelUrl(url);
+  return safe ? withCancelledReference(safe, reference) : null;
 }
 
 /**
@@ -188,6 +221,7 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
         currency: z.enum(["KES", "USD"]).optional(),
         billing_email: z.string().trim().max(255).optional().nullable(),
         callback_url: z.string().max(500).optional().nullable(),
+        cancel_url: z.string().max(500).optional().nullable(),
       })
       .parse(d),
   )
@@ -253,6 +287,7 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
     }
 
     const reference = premiumReference(billing, new Date());
+    const cancelAction = cancelActionUrl(data.cancel_url, reference);
     const { initializeTransaction } = await import("@/lib/paystack.server");
     let init: { access_code: string; reference: string; authorization_url: string };
     try {
@@ -271,6 +306,8 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
           billing,
           currency,
           source: "creators_inline",
+          // Paystack's hosted page sends its cancel button here.
+          ...(cancelAction ? { cancel_action: cancelAction } : {}),
         },
       });
     } catch (e) {
