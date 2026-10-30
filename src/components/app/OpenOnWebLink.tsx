@@ -9,7 +9,8 @@ type Props = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "target"> & 
  * The one control for every link out of the Android app: a plain link to a
  * Chrome intent URL that opens the web page in the phone's browser. If the
  * browser doesn't open, the copy-link sheet (AppModeRoot) takes over.
- * Render it only in app mode.
+ * Render it only in app mode while the app hides purchases
+ * (`APP_PURCHASES = "play_billing"`, src/lib/appPurchases.ts).
  */
 export const OpenOnWebLink = forwardRef<HTMLAnchorElement, Props>(function OpenOnWebLink(
   { target, onClick, children, ...rest },

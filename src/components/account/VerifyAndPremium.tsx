@@ -14,7 +14,10 @@ export interface VerifyProfile {
   handle?: string | null;
 }
 
-/** The creator's own profile line: share the booking link, or (on the web) upgrade. */
+/**
+ * The creator's own profile line: share the booking link, or upgrade (on the web and in
+ * the app today; not in the app under Play Billing, see WebOnly).
+ */
 export function VerifyAndPremium({ profile }: { profile: VerifyProfile | undefined }) {
   const verified = !!profile?.verified;
   const premium = !!profile?.is_premium;
@@ -73,7 +76,7 @@ export function VerifyAndPremium({ profile }: { profile: VerifyProfile | undefin
     );
   }
 
-  // Upgrading is a purchase: the Android app shows no link to it.
+  // Upgrading is a purchase: the Android app under Play Billing shows no link to it.
   return (
     <WebOnly>
       <Link

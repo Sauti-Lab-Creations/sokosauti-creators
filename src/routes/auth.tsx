@@ -12,22 +12,25 @@ import { unifiedSignIn } from "@/lib/brand-auth.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { Checkbox } from "@/components/ui/checkbox";
 import { OpenOnWebLink } from "@/components/app/OpenOnWebLink";
-import { useAppMode } from "@/lib/appMode";
+import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 import { APP_SIGNUP_NOTE } from "@/lib/appModeText";
 import logo from "@/assets/sokosauti-logo.png.asset.json";
 
 
 /**
- * Marks sign-up markup (`data-web-only`). The Android app hides it with
- * `html[data-app-mode="android"] [data-web-only]` in styles.css, from the first
- * paint: server-rendered markup is sign-up, and the app's sign-in replaces it
- * after hydration. Only the marker is added; it styles nothing on the web.
+ * Marks sign-up markup (`data-web-only`). The Android app under Play Billing
+ * (`APP_PURCHASES = "play_billing"`, src/lib/appPurchases.ts) hides it with
+ * `html[data-app-mode="android"][data-app-purchases="play_billing"] [data-web-only]`
+ * in styles.css, from the first paint: server-rendered markup is sign-up, and
+ * that app's sign-in replaces it after hydration. Only the marker is added; it
+ * styles nothing on the web, nor in the app today ("web_checkout").
  */
 const signupOnly = (mode: "signin" | "signup" | "forgot") => (mode === "signup" ? "" : undefined);
 
 /**
- * `?mode=signin` opens the web on sign-in (the delete-account page links there);
- * anything else keeps the web's sign-up default. The app opens on sign-in either way.
+ * `?mode=signin` opens the page on sign-in (the delete-account page links there);
+ * anything else keeps the sign-up default, in the app too. Under "play_billing"
+ * the app opens on sign-in either way.
  */
 type AuthSearch = { mode?: "signin" | "signup"; redirect?: string };
 
@@ -56,13 +59,15 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const navigate = useNavigate();
   const { user, loading } = useSession();
-  // The Android app signs in only: sign-up is a button to the web (see below).
-  const appMode = useAppMode();
+  // Sign-up in the Android app follows APP_PURCHASES (src/lib/appPurchases.ts): today
+  // the app signs people up like the web; under "play_billing" it signs in only, and
+  // sign-up is a button to the web (see below).
+  const signupOnWeb = useAppHidesPurchases();
   const search = Route.useSearch();
   const [pageMode, setMode] = useState<"signin" | "signup" | "forgot">(
     search.mode === "signin" ? "signin" : "signup",
   );
-  const mode = appMode && pageMode === "signup" ? "signin" : pageMode;
+  const mode = signupOnWeb && pageMode === "signup" ? "signin" : pageMode;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -350,7 +355,7 @@ function AuthPage() {
         )}
       </div>
 
-      {appMode && mode === "signin" ? (
+      {signupOnWeb && mode === "signin" ? (
         <div className="mt-6 space-y-2 text-center">
           <p className="text-sm text-muted-foreground">New to SokoSauti Creators?</p>
           <OpenOnWebLink

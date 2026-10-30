@@ -11,13 +11,17 @@ import { VerifyAndPremium } from "../../src/components/account/VerifyAndPremium"
 import { SettingsHeader } from "../../src/components/settings/SettingsHeader";
 import { listingGaps } from "../../src/lib/billing/listing-readiness";
 import { APP_COLLABS_NOT_AVAILABLE } from "../../src/lib/appModeText";
+import type { AppPurchases } from "../../src/lib/appPurchases";
 
-// Every control that buys, renews, upgrades or steers to a payment: hidden in
-// the Android app, shown on the web. The app-mode flag is switched per test;
-// the components read the same hook the app's root sets.
+// Every control that buys, renews, upgrades or steers to a payment: shown on
+// the web and in the Android app while it takes payments like the web
+// (APP_PURCHASES = "web_checkout", today), hidden in the app under
+// "play_billing". The app-mode flag and the switch are set per test; the
+// components read the same hook and constant the app does.
 
 const h = vi.hoisted(() => ({
   appMode: false,
+  purchases: "web_checkout" as AppPurchases,
   subscription: null as unknown,
   loading: false,
 }));
@@ -26,6 +30,26 @@ vi.mock("@/lib/appMode", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/appMode")>();
   return { ...actual, useAppMode: () => h.appMode };
 });
+vi.mock("@/lib/appPurchases", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/appPurchases")>();
+  return {
+    ...actual,
+    get APP_PURCHASES() {
+      return h.purchases;
+    },
+  };
+});
+
+/** The Android app once purchases move to Google Play Billing. */
+function playBillingApp() {
+  h.appMode = true;
+  h.purchases = "play_billing";
+}
+/** The Android app today: purchases and sign-up work like the web. */
+function webCheckoutApp() {
+  h.appMode = true;
+  h.purchases = "web_checkout";
+}
 
 // Link renders as a plain anchor, so the markup shows where each control leads.
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -63,6 +87,7 @@ vi.mock("sonner", () => ({
 
 afterEach(() => {
   h.appMode = false;
+  h.purchases = "web_checkout";
   h.subscription = null;
   h.loading = false;
 });
@@ -161,10 +186,10 @@ describe("billing page (BillingView)", () => {
     expect(html).toContain('aria-label="Currency"');
   });
 
-  it("in the app a Free account sees its status only: no upgrade, no plan cards, no currency", () => {
-    h.appMode = true;
+  it("read-only (the app under Play Billing) a Free account sees its status only: no upgrade, no plan cards, no currency", () => {
+    playBillingApp();
     const html = render(
-      createElement(BillingView, billingProps({ section: "status", appMode: true })),
+      createElement(BillingView, billingProps({ section: "status", readOnly: true })),
     );
     const page = text(html);
     expect(page).toContain("You're on the Free plan.");
@@ -188,15 +213,15 @@ describe("billing page (BillingView)", () => {
     expect(text(html)).toContain("Renew ·");
   });
 
-  it("in the app a Premium account reads its renewal with no renew, card or manage button", () => {
-    h.appMode = true;
+  it("read-only a Premium account reads its renewal with no renew, card or manage button", () => {
+    playBillingApp();
     const html = render(
       createElement(
         BillingView,
         billingProps({
           subscription: row({ payment_failed_at: day(-1) }),
           section: "status",
-          appMode: true,
+          readOnly: true,
         }),
       ),
     );
@@ -206,7 +231,7 @@ describe("billing page (BillingView)", () => {
     expect(html).not.toContain("<button");
   });
 
-  it("on the web a new Premium with an incomplete profile sees the checklist; the app does not", () => {
+  it("on the web a new Premium with an incomplete profile sees the checklist; read-only does not", () => {
     const web = render(
       createElement(
         BillingView,
@@ -215,11 +240,11 @@ describe("billing page (BillingView)", () => {
     );
     expect(text(web)).toContain("Complete your profile to go Premium");
 
-    h.appMode = true;
+    playBillingApp();
     const app = render(
       createElement(
         BillingView,
-        billingProps({ listingGaps: incompleteProfile, section: "status", appMode: true }),
+        billingProps({ listingGaps: incompleteProfile, section: "status", readOnly: true }),
       ),
     );
     expect(text(app)).not.toContain("Complete your profile");
@@ -234,8 +259,15 @@ describe("settings Premium card (PaystackUpgradeCard)", () => {
     expect(page).toContain("See plans and pay");
   });
 
-  it("in the app a Free account sees no Premium card at all", () => {
-    h.appMode = true;
+  it("in the app today a Free account sees the same upgrade card and payment button", () => {
+    webCheckoutApp();
+    const page = text(render(createElement(PaystackUpgradeCard)));
+    expect(page).toContain("Be seen by brands");
+    expect(page).toContain("See plans and pay");
+  });
+
+  it("in the app under Play Billing a Free account sees no Premium card at all", () => {
+    playBillingApp();
     expect(render(createElement(PaystackUpgradeCard))).toBe("");
   });
 
@@ -244,8 +276,14 @@ describe("settings Premium card (PaystackUpgradeCard)", () => {
     expect(text(render(createElement(PaystackUpgradeCard)))).toContain("Loading Premium");
   });
 
-  it("in the app shows nothing at all while the plan loads, not even a placeholder", () => {
-    h.appMode = true;
+  it("in the app today shows the same loading placeholder", () => {
+    webCheckoutApp();
+    h.loading = true;
+    expect(text(render(createElement(PaystackUpgradeCard)))).toContain("Loading Premium");
+  });
+
+  it("in the app under Play Billing shows nothing at all while the plan loads, not even a placeholder", () => {
+    playBillingApp();
     h.loading = true;
     expect(render(createElement(PaystackUpgradeCard))).toBe("");
   });
@@ -255,8 +293,16 @@ describe("settings Premium card (PaystackUpgradeCard)", () => {
     expect(text(render(createElement(PaystackUpgradeCard)))).toContain("Manage Premium");
   });
 
-  it("in the app a Premium account reads its status with no link to billing", () => {
-    h.appMode = true;
+  it("in the app today a Premium account can manage Premium, with the web's status line", () => {
+    webCheckoutApp();
+    h.subscription = row();
+    const html = render(createElement(PaystackUpgradeCard));
+    expect(text(html)).toContain("Manage Premium");
+    expect(html).toContain('href="/billing"');
+  });
+
+  it("in the app under Play Billing a Premium account reads its status with no link to billing", () => {
+    playBillingApp();
     h.subscription = row();
     const html = render(createElement(PaystackUpgradeCard));
     expect(text(html)).toContain("Premium renews on");
@@ -272,8 +318,16 @@ describe("collabs for a Free account (CollabsNotPremium)", () => {
     expect(page).toContain("See plans and pay");
   });
 
-  it("in the app shows a neutral line in its place, and no Premium card", () => {
-    h.appMode = true;
+  it("in the app today shows the same Premium card, with its payment button", () => {
+    webCheckoutApp();
+    const page = text(render(createElement(CollabsNotPremium)));
+    expect(page).toContain("Be seen by brands");
+    expect(page).toContain("See plans and pay");
+    expect(page).not.toContain(APP_COLLABS_NOT_AVAILABLE);
+  });
+
+  it("in the app under Play Billing shows a neutral line in its place, and no Premium card", () => {
+    playBillingApp();
     const page = text(render(createElement(CollabsNotPremium)));
     expect(page).toContain(APP_COLLABS_NOT_AVAILABLE);
     expect(page).not.toContain("Be seen by brands");
@@ -290,30 +344,42 @@ describe("account page upgrade link (VerifyAndPremium)", () => {
     expect(text(html)).toContain("Upgrade to Premium");
   });
 
-  it("in the app shows no upgrade link", () => {
-    h.appMode = true;
+  it("in the app today links a Free account to upgrade, like the web", () => {
+    webCheckoutApp();
+    const html = render(createElement(VerifyAndPremium, { profile: free }));
+    expect(html).toContain('href="/billing"');
+    expect(text(html)).toContain("Upgrade to Premium");
+  });
+
+  it("in the app under Play Billing shows no upgrade link", () => {
+    playBillingApp();
     expect(render(createElement(VerifyAndPremium, { profile: free }))).toBe("");
   });
 
-  it("keeps the booking-link module for a verified Premium creator in both modes", () => {
+  it("keeps the booking-link module for a verified Premium creator in every mode", () => {
     const profile = { verified: true, is_premium: true, handle: "amani" };
     expect(text(render(createElement(VerifyAndPremium, { profile })))).toContain(
       "Share booking link",
     );
-    h.appMode = true;
-    expect(text(render(createElement(VerifyAndPremium, { profile })))).toContain(
-      "Share booking link",
-    );
+    for (const mode of [webCheckoutApp, playBillingApp]) {
+      mode();
+      expect(text(render(createElement(VerifyAndPremium, { profile })))).toContain(
+        "Share booking link",
+      );
+    }
   });
 });
 
 describe("settings jump bar (SettingsHeader)", () => {
-  it("on the web includes the Premium section; the app drops that jump only", () => {
+  it("on the web and in the app today includes the Premium section; under Play Billing the app drops that jump only", () => {
     const web = render(createElement(SettingsHeader, { ready: false }));
     expect(web).toContain('href="#premium"');
     expect(web).toContain('href="#account"');
 
-    h.appMode = true;
+    webCheckoutApp();
+    expect(render(createElement(SettingsHeader, { ready: false }))).toBe(web);
+
+    playBillingApp();
     const app = render(createElement(SettingsHeader, { ready: false }));
     expect(app).not.toContain('href="#premium"');
     expect(app).toContain('href="#alerts"');
@@ -331,13 +397,16 @@ describe("settings profile line (settings.tsx)", () => {
   const literal = (name: string) =>
     src.match(new RegExp(`const ${name} =\\s*"([^"]+)"`))?.[1] ?? "";
 
-  it("on the web promises the Premium sync; the app's line does not mention Premium", () => {
+  it("on the web promises the Premium sync; the Play Billing app's line does not mention Premium", () => {
     expect(literal("PROFILE_DESCRIPTION")).toContain(
       "Changes sync automatically once you're premium",
     );
     const app = literal("APP_PROFILE_DESCRIPTION");
     expect(app).toContain("What brands see in the SokoSauti creator directory.");
     expect(app).not.toMatch(/premium|upgrade|\bpay|sync/i);
-    expect(src).toContain("description={appMode ? APP_PROFILE_DESCRIPTION : PROFILE_DESCRIPTION}");
+    expect(src).toContain("description={readOnly ? APP_PROFILE_DESCRIPTION : PROFILE_DESCRIPTION}");
+    // readOnly is the switch-aware hook, not app mode alone.
+    expect(src).toContain("const readOnly = useAppHidesPurchases();");
+    expect(src).not.toMatch(/useAppMode\b/);
   });
 });
