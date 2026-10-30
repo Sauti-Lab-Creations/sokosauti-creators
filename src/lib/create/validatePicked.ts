@@ -1,0 +1,234 @@
+// What happens to a pick once every file is inspected (spec 4.2, 4.3 and 4.5): every file rejected
+// is a card, some rejected is a note, photos with a video go to the mixed dialog, then the kind is
+// inferred and fitted to the booking. Pure; the copy for cards and notes comes from create/copy.
+import { collabMismatchTitle, collabSwitched } from "@/components/create/collabLabels";
+import { formatSize, t } from "@/components/create/copy";
+import type {
+  CollabContext,
+  DeliverableType,
+  Draft,
+  Intent,
+  PickNote,
+  PickedMedia,
+  PickedPhoto,
+  PickedVideo,
+  PostKind,
+  Rejection,
+} from "@/components/create/types";
+import { MAX_RATIO, MIN_RATIO } from "@/lib/media/feedRatio";
+import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
+import {
+  MAX_PHOTOS,
+  REEL_MAX_SECONDS,
+  collabAccepts,
+  fitCollab,
+  videoKind,
+  wantedKind,
+} from "./inferType";
+import type { Inspected } from "./inspect";
+
+/** The result of a pick, for the flow machine's INSPECTED event. */
+export type PickOutcome =
+  /** Nothing usable: the launcher's error card, the collab stage card, or a snackbar. */
+  | { status: "rejected"; card: Rejection }
+  /** Photos and a video together: the mixed dialog chooses (S4). */
+  | { status: "mixed"; photos: PickedPhoto[]; videos: PickedVideo[]; notes: PickNote[] }
+  /** Usable media, its kind, and the notes for under the stage. */
+  | {
+      status: "ok";
+      kind: PostKind;
+      media: PickedMedia[];
+      notes: PickNote[];
+      /** The relay content_type when delivering to a booking, else null. */
+      contentType: DeliverableType | null;
+    };
+
+/** What the pick is for. */
+export type PickContext = {
+  intent: Intent;
+  collab: CollabContext | null;
+  /** Photos already in the carousel, for `append` (the total stays at 10 or fewer). */
+  existingPhotos?: number;
+};
+
+function fitted(
+  kind: PostKind,
+  duration: number | null,
+  media: PickedMedia[],
+  notes: PickNote[],
+  ctx: PickContext,
+): PickOutcome {
+  if (!ctx.collab) return { status: "ok", kind, media, notes, contentType: null };
+  const fit = fitCollab(kind, duration, ctx.collab);
+  if (!fit.ok) {
+    return { status: "rejected", card: { reason: "mismatch", collab: ctx.collab, want: fit.want } };
+  }
+  const out: PickNote[] = fit.switched
+    ? [...notes, { key: "note.switched", kind: fit.kind, collab: ctx.collab }]
+    : notes;
+  return { status: "ok", kind: fit.kind, media, notes: out, contentType: fit.contentType };
+}
+
+/** Fits a video pick: the first video, its kind by duration, then the booking (4.2 rule 3, 4.3). */
+function fromVideos(videos: PickedVideo[], notes: PickNote[], ctx: PickContext): PickOutcome {
+  const video = videos[0];
+  const out = [...notes];
+  if (videos.length > 1) out.push({ key: "note.oneVideo" });
+  return fitted(videoKind(video.duration), video.duration, [video], out, ctx);
+}
+
+/** Fits a photo pick: up to 10 photos in all (4.2 rule 4). */
+function fromPhotos(photos: PickedPhoto[], notes: PickNote[], ctx: PickContext): PickOutcome {
+  const room = Math.max(0, MAX_PHOTOS - (ctx.intent === "append" ? (ctx.existingPhotos ?? 0) : 0));
+  const out = [...notes];
+  if (photos.length > room) out.push({ key: "note.max10" });
+  const kept = photos.slice(0, room);
+  if (!kept.length) return { status: "rejected", card: { reason: "unknown" } };
+  return fitted("Photo", null, kept, out, ctx);
+}
+
+/**
+ * Turns inspected files into a pick outcome. `append` keeps photos only; a booking keeps only the
+ * media it can take before photos and a video are weighed against each other.
+ */
+export function validatePicked(results: Inspected[], ctx: PickContext): PickOutcome {
+  const bad: Rejection[] = [];
+  let photos: PickedPhoto[] = [];
+  let videos: PickedVideo[] = [];
+  for (const r of results) {
+    if (!r.ok) bad.push(r.rejection);
+    else if (r.media.type === "photo") photos.push(r.media);
+    else videos.push(r.media);
+  }
+  if (!photos.length && !videos.length) {
+    return { status: "rejected", card: bad[0] ?? { reason: "unknown" } };
+  }
+  const notes: PickNote[] = bad.length
+    ? [{ key: "note.partial", n: bad.length, first: bad[0] }]
+    : [];
+
+  if (ctx.intent === "append") videos = [];
+  if (ctx.collab) {
+    if (!collabAccepts(ctx.collab, "Photo")) photos = [];
+    if (!collabAccepts(ctx.collab, "Reel") && !collabAccepts(ctx.collab, "Video")) videos = [];
+    if (!photos.length && !videos.length) {
+      const want = wantedKind(ctx.collab);
+      return { status: "rejected", card: { reason: "mismatch", collab: ctx.collab, want } };
+    }
+  }
+  if (!photos.length && !videos.length) return { status: "rejected", card: { reason: "unknown" } };
+  if (photos.length && videos.length) return { status: "mixed", photos, videos, notes };
+  return videos.length ? fromVideos(videos, notes, ctx) : fromPhotos(photos, notes, ctx);
+}
+
+/** The mixed dialog's answer (S4): the first video, or the first 10 photos. */
+export function chooseMixed(
+  mixed: { photos: PickedPhoto[]; videos: PickedVideo[]; notes: PickNote[] },
+  choice: "video" | "photos",
+  ctx: PickContext,
+): PickOutcome {
+  return choice === "video"
+    ? fromVideos(mixed.videos, mixed.notes, ctx)
+    : fromPhotos(mixed.photos, mixed.notes, ctx);
+}
+
+/** The object URLs a set of picked media holds (revoked when the flow drops them). */
+export function mediaUrls(media: PickedMedia[]): string[] {
+  return media.flatMap((m) => (m.type === "video" ? [m.url] : m.previewUrl ? [m.previewUrl] : []));
+}
+
+const WANT_KIND: Record<"reel" | "video" | "photo", PostKind> = {
+  reel: "Reel",
+  video: "Video",
+  photo: "Photo",
+};
+
+/** A rejection's card copy: title and body (4.3 and 4.5). */
+export function rejectionCopy(r: Rejection): { title: string; body: string } {
+  switch (r.reason) {
+    case "format":
+      return { title: t("rej.format.title", { ext: r.ext }), body: t("rej.format.body") };
+    case "heic":
+      return { title: t("rej.heic.title"), body: t("rej.heic.body") };
+    case "bigVideo":
+      return {
+        title: t("rej.bigVideo.title", { size: formatSize(r.bytes) }),
+        body: t("rej.bigVideo.body", { limit: MAX_VIDEO_LABEL }),
+      };
+    case "bigPhoto":
+      return { title: t("rej.bigPhoto.title"), body: t("rej.bigPhoto.body") };
+    case "short":
+      return { title: t("rej.short.title"), body: t("rej.short.body") };
+    case "unreadable":
+      return { title: t("rej.unreadable.title"), body: t("rej.unreadable.body") };
+    case "gif":
+      return { title: t("rej.gif.title"), body: t("rej.gif.body") };
+    case "mismatch":
+      return {
+        title: collabMismatchTitle(r.collab, WANT_KIND[r.want]),
+        body:
+          r.want === "reel"
+            ? t("mismatch.body.reel")
+            : r.want === "video"
+              ? t("mismatch.body.video")
+              : t("mismatch.body.photo"),
+      };
+    default:
+      return { title: t("rej.unknown.title"), body: t("rej.unknown.body") };
+  }
+}
+
+/** The reason in "{n} files couldn't be used ({reason})": "HEIC", "MKV", or "couldn't open". */
+function partialReason(r: Rejection): string {
+  if (r.reason === "heic") return t("reason.heic");
+  if (r.reason === "format") return r.ext;
+  return t("reason.cantOpen");
+}
+
+/** A pick note's text. */
+export function pickNoteText(n: PickNote): string {
+  switch (n.key) {
+    case "note.partial": {
+      const reason = partialReason(n.first);
+      return n.n === 1 ? t("note.partial.one", { reason }) : t("note.partial", { n: n.n, reason });
+    }
+    case "note.switched":
+      return collabSwitched(n.collab, n.kind);
+    case "note.max10":
+      return t("note.max10");
+    case "note.oneVideo":
+      return t("note.oneVideo");
+  }
+}
+
+/** The ratio of a photo's frame in the feed is outside 4:5 to 1.91:1 at "original". */
+function outsideFeed(p: PickedPhoto): boolean {
+  if (p.gif || !p.width || !p.height) return false;
+  const r = p.width / p.height;
+  return r < MIN_RATIO || r > MAX_RATIO;
+}
+
+/**
+ * Every note under the stage, in order (S5 item 4): the pick's notes, then the ones the draft
+ * implies: over 90 s posts as a Video, a tall reel is cropped to 4:5 in the feed, a photo shown at
+ * Original goes past the feed's limits, and the slide being shown is a GIF.
+ */
+export function stageNotes(draft: Draft, slide = 0): string[] {
+  const out = draft.notes.map(pickNoteText);
+  const first = draft.media[0];
+  if (first?.type === "video") {
+    if (draft.kind === "Video" && first.duration !== null && first.duration > REEL_MAX_SECONDS) {
+      out.push(t("note.overReel"));
+    }
+    if (draft.kind === "Reel" && first.width > 0 && first.height > 0) {
+      if (first.width / first.height < MIN_RATIO) out.push(t("note.reelCrop"));
+    }
+    return out;
+  }
+  const shown = draft.media[slide];
+  if (shown?.type === "photo") {
+    if (draft.aspect === "original" && outsideFeed(shown)) out.push(t("note.photoCrop"));
+    if (shown.gif) out.push(t("note.gif"));
+  }
+  return out;
+}

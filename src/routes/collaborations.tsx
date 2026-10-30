@@ -13,6 +13,9 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { AVAILABILITY_OPTIONS, type AvailabilityStatus } from "@/components/AvailabilityBadge";
 import { CreatePostSheet } from "@/components/CreatePostSheet";
+import { openCreate } from "@/components/create/createStore";
+import { CREATE_V2 } from "@/components/create/flags";
+import { t as tu } from "@/components/upload/copy";
 import {
   BookingPageCard,
   type DirectoryView,
@@ -88,11 +91,13 @@ import {
   cardView,
   detailView,
   withQuietAccount,
+  type CardView,
   type CollabAction,
   type ViewCtx,
 } from "@/lib/collab/view";
 import { myDirectoryListingStatus } from "@/lib/paystack.functions";
 import { myProfile } from "@/lib/posts.functions";
+import { deliveringFor, uploadActions, uploads } from "@/lib/upload/manager";
 
 export const Route = createFileRoute("/collaborations")({
   head: () => ({
@@ -189,6 +194,59 @@ function useElapsed(start: boolean, ms: number): boolean {
   return done;
 }
 
+const subscribeJobs = (listener: () => void) => uploads()?.subscribe(listener) ?? (() => {});
+
+/** The bookings with a delivery posting now, as one sorted key. */
+function deliveringKey(): string {
+  const ids = uploadActions
+    .getJobs()
+    .flatMap((j) =>
+      j.collab && deliveringFor([j], j.collab.bookingId) ? [j.collab.bookingId] : [],
+    );
+  return [...new Set(ids)].sort().join(",");
+}
+
+/** Whether a booking has a delivery posting; re-renders when that set changes, not on progress. */
+function useDelivering(): (bookingId: string) => boolean {
+  const key = useSyncExternalStore(subscribeJobs, deliveringKey, () => "");
+  return useCallback((bookingId: string) => key.split(",").includes(bookingId), [key]);
+}
+
+/**
+ * While a delivery to this booking is posting, its row says "Delivering…" and offers no second
+ * Upload (spec 5.11).
+ */
+function withDelivering(view: CardView, delivering: boolean): CardView {
+  if (!delivering) return view;
+  const upload = (a: CollabAction | null) => a === "upload" || a === "upload_changes";
+  return {
+    ...view,
+    status: tu("collabs.delivering"),
+    spinner: true,
+    pulse: false,
+    primary: upload(view.primary) ? null : view.primary,
+    secondary: upload(view.secondary) ? null : view.secondary,
+  };
+}
+
+/**
+ * Runs `open` once the detail sheet has taken its history entry off (its back() lands as a
+ * popstate), so the composer's entry goes on after it, never under it. Deferred out of popstate:
+ * nothing is pushed while it is dispatched. A tap's activation outlasts the wait.
+ */
+function afterSheetEntry(open: () => void) {
+  let done = false;
+  const run = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener("popstate", run, true);
+    window.clearTimeout(timer);
+    window.setTimeout(open, 0);
+  };
+  window.addEventListener("popstate", run, true);
+  const timer = window.setTimeout(run, 600);
+}
+
 /** The money card shows once there is an account or money in play, and never over a load error. */
 function showMoneyFor(
   acct: AcctState | "loading",
@@ -218,7 +276,13 @@ function PremiumCollabs({
   const now = useNow(60_000);
 
   const [sheet, setSheet] = useState<Sheet>(null);
+  const sheetOpen = useRef(false);
+  sheetOpen.current = sheet !== null;
+  // The old sheet's booking, only while CREATE_V2 is off (rollback).
   const [publishFor, setPublishFor] = useState<Booking | null>(null);
+  const delivering = useDelivering();
+  // The funded toast's Upload runs whatever `deliver` is when it is tapped.
+  const deliverRef = useRef<(b: Booking) => void>(() => {});
   const [tab, setTab] = useState<CollabTab | null>(null);
   const [declineFor, setDeclineFor] = useState<Booking | null>(null);
   const [online, setOnline] = useState(true);
@@ -408,7 +472,7 @@ function PremiumCollabs({
         if (b) {
           const name = brandName(b, escrowRowFor(b, escrowState)) ?? "The brand";
           toast.success(`${name} paid in. You can upload now.`, {
-            action: { label: "Upload", onClick: () => setPublishFor(b) },
+            action: { label: "Upload", onClick: () => deliverRef.current(b) },
           });
         }
         break;
@@ -444,6 +508,23 @@ function PremiumCollabs({
   });
 
   // ---- Actions ----
+  // Upload opens the composer for the booking with its filtered picker, in the same tap (the old
+  // sheet while CREATE_V2 is off). From the detail sheet, after the sheet's history entry is off.
+  function deliver(b: Booking) {
+    if (!CREATE_V2) {
+      setPublishFor(b);
+      return;
+    }
+    const collab = collabContextFor(b);
+    const open = () => openCreate({ source: "collab", collab });
+    if (!sheetOpen.current) {
+      open();
+      return;
+    }
+    setSheet(null);
+    afterSheetEntry(open);
+  }
+  deliverRef.current = deliver;
   const onAction = (b: Booking, action: CollabAction) => {
     switch (action) {
       case "accept":
@@ -454,8 +535,7 @@ function PremiumCollabs({
         break;
       case "upload":
       case "upload_changes":
-        setSheet(null);
-        setPublishFor(b);
+        deliver(b);
         break;
       case "add_account":
       case "check_account":
@@ -463,6 +543,10 @@ function PremiumCollabs({
         break;
     }
   };
+  const detailWithDelivering = (v: ReturnType<typeof detailView>) => ({
+    ...v,
+    card: withDelivering(v.card, delivering(v.card.id)),
+  });
   const pendingFor = (b: Booking): CollabAction | null =>
     statusMut.isPending && statusMut.variables?.booking.id === b.id
       ? statusMut.variables.status === "accepted"
@@ -683,7 +767,7 @@ function PremiumCollabs({
                   />
                 ) : (
                   shown.map((i) => {
-                    const view = cardView(i, viewCtx);
+                    const view = withDelivering(cardView(i, viewCtx), delivering(i.b.id));
                     return (
                       <CollabCard
                         key={i.b.id}
@@ -743,7 +827,7 @@ function PremiumCollabs({
 
       <CollabDetailSheet
         open={sheet?.kind === "detail" && !!detailItem}
-        view={detailItem ? detailView(detailItem, viewCtx) : null}
+        view={detailItem ? detailWithDelivering(detailView(detailItem, viewCtx)) : null}
         onOpenChange={(o) => !o && setSheet(null)}
         onAction={(a) => detailItem && onAction(detailItem.b, a)}
         pending={detailItem ? pendingFor(detailItem.b) : null}
@@ -777,7 +861,7 @@ function PremiumCollabs({
         }}
       />
 
-      {publishFor && (
+      {!CREATE_V2 && publishFor && (
         <CreatePostSheet
           open
           onClose={() => setPublishFor(null)}

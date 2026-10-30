@@ -161,7 +161,7 @@ describe("Resend app email sending", () => {
       expect.objectContaining({
         to: "creator@example.test",
         from: { name: "SokoSauti Bookings", address: "bookings@creators.sokosauti.com" },
-        sender_domain: "notification.creators.sokosauti.com",
+        sender_domain: "notify.creators.sokosauti.com",
         idempotency_key: "booking-request-booking1",
       }),
       expect.objectContaining({ apiKey: "local-test-key" }),

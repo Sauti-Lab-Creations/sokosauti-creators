@@ -10,7 +10,6 @@ export const RateCardSchema = z.object({
   currency: z.literal("USD").optional(),
 });
 
-
 export const StatusSchema = z.object({
   booking_id: z.string().uuid(),
   status: z.enum(["accepted", "declined", "in_progress", "completed"]),
@@ -25,4 +24,8 @@ export const PublishSchema = z.object({
   brand_handle: z.string().optional(),
   creator_handle: z.string().optional(),
   title: z.string().max(140).optional(),
+  // The creators post this delivers (posts.id). The relay's v2 publish is idempotent on it, so a
+  // retry after a lost answer never makes a second deliverable. With it, the server builds the
+  // body from the caller's own post (collab.server.ts), not from the fields above.
+  post_id: z.string().uuid().optional(),
 });

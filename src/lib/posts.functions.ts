@@ -5,6 +5,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { moderateText, sanitizeText, containsLink } from "@/lib/moderation";
 import { rankFeed, type WatchStats } from "@/lib/feed-rank";
 import { cookieTops, TOPS_COOKIE } from "@/lib/feed-taste";
+import { LOCATION_ENABLED } from "@/components/create/flags";
+import { MAX_CAPTION_LENGTH, MAX_LOCATION_LENGTH, MAX_TITLE_LENGTH } from "@/lib/posts.shared";
 
 export type FeedPost = {
   id: string;
@@ -20,6 +22,8 @@ export type FeedPost = {
   trailer_url: string | null;
   slides: string[];
   collab_brand: string | null;
+  /** Where the post was made ("Nairobi"); null until LOCATION_ENABLED (migration 0020). */
+  location?: string | null;
   video_normalized: boolean;
   created_at: string;
   creator: {
@@ -52,6 +56,48 @@ const HomeFeedSchema = z.object({
   taste: TasteSchema.optional(),
 });
 
+/**
+ * The posts columns a feed card reads, with its creator: listPosts (with the watch stats the ranker
+ * reads), getPostById and searchAll. posts.location exists only once migration 0020 is applied, so
+ * it is named only while LOCATION_ENABLED is on.
+ */
+export function feedPostColumns(opts: { watchStats?: boolean } = {}): string {
+  return [
+    "id,type,title,caption,category,industry,is_hd,views",
+    ...(opts.watchStats ? ["watch_sessions,watch_ms,watch_completions,watch_skips"] : []),
+    "cover_url,trailer_url,slides,collab_brand",
+    ...(LOCATION_ENABLED ? ["location"] : []),
+    "video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
+  ].join(",");
+}
+
+/**
+ * A posts row as feedPostColumns reads it. A column list built at runtime can't be typed by
+ * supabase-js's select parser, so the selects name this row type.
+ */
+type FeedPostRow = {
+  id: string;
+  type: FeedPost["type"];
+  title: string;
+  caption: string | null;
+  category: string | null;
+  industry: string | null;
+  is_hd: boolean;
+  views: number;
+  cover_url: string;
+  trailer_url: string | null;
+  slides: string[] | null;
+  collab_brand: string | null;
+  location?: string | null;
+  video_normalized: boolean;
+  created_at: string;
+  creator: FeedPost["creator"] | null;
+  watch_sessions?: number;
+  watch_ms?: number;
+  watch_completions?: number;
+  watch_skips?: number;
+};
+
 function isPlayableVideoPath(value: unknown): value is string {
   return typeof value === "string" && /\.(mp4|m4v|mov|webm|m3u8)(\?|$)/i.test(value);
 }
@@ -63,9 +109,7 @@ export const listPosts = createServerFn({ method: "GET" })
   const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
   let q = supabaseAdmin
     .from("posts")
-    .select(
-      "id,type,title,caption,category,industry,is_hd,views,watch_sessions,watch_ms,watch_completions,watch_skips,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
-    )
+    .select<string, FeedPostRow>(feedPostColumns({ watchStats: true }))
     .order("created_at", { ascending: false })
     .limit(400);
   if (data.scope === "home") q = q.neq("type", "Video");
@@ -116,6 +160,7 @@ export const listPosts = createServerFn({ method: "GET" })
     trailer_url: resolveMedia(p.trailer_url, signed),
     slides: ((p.slides as string[]) ?? []).map((s) => resolveMedia(s, signed)).filter((u): u is string => !!u),
     collab_brand: p.collab_brand,
+    location: p.location ?? null,
     video_normalized: !!p.video_normalized,
     created_at: p.created_at,
     creator: p.creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
@@ -164,9 +209,7 @@ export const getPostById = createServerFn({ method: "GET" })
     const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
     const { data: p, error } = await supabaseAdmin
       .from("posts")
-      .select(
-        "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
-      )
+      .select<string, FeedPostRow>(feedPostColumns())
       .eq("id", data.id)
       .maybeSingle();
     if (error) {
@@ -194,6 +237,7 @@ export const getPostById = createServerFn({ method: "GET" })
       trailer_url: resolveMedia((p as any).trailer_url, signed),
       slides: (((p as any).slides as string[]) ?? []).map((s) => resolveMedia(s, signed)).filter((u): u is string => !!u),
       collab_brand: (p as any).collab_brand,
+      location: p.location ?? null,
       video_normalized: !!(p as any).video_normalized,
       created_at: (p as any).created_at,
       creator: (p as any).creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
@@ -246,10 +290,13 @@ const mediaPath = z
     message: "Media must be an internal storage path, not an external URL",
   });
 
-const CreateSchema = z.object({
+export const CreateSchema = z.object({
+  // Made on the phone when the composer opens and sent with every retry: the post's id, so a retry
+  // after a lost response never makes a second post (src/lib/posts.server.ts).
+  id: z.string().uuid().optional(),
   type: z.enum(["Photo", "Video", "Reel", "Write"]),
-  title: z.string().min(1).max(140),
-  caption: z.string().max(2000).optional().default(""),
+  title: z.string().min(1).max(MAX_TITLE_LENGTH),
+  caption: z.string().max(MAX_CAPTION_LENGTH).optional().default(""),
   category: z.string().max(40).optional().nullable(),
   industry: z.string().max(40).optional().nullable(),
   is_hd: z.boolean().optional().default(false),
@@ -259,67 +306,25 @@ const CreateSchema = z.object({
   slides: z.array(mediaPath).max(10).optional().default([]),
   collab_brand: z.string().max(80).optional().nullable(),
   // Client sets true when the uploaded video went through the CFR-30 pipeline
-  // so the background worker skips it. Non-video posts are auto-marked below.
+  // so the background worker skips it. Non-video posts are auto-marked by
+  // createPostForUser.
   video_normalized: z.boolean().optional().default(false),
+  // Where the post was made ("Westlands"). Saved only while LOCATION_ENABLED (migration 0020);
+  // accepted and dropped before that.
+  location: z.string().trim().min(1).max(MAX_LOCATION_LENGTH).nullable().optional(),
 });
 
+/** createPost's input after parsing. */
+export type CreatePostInput = z.infer<typeof CreateSchema>;
 
+// Answers { id }, or { id, duplicate: true } when a retry finds the post its id already made
+// (src/lib/posts.server.ts).
 export const createPost = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => CreateSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    // Spam gate: no links in captions/titles/brands. This IS surfaced.
-    if (containsLink(data.title) || containsLink(data.caption) || containsLink(data.collab_brand)) {
-      throw new Error("Links aren't allowed in captions. Please remove URLs and try again.");
-    }
-    // Silent sanitization for sexual/adult terms — runs in the background so
-    // the post still ships with the offending words scrubbed to ***.
-    const cleanTitle = sanitizeText(data.title);
-    const cleanCaption = sanitizeText(data.caption);
-    const cleanBrand = sanitizeText(data.collab_brand);
-    const normalized = data.type !== "Video" && data.type !== "Reel" ? true : data.video_normalized;
-    const { data: row, error } = await supabase
-      .from("posts")
-      .insert({ ...data, title: cleanTitle, caption: cleanCaption, collab_brand: cleanBrand, video_normalized: normalized, creator_id: userId } as any)
-      .select("id")
-      .single();
-    if (error) throw error;
-
-    // Notify tagged creators (@handle mentions) in the caption or title.
-    try {
-      const text = `${data.caption ?? ""}\n${data.title ?? ""}`;
-      const handles = Array.from(
-        new Set(
-          Array.from(text.matchAll(/@([A-Za-z0-9_.]{2,32})/g)).map((m) => m[1].toLowerCase()),
-        ),
-      );
-      if (handles.length > 0) {
-        const { data: mentioned } = await supabase
-          .from("profiles")
-          .select("id,handle")
-          .in("handle", handles);
-        const targets = (mentioned ?? []).filter((p: any) => p.id !== userId);
-        if (targets.length > 0) {
-          const preview = (data.caption || data.title || "").slice(0, 140);
-          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-          await supabaseAdmin.from("notifications").insert(
-            targets.map((p: any) => ({
-              user_id: p.id,
-              actor_id: userId,
-              type: "mention",
-              post_id: row.id,
-              body: preview,
-            })),
-          );
-        }
-      }
-    } catch (e) {
-      console.error("mention notify failed", e);
-    }
-
-
-    return { id: row.id };
+    const { createPostForUser } = await import("@/lib/posts.server");
+    return await createPostForUser(context.supabase, context.userId, data);
   });
 
 
@@ -1005,9 +1010,7 @@ export const searchAll = createServerFn({ method: "POST" })
         .limit(20),
       supabaseAdmin
         .from("posts")
-        .select(
-          "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
-        )
+        .select<string, FeedPostRow>(feedPostColumns())
         .or(`title.ilike.${like},caption.ilike.${like},category.ilike.${like},industry.ilike.${like},collab_brand.ilike.${like}`)
         .order("created_at", { ascending: false })
         .limit(40),
@@ -1029,6 +1032,7 @@ export const searchAll = createServerFn({ method: "POST" })
       trailer_url: resolveMedia(p.trailer_url, signed),
       slides: ((p.slides as string[]) ?? []).map((s: string) => resolveMedia(s, signed)).filter((u: string | null): u is string => !!u),
       collab_brand: p.collab_brand,
+      location: p.location ?? null,
       video_normalized: !!p.video_normalized,
       created_at: p.created_at,
       creator: p.creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },

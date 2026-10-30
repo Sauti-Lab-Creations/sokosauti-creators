@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { toggleLike, toggleSave, toggleSubscribe, type FeedPost as FeedPostData } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { formatCount } from "@/lib/creator-data";
+import { feedCaption } from "@/lib/feed-caption";
+import { LOCATION_ENABLED } from "@/components/create/flags";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { publishPostMetricsRefresh, usePostMetrics } from "@/hooks/use-notifications";
@@ -139,7 +141,7 @@ export function FeedPost({ post }: { post: FeedPostData }) {
 
   const goToProfile = () => navigate({ to: "/c/$handle", params: { handle: post.creator.handle } });
   const isOwn = !!user && user.id === post.creator.id;
-  const caption = (post.caption && post.caption.trim()) || post.title || "";
+  const caption = feedCaption(post);
   const captionLong = caption.length > 90 || caption.includes("\n");
   const likes = Math.max(0, metrics.likes + likeDelta);
 
@@ -163,6 +165,7 @@ export function FeedPost({ post }: { post: FeedPostData }) {
           </p>
           <p className="truncate text-xs text-muted-foreground">
             @{post.creator.handle}
+            {LOCATION_ENABLED && post.location && <span> · {post.location}</span>}
             {post.collab_brand && <span className="text-primary"> · Paid · {post.collab_brand}</span>}
           </p>
         </button>

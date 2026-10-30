@@ -1,0 +1,55 @@
+// Create-flow funnel events (spec 7.4). P1 keeps them on the phone only (owner decision O6): the
+// last 200 events in this tab's sessionStorage, for QA, and a console.debug line in development.
+// Nothing leaves the device.
+
+/** sessionStorage key of the event log. */
+export const TRACK_KEY = "sokosauti.create.events";
+/** How many events the log keeps. */
+export const TRACK_LIMIT = 200;
+
+/** Every event and its properties. */
+export type TrackEvents = {
+  launcher_opened: { source: "fab" | "hold" | "collab" | "recovery" };
+  intent_chosen: { intent: string };
+  picker_cancelled: { intent: string };
+  media_picked: { kind: string; count: number; bytes: number };
+  rejected: { reason: string };
+  type_overridden: { from: string; to: string };
+  discarded: Record<string, never>;
+  post_tapped: { kind: string; collab: boolean };
+  job_failed: { code: string; network: string };
+  post_live: { kind: string; ms_since_tap: number; network: string };
+  first_post_share: Record<string, never>;
+};
+
+export type TrackEvent = keyof TrackEvents;
+
+/** One logged event. */
+export type Tracked = { event: TrackEvent; at: number; props: Record<string, unknown> };
+
+/** The logged events, oldest first (empty when storage is blocked). */
+export function readTracked(): Tracked[] {
+  try {
+    const raw = sessionStorage.getItem(TRACK_KEY);
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? (list as Tracked[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Records a funnel event. Never throws, never blocks. */
+export function track<E extends TrackEvent>(event: E, props?: TrackEvents[E]): void {
+  const entry: Tracked = { event, at: Date.now(), props: { ...(props ?? {}) } };
+  try {
+    if (import.meta.env?.DEV) console.debug("[track]", event, entry.props);
+  } catch {
+    // No import.meta.env outside Vite (tests): nothing to log.
+  }
+  try {
+    const list = [...readTracked(), entry].slice(-TRACK_LIMIT);
+    sessionStorage.setItem(TRACK_KEY, JSON.stringify(list));
+  } catch {
+    // Storage blocked or full: the event is dropped.
+  }
+}

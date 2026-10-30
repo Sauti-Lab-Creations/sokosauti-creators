@@ -1,0 +1,251 @@
+// Shared types for the create flow (what happens after the + button): the flow machine, the
+// composer and its layers, and the upload manager all build against these. Pure types, no runtime
+// code.
+//
+// The caption contest (P1b) is not built, so there is no "contest" intent or "Contest" kind.
+import type { DeliverableRefusal } from "@/lib/collab.server";
+
+/**
+ * Why a picker was opened.
+ * - upload: the Upload tile (photos or a video), or holding +.
+ * - record / photo: the system camera, for a video or a photo.
+ * - brand: brand work owed (a launcher card, or Upload on Collabs).
+ * - append: more photos for a carousel ("Add photos" in the strip).
+ * - replace: different media for the same post ("Choose different media" in the type menu).
+ */
+export type Intent = "upload" | "record" | "photo" | "brand" | "append" | "replace";
+
+/** What the post is: `posts.type`. A Photo is one photo or a carousel of up to 10. */
+export type PostKind = "Reel" | "Video" | "Photo";
+
+/** A layer over the composer. The first five get their own history entry (spec 2.3). */
+export type Layer =
+  | "typeMenu"
+  | "aspectMenu"
+  | "adjust"
+  | "cover"
+  | "preview"
+  | "discard"
+  | "mixed"
+  | "ack";
+
+/** The types a booking accepts (its deliverable breakdown, title case). */
+export type AllowedType = "Video" | "Reel" | "Photo" | "Post";
+
+/** The relay's deliverable `content_type` (`publishDeliverable`). */
+export type DeliverableType = "video" | "reel" | "photo" | "post";
+
+/**
+ * A brand booking the creator is delivering against. The contract is unchanged from the old
+ * CreatePostSheet, which re-exports it (src/lib/collab/model.ts imports it from there). Copy about
+ * the booking goes through ./collabLabels.ts, so new fields only change that file.
+ */
+export type CollabContext = {
+  bookingId: string;
+  campaignCode: string;
+  brandName: string;
+  contentType: DeliverableType;
+  allowedTypes?: Array<AllowedType>;
+};
+
+/**
+ * Why a booking can't take a delivery now: checkDeliverable's `reason`, taken from the server's own
+ * type (a type-only import, so nothing server-side reaches the bundle).
+ */
+export type DeliverableBlock = DeliverableRefusal;
+
+/** How photos are framed: every slide uses the same aspect. "original" is the clamped native shape. */
+export type Aspect = "4:5" | "1:1" | "original";
+
+/** A crop window in source pixels, after EXIF orientation. */
+export type CropRect = { x: number; y: number; w: number; h: number };
+
+/** A picked photo, read and decoded. */
+export type PickedPhoto = {
+  type: "photo";
+  /** Stable id for this item (crop map key, React key). */
+  key: string;
+  file: File;
+  /** The sniffed type of the original. A GIF is uploaded as it is; every other photo as JPEG. */
+  mime: string;
+  bytes: number;
+  /** Size after EXIF orientation. */
+  width: number;
+  height: number;
+  /** Object URL of the decoded stage preview (a JPEG at twice the stage width), or null. */
+  previewUrl: string | null;
+  /** GIFs post unchanged: no crop, no Adjust. */
+  gif: boolean;
+};
+
+/** A picked video, read by a metadata-only <video>. */
+export type PickedVideo = {
+  type: "video";
+  key: string;
+  file: File;
+  /** The sniffed type: video/mp4, video/quicktime or video/webm. Uploaded with this type. */
+  mime: string;
+  bytes: number;
+  /** 0 when the phone couldn't tell. */
+  width: number;
+  height: number;
+  /** Seconds, or null when unknown (6 s timeout, or the phone can't decode it). */
+  duration: number | null;
+  /** False when this phone can't show it (S5-i): no stage preview, no cover picker. */
+  previewable: boolean;
+  /** Object URL for the flow's one shared <video>. */
+  url: string;
+};
+
+export type PickedMedia = PickedPhoto | PickedVideo;
+
+/** Why a picked file (or a whole pick) can't be used (spec 4.3 and 4.5). */
+export type Rejection =
+  | { reason: "unknown" | "heic" | "bigPhoto" | "short" | "unreadable" | "gif" }
+  | { reason: "format"; ext: "3GP" | "MKV" | "AVI" }
+  | { reason: "bigVideo"; bytes: number }
+  /** Nothing picked fits the booking; `want` is what it asks for (the mismatch card). */
+  | { reason: "mismatch"; collab: CollabContext; want: "reel" | "video" | "photo" };
+
+export type RejectReason = Rejection["reason"];
+
+/** A note under the stage that comes from the pick (the others are worked out from the draft). */
+export type PickNote =
+  | { key: "note.max10" }
+  | { key: "note.oneVideo" }
+  /** Some files were left out; `first` gives the reason shown ("HEIC", "MKV", "couldn't open"). */
+  | { key: "note.partial"; n: number; first: Rejection }
+  /** The kind was switched to fit the booking (S5-f). */
+  | { key: "note.switched"; kind: PostKind; collab: CollabContext };
+
+/** The problem a Post tap found, in the order they are checked (S5-d). */
+export type Problem =
+  | { code: "captionLink"; match: string }
+  | { code: "paidBrand" }
+  | { code: "fieldLink"; field: "location" | "brand" }
+  | { code: "unfunded" }
+  /** Media is still being read or its cover made: the tap waits, it is not an error. */
+  | { code: "preparing" };
+
+/** Everything the composer edits. Handed to the upload manager on Post. */
+export type Draft = {
+  /** crypto.randomUUID(): becomes posts.id, so every retry of this post sends the same id. */
+  id: string;
+  intent: Intent;
+  kind: PostKind;
+  /** One video, or 1 to 10 photos, in post order. */
+  media: PickedMedia[];
+  aspect: Aspect;
+  /** By PickedPhoto.key. A missing entry means the default centred crop. */
+  crops: Record<string, CropRect>;
+  /** The chosen cover time in seconds (video), or null for the default. */
+  coverAt: number | null;
+  /** The captured cover JPEG (video), or null until it is captured. */
+  coverBlob: Blob | null;
+  caption: string;
+  /** One of POST_TOPICS, or null (topic is optional). */
+  topic: string | null;
+  /** Only shown and sent while LOCATION_ENABLED; the server drops it otherwise. */
+  location: string | null;
+  paid: { on: boolean; brand: string };
+  waitForWifi: boolean;
+  collab: CollabContext | null;
+  /** The relay content_type for a collab (follows the final kind, spec 4.3), else null. */
+  contentType: DeliverableType | null;
+  /** The booking check made when the composer opened: "unknown" until it answers. */
+  preflight: "unknown" | "ok" | { blocked: DeliverableBlock };
+  /** Notes from the pick (kept the first 10, one video, some rejected, switched for the brief). */
+  notes: PickNote[];
+  dirty: boolean;
+  fromCamera: boolean;
+  /** The caption and settings came back from the saved draft (S5-k). */
+  restored: boolean;
+};
+
+/** The signed-in creator, as the flow needs them (from myProfile). */
+export type CreateMe = {
+  id: string;
+  displayName: string;
+  handle: string | null;
+  niche: string | null;
+  city: string | null;
+  isPremium: boolean;
+  /** Posts made so far: 0 asks for the first-post acknowledgement and ends on the first-post sheet. */
+  postCount: number;
+};
+
+/** Where the composer was opened from: the launcher, or straight from Collabs. */
+export type ComposerFrom = "launcher" | "collab";
+
+/** The launcher sheet (S1). */
+export type LauncherFlow = {
+  s: "launcher";
+  /** The error card: every picked file was rejected (S1-d), or nothing fit the booking. */
+  card: Rejection | null;
+  /** The recovery banner after Android closed the app mid-pick (S1-e). */
+  banner: "camera" | "picker" | null;
+  /** "Camera didn't open?" after two quick camera cancels in a row (S1-f). */
+  deniedHint: "record" | "photo" | null;
+  /** The last quick camera cancel, to count two in a row. */
+  quickCancel: { intent: "record" | "photo"; n: number } | null;
+};
+
+/** The system picker or camera is open over the flow (S2). */
+export type PickingFlow = {
+  s: "picking";
+  intent: Intent;
+  from: "launcher" | "composer" | "collab";
+  /** The booking this pick is for (brand work), else null. */
+  collab: CollabContext | null;
+  /** Where a cancel returns: the launcher as it was, or the composer as it was. */
+  launcher: LauncherFlow | null;
+  composer: ComposingFlow | null;
+};
+
+/** The composer is reading the picked files (S3). */
+export type ReadingFlow = {
+  s: "reading";
+  intent: Intent;
+  from: "launcher" | "composer" | "collab";
+  files: File[];
+  collab: CollabContext | null;
+  /** The composer the pick was made from (append, replace, an empty collab stage), else null. */
+  composer: ComposingFlow | null;
+};
+
+/** The composer is open (S5). */
+export type ComposingFlow = {
+  s: "composing";
+  from: ComposerFrom;
+  draft: Draft;
+  layer: Layer | null;
+  problem: Problem | null;
+  /** No usable media: an empty collab stage, or a pick waiting on the mixed dialog. */
+  empty: boolean;
+  /** A rejection shown in the empty stage (S5-h). */
+  card: Rejection | null;
+  /** The photos and video waiting on the mixed dialog (S4). */
+  mixed: { photos: PickedPhoto[]; videos: PickedVideo[]; notes: PickNote[] } | null;
+};
+
+/** Post was accepted: the thumbnail flies to the posting row or pill, then the flow closes (S12). */
+export type HandoffFlow = { s: "handoff"; draft: Draft; from: ComposerFrom };
+
+/** The whole flow (spec 2.2). */
+export type Flow =
+  | { s: "closed" }
+  | LauncherFlow
+  | PickingFlow
+  | ReadingFlow
+  | ComposingFlow
+  | HandoffFlow;
+
+/** Props of the lazy composer chunk (src/components/create/Composer.tsx). */
+export type ComposerProps = {
+  /** The reading or composing state to render; events go to createStore's `dispatchCreate`. */
+  flow: ReadingFlow | ComposingFlow;
+  /** The signed-in creator: defaults, the automatic title, the first-post check. */
+  me: CreateMe;
+  /** Low device tier: 120 ms fades instead of motion, no pulse, no shake. */
+  lowTier: boolean;
+};

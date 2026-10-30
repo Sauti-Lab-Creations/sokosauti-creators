@@ -114,7 +114,9 @@ const SITE_HOSTS = new Set(["creators.sokosauti.com"]);
  * load on the current origin instead, or null to leave the click alone. A
  * new tab (target=_blank) starts with fresh sessionStorage; it would show the
  * full website, so such links stay in the app tab, where app mode and the
- * allowlist redirect still apply.
+ * allowlist redirect still apply. A new-tab link that carries
+ * `source=android` (newTabHref) opens in app mode by itself, so it is left
+ * alone: the app tab, and a post being made in it, stay as they are.
  */
 export function sameSiteRewrite({
   href,
@@ -138,7 +140,19 @@ export function sameSiteRewrite({
   if (!sameSite) return null;
   const blank = (target ?? "").toLowerCase() === "_blank";
   if (!blank && url.host === base.host) return null;
+  if (blank && url.searchParams.get("source") === "android") return null;
   return url.pathname + url.search + url.hash;
+}
+
+/**
+ * The href of a same-site page opened in a new tab over the app (target=_blank), such as the
+ * guidelines from the create flow, so the app tab is never unloaded. In app mode it carries
+ * `source=android`: the new tab detects app mode itself (no purchase pages), and the link guard
+ * leaves it alone. On the web it is the plain path.
+ */
+export function newTabHref(path: string, appMode: boolean): string {
+  if (!appMode) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}source=android`;
 }
 
 // ---------------------------------------------------------------------------

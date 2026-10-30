@@ -67,6 +67,8 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
   };
   const bans: Array<{ id: string; ban: string }> = [];
   const rpcs: Array<{ fn: string; args: Row }> = [];
+  // The column list of every select, by table.
+  const selects: Array<{ table: string; cols: string }> = [];
   const flags = {
     removeFails: false,
     rateLimitInDb: false,
@@ -152,7 +154,8 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
     };
 
     const b = {
-      select(_cols?: string, o?: { count?: string; head?: boolean }) {
+      select(cols?: string, o?: { count?: string; head?: boolean }) {
+        if (cols) selects.push({ table, cols });
         if (op === "insert" || op === "update") returning = true;
         countMode = !!o?.count;
         head = !!o?.head;
@@ -389,7 +392,7 @@ function fakeAdmin(seed: Record<string, Row[]>, files: Record<string, string[]> 
       },
     },
   };
-  return { admin: client as unknown as SupabaseClient, db, storage, bans, rpcs, flags };
+  return { admin: client as unknown as SupabaseClient, db, storage, bans, rpcs, flags, selects };
 }
 
 const POST_FILES = [`${OWNER}/1-cover.jpg`, `${OWNER}/1-norm.mp4`, `${OWNER}/1-a.jpg`];
@@ -597,6 +600,52 @@ describe("external evidence downloads", () => {
     });
     expect(r.refused).toEqual(["https://lh3.googleusercontent.com/gone"]);
     expect(r.failed).toEqual(["https://lh3.googleusercontent.com/busy"]);
+  });
+});
+
+describe("the post snapshot select", () => {
+  const POST_COLUMNS = [
+    "id",
+    "creator_id",
+    "type",
+    "title",
+    "caption",
+    "cover_url",
+    "media_url",
+    "trailer_url",
+    "slides",
+    "created_at",
+  ];
+  const postColumns = (selects: Array<{ table: string; cols: string }>) =>
+    selects.find((s) => s.table === "posts")!.cols.split(",");
+
+  afterEach(() => {
+    vi.doUnmock("@/components/create/flags");
+    vi.resetModules();
+  });
+
+  it("leaves location out until migration 0020 is applied (LOCATION_ENABLED off)", async () => {
+    const f = fakeAdmin(seed());
+    await resolveReportTarget(f.admin, REPORTER, "post", POST);
+    expect(postColumns(f.selects)).toEqual(POST_COLUMNS);
+  });
+
+  it("includes location once LOCATION_ENABLED is on", async () => {
+    vi.resetModules();
+    vi.doMock("@/components/create/flags", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      LOCATION_ENABLED: true,
+    }));
+    const { resolveReportTarget: resolve } = await import("../../src/lib/reports.server");
+    const f = fakeAdmin(seed());
+    f.db.posts![0]!.location = "Nairobi";
+    const t = await resolve(f.admin, REPORTER, "post", POST);
+    expect(postColumns(f.selects)).toEqual([
+      ...POST_COLUMNS.slice(0, 5),
+      "location",
+      ...POST_COLUMNS.slice(5),
+    ]);
+    expect(t.snapshot).toMatchObject({ id: POST, location: "Nairobi" });
   });
 });
 

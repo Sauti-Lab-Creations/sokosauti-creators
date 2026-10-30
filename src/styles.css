@@ -39,6 +39,15 @@
   --color-chip: var(--chip);
   --color-chip-foreground: var(--chip-foreground);
 
+  /* Create flow (bg-scrim, ring-hairline, bg-chip-overlay, ease-emph-decel, shadow-post). */
+  --color-hairline: var(--hairline);
+  --color-scrim: var(--scrim);
+  --color-chip-overlay: var(--chip-overlay);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emph-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-emph-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --shadow-post: var(--shadow-post);
+
   --font-display: "Sora", "Inter", system-ui, sans-serif;
   --font-sans: "Inter", system-ui, sans-serif;
 }
@@ -88,6 +97,17 @@
   --gradient-fade-bottom: linear-gradient(to top, oklch(0.10 0.01 60 / 0.95), transparent 70%);
   --shadow-glow: 0 10px 40px -10px oklch(0.72 0.19 45 / 0.45);
   --shadow-card: 0 4px 20px -4px oklch(0 0 0 / 0.5);
+
+  /* Create flow: Material 3 state layer, scrims and the Post button's lift. */
+  --hairline: rgb(255 255 255 / 0.06);
+  --state-layer: rgb(255 255 255 / 0.08);
+  --scrim: rgb(0 0 0 / 0.6);
+  --chip-overlay: rgb(11 9 7 / 0.72);
+  --dim-outside: rgb(0 0 0 / 0.6);
+  --highlight-top: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --orange-leak: radial-gradient(120% 90% at 100% 0%, rgb(255 117 39 / 0.18), transparent 60%);
+  /* Ends about 10 px below the button, inside the action bar's 12 px bottom padding. */
+  --shadow-post: 0 4px 14px -8px rgb(255 117 39 / 0.45);
 }
 
 .dark {

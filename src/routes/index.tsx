@@ -5,6 +5,8 @@ import { AppShell } from "@/components/AppShell";
 import { FeedPost } from "@/components/FeedPost";
 import { CategoryChips } from "@/components/CategoryChips";
 import { SearchBar } from "@/components/SearchBar";
+import { CREATE_V2 } from "@/components/create/flags";
+import { HomeTopSlot } from "@/components/upload/HomeTopSlot";
 import { listPosts } from "@/lib/posts.functions";
 import { spreadCreators } from "@/lib/feed-rank";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
@@ -108,6 +110,9 @@ function HomePage() {
   }, [user]);
   const [category, setCategory] = useState<string>("All");
   const [reloads, setReloads] = useState(0);
+  // The post JustPosted shows at the top (spec S16-a): the ranked list leaves it out while it is
+  // there, without touching the ["posts", "home"] cache.
+  const [justPostedId, setJustPostedId] = useState<string | null>(null);
   // After a full page load the server's ranking is what's on screen: start
   // from it (so the feed lands on that card) and re-rank for this viewer
   // right away.
@@ -169,9 +174,10 @@ function HomePage() {
         <h1 className="sr-only">SokoSauti Creators Hub — discover Africa&#39;s most creative voices</h1>
         <SearchBar />
         <CategoryChips active={category} onChange={setCategory} />
+        {CREATE_V2 && <HomeTopSlot category={category} onShownPost={setJustPostedId} />}
 
         <h2 className="sr-only">Featured creator feed</h2>
-        {feed.length === 0 ? (
+        {feed.length === 0 && !justPostedId ? (
           <div className="rounded-2xl bg-surface p-8 text-center">
             <p className="text-sm font-semibold">No posts yet</p>
             <p className="mt-1 text-xs text-muted-foreground">Be the first creator to publish. Tap the + button.</p>
@@ -179,11 +185,14 @@ function HomePage() {
         ) : (
           // Full-bleed: cancel the shell's side padding so media runs edge to edge.
           <div className="-mx-5 flex flex-col divide-y divide-border/60 pt-1">
-            {feed.map((post, i) => (
-              <FeedSlot key={post.id} postId={post.id} index={i} onReach={markReached}>
-                <FeedPost post={post} />
-              </FeedSlot>
-            ))}
+            {feed.map((post, i) =>
+              // Its rank index stays the feed's own, so the frontier is unchanged.
+              post.id === justPostedId ? null : (
+                <FeedSlot key={post.id} postId={post.id} index={i} onReach={markReached}>
+                  <FeedPost post={post} />
+                </FeedSlot>
+              ),
+            )}
           </div>
         )}
 

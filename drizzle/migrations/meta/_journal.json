@@ -141,6 +141,13 @@
       "when": 1792417078287,
       "tag": "0019_report_action_lease",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1792417079287,
+      "tag": "0020_posts_location",
+      "breakpoints": true
     }
   ]
 }

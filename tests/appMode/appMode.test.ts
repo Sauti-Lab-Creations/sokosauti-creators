@@ -5,6 +5,7 @@ import {
   appModeScript,
   detectAppMode,
   displayUrl,
+  newTabHref,
   openOnWebHref,
   parseLinkOut,
   sameSiteRewrite,
@@ -301,6 +302,21 @@ describe("sameSiteRewrite (in-app link guard)", () => {
     expect(
       sameSiteRewrite({ href: "https://creators.sokosauti.com/privacy", target: "_blank", here }),
     ).toBe("/privacy");
+  });
+
+  it("leaves a new-tab link that opens in app mode itself alone (the app tab stays)", () => {
+    const href = new URL(newTabHref("/child-safety", true), here).href;
+    expect(href).toBe("https://creators.sokosauti.com/child-safety?source=android");
+    expect(sameSiteRewrite({ href, target: "_blank", here })).toBeNull();
+    expect(
+      sameSiteRewrite({
+        href: new URL(newTabHref("/privacy?x=1", true), here).href,
+        target: "_blank",
+        here,
+      }),
+    ).toBeNull();
+    // On the web the link is the plain page (and the guard isn't mounted there).
+    expect(newTabHref("/child-safety", false)).toBe("/child-safety");
   });
 
   it("leaves other sites, mail and other schemes alone", () => {

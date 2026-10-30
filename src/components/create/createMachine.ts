@@ -1,0 +1,803 @@
+// The create flow as a pure state machine (spec 2.2): the launcher, the system picker, reading the
+// pick, the composer and its layers, and the handoff to the upload manager. `step` returns the next
+// state and the side effects to run, so every transition and guard is tested in node
+// (tests/create/createMachine.test.ts). The store (createStore.ts) runs the effects it owns
+// (track, the pending flag, the saved draft, enqueue, revoking URLs) and hands the rest to the UI:
+// the picker click, haptics, the snackbar, the guard entry and the handoff flight. The back stack
+// and status bar follow the state through `backLayers`, `backOverlay` and `themeFor`.
+import type { TrackEvent, TrackEvents } from "@/lib/analytics/track";
+import { COMPOSER_LAYERS, type EntryLayer, type SyncOptions } from "@/lib/android/backStack";
+import type { Haptic } from "@/lib/android/haptics";
+import { THEME_COLORS } from "@/lib/android/themeColor";
+import {
+  canSwitchTo,
+  collabAccept,
+  collabDefaultKind,
+  contentTypeFor,
+} from "@/lib/create/inferType";
+import type { DraftSeed } from "@/lib/create/persist";
+import { linkMatch } from "@/lib/create/postFields";
+import { chooseMixed, mediaUrls, type PickOutcome } from "@/lib/create/validatePicked";
+import { containsLink } from "@/lib/moderation";
+import type {
+  CollabContext,
+  ComposerFrom,
+  ComposingFlow,
+  CreateMe,
+  Draft,
+  Flow,
+  Intent,
+  LauncherFlow,
+  Layer,
+  PickNote,
+  PickedMedia,
+  PickingFlow,
+  Problem,
+  ReadingFlow,
+  Rejection,
+} from "./types";
+
+/** The hidden inputs AppShell mounts (S2), one per accept and capture combination. */
+export type PickerInput = "upload" | "record" | "photo" | "images" | "videos";
+
+/** Which input to click, and how it is set up. */
+export type PickerSpec = {
+  input: PickerInput;
+  accept: string;
+  multiple: boolean;
+  capture?: "environment";
+};
+
+/** Changes the composer makes to the draft. */
+export type DraftPatch = Partial<
+  Omit<Draft, "id" | "intent" | "collab" | "dirty" | "fromCamera" | "restored">
+>;
+
+/** The intents the launcher's tiles and cards start a pick with. */
+export type LauncherIntent = "upload" | "record" | "photo" | "brand";
+
+export type CreateEvent =
+  /** The + button. */
+  | { type: "OPEN"; source: "fab" }
+  /** Holding + (PLUS_HOLD_TO_UPLOAD): the launcher, and the photo picker over it in one gesture. */
+  | { type: "OPEN"; source: "hold" }
+  /** From Collabs: an empty composer for the booking, and its filtered picker in the same tap. */
+  | { type: "OPEN"; source: "collab"; collab: CollabContext; seed: DraftSeed }
+  /** On AppShell mount after Android closed the app mid-pick (S1-e). */
+  | { type: "OPEN"; source: "recovery"; banner: "camera" | "picker" }
+  /** "Choose {video} again" or "Choose another file" after a failed post: that picker again. */
+  | { type: "OPEN"; source: "again"; intent: "upload" | "record" | "photo" }
+  /** "Edit post" on a failed post: the composer with its draft. */
+  | { type: "OPEN"; source: "edit"; draft: Draft }
+  | { type: "CLOSE" }
+  /** A launcher tile or brand card, or a pick from the composer (append, replace, empty stage). */
+  | { type: "PICK"; intent: Intent; collab?: CollabContext }
+  /** The picker or camera closed with nothing. `quick`: within 700 ms of the tap. */
+  | { type: "PICKER_CANCEL"; quick?: boolean }
+  | { type: "FILES"; files: File[] }
+  /** The files were read (inspect + validatePicked); `seed` starts the draft for a new composer. */
+  | { type: "INSPECTED"; outcome: PickOutcome; seed: DraftSeed }
+  /** The mixed dialog: keep the video, the photos, or (null) cancel. */
+  | { type: "CHOOSE_MIXED"; choice: "video" | "photos" | null }
+  /** `view`: not the creator's own change (a default cover, the booking check), so no dirtying. */
+  | { type: "EDIT"; patch: DraftPatch; view?: boolean }
+  | { type: "OPEN_LAYER"; layer: Layer }
+  | { type: "CLOSE_LAYER" }
+  /** Android back, from the back stack (never straight from popstate), or the app bar's arrow. */
+  | { type: "BACK" }
+  | { type: "DISCARD" }
+  | { type: "KEEP_EDITING" }
+  /** Post. `needsAck`: first post ever and not yet acknowledged. `preparing`: media not ready. */
+  | { type: "SUBMIT"; needsAck: boolean; preparing?: boolean }
+  | { type: "ACK_OK" }
+  | { type: "HANDOFF_DONE" }
+  /** The launcher's recovery banner X, its error card, or the camera hint going away. */
+  | { type: "DISMISS"; what: "banner" | "card" | "hint" };
+
+/** What the machine needs to know about the world. */
+export type MachineEnv = {
+  /** The signed-in creator, or null (the launcher then shows its sign-in card). */
+  me: CreateMe | null;
+  /** PLUS_HOLD_TO_UPLOAD: holding + opens the picker straight away. */
+  holdToUpload: boolean;
+};
+
+type TrackEffect = {
+  [E in TrackEvent]: { type: "track"; event: E; props?: TrackEvents[E] };
+}[TrackEvent];
+
+export type CreateEffect =
+  /** Click the hidden input now, inside the tap (never deferred). */
+  | { type: "openPicker"; intent: Intent; picker: PickerSpec }
+  | { type: "haptic"; name: Exclude<Haptic, "success"> }
+  | TrackEffect
+  /** A snackbar: a rejected append or replace pick, or a kind switched for the brief (S5-f). */
+  | { type: "snack"; note: Rejection | PickNote }
+  | { type: "revoke"; urls: string[] }
+  /** sessionStorage `sokosauti.create.pending`: set before a picker opens, cleared after. */
+  | { type: "pending"; value: { intent: Intent; bookingId?: string } | null }
+  | { type: "clearSavedDraft" }
+  /** Hand the draft to the upload manager, as the signed-in creator's (`ownerId`). */
+  | { type: "enqueue"; draft: Draft; firstPost: boolean; creatorName: string; ownerId: string }
+  /** Run the thumbnail flight, then send HANDOFF_DONE. */
+  | { type: "handoff"; draft: Draft; from: ComposerFrom }
+  /** The draft just became dirty: the back stack arms its guard entry. */
+  | { type: "armGuard" };
+
+export type Step = { flow: Flow; effects: CreateEffect[] };
+
+export const CLOSED: Flow = { s: "closed" };
+
+export const LAUNCHER: LauncherFlow = {
+  s: "launcher",
+  card: null,
+  banner: null,
+  deniedHint: null,
+  quickCancel: null,
+};
+
+const ALL = "image/*,video/*";
+
+/** The picker for an intent (S2, and S1's brand work table). */
+export function pickerFor(
+  intent: Intent,
+  ctx: { collab?: CollabContext | null; media?: "video" | "photos" | null } = {},
+): PickerSpec {
+  switch (intent) {
+    case "record":
+      return { input: "record", accept: "video/*", multiple: false, capture: "environment" };
+    case "photo":
+      return { input: "photo", accept: "image/*", multiple: false, capture: "environment" };
+    case "append":
+      return { input: "images", accept: "image/*", multiple: true };
+    case "replace":
+      return ctx.media === "video"
+        ? { input: "videos", accept: "video/*", multiple: false }
+        : { input: "images", accept: "image/*", multiple: true };
+    case "brand": {
+      const accept = collabAccept(ctx.collab ?? null);
+      if (accept === "video/*") return { input: "videos", accept, multiple: false };
+      if (accept === "image/*") return { input: "images", accept, multiple: true };
+      return { input: "upload", accept: ALL, multiple: true };
+    }
+    case "upload":
+      return { input: "upload", accept: ALL, multiple: true };
+  }
+}
+
+/** A new, empty draft for a pick or a booking. */
+export function newDraft(seed: DraftSeed, intent: Intent, collab: CollabContext | null): Draft {
+  const kind = collab ? collabDefaultKind(collab) : "Photo";
+  const fromCamera = intent === "record" || intent === "photo";
+  const caption = seed.caption ?? "";
+  return {
+    id: seed.id,
+    intent,
+    kind,
+    media: [],
+    aspect: "4:5",
+    crops: {},
+    coverAt: null,
+    coverBlob: null,
+    caption,
+    topic: seed.topic,
+    location: seed.location ?? null,
+    paid: collab ? { on: true, brand: collab.brandName } : (seed.paid ?? { on: false, brand: "" }),
+    waitForWifi: seed.waitForWifi,
+    collab,
+    contentType: collab ? contentTypeFor(kind, collab) : null,
+    preflight: "unknown",
+    notes: [],
+    dirty: fromCamera || caption.trim() !== "",
+    fromCamera,
+    restored: !!seed.restored,
+  };
+}
+
+/** The draft with the picked media: its kind, notes and content_type; crops and cover start over. */
+function withMedia(draft: Draft, outcome: Extract<PickOutcome, { status: "ok" }>): Draft {
+  return {
+    ...draft,
+    kind: outcome.kind,
+    media: outcome.media,
+    notes: outcome.notes,
+    contentType: draft.collab
+      ? (outcome.contentType ?? contentTypeFor(outcome.kind, draft.collab))
+      : null,
+    crops: {},
+    coverAt: null,
+    coverBlob: null,
+  };
+}
+
+function composing(from: ComposerFrom, draft: Draft): ComposingFlow {
+  return {
+    s: "composing",
+    from,
+    draft,
+    layer: null,
+    problem: null,
+    empty: draft.media.length === 0,
+    card: null,
+    mixed: null,
+  };
+}
+
+/** Every object URL the state holds (revoked when the flow drops them). */
+function heldUrls(flow: Flow): string[] {
+  if (flow.s === "composing") {
+    const mixed = flow.mixed ? mediaUrls([...flow.mixed.photos, ...flow.mixed.videos]) : [];
+    return [...mediaUrls(flow.draft.media), ...mixed];
+  }
+  if (flow.s === "picking" || flow.s === "reading") {
+    return flow.composer ? heldUrls(flow.composer) : [];
+  }
+  return [];
+}
+
+function revoke(urls: string[]): CreateEffect[] {
+  return urls.length ? [{ type: "revoke", urls }] : [];
+}
+
+/** The first problem a Post tap finds, in the order S5-d lists them, or null. */
+export function findProblem(draft: Draft, preparing = false): Problem | null {
+  const match = linkMatch(draft.caption);
+  if (match) return { code: "captionLink", match };
+  const paidOn = !draft.collab && draft.paid.on;
+  if (paidOn && !draft.paid.brand.trim()) return { code: "paidBrand" };
+  if (containsLink(draft.location)) return { code: "fieldLink", field: "location" };
+  if (paidOn && containsLink(draft.paid.brand)) return { code: "fieldLink", field: "brand" };
+  if (draft.collab && typeof draft.preflight === "object") return { code: "unfunded" };
+  if (preparing) return { code: "preparing" };
+  return null;
+}
+
+/** The layers that hold a history entry, bottom to top (spec 2.3): the back stack's own. */
+export type BackLayer = EntryLayer;
+
+const ENTRY_LAYERS: readonly Layer[] = COMPOSER_LAYERS;
+
+/**
+ * The history entries the flow should hold for this state. The back stack reconciles history with
+ * this list: a spare entry left by a cancelled picker is popped at the next back, a missing one is
+ * pushed at the next gesture. The discard sheet, mixed dialog and acknowledgement have no entry of
+ * their own, and the guard is gone while the discard sheet is up (back consumed it).
+ */
+export function backLayers(flow: Flow): BackLayer[] {
+  switch (flow.s) {
+    case "closed":
+    case "handoff":
+      return [];
+    case "launcher":
+      return ["launcher"];
+    case "picking":
+    case "reading":
+      if (flow.composer) return backLayers(flow.composer);
+      return flow.from === "launcher" ? ["launcher", "composer"] : ["composer"];
+    case "composing": {
+      const out: BackLayer[] = flow.from === "launcher" ? ["launcher", "composer"] : ["composer"];
+      if (flow.draft.dirty && flow.layer !== "discard") out.push("guard");
+      if (flow.layer && ENTRY_LAYERS.includes(flow.layer)) out.push(flow.layer as BackLayer);
+      return out;
+    }
+  }
+}
+
+/**
+ * The overlays without an entry that back closes first (useBackStack's `discard` and `dialog`):
+ * the discard sheet, and the mixed or first-post dialog. Pass with `backLayers(flow)`.
+ */
+export function backOverlay(flow: Flow): SyncOptions {
+  const composer =
+    flow.s === "composing"
+      ? flow
+      : flow.s === "picking" || flow.s === "reading"
+        ? flow.composer
+        : null;
+  const layer = composer?.layer ?? null;
+  return { discard: layer === "discard", dialog: layer === "mixed" || layer === "ack" };
+}
+
+/**
+ * The status bar colour for this state (spec 2.5). `appBar`: the composer is scrolled past its
+ * stage, so its app bar shows the #14110E surface.
+ */
+export function themeFor(flow: Flow, opts: { appBar?: boolean } = {}): string {
+  if (flow.s === "launcher") return THEME_COLORS.launcher;
+  if (flow.s === "picking" && !flow.composer && flow.from === "launcher") {
+    return THEME_COLORS.launcher;
+  }
+  if (flow.s === "composing") {
+    if (flow.layer === "adjust" || flow.layer === "cover" || flow.layer === "preview") {
+      return THEME_COLORS.media;
+    }
+    if (flow.layer === "discard" || flow.layer === "mixed" || flow.layer === "ack") {
+      return THEME_COLORS.scrim;
+    }
+    // The menus leave the app bar on screen.
+    if (opts.appBar) return THEME_COLORS.appBar;
+  }
+  return THEME_COLORS.app;
+}
+
+/** Which surfaces are on screen: the launcher (also dimmed under a picker), the composer. */
+export function surfaces(flow: Flow): { launcher: boolean; composer: boolean } {
+  switch (flow.s) {
+    case "launcher":
+      return { launcher: true, composer: false };
+    case "picking":
+      return { launcher: flow.from === "launcher" && !flow.composer, composer: !!flow.composer };
+    case "reading":
+      return { launcher: flow.from === "launcher", composer: true };
+    case "composing":
+    case "handoff":
+      return { launcher: flow.from === "launcher", composer: true };
+    default:
+      return { launcher: false, composer: false };
+  }
+}
+
+/** Whether the flow is on screen (feed autoplay and the normaliser pause while it is). */
+export function isOpen(flow: Flow): boolean {
+  return flow.s !== "closed";
+}
+
+/** The draft being edited or handed off, if any. */
+export function currentDraft(flow: Flow): Draft | null {
+  if (flow.s === "composing" || flow.s === "handoff") return flow.draft;
+  if (flow.s === "picking" || flow.s === "reading") return flow.composer?.draft ?? null;
+  return null;
+}
+
+/** The media items of a flow's draft (for the stage, the strip and the flight). */
+export function draftMedia(flow: Flow): PickedMedia[] {
+  return currentDraft(flow)?.media ?? [];
+}
+
+function pick(
+  intent: Intent,
+  from: PickingFlow["from"],
+  collab: CollabContext | null,
+  launcher: LauncherFlow | null,
+  composerState: ComposingFlow | null,
+): Step {
+  const first = composerState?.draft.media[0];
+  const picker = pickerFor(intent, {
+    collab,
+    media: first ? (first.type === "video" ? "video" : "photos") : null,
+  });
+  return {
+    flow: { s: "picking", intent, from, collab, launcher, composer: composerState },
+    effects: [
+      { type: "pending", value: collab ? { intent, bookingId: collab.bookingId } : { intent } },
+      { type: "openPicker", intent, picker },
+    ],
+  };
+}
+
+function dirtied(before: Draft, after: Draft): CreateEffect[] {
+  return !before.dirty && after.dirty ? [{ type: "armGuard" }] : [];
+}
+
+/** Notes the creator should also hear about at once: a kind switched for the brief (S5-f). */
+function snacksFor(notes: PickNote[]): CreateEffect[] {
+  return notes.filter((n) => n.key === "note.switched").map((note) => ({ type: "snack", note }));
+}
+
+/** Leaves the composer: back to the launcher, or closed when it was opened from Collabs. */
+function leaveComposer(flow: ComposingFlow): Flow {
+  return flow.from === "launcher" ? LAUNCHER : CLOSED;
+}
+
+/** Post: the draft goes to the upload manager as the signed-in creator's. */
+function handoff(flow: ComposingFlow, me: CreateMe): Step {
+  const draft = flow.draft;
+  return {
+    flow: { s: "handoff", draft, from: flow.from },
+    effects: [
+      { type: "haptic", name: "confirm" },
+      { type: "track", event: "post_tapped", props: { kind: draft.kind, collab: !!draft.collab } },
+      {
+        type: "enqueue",
+        draft,
+        firstPost: me.postCount === 0,
+        creatorName: me.displayName,
+        ownerId: me.id,
+      },
+      { type: "handoff", draft, from: flow.from },
+    ],
+  };
+}
+
+/** Applies a usable pick to the composer it was made from (append, replace, or an empty stage). */
+function intoComposer(
+  composer: ComposingFlow,
+  intent: Intent,
+  outcome: Extract<PickOutcome, { status: "ok" }>,
+): Step {
+  const before = composer.draft;
+  if (intent === "append") {
+    const draft: Draft = {
+      ...before,
+      media: [...before.media, ...outcome.media],
+      notes: [...before.notes, ...outcome.notes],
+      dirty: true,
+    };
+    return {
+      flow: { ...composer, draft, layer: null, problem: null, empty: false, card: null },
+      effects: dirtied(before, draft),
+    };
+  }
+  const replaced = before.media.length > 0;
+  const draft: Draft = { ...withMedia(before, outcome), dirty: before.dirty || replaced };
+  return {
+    flow: {
+      ...composer,
+      draft,
+      layer: null,
+      problem: null,
+      empty: false,
+      card: null,
+      mixed: null,
+    },
+    effects: [
+      ...revoke(mediaUrls(before.media)),
+      ...dirtied(before, draft),
+      ...snacksFor(outcome.notes),
+    ],
+  };
+}
+
+/** One transition: the next state and its side effects. Events that don't apply change nothing. */
+export function step(flow: Flow, event: CreateEvent, env: MachineEnv): Step {
+  const same: Step = { flow, effects: [] };
+
+  if (event.type === "CLOSE") {
+    if (flow.s === "closed") return same;
+    return {
+      flow: CLOSED,
+      effects: [
+        // After the handoff the upload job owns the media and its URLs.
+        ...(flow.s === "handoff" ? [] : revoke(heldUrls(flow))),
+        ...(flow.s === "picking" ? [{ type: "pending", value: null } as const] : []),
+      ],
+    };
+  }
+
+  switch (flow.s) {
+    case "closed":
+      return closedStep(event, env);
+    case "launcher":
+      return launcherStep(flow, event, env);
+    case "picking":
+      return pickingStep(flow, event, env);
+    case "reading":
+      return readingStep(flow, event, env);
+    case "composing":
+      return composingStep(flow, event, env);
+    case "handoff":
+      return event.type === "HANDOFF_DONE" ? { flow: CLOSED, effects: [] } : same;
+  }
+}
+
+function closedStep(event: CreateEvent, env: MachineEnv): Step {
+  if (event.type !== "OPEN") return { flow: CLOSED, effects: [] };
+  const opened = (source: TrackEvents["launcher_opened"]["source"]): CreateEffect => ({
+    type: "track",
+    event: "launcher_opened",
+    props: { source },
+  });
+  // Signed out, every way in shows the launcher: its sign-in card explains.
+  const plain = event.source === "fab" || (event.source === "hold" && !env.holdToUpload);
+  if (plain || (!env.me && event.source !== "recovery")) {
+    return {
+      flow: LAUNCHER,
+      effects: [{ type: "haptic", name: "tick" }, opened(event.source === "hold" ? "hold" : "fab")],
+    };
+  }
+  switch (event.source) {
+    case "hold": {
+      const s = pick("upload", "launcher", null, LAUNCHER, null);
+      return {
+        flow: s.flow,
+        effects: [
+          opened("hold"),
+          { type: "track", event: "intent_chosen", props: { intent: "upload" } },
+          ...s.effects,
+        ],
+      };
+    }
+    case "recovery":
+      return { flow: { ...LAUNCHER, banner: event.banner }, effects: [opened("recovery")] };
+    case "collab": {
+      const empty = composing("collab", newDraft(event.seed, "brand", event.collab));
+      const s = pick("brand", "collab", event.collab, null, empty);
+      return { flow: s.flow, effects: [opened("collab"), ...s.effects] };
+    }
+    case "again": {
+      const s = pick(event.intent, "launcher", null, LAUNCHER, null);
+      return {
+        flow: s.flow,
+        effects: [
+          { type: "track", event: "intent_chosen", props: { intent: event.intent } },
+          ...s.effects,
+        ],
+      };
+    }
+    case "edit": {
+      const from: ComposerFrom = event.draft.collab ? "collab" : "launcher";
+      const draft = event.draft;
+      return {
+        flow: composing(from, draft),
+        effects: draft.dirty ? [{ type: "armGuard" }] : [],
+      };
+    }
+  }
+}
+
+function launcherStep(flow: LauncherFlow, event: CreateEvent, env: MachineEnv): Step {
+  const same: Step = { flow, effects: [] };
+  if (event.type === "BACK") return { flow: CLOSED, effects: [] };
+  if (event.type === "DISMISS") {
+    if (event.what === "banner") return { flow: { ...flow, banner: null }, effects: [] };
+    if (event.what === "card") return { flow: { ...flow, card: null }, effects: [] };
+    return { flow: { ...flow, deniedHint: null, quickCancel: null }, effects: [] };
+  }
+  if (event.type !== "PICK" || !env.me) return same;
+  if (event.intent === "append" || event.intent === "replace") return same;
+  const collab = event.intent === "brand" ? (event.collab ?? null) : null;
+  if (event.intent === "brand" && !collab) return same;
+  // A tile tap dismisses the error card (S1-d).
+  const s = pick(event.intent, "launcher", collab, { ...flow, card: null }, null);
+  return {
+    flow: s.flow,
+    effects: [
+      { type: "haptic", name: "tick" },
+      { type: "track", event: "intent_chosen", props: { intent: event.intent } },
+      ...s.effects,
+    ],
+  };
+}
+
+function pickingStep(flow: PickingFlow, event: CreateEvent, env: MachineEnv): Step {
+  if (event.type === "PICKER_CANCEL" || event.type === "BACK") {
+    const effects: CreateEffect[] = [
+      { type: "pending", value: null },
+      { type: "track", event: "picker_cancelled", props: { intent: flow.intent } },
+    ];
+    if (flow.composer) return { flow: flow.composer, effects };
+    const before = flow.launcher ?? LAUNCHER;
+    const quick = event.type === "PICKER_CANCEL" && event.quick;
+    if (quick && (flow.intent === "record" || flow.intent === "photo")) {
+      const n = before.quickCancel?.intent === flow.intent ? before.quickCancel.n + 1 : 1;
+      return {
+        flow: {
+          ...before,
+          quickCancel: { intent: flow.intent, n },
+          deniedHint: n >= 2 ? flow.intent : before.deniedHint,
+        },
+        effects,
+      };
+    }
+    return { flow: { ...before, quickCancel: null }, effects };
+  }
+  if (event.type !== "FILES") return { flow, effects: [] };
+  if (!event.files.length) return pickingStep(flow, { type: "PICKER_CANCEL" }, env);
+  const reading: ReadingFlow = {
+    s: "reading",
+    intent: flow.intent,
+    from: flow.from,
+    files: event.files,
+    collab: flow.collab ?? flow.composer?.draft.collab ?? null,
+    composer: flow.composer,
+  };
+  return { flow: reading, effects: [{ type: "pending", value: null }] };
+}
+
+function readingStep(flow: ReadingFlow, event: CreateEvent, env: MachineEnv): Step {
+  if (event.type === "BACK") return { flow: flow.composer ?? LAUNCHER, effects: [] };
+  // Adding or replacing media: what is typed while the pick is read goes into the composer at
+  // once, so Back (or a rejected pick) keeps it and nothing is applied twice.
+  if (event.type === "EDIT" && flow.composer) {
+    const s = composingStep(flow.composer, event, env);
+    return s.flow.s === "composing"
+      ? { flow: { ...flow, composer: s.flow }, effects: s.effects }
+      : { flow, effects: [] };
+  }
+  if (event.type !== "INSPECTED") return { flow, effects: [] };
+  const { outcome } = event;
+  if (outcome.status === "rejected") {
+    const effects: CreateEffect[] = [
+      { type: "haptic", name: "error" },
+      { type: "track", event: "rejected", props: { reason: outcome.card.reason } },
+    ];
+    // From the launcher: back to it with the error card; the spare entry stays.
+    if (!flow.composer) return { flow: { ...LAUNCHER, card: outcome.card }, effects };
+    // An empty stage (Collabs) shows the card in the stage.
+    if (flow.composer.empty) {
+      return { flow: { ...flow.composer, layer: null, card: outcome.card }, effects };
+    }
+    // Append or replace: the composer stays as it was, the snackbar says why.
+    return { flow: flow.composer, effects: [...effects, { type: "snack", note: outcome.card }] };
+  }
+  const base =
+    flow.composer ?? composing("launcher", newDraft(event.seed, flow.intent, flow.collab));
+  if (outcome.status === "mixed") {
+    return {
+      flow: {
+        ...base,
+        layer: "mixed",
+        card: null,
+        mixed: { photos: outcome.photos, videos: outcome.videos, notes: outcome.notes },
+      },
+      effects: [],
+    };
+  }
+  const picked: CreateEffect = {
+    type: "track",
+    event: "media_picked",
+    props: {
+      kind: outcome.kind,
+      count: outcome.media.length,
+      bytes: outcome.media.reduce((n, m) => n + m.bytes, 0),
+    },
+  };
+  if (flow.composer) {
+    const s = intoComposer(flow.composer, flow.intent, outcome);
+    return { flow: s.flow, effects: [picked, ...s.effects] };
+  }
+  const draft = withMedia(base.draft, outcome);
+  return {
+    flow: { ...base, draft, empty: false },
+    effects: [
+      picked,
+      ...(draft.dirty ? [{ type: "armGuard" } as const] : []),
+      ...snacksFor(outcome.notes),
+    ],
+  };
+}
+
+function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv): Step {
+  const same: Step = { flow, effects: [] };
+  const draft = flow.draft;
+
+  // The mixed dialog is modal: only its answer, or back, gets through.
+  if (flow.layer === "mixed") {
+    if (event.type !== "CHOOSE_MIXED" && event.type !== "BACK") return same;
+    const mixed = flow.mixed;
+    const urls = mixed ? mediaUrls([...mixed.photos, ...mixed.videos]) : [];
+    const choice = event.type === "CHOOSE_MIXED" ? event.choice : null;
+    if (!choice || !mixed) {
+      // Cancelling the dialog cancels the pick: back to the launcher, or the empty stage.
+      if (flow.empty && flow.from === "launcher") return { flow: LAUNCHER, effects: revoke(urls) };
+      return { flow: { ...flow, layer: null, mixed: null }, effects: revoke(urls) };
+    }
+    const outcome = chooseMixed(mixed, choice, { intent: "upload", collab: draft.collab });
+    if (outcome.status !== "ok") {
+      // The kept side doesn't fit the booking: its card shows in the stage.
+      const card = outcome.status === "rejected" ? outcome.card : null;
+      return {
+        flow: { ...flow, layer: null, mixed: null, card },
+        effects: [{ type: "haptic", name: "error" }, ...revoke(urls)],
+      };
+    }
+    const kept = mediaUrls(outcome.media);
+    const dropped = revoke(urls.filter((u) => !kept.includes(u)));
+    const s = intoComposer({ ...flow, layer: null, mixed: null }, "replace", outcome);
+    return { flow: s.flow, effects: [...dropped, ...s.effects] };
+  }
+
+  switch (event.type) {
+    case "PICK": {
+      // From the composer: more photos, different media, or media for an empty stage.
+      if (!env.me) return same;
+      const photos = draft.media.filter((m) => m.type === "photo").length;
+      const allowed =
+        event.intent === "append"
+          ? photos > 0 && photos < 10
+          : event.intent === "replace"
+            ? !flow.empty
+            : event.intent === "brand"
+              ? !!draft.collab && flow.empty
+              : event.intent === "upload" && !draft.collab && flow.empty;
+      if (!allowed) return same;
+      const s = pick(event.intent, "composer", draft.collab, null, {
+        ...flow,
+        layer: null,
+        card: null,
+      });
+      return {
+        flow: s.flow,
+        effects: [
+          { type: "haptic", name: "tick" },
+          { type: "track", event: "intent_chosen", props: { intent: event.intent } },
+          ...s.effects,
+        ],
+      };
+    }
+
+    case "EDIT": {
+      const patch = { ...event.patch };
+      if (patch.kind && patch.kind !== draft.kind) {
+        const first = draft.media[0];
+        const ok = canSwitchTo(patch.kind, {
+          media: first?.type === "video" ? "video" : "photos",
+          duration: first?.type === "video" ? first.duration : null,
+          collab: draft.collab,
+        });
+        if (!ok) delete patch.kind;
+      }
+      const next: Draft = { ...draft, ...patch };
+      if (patch.kind && draft.collab) next.contentType = contentTypeFor(patch.kind, draft.collab);
+      if (!event.view) next.dirty = true;
+      const effects: CreateEffect[] = [];
+      if (patch.kind && patch.kind !== draft.kind) {
+        effects.push({
+          type: "track",
+          event: "type_overridden",
+          props: { from: draft.kind, to: patch.kind },
+        });
+      }
+      return {
+        flow: { ...flow, draft: next, problem: event.view ? flow.problem : null },
+        effects: [...effects, ...dirtied(draft, next)],
+      };
+    }
+
+    case "OPEN_LAYER": {
+      const { layer } = event;
+      // The discard sheet opens through BACK; the mixed dialog and acknowledgement open themselves.
+      if (layer === "mixed" || layer === "ack" || layer === "discard" || flow.empty) return same;
+      const first = draft.media[0];
+      if ((layer === "adjust" || layer === "aspectMenu") && first?.type !== "photo") return same;
+      const video = first?.type === "video" ? first : null;
+      if ((layer === "cover" || layer === "preview") && video && !video.previewable) return same;
+      if (layer === "cover" && !video) return same;
+      return { flow: { ...flow, layer }, effects: [] };
+    }
+
+    case "CLOSE_LAYER":
+    case "KEEP_EDITING":
+      if (!flow.layer) return same;
+      return { flow: { ...flow, layer: null }, effects: [] };
+
+    case "BACK": {
+      // A layer closes first (Adjust and Cover keep their changes; on the discard sheet back means
+      // Keep editing; on the acknowledgement it cancels the post and stays).
+      if (flow.layer) return { flow: { ...flow, layer: null }, effects: [] };
+      if (draft.dirty) return { flow: { ...flow, layer: "discard" }, effects: [] };
+      return { flow: leaveComposer(flow), effects: revoke(heldUrls(flow)) };
+    }
+
+    case "DISCARD":
+      return {
+        flow: leaveComposer(flow),
+        effects: [
+          ...revoke(heldUrls(flow)),
+          { type: "clearSavedDraft" },
+          { type: "track", event: "discarded" },
+        ],
+      };
+
+    case "SUBMIT": {
+      // Signed out, nothing can be posted (the composer closes).
+      if (flow.empty || flow.layer || !env.me) return same;
+      const problem = findProblem(draft, event.preparing);
+      if (problem) {
+        // Waiting for media is not an error: the button shimmers and the tap waits.
+        const effects: CreateEffect[] =
+          problem.code === "preparing" ? [] : [{ type: "haptic", name: "error" }];
+        return { flow: { ...flow, layer: null, problem }, effects };
+      }
+      if (event.needsAck) return { flow: { ...flow, layer: "ack", problem: null }, effects: [] };
+      return handoff({ ...flow, layer: null, problem: null }, env.me);
+    }
+
+    case "ACK_OK":
+      if (flow.layer !== "ack" || !env.me) return same;
+      return handoff({ ...flow, layer: null, problem: null }, env.me);
+
+    default:
+      return same;
+  }
+}
