@@ -14,11 +14,11 @@ import {
   filmstripFrame,
   filmstripTimes,
 } from "@/lib/create/cover";
-import { HOME_MIN, VIDEO_STAGE_MAX, VIDEO_STAGE_MIN, differs, tileFrame } from "@/lib/media/frames";
+import { HOME_MIN, differs, tileFrame } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS, SEGMENT_ON } from "@/components/collab/ui";
 import { formatDuration, t } from "./copy";
-import { coverKeyStep, positionOf, stageFit, stageRatio, timeAt } from "./composerLogic";
+import { coverBoxRatio, coverKeyStep, positionOf, stageFit, timeAt } from "./composerLogic";
 import { LOW_TIER_MS, STATE_LAYER, seekFrame, usePresence, whenVideoReady } from "./composerHooks";
 import { FEED_FRAMES } from "./flags";
 import { Skeleton, VideoSlot } from "./MediaStage";
@@ -35,18 +35,6 @@ const STILL_EDGE = 560;
 
 /** The "On your profile" tile: 48×60, drawn at twice that. */
 const TILE_W = 48;
-
-/**
- * The cover box's shape (create-v3 1.4 item 8): the whole frame, as the cover is captured, kept
- * between 9:20 and 16:9; before FEED_FRAMES, the stage's shape.
- */
-export function coverBoxRatio(draft: Pick<Draft, "kind" | "media" | "aspect">): number {
-  const clip = draft.media[0];
-  if (!FEED_FRAMES || clip?.type !== "video" || !(clip.width > 0 && clip.height > 0)) {
-    return stageRatio(draft);
-  }
-  return Math.min(VIDEO_STAGE_MAX, Math.max(VIDEO_STAGE_MIN, clip.width / clip.height));
-}
 
 /**
  * The cover picker (spec S8): a full-screen layer on black. The flow's video shows the chosen time

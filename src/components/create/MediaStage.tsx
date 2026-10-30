@@ -275,15 +275,20 @@ export function MediaStage({
               {FEED_FRAMES && (
                 <span
                   aria-hidden
-                  className={cn(CHIP, "pointer-events-none absolute left-3 top-3", aside)}
-                >
-                  {toVideos ? (
-                    <Clapperboard className="h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <House className="h-3.5 w-3.5 shrink-0" />
+                  className={cn(
+                    "pointer-events-none absolute inset-x-3 top-3 flex items-start",
+                    aside,
                   )}
-                  <span className="truncate">
-                    {toVideos ? t("stage.dest.videos") : t("stage.dest.home")}
+                >
+                  <span className={CHIP}>
+                    {toVideos ? (
+                      <Clapperboard className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <House className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {toVideos ? t("stage.dest.videos") : t("stage.dest.home")}
+                    </span>
                   </span>
                 </span>
               )}
@@ -307,7 +312,7 @@ export function MediaStage({
                     onClick={(e) => onOpen("cover", e.currentTarget)}
                     className={cn(PILL, "pointer-events-auto")}
                   >
-                    <ImageIcon className="h-4 w-4" aria-hidden />
+                    <ImageIcon className="h-4 w-4 shrink-0" aria-hidden />
                     {t("stage.cover")}
                   </button>
                 )}
@@ -487,7 +492,7 @@ function PhotoStage({
             className={cn(PILL, "pointer-events-auto gap-1 pr-2.5", asideWhen(menu === "typeMenu"))}
           >
             {t("stage.aspect", { aspect })}
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
           </button>
           {carousel && (
             <span className={cn(CHIP, asideWhen(!!menu))} aria-hidden>
@@ -498,14 +503,18 @@ function PhotoStage({
         {!shown.gif && (
           <div
             inert={!!menu}
-            className={cn("pointer-events-none absolute bottom-3 right-3", asideWhen(!!menu))}
+            className={cn(
+              // The full width, so the pill's max-width has a box to measure against.
+              "pointer-events-none absolute inset-x-3 bottom-3 flex justify-end",
+              asideWhen(!!menu),
+            )}
           >
             <button
               type="button"
               onClick={(e) => onOpen("adjust", e.currentTarget)}
               className={cn(PILL, "pointer-events-auto")}
             >
-              <Crop className="h-4 w-4" aria-hidden />
+              <Crop className="h-4 w-4 shrink-0" aria-hidden />
               {t("stage.adjust")}
             </button>
           </div>

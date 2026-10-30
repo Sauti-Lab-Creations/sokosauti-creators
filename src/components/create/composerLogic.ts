@@ -54,6 +54,18 @@ export function slideRatio(
     : aspectRatio(draft.aspect, photo.width, photo.height);
 }
 
+/**
+ * The cover box's shape (create-v3 1.4 item 8): the whole frame, as the cover is captured, kept
+ * between 9:20 and 16:9; before FEED_FRAMES, the stage's shape.
+ */
+export function coverBoxRatio(draft: Pick<Draft, "kind" | "media" | "aspect">): number {
+  const clip = draft.media[0];
+  if (!FEED_FRAMES || clip?.type !== "video" || !(clip.width > 0 && clip.height > 0)) {
+    return stageRatio(draft);
+  }
+  return Math.min(VIDEO_STAGE_MAX, Math.max(VIDEO_STAGE_MIN, clip.width / clip.height));
+}
+
 /** The skeleton's shape while the pick is read (S3): 4:5 for any pick (9:16 for a video before). */
 export function readingRatio(files: readonly Pick<File, "type">[]): number {
   if (FEED_FRAMES) return 4 / 5;

@@ -9,8 +9,10 @@ import {
   capCaption,
   captionTokens,
   counterTone,
+  coverBoxRatio,
   coverKeyStep,
   cropZoom,
+  draftLabel,
   draftNoun,
   editsFor,
   fitWindow,
@@ -32,9 +34,11 @@ import {
   readingTitle,
   reorderTarget,
   savedCrop,
+  slideRatio,
   stageFit,
   stageRatio,
   stageWidth,
+  stripThumbHeight,
   swipeCloses,
   timeAt,
   titleA11y,
@@ -96,6 +100,56 @@ describe("the stage is the feed render (S5 item 3)", () => {
   it("reads any pick on a 4:5 skeleton (S3, create-v3 1.4 item 10)", () => {
     expect(readingRatio([{ type: "video/mp4" }])).toBe(0.8);
     expect(readingRatio([{ type: "image/jpeg" }, { type: "image/png" }])).toBe(0.8);
+  });
+
+  it("frames every photo of a carousel at photo 1's shape, R (create-v3 1.4 item 3)", () => {
+    const wide = photo({ key: "w", width: 3000, height: 2000 });
+    const tall = photo({ key: "t", width: 1080, height: 1920 });
+    const d = draft({ media: [wide, tall], aspect: "original" });
+    expect(slideRatio(d, wide)).toBeCloseTo(1.5);
+    expect(slideRatio(d, tall)).toBeCloseTo(1.5);
+    // The tall photo's default crop is a 3:2 band across its middle.
+    const c = photoCrop(tall, slideRatio(d, tall), {});
+    expect(c.w / c.h).toBeCloseTo(1.5, 2);
+    expect(c.y + c.h / 2).toBeCloseTo(960, -1);
+  });
+
+  it("sizes strip thumbnails at R across 64 px, 34 to 80 tall", () => {
+    expect(stripThumbHeight(0.8)).toBe(80);
+    expect(stripThumbHeight(1)).toBe(64);
+    expect(stripThumbHeight(1.5)).toBe(43);
+    expect(stripThumbHeight(1.91)).toBe(34);
+    expect(stripThumbHeight(0.5)).toBe(80);
+  });
+
+  it("gives the cover box the clip's whole frame, 9:20 to 16:9", () => {
+    expect(
+      coverBoxRatio(draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] })),
+    ).toBeCloseTo(9 / 16);
+    expect(
+      coverBoxRatio(draft({ kind: "Video", media: [video({ width: 1080, height: 2400 })] })),
+    ).toBeCloseTo(0.45);
+    expect(
+      coverBoxRatio(draft({ kind: "Reel", media: [video({ width: 2560, height: 1080 })] })),
+    ).toBeCloseTo(16 / 9);
+    expect(coverBoxRatio(draft({ kind: "Reel", media: [video({ width: 0, height: 0 })] }))).toBe(
+      0.8,
+    );
+  });
+
+  it("shows the paid label the post will have in the Videos view", () => {
+    expect(draftLabel(draft({}))).toBeNull();
+    expect(draftLabel(draft({ paid: { on: true, brand: " Tusker " } }))).toEqual({
+      kind: "deal",
+      brand: "Tusker",
+    });
+    expect(draftLabel(draft({ paid: { on: false, brand: "Tusker" } }))).toBeNull();
+    const now = new Date("2026-11-03T09:00:00Z");
+    expect(draftLabel(draft({ collab: collab({ brandUsername: "safaricom" }) }), now)).toEqual({
+      kind: "booked",
+      brand: { username: "safaricom", name: "Safaricom", handle: null },
+      since: now.toISOString(),
+    });
   });
 
   it("narrows once the height cap is reached", () => {

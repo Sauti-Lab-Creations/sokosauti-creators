@@ -133,6 +133,9 @@ export function SlideStrip({
   const n = photos.length;
   const target = drag ? reorderTarget(drag.from, drag.dx, n) : -1;
   const thumbH = stripThumbHeight(ratio);
+  // A wide post's thumbnail can be 34 px tall: its button stays 48 px, the picture centred in it.
+  const slotH = Math.max(48, thumbH);
+  const inset = (slotH - thumbH) / 2;
 
   return (
     <div
@@ -156,7 +159,7 @@ export function SlideStrip({
               lifted ? "z-10" : drag && "transition-transform duration-200 ease-standard",
             )}
             style={{
-              height: thumbH,
+              height: slotH,
               transform: lifted
                 ? `translateX(${drag.dx}px) scale(1.06)`
                 : shift
@@ -232,35 +235,39 @@ export function SlideStrip({
                 }
                 onSelect(i);
               }}
-              className={cn(
-                "relative block h-full w-16 overflow-hidden rounded-md bg-surface",
-                STATE_LAYER,
-                lifted && "shadow-card",
-                FOCUS,
-              )}
+              className={cn("relative block h-full w-16 rounded-md", FOCUS)}
             >
-              <SlideImage
-                photo={p}
-                draft={draft}
-                ratio={ratio}
-                compact
-                className="pointer-events-none"
-              />
-              {isSel && (
-                <>
-                  {/* Inside the edge, so the strip's scroller never clips it. */}
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 rounded-md outline outline-2 -outline-offset-2 outline-foreground"
-                  />
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute bottom-1 right-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-white text-black shadow-card"
-                  >
-                    <Check className="h-3 w-3" strokeWidth={3} />
-                  </span>
-                </>
-              )}
+              <span
+                className={cn(
+                  "absolute inset-x-0 block overflow-hidden rounded-md bg-surface",
+                  STATE_LAYER,
+                  lifted && "shadow-card",
+                )}
+                style={{ top: inset, height: thumbH }}
+              >
+                <SlideImage
+                  photo={p}
+                  draft={draft}
+                  ratio={ratio}
+                  compact
+                  className="pointer-events-none"
+                />
+                {isSel && (
+                  <>
+                    {/* Inside the edge, so the strip's scroller never clips it. */}
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute inset-0 rounded-md outline outline-2 -outline-offset-2 outline-foreground"
+                    />
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute bottom-1 right-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-white text-black shadow-card"
+                    >
+                      <Check className="h-3 w-3" strokeWidth={3} />
+                    </span>
+                  </>
+                )}
+              </span>
             </button>
             {isSel && n > 1 && !drag && (
               <button
@@ -268,9 +275,10 @@ export function SlideStrip({
                 aria-label={t("strip.remove.a11y", { i: i + 1 })}
                 onClick={() => remove(i, p.key)}
                 className={cn(
-                  "absolute -right-3 -top-3 grid h-11 w-11 place-items-center rounded-full",
+                  "absolute -right-3 grid h-11 w-11 place-items-center rounded-full",
                   FOCUS,
                 )}
+                style={{ top: inset - 12 }}
               >
                 <span className="grid h-5 w-5 place-items-center rounded-full bg-foreground text-background shadow-card">
                   <X className="h-3.5 w-3.5" strokeWidth={3} aria-hidden />
@@ -306,7 +314,7 @@ export function SlideStrip({
         <Skeleton
           lowTier={lowTier}
           className="w-16 shrink-0 rounded-md"
-          style={{ height: thumbH }}
+          style={{ height: slotH }}
         />
       ) : (
         n < MAX_PHOTOS && (
@@ -314,7 +322,7 @@ export function SlideStrip({
             type="button"
             aria-label={t("strip.add.a11y")}
             onClick={onAdd}
-            style={{ height: Math.max(48, thumbH) }}
+            style={{ height: slotH }}
             className={cn(
               "relative grid w-16 shrink-0 place-items-center rounded-md bg-surface-elevated text-foreground transition active:scale-[0.98] motion-reduce:transition-none",
               FOCUS,
