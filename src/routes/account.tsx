@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Grid3X3, Loader2, Settings, Trash2 } from "lucide-react";
+import { Grid3X3, Loader2, Plus, Settings, Trash2 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
@@ -14,13 +14,14 @@ import {
   myPosts,
   myPostBooking,
   deletePost,
-  getPostById,
-  type FeedPost,
   type MyPost,
 } from "@/lib/posts.functions";
-import { PostDetailSheet } from "@/components/PostDetailSheet";
-import { BrandWorkChips, TilePaidChip } from "@/components/PaidLabel";
-import { BTN_DANGER, BTN_SECONDARY } from "@/components/collab/ui";
+import { BrandWorkChips } from "@/components/PaidLabel";
+import { BTN_DANGER, BTN_SECONDARY, BTN_PRIMARY } from "@/components/collab/ui";
+import { openCreate } from "@/components/create/createStore";
+import { CREATE_V2 } from "@/components/create/flags";
+import { t } from "@/components/posts/copy";
+import { PostTile } from "@/components/posts/PostTile";
 import { brandWord, deleteDialogCopy, deleteErrorText, deletedToast } from "@/lib/bookedPostCopy";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 
@@ -152,23 +153,36 @@ function AccountPage() {
                 <PortfolioTile key={p.id} post={p} you={profile?.handle ?? null} />
               ))}
             </div>
-          ) : (
-            <div className="p-12 text-center">
-              <p className="text-sm font-semibold">No posts yet</p>
+          ) : posts ? (
+            <div className="flex flex-col items-center px-8 py-12 text-center">
+              <p className="font-display text-[17px] font-semibold leading-[22px]">
+                {t("grid.empty.title")}
+              </p>
+              {CREATE_V2 && (
+                <button
+                  type="button"
+                  onClick={() => openCreate()}
+                  className={`${BTN_PRIMARY} mt-4 w-auto px-6`}
+                >
+                  <Plus className="h-5 w-5" aria-hidden />
+                  {t("grid.empty.cta")}
+                </button>
+              )}
             </div>
-          )}
+          ) : null}
         </section>
       </div>
     </AppShell>
   );
 }
 
+/**
+ * The creator's own tile: the shared PostTile, with phase 1b's delete button on it until Post
+ * options replace it (v3a-2).
+ */
 function PortfolioTile({ post, you }: { post: MyPost; you: string | null }) {
   const qc = useQueryClient();
   const delFn = useServerFn(deletePost);
-  const getFn = useServerFn(getPostById);
-  const [openPost, setOpenPost] = useState<FeedPost | null>(null);
-  const [opening, setOpening] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const delMut = useMutation({
     mutationFn: () => delFn({ data: { post_id: post.id } }),
@@ -180,54 +194,21 @@ function PortfolioTile({ post, you }: { post: MyPost; you: string | null }) {
     },
     onError: (e: unknown) => toast.error(deleteErrorText(e)),
   });
-  const open = async () => {
-    if (opening) return;
-    setOpening(true);
-    try {
-      const p = await getFn({ data: { id: post.id } });
-      if (p) setOpenPost(p);
-      else toast.error("Post not found");
-    } catch (e: any) {
-      toast.error(e?.message ?? "Couldn't open post");
-    } finally {
-      setOpening(false);
-    }
-  };
   return (
     <>
-      <button
-        type="button"
-        onClick={open}
-        className="group relative aspect-square w-full overflow-hidden bg-surface active:scale-[0.98]"
-      >
-        <img src={post.cover_url} alt={post.title} className="h-full w-full object-cover"
-          onContextMenu={(e) => e.preventDefault()} draggable={false} />
-        <TilePaidChip label={post.paid} />
-        {opening && (
-          <span className="absolute inset-0 grid place-items-center bg-background/60">
-            <Loader2 className="h-4 w-4 animate-spin text-foreground" />
-          </span>
-        )}
-        <span
-          role="button"
-          tabIndex={0}
-          aria-label="Delete post"
-          onClick={(e) => {
-            e.stopPropagation();
-            setConfirming(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              e.stopPropagation();
-              setConfirming(true);
-            }
-          }}
-          className="absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-full bg-background/70 text-foreground backdrop-blur-md transition active:scale-95"
-        >
-          {delMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-        </span>
-      </button>
+      <PostTile
+        post={post}
+        action={
+          <button
+            type="button"
+            aria-label="Delete post"
+            onClick={() => setConfirming(true)}
+            className="relative grid h-7 w-7 place-items-center rounded-full bg-background/70 text-foreground backdrop-blur-md transition before:absolute before:-inset-2.5 before:content-[''] active:scale-95"
+          >
+            {delMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+          </button>
+        }
+      />
       <DeletePostDialog
         open={confirming}
         post={post}
@@ -238,7 +219,6 @@ function PortfolioTile({ post, you }: { post: MyPost; you: string | null }) {
           delMut.mutate();
         }}
       />
-      {openPost && <PostDetailSheet post={openPost} onClose={() => setOpenPost(null)} />}
     </>
   );
 }

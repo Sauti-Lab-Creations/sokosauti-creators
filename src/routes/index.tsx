@@ -1,13 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery, queryOptions } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { AppShell } from "@/components/AppShell";
 import { FeedPost } from "@/components/FeedPost";
 import { CategoryChips } from "@/components/CategoryChips";
+import { PostDetailSheet } from "@/components/PostDetailSheet";
 import { SearchBar } from "@/components/SearchBar";
 import { CREATE_V2 } from "@/components/create/flags";
+import { showSnack } from "@/components/create/snackStore";
+import { t } from "@/components/posts/copy";
 import { HomeTopSlot } from "@/components/upload/HomeTopSlot";
-import { listPosts } from "@/lib/posts.functions";
+import { getPostById, listPosts } from "@/lib/posts.functions";
 import { spreadCreators } from "@/lib/feed-rank";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { noteImpression, noteTop, rollVisit, tastePayload } from "@/lib/feed-taste";
@@ -37,6 +42,9 @@ export const postsQuery = queryOptions({
   staleTime: 30_000,
   refetchInterval: 300_000,
 });
+
+/** `?p={id}`: a shared post (Copy link, SokoSauti's "View post"), opened over the feed. */
+const HomeSearchSchema = z.object({ p: z.string().uuid().optional().catch(undefined) });
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -80,6 +88,7 @@ export const Route = createFileRoute("/")({
       },
     ],
   }),
+  validateSearch: (s) => HomeSearchSchema.parse(s),
   loader: {
     // Opening Home is a new feed load with its own rotation. Wait for its
     // ranking, even when returning to Home, so the feed opens on it rather
@@ -157,9 +166,13 @@ function HomePage() {
     setReloads((n) => n + 1);
   }, [refetch]);
 
+  const { p: sharedId } = Route.useSearch();
+  const shared = sharedId ? <SharedPost id={sharedId} /> : null;
+
   if (data.unavailable) {
     return (
       <AppShell onHomeReselect={reload}>
+        {shared}
         <div className="flex min-h-[60vh] flex-col items-center justify-center px-6 text-center">
           <h1 className="font-display text-xl font-bold text-foreground">Undergoing System Maintenance</h1>
           <p className="mt-2 text-sm text-muted-foreground">We will be back soon. Thank you for your patience.</p>
@@ -170,6 +183,7 @@ function HomePage() {
 
   return (
     <AppShell onHomeReselect={reload}>
+      {shared}
       <div className="space-y-4 pt-1">
         <h1 className="sr-only">SokoSauti Creators Hub — discover Africa&#39;s most creative voices</h1>
         <SearchBar />
@@ -200,6 +214,31 @@ function HomePage() {
       </div>
     </AppShell>
   );
+}
+
+/**
+ * A shared post (`/?p={id}`, create-v3 1.5): it opens in the post sheet over the feed, and closing
+ * it leaves Home without the `p` (replacing the entry, so Back doesn't open it again). A post that
+ * is gone says so in the snackbar.
+ */
+function SharedPost({ id }: { id: string }) {
+  const navigate = useNavigate();
+  const postFn = useServerFn(getPostById);
+  const { data, isSuccess, isError } = useQuery({
+    queryKey: ["posts", "shared", id],
+    queryFn: () => postFn({ data: { id } }),
+    retry: 1,
+  });
+  const close = useCallback(() => {
+    void navigate({ to: "/", search: {}, replace: true });
+  }, [navigate]);
+  const gone = (isSuccess && !data) || isError;
+  useEffect(() => {
+    if (!gone) return;
+    showSnack(t("home.postGone"));
+    close();
+  }, [gone, close]);
+  return data ? <PostDetailSheet post={data} onClose={close} /> : null;
 }
 
 /**

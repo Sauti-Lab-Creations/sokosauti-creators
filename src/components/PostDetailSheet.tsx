@@ -24,6 +24,8 @@ import { formatCount } from "@/lib/creator-data";
 import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, toggleCommentLike, listPosts, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
+import { FEED_FRAMES } from "@/components/create/flags";
+import { DETAIL_MAX_HEIGHT_DVH, detailFrame, type FrameKind } from "@/lib/media/frames";
 import { ReportSheet, type ReportSubject } from "./report/ReportSheet";
 import { DetailPaidRow } from "./PaidLabel";
 import { labelOf } from "@/lib/paidLabel";
@@ -122,6 +124,16 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const isMotion = isReel || isVideo;
   const hasSlides = post.type === "Photo" && post.slides && post.slides.length > 1;
   const slides = hasSlides ? post.slides : [];
+
+  // The media's box (create-v3 1.5): its own shape within the kind's limits, contained, at most
+  // 72dvh tall, so this is where a viewer sees a tall Reel whole. Measured on load (a carousel by
+  // slide 1); 4:5, or 16:9 for a Video, until then.
+  const [mediaSize, setMediaSize] = useState<{ w: number; h: number } | null>(null);
+  const noteSize = (w: number, h: number) => {
+    if (w > 0 && h > 0) setMediaSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
+  };
+  const frameKind: FrameKind = isReel ? "Reel" : isVideo ? "Video" : post.type === "Write" ? "Write" : "Photo";
+  const frame = detailFrame(frameKind, mediaSize?.w ?? 0, mediaSize?.h ?? 0);
 
   const { data: mediaData } = useQuery({
     queryKey: ["post-media", post.id, user?.id ?? "anon"],
@@ -231,6 +243,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
           </button>
           {user?.id !== post.creator.id && (
             <button
+              type="button"
               onClick={() =>
                 setReporting([
                   {
@@ -248,7 +261,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 ])
               }
               aria-label="Report"
-              className="grid h-10 w-10 place-items-center rounded-full bg-surface-elevated text-muted-foreground shadow-card"
+              className="grid h-12 w-12 place-items-center rounded-full bg-surface-elevated text-muted-foreground shadow-card"
             >
               <Flag className="h-4 w-4" />
             </button>
@@ -256,8 +269,22 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
         </div>
 
         {/* MEDIA */}
-        <div className="relative mx-3 overflow-hidden rounded-2xl bg-black">
-          <div className="relative aspect-[4/5] w-full">
+        <div className={FEED_FRAMES ? "mx-3 flex justify-center" : "relative mx-3 overflow-hidden rounded-2xl bg-black"}>
+          <div
+            className={
+              FEED_FRAMES
+                ? "relative overflow-hidden rounded-2xl bg-black"
+                : "relative aspect-[4/5] w-full"
+            }
+            style={
+              FEED_FRAMES
+                ? {
+                    aspectRatio: `${frame.ratio}`,
+                    width: `min(100%, calc(${DETAIL_MAX_HEIGHT_DVH}dvh * ${Number(frame.ratio.toFixed(4))}))`,
+                  }
+                : undefined
+            }
+          >
             {isMotion && trailer ? (
               <video
                 ref={videoRef}
@@ -272,6 +299,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 disableRemotePlayback
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 className="h-full w-full object-contain"
+                onLoadedMetadata={(e) => noteSize(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
                 onContextMenu={(e) => e.preventDefault()}
               />
             ) : hasSlides ? (
@@ -289,6 +317,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 >
                   {slides.map((src, i) => (
                     <img key={i} src={src} alt={`${post.title} ${i + 1}`} draggable={false}
+                      onLoad={i === 0 ? (e) => noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight) : undefined}
                       className="h-full w-full shrink-0 object-contain" />
                   ))}
                 </div>
@@ -300,7 +329,13 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 </div>
               </>
             ) : (
-              <img src={post.cover_url} alt={post.title} draggable={false} className="h-full w-full object-contain" />
+              <img
+                src={post.cover_url}
+                alt={post.title}
+                draggable={false}
+                onLoad={(e) => noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
+                className="h-full w-full object-contain"
+              />
             )}
 
             {/* Mute toggle for reel/video */}

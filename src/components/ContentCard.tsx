@@ -1,4 +1,4 @@
-import { Volume2, VolumeX, Layers } from "lucide-react";
+import { Volume2, VolumeX, Layers, Maximize2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useNavigate } from "@tanstack/react-router";
@@ -11,32 +11,14 @@ import { noteAttention, SIGNAL } from "@/lib/feed-taste";
 import { publishPostMetricsRefresh } from "@/hooks/use-notifications";
 import { Skeleton } from "@/components/ui/skeleton";
 import { clampFeedRatio, clampGridRatio } from "@/lib/media/feedRatio";
+import { homeFrame } from "@/lib/media/frames";
+import { thumb } from "@/lib/media/thumb";
 import { useUploadBusy } from "@/components/create/createStore";
+import { FEED_FRAMES } from "@/components/create/flags";
+import { t } from "@/components/posts/copy";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
 
-/**
- * Try to ask Supabase Storage to return a width-optimized variant.
- * Works for public/signed object URLs that go through `/object/`.
- * Falls back to the original URL when it's not a recognizable Supabase URL.
- */
-function thumb(url: string | null | undefined, width: number): string | undefined {
-  if (!url) return undefined;
-  try {
-    const u = new URL(url);
-    if (u.pathname.includes("/storage/v1/object/")) {
-      u.pathname = u.pathname.replace("/object/", "/render/image/");
-      u.searchParams.set("width", String(width));
-      // Width only + contain keeps the native aspect ratio (never crops).
-      u.searchParams.set("resize", "contain");
-      u.searchParams.set("quality", "70");
-      return u.toString();
-    }
-  } catch {
-    /* not a URL — return as-is */
-  }
-  return url;
-}
 
 function fmtTime(s: number) {
   if (!isFinite(s) || s < 0) return "0:00";
@@ -57,11 +39,17 @@ export function ContentCard({
   onRatio,
   variant = "grid",
   onDoubleTap,
+  initialRatio,
 }: {
   post: FeedPost;
   onRatio?: (postId: string, ratio: number) => void;
   variant?: "grid" | "feed";
   onDoubleTap?: () => void;
+  /**
+   * The box before the media loads, when the caller knows the file's shape (JustPosted's own
+   * prepared files), so the card has its final shape at first paint.
+   */
+  initialRatio?: number;
 }) {
   const isFeed = variant === "feed";
   const navigate = useNavigate();
@@ -75,6 +63,8 @@ export function ContentCard({
   const [coverLoaded, setCoverLoaded] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [mediaRatio, setMediaRatio] = useState<number | null>(null);
+  // The media's own width over height, once loaded (a Reel's "Full" chip).
+  const [rawRatio, setRawRatio] = useState<number | null>(null);
   const [rawOutOfRange, setRawOutOfRange] = useState(false);
   const [slideRatios, setSlideRatios] = useState<Record<number, number>>({});
   const [onScreen, setOnScreen] = useState(false);
@@ -92,6 +82,7 @@ export function ContentCard({
   const reportRatio = (r: number) => {
     if (!isFinite(r) || r <= 0) return;
     const clamped = clampRatio(r);
+    setRawRatio(r);
     setMediaRatio(clamped);
     setRawOutOfRange(needsBackdrop(r, clamped));
     onRatio?.(post.id, clamped);
@@ -105,7 +96,8 @@ export function ContentCard({
     if (v && v.videoWidth && v.videoHeight) reportRatio(v.videoWidth / v.videoHeight);
   };
   // A carousel keeps the first photo's shape so the card doesn't resize while
-  // swiping; photos with a different shape are shown whole, letterboxed.
+  // swiping; a photo of another shape (an older carousel) is centre-cut to slide
+  // 1's box. Carousels made since create-v3 have every slide at that shape.
   const handleSlideRatio = (idx: number) => (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (!img.naturalWidth || !img.naturalHeight) return;
@@ -185,8 +177,14 @@ export function ContentCard({
   const trailer = post.trailer_url ?? undefined;
   const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);
   // In-range media matches the box exactly, so cover and contain look the
-  // same; they only differ for capped shapes (feed fills, grid letterboxes).
-  const singleMediaFit = isFeed ? "object-cover" : "object-contain";
+  // same; they only differ for capped shapes (feed fills, centred; grid letterboxes).
+  const singleMediaFit = isFeed ? "object-cover object-center" : "object-contain";
+  // Home cuts a tall (or very wide) Reel to its frame: the "Full" chip opens it whole in the post
+  // sheet (create-v3 1.5).
+  const fullChip =
+    FEED_FRAMES && isFeed && isReel && rawRatio !== null && homeFrame("Reel", rawRatio, 1).cropped;
+  // The box before the media is known: 4:5, the shape most posts have (3:4 before FEED_FRAMES).
+  const placeholderRatio = initialRatio ?? (FEED_FRAMES ? 0.8 : 0.75);
   // Blurred fill behind letterboxed media, so capped shapes still look full.
   const backdropSrc = hasSlides ? thumb(allSlides[slideIdx], 120) : post.cover_url && !coverIsVideo ? thumb(post.cover_url, 120) : undefined;
   const showBackdrop = !isFeed && (hasSlides
@@ -225,7 +223,7 @@ export function ContentCard({
         <div
           className="relative w-full overflow-hidden bg-surface"
           style={{
-            aspectRatio: mediaRatio ? `${mediaRatio}` : "3 / 4",
+            aspectRatio: `${mediaRatio ?? clampRatio(placeholderRatio)}`,
           }}
         >
           {/* Skeleton shimmer while media hasn't entered viewport or finished loading */}
@@ -370,6 +368,21 @@ export function ContentCard({
               >
                 {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
               </button>
+              {fullChip && (
+                <button
+                  type="button"
+                  aria-label={t("card.full.a11y")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    noteAttention(post, SIGNAL.open);
+                    setOpen(true);
+                  }}
+                  className="absolute bottom-2.5 right-2.5 z-20 inline-flex h-7 items-center gap-1 rounded-full bg-black/55 px-2.5 text-[12px] font-semibold leading-4 text-white backdrop-blur-md before:absolute before:-inset-2.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" aria-hidden />
+                  {t("card.full")}
+                </button>
+              )}
             </>
           )}
 
@@ -377,7 +390,7 @@ export function ContentCard({
         </div>
       </article>
 
-      {open && !isFeed && <PostDetailSheet post={post} onClose={() => setOpen(false)} />}
+      {open && <PostDetailSheet post={post} onClose={() => setOpen(false)} />}
     </>
   );
 }

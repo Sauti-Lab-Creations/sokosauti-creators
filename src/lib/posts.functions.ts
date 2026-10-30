@@ -997,6 +997,8 @@ export type MyPost = {
   cover_url: string;
   collab_brand: string | null;
   created_at: string;
+  /** How many photos a carousel has (the tile's badge); 0 or 1 for anything else. */
+  slideCount: number;
   paid: PaidLabel;
   /** The booking, for a booked post (owner only): its delivery and review state. */
   booking: OwnerBooking | null;
@@ -1009,14 +1011,17 @@ export const myPosts = createServerFn({ method: "GET" })
     const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
     const { data, error } = await supabase
       .from("posts")
-      .select("id,type,title,cover_url,collab_brand,created_at")
+      .select("id,type,title,cover_url,collab_brand,created_at,slides")
       .eq("creator_id", userId)
       .order("created_at", { ascending: false });
     if (error) {
       console.error("myPosts failed", error);
       throw new Error("Failed to load posts");
     }
-    const rows = (data ?? []) as Array<Omit<MyPost, "paid" | "booking">>;
+    // The slides are only counted (never signed): the grid shows covers.
+    const rows = ((data ?? []) as Array<
+      Omit<MyPost, "paid" | "booking" | "slideCount"> & { slides?: string[] | null }
+    >).map(({ slides, ...p }) => ({ ...p, slideCount: Array.isArray(slides) ? slides.length : 0 }));
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { ownerBookings } = await import("@/lib/booked-posts.server");
     const [signed, labels, bookings] = await Promise.all([
