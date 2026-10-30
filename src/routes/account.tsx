@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { myEngagement } from "@/lib/account.functions";
 import { formatCount } from "@/lib/creator-data";
 import { VerifyAndPremium } from "@/components/account/VerifyAndPremium";
+import { NormalizerRow } from "@/components/VideoNormalizerWorker";
 
 
 export const Route = createFileRoute("/account")({
@@ -131,7 +132,7 @@ function AccountPage() {
   shownRef.current = shown;
 
   return (
-    <AppShell showHeader={false}>
+    <AppShell showHeader={false} backgroundTask="row">
       <div className="-mx-5">
         <header className="grid grid-cols-[40px_minmax(0,1fr)_40px] items-center px-5 py-4">
           <span />
@@ -168,6 +169,9 @@ function AccountPage() {
             <VerifyAndPremium profile={profile} />
           </div>
         </section>
+
+        {/* The normaliser on one of your own videos (create-v3 4): nowhere else shows it. */}
+        <NormalizerRow className="mx-5 mb-4" />
 
         <section className="border-b border-border">
           <div

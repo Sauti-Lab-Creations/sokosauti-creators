@@ -62,3 +62,12 @@ export const PHOTO_LOOKS: boolean = true;
 
 /** Rotate in Crop (5.6). A kill switch: off, there is no Rotate button. */
 export const PHOTO_ROTATE: boolean = true;
+
+/**
+ * The quiet normaliser (create-v3 section 4): no floating pill on any page; the creator's own
+ * videos are re-encoded only off mobile data, with Save-Data off, 4 GB or more, a source of 200 MB
+ * or less and 10 minutes after this phone's last post went live (`ownNormalizeAllowed`); /account
+ * shows a row with Pause in own mode and /collaborations a card in community mode. Off brings back
+ * the floating pill and the ungated own mode.
+ */
+export const NORMALIZER_QUIET: boolean = true;

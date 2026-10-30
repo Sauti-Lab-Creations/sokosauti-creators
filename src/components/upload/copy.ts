@@ -1,5 +1,5 @@
 // Every string the upload feedback shows after Post: the posting row, pill, tray, live moment and
-// failures (spec S13 to S16, 5.8 and 5.10). Same shape and rules as src/components/create/copy.ts;
+// failures (spec S13 to S16, 5.8 and 5.10), and the background normaliser's (create-v3 8.4). Same shape and rules as src/components/create/copy.ts;
 // tests/create/copy.test.ts checks every `t("...")` in src/components/upload and src/lib/upload
 // against this file, placeholders included.
 import type { PostKind } from "@/components/create/types";
@@ -159,6 +159,15 @@ const en = {
   "fail.other.title": "This post is from another account",
   "fail.other.body":
     "It was started before a different account signed in on this phone, so it wasn't posted.",
+
+  // create-v3 8.4. The background normaliser (VideoNormalizerWorker): /account's row in own mode,
+  // /collaborations' card in community mode. The `.noPct` lines show while nothing is measured yet.
+  "norm.own": "Getting your video ready to play smoothly · {n}%",
+  "norm.own.noPct": "Getting your video ready to play smoothly",
+  "norm.pause": "Pause",
+  "norm.community.title": "Helping a video play smoothly",
+  "norm.community.body": "Re-encoding another creator's video so it plays without stutter · {n}%",
+  "norm.community.body.noPct": "Re-encoding another creator's video so it plays without stutter",
 } as const;
 
 export type UploadCopyKey = keyof typeof en;

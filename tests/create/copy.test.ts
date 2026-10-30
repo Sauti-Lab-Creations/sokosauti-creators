@@ -24,6 +24,7 @@ const FILES = [
   "src/components/ContentCard.tsx",
   "src/components/PostDetailSheet.tsx",
   "src/components/FeedPost.tsx",
+  "src/components/VideoNormalizerWorker.tsx",
   "src/lib/bookedPostCopy.ts",
 ];
 const MODULES = {
@@ -234,5 +235,23 @@ describe("the strings", () => {
     expect(MODULES.upload["fail.susp.body"]).toBe(
       "Your account is suspended. If you think this is a mistake, email support@sokosauti.com.",
     );
+  });
+
+  it("keep the normaliser's wording (create-v3 8.4)", () => {
+    expect(MODULES.upload["norm.own"]).toBe("Getting your video ready to play smoothly · {n}%");
+    expect(MODULES.upload["norm.pause"]).toBe("Pause");
+    expect(MODULES.upload["norm.community.title"]).toBe("Helping a video play smoothly");
+    expect(MODULES.upload["norm.community.body"]).toBe(
+      "Re-encoding another creator's video so it plays without stutter · {n}%",
+    );
+    // The lines without a number are the same words.
+    expect(MODULES.upload["norm.own"].startsWith(MODULES.upload["norm.own.noPct"] + " · ")).toBe(
+      true,
+    );
+    expect(
+      MODULES.upload["norm.community.body"].startsWith(
+        MODULES.upload["norm.community.body.noPct"] + " · ",
+      ),
+    ).toBe(true);
   });
 });

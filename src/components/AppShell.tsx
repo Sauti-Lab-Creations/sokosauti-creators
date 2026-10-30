@@ -11,7 +11,7 @@ import { RootSnackbar } from "./create/RootSnackbar";
 import { PostActionsHost } from "./posts/PostActionsHost";
 import { t as tc } from "./create/copy";
 import { getCreateMe, openCreate, useCreateActive } from "./create/createStore";
-import { CREATE_V2, PLUS_HOLD_TO_UPLOAD } from "./create/flags";
+import { CREATE_V2, NORMALIZER_QUIET, PLUS_HOLD_TO_UPLOAD } from "./create/flags";
 import { createHold, liveFeedback } from "./create/flowShell";
 import { useLowTier, usePrefetchCreate } from "./create/shellUi";
 import { FirstPostSheet } from "./upload/FirstPostSheet";
@@ -44,14 +44,19 @@ export function AppShell({
   title,
   showHeader = true,
   onHomeReselect,
-  backgroundTask = "floating",
+  backgroundTask = "silent",
 }: {
   children: ReactNode;
   title?: string;
   showHeader?: boolean;
   onHomeReselect?: () => void;
-  /** Where the background video worker shows its progress: a floating pill, or a card at the end of the page. */
-  backgroundTask?: "floating" | "inline";
+  /**
+   * Where the background video worker shows its progress (create-v3 4, NORMALIZER_QUIET): nowhere
+   * ("silent"); "row", where the page draws NormalizerRow itself (/account, own mode); or "inline",
+   * a card at the end of the page (/collaborations, community mode). With the flag off, "silent"
+   * and "row" bring back the floating pill.
+   */
+  backgroundTask?: "silent" | "row" | "inline";
 }) {
   // The old sheet, only while CREATE_V2 is off (rollback).
   const [legacyOpen, setLegacyOpen] = useState(false);
@@ -193,12 +198,14 @@ export function AppShell({
 
         <main className="px-5">
           {children}
-          {backgroundTask === "inline" && <VideoNormalizerWorker />}
+          {backgroundTask === "inline" && <VideoNormalizerWorker ui="card" />}
         </main>
 
         {!CREATE_V2 && <CreatePostSheet open={legacyOpen} onClose={() => setLegacyOpen(false)} />}
         <NotificationsSheet open={notifOpen} onClose={() => setNotifOpen(false)} />
-        {backgroundTask === "floating" && <VideoNormalizerWorker compact />}
+        {backgroundTask !== "inline" && (
+          <VideoNormalizerWorker ui={NORMALIZER_QUIET ? "none" : "pill"} />
+        )}
         {CREATE_V2 && (
           <>
             <UploadPill onOpen={openUploadTray} />

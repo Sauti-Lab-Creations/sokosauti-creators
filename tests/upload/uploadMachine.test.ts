@@ -607,6 +607,23 @@ describe("the upload manager", () => {
     vi.unstubAllGlobals();
   });
 
+  it("notes when the post went live, so the own-mode normaliser waits 10 minutes (create-v3 4)", async () => {
+    const local = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => local.get(k) ?? null,
+      setItem: (k: string, v: string) => void local.set(k, v),
+      removeItem: (k: string) => void local.delete(k),
+    });
+    try {
+      const h = harness();
+      const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+      await until(() => h.manager.getJob(id)?.status === "live", "live");
+      expect(Number(local.get("sokosauti.create.lastLive"))).toBe(h.deps.clock.now());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("bakes every photo of a carousel at photo 1's shape, and keeps the baked files for JustPosted", async () => {
     const h = harness();
     // Original: photo 1 is 3:2, photo 2 is 9:16. Both post at 3:2 (create-v3 1.4 item 3).

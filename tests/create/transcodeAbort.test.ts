@@ -13,6 +13,8 @@ const ffmpeg = vi.hoisted(() => {
     /** load: "ok" resolves at once, "hang" waits until released. */
     load: "ok" as "ok" | "hang",
     releaseLoad: null as null | (() => void),
+    /** What exec reports through on("progress") before it finishes. */
+    progress: [] as number[],
   };
   class FakeFFmpeg {
     terminated = false;
@@ -29,7 +31,9 @@ const ffmpeg = vi.hoisted(() => {
     writeFile() {
       return Promise.resolve(true);
     }
+    listeners = new Set<(e: { progress: number }) => void>();
     exec() {
+      for (const p of state.progress) this.listeners.forEach((l) => l({ progress: p }));
       if (state.exec === "ok") return Promise.resolve(0);
       return new Promise((_resolve, reject) => this.pending.push({ reject }));
     }
@@ -39,8 +43,12 @@ const ffmpeg = vi.hoisted(() => {
     deleteFile() {
       return Promise.resolve(true);
     }
-    on() {}
-    off() {}
+    on(_event: string, l: (e: { progress: number }) => void) {
+      this.listeners.add(l);
+    }
+    off(_event: string, l: (e: { progress: number }) => void) {
+      this.listeners.delete(l);
+    }
     terminate() {
       this.terminated = true;
       this.pending.splice(0).forEach((p) => p.reject(new Error("called FFmpeg.terminate()")));
@@ -68,6 +76,7 @@ beforeEach(() => {
   ffmpeg.state.exec = "ok";
   ffmpeg.state.load = "ok";
   ffmpeg.state.releaseLoad = null;
+  ffmpeg.state.progress = [];
 });
 
 describe("stopping the background encode", () => {
@@ -129,5 +138,22 @@ describe("stopping the background encode", () => {
     const ok = { name: "ok.mp4", type: "video/mp4", size: MAX_VIDEO_BYTES } as File;
     expect(shouldTranscode(big)).toBe(false);
     expect(shouldTranscode(ok)).toBe(true);
+  });
+});
+
+describe("where an encode is (create-v3 4 item 4)", () => {
+  it("reports the core load, then the fast path's own ffmpeg progress, and lets go of it", async () => {
+    ffmpeg.state.progress = [0.25, -1, 0.75, 1.4];
+    const stages: unknown[] = [];
+    await transcodeToMp4(clip(), undefined, (s) => stages.push(s));
+    expect(stages).toEqual([
+      { stage: "core" },
+      { stage: "encode", fraction: null },
+      { stage: "encode", fraction: 0.25 },
+      { stage: "encode", fraction: 0.75 },
+      { stage: "encode", fraction: 1 },
+    ]);
+    const ff = ffmpeg.state.instances[0] as { listeners: Set<unknown> };
+    expect(ff.listeners.size).toBe(0);
   });
 });

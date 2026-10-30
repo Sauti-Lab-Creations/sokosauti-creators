@@ -12,7 +12,12 @@ import { isPhotoBlack } from "@/lib/create/blackGuard";
 import { aspectRatio, type BakeLook } from "@/lib/create/compressImage";
 import { isIdentity, opsFor } from "@/lib/create/looks";
 import { draftPhotoRatio } from "@/lib/media/frames";
-import { clearCreateSession, clearSavedDraft, writeJustPosted } from "@/lib/create/persist";
+import {
+  clearCreateSession,
+  clearSavedDraft,
+  writeJustPosted,
+  writeLastLive,
+} from "@/lib/create/persist";
 import { newPostInput, saveLastTopic, type NewPostInput } from "@/lib/create/postFields";
 import { extForMime } from "@/lib/media/sniff";
 import { browserUploadDeps } from "./browserDeps";
@@ -358,14 +363,16 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   }
 
   /**
-   * The post is live (5.11): JustPosted is set, the saved caption cleared, the topic remembered,
-   * the prepared bytes and leftover attempts let go, and the local URLs freed once JustPosted has
-   * the server's copy (or after 5 minutes).
+   * The post is live (5.11): JustPosted is set, the time noted for the own-mode normaliser's wait
+   * (create-v3 4), the saved caption cleared, the topic remembered, the prepared bytes and leftover
+   * attempts let go, and the local URLs freed once JustPosted has the server's copy (or after 5
+   * minutes).
    */
   function wentLiveOnce(job: Job, network: string) {
     if (wentLive.has(job.id)) return;
     wentLive.add(job.id);
     writeJustPosted({ id: job.postId, at: deps.clock.now(), kind: job.kind, topic: job.topic });
+    writeLastLive(deps.clock.now());
     clearSavedDraft();
     saveLastTopic(job.topic);
     track("post_live", {
