@@ -40,7 +40,10 @@ export function acceptSheetView(
   const me = mention(you) ?? (you?.trim() ? `@${you.trim().replace(/^@/, "")}` : "you");
   const what = deliverablesSentence(b.deliverables_breakdown);
   const deal = dealOf(b);
-  const price = deal ? formatMoney(deal.amount, deal.currency) : null;
+  // "KSh 12,000" stays on one line.
+  const price = deal
+    ? (formatMoney(deal.amount, deal.currency)?.replace(" ", "\u00a0") ?? null)
+    : null;
   const make = what
     ? price
       ? `You'll make ${what} for ${price}.`

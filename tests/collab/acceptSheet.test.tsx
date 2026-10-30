@@ -135,7 +135,7 @@ describe("the sheet's words (AD-SPEC 2.4)", () => {
     const v = acceptSheetView(b, "amina_creates");
     expect(v.title).toBe("Accept @kilimofresh's booking?");
     expect(v.bullets.map((x) => x.text)).toEqual([
-      "You'll make 1 photo and 2 reels for KSh 12,000.",
+      "You'll make 1 photo and 2 reels for KSh\u00a012,000.",
       "Each post shows “Paid partnership” with @kilimofresh × @amina_creates.",
       "If @kilimofresh approves a post, SokoSauti keeps a copy for them. After you're paid they can run it as an ad on SokoSauti Creators for 12 months, credited to you, even if you delete the post. You still own your work.",
       "You can work with any other brand, including @kilimofresh's competitors.",
@@ -215,7 +215,7 @@ describe("the sheet", () => {
     const html = render();
     const t = text(html);
     expect(t).toContain("Accept @kilimofresh's booking?");
-    for (const line of view.bullets) expect(t).toContain(line.text);
+    for (const line of view.bullets) expect(t).toContain(line.text.replace(/\s+/g, " "));
     expect(t).toContain("Accept and agree");
     expect(t).toContain("Not now");
     expect(t).toContain("Read the collaboration terms");
