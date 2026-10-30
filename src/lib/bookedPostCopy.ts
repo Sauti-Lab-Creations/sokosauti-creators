@@ -245,8 +245,9 @@ function plainBody(info: Pick<DeleteSheetInfo, "type" | "slideCount">): string {
 /**
  * The Delete sheet's words for the creator's own post (create-v3 3.4). `fresh` is false when a live
  * booking couldn't be checked with SokoSauti; a booked label whose booking isn't known (`booking`
- * undefined, or null while the post shows "Paid partnership") is `unknown` too. A booked post's
- * body is phase 1b's (deleteDialogCopy); the others are kind-aware.
+ * undefined, or null while the post shows "Paid partnership") is `unknown` too. A booking refunded
+ * or cancelled since the label was loaded is known: the plain words, as phase 1b's dialog says. A
+ * booked post's body is phase 1b's (deleteDialogCopy); the others are kind-aware.
  */
 export function deleteSheetCopy(
   info: DeleteSheetInfo,
@@ -262,7 +263,7 @@ export function deleteSheetCopy(
     const body = deleteDialogCopy(info.booking, you, now, fresh).body;
     return { case: which, title, body, final: which === "notSent" ? null : final };
   }
-  if (label?.kind === "booked") {
+  if (label?.kind === "booked" && !info.booking) {
     // The label is on the post but its booking isn't known: say what can't be known.
     return { case: "unknown", title, body: uncheckedBody(label.brand, you), final };
   }

@@ -16,7 +16,7 @@ import { noteAttention, noteImpression, SIGNAL, tastePayload } from "@/lib/feed-
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 import { BottomNav } from "@/components/AppShell";
 import { CommentsPanel } from "@/components/CommentsPanel";
-import { CREATE_V2, POST_MENU } from "@/components/create/flags";
+import { POST_MENU } from "@/components/create/flags";
 import { RootSnackbar } from "@/components/create/RootSnackbar";
 import { useLowTier } from "@/components/create/shellUi";
 import { t } from "@/components/posts/copy";
@@ -171,7 +171,7 @@ function VideosPage() {
       </div>
       <BottomNav dark />
       {/* /videos has no AppShell: the page mounts the snackbar and the post sheets itself. */}
-      {CREATE_V2 && <RootSnackbar lowTier={lowTier} />}
+      <RootSnackbar lowTier={lowTier} />
       <PostActionsHost />
     </div>
 

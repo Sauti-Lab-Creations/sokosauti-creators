@@ -302,9 +302,10 @@ export function AppShell({
         <>
           <PickerInputs />
           <CreateFlow />
-          <RootSnackbar lowTier={lowTier} />
         </>
       )}
+      {/* Whatever CREATE_V2 is: Post options, the tiles and Home's ?p= speak through it too. */}
+      <RootSnackbar lowTier={lowTier} />
       <PostActionsHost />
     </>
   );

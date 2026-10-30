@@ -29,7 +29,15 @@ export function PostActionsHost() {
   }, [surface, targetId]);
 
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => clearTimeout(pending.current ?? undefined), []);
+  // The sheets belong to this page: when it goes (Back, a link), so do they, rather than opening
+  // again over whichever page mounts the next host.
+  useEffect(
+    () => () => {
+      clearTimeout(pending.current ?? undefined);
+      closePostSheet();
+    },
+    [],
+  );
 
   if (!POST_MENU) return null;
   const options = lastOptions.current;

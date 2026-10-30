@@ -68,11 +68,16 @@ export function DeletePostSheet({
   const [deleting, setDeleting] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [capped, setCapped] = useState(false);
+  // Back while "Deleting…" takes the sheet's history entry, but the sheet waits for the answer: a
+  // failure puts the entry back, so the next Back closes the sheet, not the page.
+  const backed = useRef(false);
+  const [entry, setEntry] = useState(0);
   useEffect(() => {
     if (!open) return;
     setDeleting(false);
     setFailure(null);
     setCapped(false);
+    backed.current = false;
     const timer = setTimeout(() => setCapped(true), CHECK_CAP_MS);
     return () => clearTimeout(timer);
   }, [open, target.id]);
@@ -124,7 +129,10 @@ export function DeletePostSheet({
   const close = () => {
     if (!deleting) onClose();
   };
-  useBackToClose(open, close);
+  useBackToClose(open, () => {
+    if (deleting) backed.current = true;
+    else onClose();
+  }, entry);
 
   const run = async () => {
     if (deleting || checking || blocked) return;
@@ -149,6 +157,10 @@ export function DeletePostSheet({
       const code = deleteErrorCode(e);
       setDeleting(false);
       setFailure(code);
+      if (backed.current) {
+        backed.current = false;
+        setEntry((n) => n + 1);
+      }
       track("delete_fail", { code });
       haptic("error");
     }

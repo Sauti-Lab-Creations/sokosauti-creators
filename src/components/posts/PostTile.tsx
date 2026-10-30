@@ -16,6 +16,7 @@ import { labelOf } from "@/lib/paidLabel";
 import { getPostById, type FeedPost } from "@/lib/posts.functions";
 import { cn } from "@/lib/utils";
 import { t } from "./copy";
+import { swallowRelease } from "./holdRelease";
 import { tileA11y, type TilePost } from "./tileLabels";
 
 export type { TilePost };
@@ -65,7 +66,6 @@ export function PostTile({
     y: number;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
-  const swallowClick = useRef(false);
   useEffect(() => () => clearTimeout(press.current?.timer), []);
 
   // A 2× thumbnail of the tile (1× on Save-Data), never the full-size cover. The width is read
@@ -102,26 +102,22 @@ export function PostTile({
         data-post-id={post.id}
         aria-label={tileA11y(post)}
         aria-description={onOptions ? t("tile.hint") : undefined}
-        onClick={() => {
-          if (swallowClick.current) {
-            swallowClick.current = false;
-            return;
-          }
-          void open();
-        }}
+        onClick={() => void open()}
         onPointerDown={(e) => {
           if (!onOptions || !e.isPrimary) return;
           endPress();
           const button = e.currentTarget;
+          const id = e.pointerId;
           const timer = setTimeout(() => {
             press.current = null;
-            swallowClick.current = true;
+            // The sheet opens under the finger: its release lands nowhere, the next tap opens.
+            swallowRelease(window, id);
             haptic("tick");
             // Focus comes back here when the sheets close.
             button.focus({ preventScroll: true });
             onOptions(post);
           }, TILE_LONG_PRESS_MS);
-          press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, timer };
+          press.current = { id, x: e.clientX, y: e.clientY, timer };
         }}
         onPointerMove={(e) => {
           const p = press.current;

@@ -249,6 +249,18 @@ describe("the Delete sheet (create-v3 3.4): every post, by kind, with phase 1b's
   it("a refunded or cancelled booking is the plain case (AD-SPEC 2.4 as amended)", () => {
     for (const bookingState of ["refunded", "cancelled"] as const) {
       expect(sheet({ type: "Reel", booking: booking({ bookingState }) }).case).toBe("plain");
+      // Refunded since the grid loaded its "Paid partnership" label: the check knows, so the
+      // plain words, as phase 1b's dialog said.
+      for (const fresh of [true, false]) {
+        expect(
+          sheet({ type: "Reel", paid: BOOKED, booking: booking({ bookingState }) }, fresh),
+        ).toEqual({
+          case: "plain",
+          title: "Delete this reel?",
+          body: "It'll be removed from your profile, Home and search, with its likes and comments.",
+          final: "You can't undo this.",
+        });
+      }
     }
   });
 
