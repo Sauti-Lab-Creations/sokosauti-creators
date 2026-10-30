@@ -7,7 +7,12 @@ import { moderateText, sanitizeText, containsLink } from "@/lib/moderation";
 import { rankFeed, type WatchStats } from "@/lib/feed-rank";
 import { cookieTops, TOPS_COOKIE } from "@/lib/feed-taste";
 import { LOCATION_ENABLED } from "@/components/create/flags";
-import { MAX_CAPTION_LENGTH, MAX_LOCATION_LENGTH, MAX_TITLE_LENGTH } from "@/lib/posts.shared";
+import {
+  deleteErrorCode,
+  MAX_CAPTION_LENGTH,
+  MAX_LOCATION_LENGTH,
+  MAX_TITLE_LENGTH,
+} from "@/lib/posts.shared";
 import type { PaidLabel } from "@/lib/paidLabel";
 import type { DeleteOutcome, OwnerBooking } from "@/lib/booked-posts.server";
 
@@ -709,25 +714,102 @@ export const markCommunityVideoUnprocessable = createServerFn({ method: "POST" }
     return { ok: true };
   });
 
-// Never refused (AD-SPEC O3). A booked post (post_bookings) is deleted by the server and SokoSauti is
-// told: before the brand approved it, the delivery is withdrawn and its slot reopens; after, the
-// post goes and the brand keeps what it approved. Any other post is deleted as before.
+// Never refused for a booked post (AD-SPEC O3): it is deleted by the server and SokoSauti is told
+// (before the brand approved it, the delivery is withdrawn and its slot reopens; after, the post
+// goes and the brand keeps what it approved). Any other post is deleted as before, and its files
+// are queued for clean-up (create-v3 3.6, DELETE_POST_FILES). A suspended account is refused on
+// every post; a post that is already gone answers `gone`. A failure is thrown as its code only
+// (DeleteErrorCode: account_suspended, not_authorized, failed).
 export const deletePost = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }): Promise<{ ok: true } & DeleteOutcome> => {
     const { supabase, userId } = context;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { deleteOwnPost } = await import("@/lib/booked-posts.server");
+    const { deletePostForUser } = await import("@/lib/posts.server");
     const { withdrawDeliverableFor } = await import("@/lib/collab.server");
-    const outcome = await deleteOwnPost(
-      supabase as unknown as SupabaseClient,
-      supabaseAdmin as unknown as SupabaseClient,
-      userId,
-      data.post_id,
-      withdrawDeliverableFor,
-    );
-    return { ok: true, ...outcome };
+    try {
+      const outcome = await deletePostForUser(
+        supabase as unknown as SupabaseClient,
+        supabaseAdmin as unknown as SupabaseClient,
+        userId,
+        data.post_id,
+        withdrawDeliverableFor,
+      );
+      return { ok: true, ...outcome };
+    } catch (e) {
+      const code = deleteErrorCode(e);
+      if (code === "failed") console.error("deletePost failed", data.post_id, e);
+      throw new Error(code);
+    }
+  });
+
+/** What Post options and the Delete sheet need about the owner's post (create-v3 3.6). */
+export type PostManageInfo = {
+  /** Photo, Reel, Video or Write; a carousel is a Photo with slideCount above 1. */
+  kind: FeedPost["type"];
+  slideCount: number;
+  likes: number;
+  comments: number;
+  createdAt: string;
+  /** A small signed thumbnail of the cover, or null. */
+  coverThumb: string | null;
+  paid: PaidLabel;
+  booking: OwnerBooking | null;
+  /** The brand's ad rights; null until the creators side of phase 2 exposes them (spec 3.6). */
+  adTerms: { rightsUntil: string | null; paidOut: boolean } | null;
+};
+
+/**
+ * Prefetched as Post options opens: the counts, the label and the booking (ownerBookings, from this
+ * app's row; the Delete sheet checks a live booking with SokoSauti itself through myPostBooking).
+ * Owner only (not_authorized); a post that is gone answers { gone: true }.
+ */
+export const getPostManageInfo = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<PostManageInfo | { gone: true }> => {
+    const { userId } = context;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
+    const { ownerBookings } = await import("@/lib/booked-posts.server");
+    const { thumb } = await import("@/lib/media/thumb");
+    const { data: p, error } = await supabaseAdmin
+      .from("posts")
+      .select("id,creator_id,type,cover_url,slides,collab_brand,created_at")
+      .eq("id", data.post_id)
+      .maybeSingle();
+    if (error) {
+      console.error("getPostManageInfo failed", error);
+      throw new Error("failed");
+    }
+    if (!p) return { gone: true };
+    if (p.creator_id !== userId) throw new Error("not_authorized");
+    const [{ count: likes }, { count: comments }, signed, labels, bookings] = await Promise.all([
+      supabaseAdmin
+        .from("likes")
+        .select("post_id", { count: "exact", head: true })
+        .eq("post_id", p.id),
+      supabaseAdmin
+        .from("comments")
+        .select("post_id", { count: "exact", head: true })
+        .eq("post_id", p.id),
+      signMany([p.cover_url]),
+      paidLabels([{ id: p.id, collab_brand: p.collab_brand, creator_id: userId }]),
+      ownerBookings(supabaseAdmin as unknown as SupabaseClient, userId, [p.id]),
+    ]);
+    const slides = (p as { slides?: string[] | null }).slides;
+    return {
+      kind: p.type as FeedPost["type"],
+      slideCount: Array.isArray(slides) ? slides.length : 0,
+      likes: likes ?? 0,
+      comments: comments ?? 0,
+      createdAt: p.created_at,
+      coverThumb: thumb(resolveMedia(p.cover_url, signed), 120) ?? null,
+      paid: labels.get(p.id) ?? null,
+      booking: bookings.get(p.id) ?? null,
+      adTerms: null,
+    };
   });
 
 export const toggleLike = createServerFn({ method: "POST" })
