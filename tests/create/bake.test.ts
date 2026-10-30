@@ -365,7 +365,9 @@ describe("a whole photo, baked inside R over its soft fill (owner, 30 Oct 2026)"
   it("puts the look over the fill too, on the CPU path it ships on", async () => {
     const r = await runImageJob(compress({ fit: "contain", look: usiku }));
     expect(r.filter).toBe("cpu");
-    // Nothing drawn through ctx.filter; the chain runs over every pixel of the JPEG, fill included.
+    // The fill, then the photo, neither through ctx.filter; then the chain runs over every pixel of
+    // the JPEG, the fill included.
+    expect(calls("drawImage")).toHaveLength(2);
     expect(calls("drawImage").every((d) => d[1] === "none")).toBe(true);
     expect(calls("getImageData")).toHaveLength(1);
     const read = output().ctx.log.findIndex((l) => l[0] === "getImageData");
