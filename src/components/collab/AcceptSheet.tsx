@@ -5,6 +5,7 @@ import {
   Handshake,
   Loader2,
   Megaphone,
+  RefreshCw,
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
@@ -18,14 +19,17 @@ import { BTN_PRIMARY, BTN_SECONDARY, EYEBROW, ICON_TILE, LINK_QUIET } from "./ui
 const ICONS: Record<AcceptSheetView["bullets"][number]["key"], LucideIcon> = {
   make: Clapperboard,
   label: ShieldCheck,
+  changes: RefreshCw,
   ads: Megaphone,
   free: Handshake,
 };
 
 /**
- * "Accept @brand's booking?" (AD-SPEC 2.4): what the creator makes and for how much, the paid
- * partnership label, the brand ad licence in plain words, and that they stay free to work with
- * anyone. "Read the collaboration terms" opens the licence exactly as SokoSauti records it.
+ * "Accept @brand's booking?" (AD-SPEC 2.4): the bullets of the booking's licence version
+ * (ACCEPT_BULLETS; v2: what the creator makes and for how much, that each post is theirs with the
+ * paid partnership label, that a version sent back is never saved for the brand, the brand ad
+ * licence in plain words, and that they keep their work and stay free to work with anyone). "Read
+ * the collaboration terms" opens the licence exactly as SokoSauti records it, paragraphs kept.
  */
 export function AcceptSheet({
   open,
@@ -126,7 +130,9 @@ export function AcceptSheet({
             className="mt-1 rounded-2xl bg-surface-elevated p-4 ring-1 ring-inset ring-border/60"
           >
             <h3 className={EYEBROW}>Brand ad licence · {view.licence.version}</h3>
-            <p className="mt-2 text-[13px] leading-5 text-foreground/85">{view.licence.text}</p>
+            <p className="mt-2 whitespace-pre-line text-[13px] leading-5 text-foreground/85">
+              {view.licence.text}
+            </p>
           </section>
         </div>
       )}

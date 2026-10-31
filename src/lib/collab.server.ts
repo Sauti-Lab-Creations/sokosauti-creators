@@ -8,7 +8,7 @@ import {
   type PostBookingRow,
   type Withdraw,
 } from "@/lib/booked-posts.server";
-import { LICENCE_REQUIRED, type Json } from "@/lib/collab.shared";
+import { LICENCE_REQUIRED, SHEET_CHANGED, TERMS_OUTDATED, type Json } from "@/lib/collab.shared";
 import { SECRET_NOT_CONFIGURED, signDirectoryBody } from "@/lib/directory-webhook.server";
 import { sokosautiBaseUrl } from "@/lib/sokosauti-sync.server";
 
@@ -376,8 +376,37 @@ export async function listBookingsForUser(userId: string): Promise<Json> {
     } catch (e) {
       console.error("[collab] booked posts not reconciled", e instanceof Error ? e.message : e);
     }
+    await addBrandHandles(bookings);
   }
   return result;
+}
+
+/**
+ * Each booking's `brand.profile_handle`: the handle of the brand's SokoSauti Creators profile, when
+ * it has one (brandHandles, the lookup the "Paid partnership" label uses). The Accept sheet names
+ * the pair as fans will see it on the posts (licence v2). Best effort: a failure sets none, and the
+ * sheet then names the brand by its business name.
+ */
+async function addBrandHandles(bookings: Json[]): Promise<void> {
+  try {
+    const ids = bookings
+      .map((b) => (b && typeof b === "object" && !Array.isArray(b) ? b.brand_user_id : null))
+      .filter((id): id is string => typeof id === "string" && !!id);
+    if (!ids.length) return;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { brandHandles } = await import("@/lib/booked-posts.server");
+    const handles = await brandHandles(supabaseAdmin as unknown as SupabaseClient, ids);
+    for (const b of bookings) {
+      if (!b || typeof b !== "object" || Array.isArray(b)) continue;
+      const brand = b.brand;
+      const handle = typeof b.brand_user_id === "string" ? handles.get(b.brand_user_id) : undefined;
+      if (handle && brand && typeof brand === "object" && !Array.isArray(brand)) {
+        brand.profile_handle = handle;
+      }
+    }
+  } catch (e) {
+    console.warn("[collab] brand handles not added", e instanceof Error ? e.message : e);
+  }
 }
 
 /** The Accept sheet's terms are not the booking's any more (SokoSauti answered 409 licence_changed). */
@@ -387,12 +416,21 @@ export async function updateBookingForUser(
   userId: string,
   data: Record<string, unknown>,
 ): Promise<Json> {
+  // "Accept and agree" names the version whose bullets the sheet showed (ad_sheet; none from a build
+  // older than licence v2, which only knew v1's). Agreeing to a licence from another version's
+  // bullets is refused before SokoSauti hears of it.
+  const { ad_sheet: sheet, ...body } = data;
+  if (body.ad_terms !== undefined && (sheet ?? "v1") !== body.ad_terms) {
+    throw new Error(SHEET_CHANGED);
+  }
   try {
-    return await callRelay("booking.update_status", userId, data);
+    return await callRelay("booking.update_status", userId, body);
   } catch (e) {
     // Nothing was accepted: the sheet shows the booking's current terms after a reload.
     if (e instanceof RelayError && e.code === "licence_changed") throw new Error(LICENCE_CHANGED);
     if (e instanceof RelayError && e.code === "licence_required") throw new Error(LICENCE_REQUIRED);
+    // The booking's version is no longer the newest in force: the brand has to send it again.
+    if (e instanceof RelayError && e.code === "licence_outdated") throw new Error(TERMS_OUTDATED());
     throw e;
   }
 }
