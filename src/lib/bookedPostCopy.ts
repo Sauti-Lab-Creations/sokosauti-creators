@@ -1,6 +1,13 @@
 // What the creator is told about their own booked post (AD-SPEC 2.4): the delete dialog for each
 // state, and what happened after the delete. Never refused (O3): the dialog only says what the
 // delete does. Pure, so the copy is pinned by tests/collab/bookedPostCopy.test.ts.
+//
+// Licence v2 (LICENCE-V2.md C3; the owner's model, 30 Oct 2026): the post and its label are the
+// creator's to keep or delete. A version the brand approved can still be saved and run as the
+// brand's own ad (never with the creator's username), and a version it sent back is never saved for
+// it, so deleting one only withdraws it: the changes go up as a new post. Decision (b): the wording
+// follows whether the creator agreed to a licence, never its version, so the owner's v1 test booking
+// reads the same.
 import type { BookingState, DeleteOutcome, OwnerBooking } from "@/lib/booked-posts.server";
 import { brandMention, partnershipLine, type PaidBrand } from "@/lib/paidLabel";
 
@@ -75,14 +82,27 @@ function afterWithdraw(booking: OwnerBooking, brand: string, now: Date): string 
   return "The booking is closed, so you can't deliver a new one.";
 }
 
-/** "and can run it as an ad …": the licence the creator agreed to for this booking (AD-SPEC 2.4). */
+/**
+ * A sent-back post the creator may delete, while the booking is open and not past its end: the slot
+ * is already open (the brand asked for changes), and the money follows what they deliver by the end.
+ */
+function refundIfNotRedelivered(booking: OwnerBooking, brand: string, now: Date): string {
+  const day = booking.endsAt ? lastDay(booking.endsAt, now) : "";
+  return day
+    ? `You can deliver a new one by ${day}. If you don't, ${brand} gets back the whole payment for this booking.`
+    : `You can deliver a new one for this booking. If you don't before it ends, ${brand} gets back the whole payment for this booking.`;
+}
+
+/**
+ * "…, and they can still run it as their own ad …": the licence the creator agreed to for this
+ * booking (licence v2: 12 months from the payout or the approval, whichever is later; the ad never
+ * adds the creator's username).
+ */
 function adRights(booking: OwnerBooking): string {
   const l = booking.adLicence;
   if (!l) return "";
   const months = l.months === 1 ? "1 month" : `${l.months} months`;
-  return ` and can run it as an ad on SokoSauti Creators for ${months} ${
-    l.paid ? "from your payment" : "after you're paid"
-  }, credited to you`;
+  return `, and they can still run it as their own ad on SokoSauti Creators for ${months} from your payout or their approval, whichever is later, without adding your username`;
 }
 
 /**
@@ -106,9 +126,12 @@ export function deleteDialogCopy(
   const base = { title: "Delete this post?", confirm: "Delete", cancel: "Keep" };
   const delivered = booking.deliveryStatus === "delivered" || booking.reviewStatus !== "none";
   if (!fresh && ["none", "pending_review", "revision_requested"].includes(booking.reviewStatus)) {
+    const approved = booking.adLicence
+      ? "they can still run the version they approved as their own ad on SokoSauti Creators"
+      : "it still counts for the booking";
     return {
       ...base,
-      body: `It disappears from SokoSauti Creators with its ${pair} label. We couldn't check with ${brand} just now: if they approved it, they keep their copy; if not, it's withdrawn from the booking.`,
+      body: `Your post and its ${pair} label come down. We couldn't check with ${brand} just now: if they approved it, ${approved}; if not, it's withdrawn from the booking.`,
     };
   }
   if (!delivered) {
@@ -119,12 +142,18 @@ export function deleteDialogCopy(
     case "launched":
       return {
         ...base,
-        body: `It disappears from SokoSauti Creators with its ${pair} label. ${brand} already approved it, so they keep their copy${adRights(booking)}.`,
+        body: booking.adLicence
+          ? `Your post and its ${pair} label come down. ${brand} already approved it, so its photo or video is kept for them${adRights(booking)}.`
+          : `Your post and its ${pair} label come down. ${brand} already approved it, so it still counts for the booking.`,
       };
     case "revision_requested":
+      // Deleting isn't what reopens the delivery (the request did): the changes go up as a new post,
+      // and the money consequence is said where the creator decides.
       return {
         ...base,
-        body: `${brand} asked for changes, so this ${kind} will be withdrawn from the booking. ${afterWithdraw(booking, brand, now)}`,
+        body: canDeliverAgain(booking.bookingState, booking.endsAt, now)
+          ? `${brand} asked for changes. You don't have to delete this ${kind}: you can post your changes as a new post. Deleting it withdraws it from the booking. ${refundIfNotRedelivered(booking, brand, now)}`
+          : `${brand} asked for changes. Deleting it withdraws it from the booking. ${afterWithdraw(booking, brand, now)}`,
       };
     case "replaced":
     case "withdrawn":
@@ -146,17 +175,27 @@ export function deleteDialogCopy(
   }
 }
 
-/** The toast after the delete, by what SokoSauti answered. */
-export function deletedToast(outcome: DeleteOutcome, now: Date = new Date()): string {
+/**
+ * The toast after the delete, by what SokoSauti answered. `adLicence`: the booking the dialog showed
+ * carries a licence the creator agreed to.
+ */
+export function deletedToast(
+  outcome: DeleteOutcome,
+  now: Date = new Date(),
+  { adLicence = false }: { adLicence?: boolean } = {},
+): string {
   if (!outcome.booked) return "Post deleted";
   const brand = brandWord(outcome.brand);
   switch (outcome.outcome) {
     case "withdrawn":
-      return canDeliverAgain(outcome.bookingState, outcome.endsAt, now)
+      // A sent-back post's slot was already open: deleting it didn't reopen anything.
+      return !outcome.sentBack && canDeliverAgain(outcome.bookingState, outcome.endsAt, now)
         ? "Post deleted. It's withdrawn from the booking, so you can deliver a new one."
         : "Post deleted. It's withdrawn from the booking.";
     case "kept":
-      return `Post deleted. ${brand} keeps the copy they approved.`;
+      return adLicence
+        ? `Post deleted. ${brand} can still run the version they approved as their own ad on SokoSauti Creators.`
+        : `Post deleted. ${brand} approved it, so it still counts for the booking.`;
     case "pending":
       return `Post deleted. We'll let ${brand} know in a few minutes.`;
     case "none":

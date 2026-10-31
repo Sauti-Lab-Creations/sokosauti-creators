@@ -183,6 +183,7 @@ describe("deleteOwnPost: never refused (O3)", () => {
       brand: { username: "kilimofresh", name: "Kilimo Fresh Ltd", handle: null },
       bookingState: "open",
       endsAt: null,
+      sentBack: false,
     });
     expect(withdraw).toHaveBeenCalledWith(ME, POST, "creator", false);
     expect(db.tables.posts).toEqual([]);
@@ -214,6 +215,53 @@ describe("deleteOwnPost: never refused (O3)", () => {
       review_status: "approved",
       delivery_status: "delivered",
     });
+  });
+
+  it("a post the brand sent back: withdrawn, and the toast knows its slot was already open (licence v2)", async () => {
+    const { db, own } = setup([row({ review_status: "revision_requested" })]);
+    await expect(
+      deleteOwnPost(
+        own.client,
+        db.client,
+        ME,
+        POST,
+        withdrawing({ status: "ok", deliverableStatus: "withdrawn" }),
+      ),
+    ).resolves.toMatchObject({ booked: true, outcome: "withdrawn", sentBack: true });
+    expect(db.tables.post_bookings![0]).toMatchObject({
+      review_status: "withdrawn",
+      delivery_status: "withdrawn",
+    });
+  });
+
+  it("SokoSauti holds no delivery of a post in review or sent back (not_found): recorded withdrawn, so its files go", async () => {
+    // Licence v2: nothing of a version the brand didn't approve is kept. Before, the row stayed
+    // pending_review or revision_requested, and release_booked_files held the files until 30 days
+    // after the payout.
+    for (const review of ["pending_review", "revision_requested"]) {
+      const { db, own } = setup([row({ review_status: review })]);
+      await expect(
+        deleteOwnPost(own.client, db.client, ME, POST, withdrawing({ status: "not_found" })),
+      ).resolves.toMatchObject({ booked: true, outcome: "none" });
+      expect(db.tables.post_bookings![0]).toMatchObject({
+        review_status: "withdrawn",
+        delivery_status: "withdrawn",
+      });
+      expect(db.tables.post_bookings![0]!.notice_sent_at).toBeTruthy();
+    }
+    // An approved post SokoSauti doesn't list keeps its review (the brand may still save it), and a
+    // post never sent stays as it was.
+    for (const [review, delivery] of [
+      ["approved", "delivered"],
+      ["none", "unsent"],
+    ]) {
+      const { db, own } = setup([row({ review_status: review, delivery_status: delivery })]);
+      await deleteOwnPost(own.client, db.client, ME, POST, withdrawing({ status: "not_found" }));
+      expect(db.tables.post_bookings![0]).toMatchObject({
+        review_status: review,
+        delivery_status: delivery,
+      });
+    }
   });
 
   it("SokoSauti down: the post is deleted all the same, and the outbox sends the withdraw later", async () => {
@@ -283,6 +331,7 @@ describe("deleteOwnPost: never refused (O3)", () => {
         brand: { username: null, name: "Kilimo Fresh Ltd", handle: null },
         bookingState: null,
         endsAt: null,
+        sentBack: false,
       });
       expect(withdraw).toHaveBeenCalledWith(ME, POST, "creator", false);
       expect(own.calls).toContainEqual({ table: "posts", op: "delete" });
@@ -421,6 +470,11 @@ describe("the withdraw outbox", () => {
       last_error: "HTTP 503",
     });
     expect(byId.get("p-unknown")!.notice_sent_at).toBeTruthy();
+    // In review, and SokoSauti holds no delivery of it: withdrawn, so its files are released.
+    expect(byId.get("p-unknown")).toMatchObject({
+      review_status: "withdrawn",
+      delivery_status: "withdrawn",
+    });
     expect(byId.get("p-creator")).toMatchObject({ review_status: "withdrawn" });
   });
 

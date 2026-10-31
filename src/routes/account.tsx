@@ -171,9 +171,10 @@ function PortfolioTile({ post, you }: { post: MyPost; you: string | null }) {
   const [opening, setOpening] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const delMut = useMutation({
-    mutationFn: () => delFn({ data: { post_id: post.id } }),
-    onSuccess: (outcome) => {
-      toast.success(deletedToast(outcome));
+    // `adLicence`: the booking the dialog showed carries a licence the creator agreed to.
+    mutationFn: (_shown: { adLicence: boolean }) => delFn({ data: { post_id: post.id } }),
+    onSuccess: (outcome, shown) => {
+      toast.success(deletedToast(outcome, new Date(), shown));
       qc.invalidateQueries({ queryKey: ["my-posts"] });
       qc.invalidateQueries({ queryKey: ["posts"] });
       if (outcome.booked) qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
@@ -233,9 +234,9 @@ function PortfolioTile({ post, you }: { post: MyPost; you: string | null }) {
         post={post}
         you={you}
         onCancel={() => setConfirming(false)}
-        onConfirm={() => {
+        onConfirm={(shown) => {
           setConfirming(false);
-          delMut.mutate();
+          delMut.mutate(shown);
         }}
       />
       {openPost && <PostDetailSheet post={openPost} onClose={() => setOpenPost(null)} />}
@@ -245,7 +246,8 @@ function PortfolioTile({ post, you }: { post: MyPost; you: string | null }) {
 
 /**
  * "Delete this post?" (AD-SPEC 2.4). Never refused: for a booked post it says what the delete does
- * to the booking (withdrawn and the slot reopens before approval; the brand keeps its copy after).
+ * to the booking (withdrawn before approval; after it, the brand can still save and run the version
+ * it approved, licence v2). A sent-back post can stay up: the changes go up as a new post.
  * A live booking is checked with SokoSauti as the dialog opens (myPostBooking), since the grid's
  * review status can be older than the brand's review; when that fails the words hold either way.
  */
@@ -260,7 +262,7 @@ function DeletePostDialog({
   post: MyPost;
   you: string | null;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (shown: { adLicence: boolean }) => void;
 }) {
   const live =
     !!post.booking &&
@@ -276,6 +278,7 @@ function DeletePostDialog({
     retry: false,
   });
   const checking = live && check.isPending;
+  const shown = check.data ? check.data.booking : post.booking;
   const copy = check.data
     ? deleteDialogCopy(check.data.booking, you, new Date(), check.data.fresh)
     : deleteDialogCopy(post.booking, you, new Date(), !live);
@@ -297,7 +300,11 @@ function DeletePostDialog({
           </AlertDialog.Description>
           <div className="mt-5 grid grid-cols-2 gap-2">
             <AlertDialog.Cancel className={BTN_SECONDARY}>{copy.cancel}</AlertDialog.Cancel>
-            <AlertDialog.Action className={BTN_DANGER} disabled={checking} onClick={onConfirm}>
+            <AlertDialog.Action
+              className={BTN_DANGER}
+              disabled={checking}
+              onClick={() => onConfirm({ adLicence: !!shown?.adLicence })}
+            >
               {copy.confirm}
             </AlertDialog.Action>
           </div>

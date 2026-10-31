@@ -711,7 +711,8 @@ export const markCommunityVideoUnprocessable = createServerFn({ method: "POST" }
 
 // Never refused (AD-SPEC O3). A booked post (post_bookings) is deleted by the server and SokoSauti is
 // told: before the brand approved it, the delivery is withdrawn and its slot reopens; after, the
-// post goes and the brand keeps what it approved. Any other post is deleted as before.
+// post goes and the brand can still save and run the version it approved. Any other post is deleted
+// as before.
 export const deletePost = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
