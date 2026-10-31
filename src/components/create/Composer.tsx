@@ -1031,7 +1031,8 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
           FEED_FRAMES && photos.length > 1 ? ratioName(postRatio("original", photos[0])) : null
         }
         onPick={(aspect) => {
-          // The machine refits each crop at the new shape (FEED_FRAMES); before, they reset.
+          // The machine refits each crop at 4:5 or 1:1 and drops them all at Original, which
+          // keeps every photo whole (FEED_FRAMES); before, any choice reset them.
           if (aspect !== draft.aspect) edit(FEED_FRAMES ? { aspect } : { aspect, crops: {} });
           closeLayer();
         }}

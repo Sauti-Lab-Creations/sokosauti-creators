@@ -85,7 +85,7 @@ describe("photo notes", () => {
     expect(stageNotes(draft({ media: [p45, p32], aspect: "1:1" }))).toEqual([]);
   });
 
-  it("a 9:16 photo at Original says Home shows all of it; nothing once the creator crops", () => {
+  it("a 9:16 photo at Original says Home shows all of it; the cut note once the creator crops", () => {
     expect(stageNotes(draft({ media: [p916], aspect: "original" }))).toEqual([
       t("note.photoWhole"),
     ]);
@@ -95,8 +95,40 @@ describe("photo notes", () => {
       aspect: "original",
       crops: { [p916.key]: { x: 0, y: 285, w: 1080, h: 1350 } },
     });
-    expect(stageNotes(cropped)).toEqual([]);
+    expect(stageNotes(cropped)).toEqual([t("note.photoCut")]);
     expect(stageNotes(draft({ media: [p916], aspect: "4:5" }))).toEqual([]);
+  });
+
+  it("a crop of the creator's that cuts a photo at Original says so and names Reset", () => {
+    // Choosing Original drops the crops (the machine), so the only crop here is one made in Crop
+    // at Original: a window smaller than the photo.
+    const cut = draft({
+      media: [p32],
+      aspect: "original",
+      crops: { [p32.key]: { x: 300, y: 200, w: 2400, h: 1600 } },
+    });
+    expect(stageNotes(cut)).toEqual([t("note.photoCut")]);
+    expect(t("note.photoCut")).toContain("Reset");
+    // The reviewer's path on a carousel: photo 2 cut by its own crop at Original.
+    const two = draft({
+      media: [p32, photo({ key: "wide", width: 3200, height: 1800 })],
+      aspect: "original",
+      crops: { wide: { x: 350, y: 0, w: 2700, h: 1800 } },
+    });
+    expect(stageNotes(two, 1)).toEqual([t("note.photoCut")]);
+    expect(stageNotes(two, 0)).toEqual([]);
+    // A crop that is the whole photo cuts nothing; at 4:5 and 1:1 the menu already says "crops".
+    const whole = draft({
+      media: [p32],
+      aspect: "original",
+      crops: { [p32.key]: { x: 0, y: 0, w: 3000, h: 2000 } },
+    });
+    expect(stageNotes(whole)).toEqual([]);
+    expect(stageNotes({ ...cut, aspect: "4:5" })).toEqual([]);
+    expect(stageNotes({ ...cut, aspect: "1:1" })).toEqual([]);
+    // The menu's Original line admits the one cut it allows.
+    expect(t("aspect.orig.sub")).toBe("Keeps the whole photo, unless you crop it");
+    expect(t("aspect.orig.subCarousel", { ratio: "3:2" })).toContain("unless you crop it");
   });
 
   it("a GIF in a carousel of another shape says it shows whole; alone it posts as it is", () => {

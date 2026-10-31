@@ -32,6 +32,7 @@ import {
 } from "./composerLogic";
 import { cssFilter, opsFor, vignetteBackground } from "@/lib/create/looks";
 import { paintFill } from "@/lib/create/softFill";
+import { LocalPhotoFill } from "@/components/posts/PhotoFill";
 import { fillSize, gifSetsShape, homeWindow, ratioName } from "@/lib/media/frames";
 import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
 import type { Draft, LookEdit, PickedPhoto, Rejection } from "./types";
@@ -683,10 +684,11 @@ export function SlideImage({
   const sized = photo.width > 0 && photo.height > 0;
   const whole = sized && FEED_FRAMES && slideFit(draft, photo, ratio) === "contain";
   if (photo.gif) {
-    // A GIF posts as it is, never cut: whole over the fill when its shape isn't the box's.
+    // A GIF posts as it is, never cut nor baked: whole over the viewers' own fill (PhotoFill, not
+    // the bake's) when its shape isn't the box's, so the stage shows what Home and the sheet show.
     return (
       <>
-        {whole && <SoftFill src={photo.previewUrl} ratio={ratio} className={className} />}
+        {whole && <LocalPhotoFill src={photo.previewUrl} className={className} />}
         <img
           src={photo.previewUrl}
           alt=""

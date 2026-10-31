@@ -216,7 +216,8 @@ function outsideFeed(p: PickedPhoto): boolean {
  * at 4:5, a landscape Video fills the Videos screen's width. Photos: the shown photo looks black,
  * a carousel at Original shows photos of another shape whole in photo 1's, a single photo at
  * Original past Home's limits shows whole (owner, 30 Oct 2026: nothing is cut unless the creator
- * crops), and a GIF posts as it is (whole in a carousel of another shape).
+ * crops), a photo the creator's own crop cuts at Original says so, and a GIF posts as it is (whole
+ * in a carousel of another shape).
  */
 export function stageNotes(draft: Draft, slide = 0): string[] {
   const out = draft.notes.map(pickNoteText);
@@ -255,6 +256,17 @@ export function stageNotes(draft: Draft, slide = 0): string[] {
     if (photos.some(whole)) out.push(t("note.carouselShape", { ratio: ratioName(R) }));
   } else if (shown && whole(shown)) {
     out.push(t("note.photoWhole"));
+  }
+  // The one cut at Original is the creator's own crop (made in Crop after choosing Original, which
+  // drops the others): a window smaller than the photo. Say so, and name Reset.
+  const crop = shown && !shown.gif ? draft.crops[shown.key] : undefined;
+  if (
+    shown &&
+    crop &&
+    draft.aspect === "original" &&
+    (crop.w < shown.width || crop.h < shown.height)
+  ) {
+    out.push(t("note.photoCut"));
   }
   if (shown?.gif) {
     const own = shown.width > 0 && shown.height > 0 ? shown.width / shown.height : R;

@@ -58,11 +58,15 @@ describe("SlideImage: the stage's, the strip's and the preview's photo", () => {
     expect(canvases(slide(phone, cropped, 1.5))).toBe(0);
   });
 
-  it("a GIF of another shape is whole at any aspect: it posts as it is", () => {
+  it("a GIF of another shape is whole at any aspect, over the viewers' fill: it posts as it is", () => {
     const gif = photo({ key: "gif", gif: true, mime: "image/gif", width: 500, height: 500 });
     const html = slide(gif, draft({ media: [car32, gif], aspect: "4:5" }), 0.8);
+    // The GIF is never baked, so its fill is PhotoFill's (a blurred small copy), not the bake's,
+    // and the stage shows what Home and the post sheet show.
     expect(canvases(html)).toBe(1);
-    expect(html).not.toContain("object-cover");
+    expect(html).toMatch(/<canvas [^>]*blur-2xl brightness-\[0\.7\]/);
+    expect(html).toMatch(/<img [^>]*style="left:0%;top:10%;width:100%;height:80%/);
+    expect(html.match(/<img [^>]*object-cover/)).toBeNull();
   });
 });
 

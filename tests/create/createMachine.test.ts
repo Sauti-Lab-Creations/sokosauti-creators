@@ -485,6 +485,31 @@ describe("editing", () => {
       expect(after(reset.flow).crops).toEqual({});
     });
 
+    it("choosing Original drops every crop, so Original means whole (owner, 30 Oct 2026)", () => {
+      // A crop made at 4:5 or 1:1 is never refit to cut a photo under Original's line.
+      for (const from of ["4:5", "1:1"] as const) {
+        const { flow, effects } = run(at(from), [{ type: "EDIT", patch: { aspect: "original" } }]);
+        expect(after(flow).aspect).toBe("original");
+        expect(after(flow).crops).toEqual({});
+        expect(types(effects)).not.toContain("shapeSnack");
+      }
+      // The reviewer's path: 3:2 and 16:9 at Original, 4:5, a dragged window on photo 2, Original.
+      const p1 = photo({ key: "p1", width: 3000, height: 2000 });
+      const p2 = photo({ key: "p2", width: 3200, height: 1800 });
+      const start = composingFrom({ draft: draft({ media: [p1, p2], aspect: "original" }) });
+      const { flow } = run(start, [
+        { type: "EDIT", patch: { aspect: "4:5" } },
+        { type: "EDIT", patch: { crops: { p2: { x: 450, y: 0, w: 1440, h: 1800 } } } },
+        { type: "EDIT", patch: { aspect: "original" } },
+      ]);
+      expect(after(flow).crops).toEqual({});
+      // A crop made at Original stays: it is the creator's own, and the stage note names Reset.
+      const own = run(flow, [
+        { type: "EDIT", patch: { crops: { p2: { x: 100, y: 0, w: 2700, h: 1800 } } } },
+      ]);
+      expect(after(own.flow).crops.p2).toEqual({ x: 100, y: 0, w: 2700, h: 1800 });
+    });
+
     it("a single photo never shows the snackbar", () => {
       const { effects } = run(at("original", [wide]), [{ type: "EDIT", patch: { media: [tall] } }]);
       expect(types(effects)).not.toContain("shapeSnack");

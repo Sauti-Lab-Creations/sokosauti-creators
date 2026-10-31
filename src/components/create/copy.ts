@@ -111,6 +111,9 @@ const en = {
   "note.photoCrop":
     "Some of this photo is outside the feed frame. Tap Adjust to choose what shows.",
   "note.photoWhole": "Home shows all of this photo, on a soft fill. Tap Crop to fill the frame.",
+  // The one cut at Original: the creator's own crop, made in Crop after choosing Original.
+  "note.photoCut":
+    "You cropped this photo, so Home shows part of it. Tap Reset in Crop to post all of it.",
   "note.overReel": "Over 90 seconds, so this posts as a Video in the Videos tab.",
   "note.partial": "{n} files couldn't be used ({reason}).",
   "note.partial.one": "One file couldn't be used ({reason}).",
@@ -203,8 +206,12 @@ const en = {
   "aspect.11": "1:1",
   "aspect.11.sub": "Square · crops each photo",
   "aspect.orig": "Original",
-  "aspect.orig.sub": "Keeps the whole photo, nothing cut",
-  "aspect.orig.subCarousel": "Keeps every photo whole, in photo 1's shape ({ratio})",
+  // Choosing Original drops every crop; only a crop made at Original afterwards cuts (note.photoCut).
+  "aspect.orig.sub": "Keeps the whole photo, unless you crop it",
+  "aspect.orig.subCarousel":
+    "Keeps every photo whole in photo 1's shape ({ratio}), unless you crop it",
+  // FEED_FRAMES off (the rollback): Original cuts a photo past Home's limits, so the old line.
+  "aspect.orig.sub.legacy": "Your photo's own shape, within Home's limits",
   "adjust.title": "Adjust",
   "adjust.done": "Done",
   "adjust.reset": "Reset",
