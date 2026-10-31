@@ -78,17 +78,24 @@ function TermsPage() {
           </p>
         </div>
 
+        {/* §5 and §6: the brand ad licence (LICENCE-V2.md C5). Version-neutral, since it ships
+            while v1 is still the licence in force; each booking's own text is the one that applies.
+            Owner-approved for go-live; the owner's lawyer reviews it after go-live (decision (c),
+            30 Oct 2026). */}
         <div>
           <h2 className="font-display text-lg font-semibold text-foreground">5. Intellectual Property</h2>
           <p className="mt-2">
-            You retain ownership of the content you upload. By uploading content, you grant SokoSauti a non-exclusive, worldwide, royalty-free license to display, distribute, and promote your content on the Platform.
+            You retain ownership of the content you upload. By uploading content, you grant SokoSauti a non-exclusive, worldwide, royalty-free license to display, distribute, and promote your content on the Platform. This doesn't let SokoSauti or anyone else run your work as an ad; only a brand can, under the brand ad licence below.
+          </p>
+          <p className="mt-2">
+            <span className="font-semibold text-foreground">Brand ad licence.</span> When you accept a booking from a brand on SokoSauti with “Accept and agree”, you agree to the brand ad licence shown in that booking (“Read the collaboration terms”); that text is what applies to the booking. Under the current licence, each post you deliver stays your own post with the “Paid partnership” label and only you decide whether it stays up; a version the brand sent back is never saved for it; once the brand approves a post, it may run the photos or video as its own ad on SokoSauti Creators for the period the licence states, with “Ad”, its own text and a “Visit advertiser” button, and SokoSauti never adds your username or caption to it. SokoSauti keeps the brand's copy, reviews every ad and enforces these limits. You keep ownership of your work.
           </p>
         </div>
 
         <div>
           <h2 className="font-display text-lg font-semibold text-foreground">6. Collaborations and Subscriptions</h2>
           <p className="mt-2">
-            The Platform facilitates brand collaborations and fan subscriptions. We are not a party to any agreement between creators and brands or subscribers. Creators are responsible for delivering agreed-upon content and complying with applicable advertising disclosure laws.
+            The Platform facilitates brand collaborations and fan subscriptions. For collaborations booked through SokoSauti, SokoSauti runs the booking, the payment and the brand ad licence in §5: it adds the “Paid partnership” label, with the brand's name and your username, to the posts you make for those bookings, and the “Ad” label to a brand's ads. SokoSauti is not a party to deals made outside it; for those, use the Brand deal label. Creators are responsible for delivering agreed-upon content and complying with applicable advertising disclosure laws.
           </p>
           <p className="mt-2">
             Premium is a paid plan. Card subscriptions renew automatically at the end of each
