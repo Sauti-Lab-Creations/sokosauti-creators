@@ -1,6 +1,7 @@
 // Booked posts after they are posted (src/lib/booked-posts.server.ts, AD-SPEC phase 1b): the
 // creator's delete is never refused (O3: before approval the delivery is withdrawn and the slot
-// reopens; after it the post goes and the brand keeps what it approved), the withdraw outbox, the
+// reopens; after it the post goes and the brand can still save and run the version it approved,
+// licence v2), the withdraw outbox, the
 // file release, the booking's state from pushes and from the Collabs reconcile, moderation
 // removals, and the read paths' labels. Before migration 0021 every one of them does nothing and
 // breaks nothing.
@@ -200,7 +201,7 @@ describe("deleteOwnPost: never refused (O3)", () => {
     expect(ops.indexOf("post_bookings:update")).toBeLessThan(ops.indexOf("posts:delete"));
   });
 
-  it("after approval: the post goes, the brand keeps what it approved", async () => {
+  it("after approval: the post goes; the brand can still save and run the version it approved", async () => {
     const { db, own } = setup([row({ review_status: "approved" })]);
     const out = await deleteOwnPost(
       own.client,
