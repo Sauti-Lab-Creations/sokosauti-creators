@@ -23,13 +23,17 @@ import {
   imageBox,
   photoCrop,
   readingRatio,
+  slideFit,
   stageFit,
   stageRatio,
   stageWidth,
   visibleRect,
+  wholeBoxStyle,
 } from "./composerLogic";
 import { cssFilter, opsFor, vignetteBackground } from "@/lib/create/looks";
-import { gifSetsShape, ratioName } from "@/lib/media/frames";
+import { paintFill } from "@/lib/create/softFill";
+import { LocalPhotoFill } from "@/components/posts/PhotoFill";
+import { fillSize, gifSetsShape, homeWindow, ratioName } from "@/lib/media/frames";
 import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
 import type { Draft, LookEdit, PickedPhoto, Rejection } from "./types";
 
@@ -126,10 +130,11 @@ const PILL = cn(
 );
 
 /**
- * The stage (spec S5 item 3): the media exactly as the feed card will show it. Reels and photos
- * fill a box clamped to 4:5 to 1.91:1; a Video shows whole between 9:16 and 16:9. Photos are
- * cropped to the chosen aspect (or the creator's frame), with the post's look, and swiped with
- * embla. Chips show the length and size, the slide count and the aspect; a tap elsewhere opens the
+ * The stage (spec S5 item 3): the media exactly as it will post. Photos take R (4:5 to 1.91:1),
+ * each filling it or, at Original when its shape isn't R, shown whole over the soft fill it is
+ * baked with (owner, 30 Oct 2026); with the post's look, swiped with embla. A Video, and with
+ * FEED_FRAMES a Reel, shows whole between 9:20 and 16:9, a tall Reel with the part Home shows
+ * outlined. Chips show the length and size, the slide count and the aspect; a tap elsewhere opens the
  * full preview. With EDIT_TOOLS the Cover and Adjust pills move to the tools row (create-v3 5.2).
  * While the pick is read it is a pulsing skeleton (S3); with nothing usable it is the empty
  * booking placeholder (S5-h) or the card that says why (S1-d copy).
@@ -237,16 +242,21 @@ export function MediaStage({
   const a11y = t("stage.a11y", { kind: draftNoun(draft) });
 
   if (first.type === "video") {
-    // A Reel is the Home card (cover, centred); a Video shows whole on black, as Videos plays it.
+    // A Video shows whole on black, as Videos plays it; a Reel too (FEED_FRAMES), with the part
+    // Home's 4:5 to 1.91:1 card shows outlined when Home cuts it.
     const toVideos = draft.kind === "Video";
     const aside = asideWhen(!!menu);
+    const win =
+      FEED_FRAMES && !toVideos && first.width > 0 && first.height > 0
+        ? homeWindow(first.width / first.height, ratio)
+        : null;
     return (
       <div className="px-4">
         <div
           ref={boxRef}
           className={cn(
             "relative mx-auto overflow-hidden rounded-2xl",
-            FEED_FRAMES && toVideos ? "bg-black" : "bg-surface",
+            FEED_FRAMES ? "bg-black" : "bg-surface",
             // Read: the box takes the clip's shape from the 4:5 skeleton with a short fade.
             FEED_FRAMES &&
               (lowTier ? "duration-[120ms]" : "duration-200") +
@@ -262,6 +272,7 @@ export function MediaStage({
                 fit={stageFit(draft.kind)}
                 canPlay={canPlay && !preparing}
               />
+              {win && !preparing && <HomeWindow at={win} />}
               {preparing && <Skeleton lowTier={lowTier} solid className="absolute -inset-px" />}
               <button
                 type="button"
@@ -346,6 +357,89 @@ export function MediaStage({
       boxRef={boxRef}
       onOpen={onOpen}
       onGifShape={onGifShape}
+    />
+  );
+}
+
+/**
+ * The part of a Reel Home shows, over the Reel shown whole: outlined (1 px white/80), the rest
+ * dimmed, with "Home shows this part" on its top edge, as the cover picker draws it.
+ */
+function HomeWindow({ at }: { at: { x: number; y: number; w: number; h: number } }) {
+  const pct = (n: number) => `${Number((n * 100).toFixed(4))}%`;
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
+      <div
+        className="absolute"
+        style={{
+          left: pct(at.x),
+          top: pct(at.y),
+          width: pct(at.w),
+          height: pct(at.h),
+          // The 1 px white/80 frame and the dimmed outside in one shadow list.
+          boxShadow: "0 0 0 1px rgb(255 255 255 / 0.8), 0 0 0 9999px rgb(0 0 0 / 0.5)",
+        }}
+      >
+        <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-black/70 px-2 py-0.5 text-[12px] font-semibold leading-4 text-white ring-1 ring-inset ring-white/30">
+          {t("preview.homeWindow")}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** The composer's fill canvas is the small fill scaled up this much, as the bake scales it. */
+const FILL_UP = 8;
+
+/**
+ * The soft fill behind a whole photo, as the bake draws it (softFill.ts): the preview drawn very
+ * small, scaled back up on a canvas the same way the bake does (the page then stretches it the
+ * rest of the way), darkened, through the post's look.
+ */
+export function SoftFill({
+  src,
+  ratio,
+  filter,
+  className,
+}: {
+  src: string;
+  ratio: number;
+  filter?: string;
+  className?: string;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const size = fillSize(ratio);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    let live = true;
+    const img = new Image();
+    img.onload = () => {
+      const ctx = live ? canvas.getContext("2d") : null;
+      const small = document.createElement("canvas");
+      small.width = size.w;
+      small.height = size.h;
+      const sctx = small.getContext("2d");
+      if (!ctx || !sctx || !img.naturalWidth || !img.naturalHeight) return;
+      paintFill(sctx, img, img.naturalWidth, img.naturalHeight, ratio);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(small, 0, 0, size.w, size.h, 0, 0, canvas.width, canvas.height);
+    };
+    img.src = src;
+    return () => {
+      live = false;
+    };
+  }, [src, ratio, size.w, size.h]);
+  return (
+    <canvas
+      ref={ref}
+      aria-hidden
+      width={size.w * FILL_UP}
+      height={size.h * FILL_UP}
+      className={cn("pointer-events-none absolute inset-0 h-full w-full", className)}
+      style={filter ? { filter } : undefined}
     />
   );
 }
@@ -533,9 +627,11 @@ function PhotoStage({
 }
 
 /**
- * One photo inside a box of `ratio`, showing exactly the frame that will post. It fades in over
- * 200 ms. Without a preview (the phone couldn't make one) it says so on the surface colour, never a
- * blank dark block (create-v3 2.4); the post still bakes from the original.
+ * One photo inside a box of `ratio`, showing exactly the frame that will post: filling the box, or
+ * whole over the soft fill when `slideFit` says so (at Original, a photo of another shape the
+ * creator hasn't cropped, and any GIF of another shape). It fades in over 200 ms. Without a preview
+ * (the phone couldn't make one) it says so on the surface colour, never a blank dark block
+ * (create-v3 2.4); the post still bakes from the original.
  *
  * The post's look shows as a CSS filter on the image and its vignette as an overlay on the box
  * (create-v3 5.10): a preview only, the bake makes the file. GIFs post as they are, so never.
@@ -585,7 +681,29 @@ export function SlideImage({
       </div>
     );
   }
-  if (photo.gif || !photo.width || !photo.height) {
+  const sized = photo.width > 0 && photo.height > 0;
+  const whole = sized && FEED_FRAMES && slideFit(draft, photo, ratio) === "contain";
+  if (photo.gif) {
+    // A GIF posts as it is, never cut nor baked: whole over the viewers' own fill (PhotoFill, not
+    // the bake's) when its shape isn't the box's, so the stage shows what Home and the sheet show.
+    return (
+      <>
+        {whole && <LocalPhotoFill src={photo.previewUrl} className={className} />}
+        <img
+          src={photo.previewUrl}
+          alt=""
+          draggable={false}
+          className={cn(
+            "absolute duration-200 animate-in fade-in-0",
+            !whole && "inset-0 h-full w-full object-cover",
+            className,
+          )}
+          style={whole ? wholeBoxStyle(photo.width, photo.height, ratio) : undefined}
+        />
+      </>
+    );
+  }
+  if (!sized) {
     return (
       <img
         src={photo.previewUrl}
@@ -598,15 +716,31 @@ export function SlideImage({
       />
     );
   }
-  // Every slide is framed at R, the box's own ratio (FEED_FRAMES); before, each kept its aspect and
-  // the box cut the middle.
-  const crop = photoCrop(photo, FEED_FRAMES ? ratio : draft.aspect, draft.crops);
-  const rect = visibleRect(crop, ratio);
   const shown = look ? opsFor(edit ?? draft.edit) : null;
   const filter = shown && shown.ops.length ? cssFilter(shown.ops) : undefined;
   const vignette = shown ? vignetteBackground(shown.vignette) : null;
+  // Every slide is framed at R, the box's own ratio (FEED_FRAMES); before, each kept its aspect and
+  // the box cut the middle. A whole photo sits in R over its fill instead (owner, 30 Oct 2026).
+  const place = whole
+    ? wholeBoxStyle(photo.width, photo.height, ratio)
+    : imageBox(
+        visibleRect(photoCrop(photo, FEED_FRAMES ? ratio : draft.aspect, draft.crops), ratio),
+        photo.width,
+        photo.height,
+      );
   return (
     <>
+      {whole && (
+        <SoftFill
+          src={photo.previewUrl}
+          ratio={ratio}
+          filter={filter}
+          className={cn(
+            animate && "transition-[filter] duration-150 motion-reduce:transition-none",
+            className,
+          )}
+        />
+      )}
       <img
         src={photo.previewUrl}
         alt=""
@@ -616,7 +750,7 @@ export function SlideImage({
           animate && "transition-[filter] duration-150 motion-reduce:transition-none",
           className,
         )}
-        style={{ ...imageBox(rect, photo.width, photo.height), filter }}
+        style={{ ...place, filter }}
       />
       {vignette && (
         <div

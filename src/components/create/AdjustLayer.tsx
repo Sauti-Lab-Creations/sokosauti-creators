@@ -13,12 +13,17 @@ import type { DraftPatch } from "./createMachine";
 import { M3Menu, type MenuAnchor } from "./TypeMenu";
 import type { Aspect, Draft, PickedPhoto } from "./types";
 
-const ASPECTS: Aspect[] = ["4:5", "1:1", "original"];
+/** Original first: the default, and the one that cuts nothing (owner, 30 Oct 2026). */
+const ASPECTS: Aspect[] = ["original", "4:5", "1:1"];
 
-/** A row's subtitle; in a carousel, Original names photo 1's shape ("3:2"), used for every photo. */
+/**
+ * A row's subtitle; in a carousel, Original names photo 1's shape ("3:2"), used for every photo.
+ * FEED_FRAMES off: Original cuts a photo past Home's limits to them, so the old line.
+ */
 function aspectSub(a: Aspect, carouselRatio: string | null): string {
   if (a === "4:5") return t("aspect.45.sub");
   if (a === "1:1") return t("aspect.11.sub");
+  if (!FEED_FRAMES) return t("aspect.orig.sub.legacy");
   return carouselRatio
     ? t("aspect.orig.subCarousel", { ratio: carouselRatio })
     : t("aspect.orig.sub");

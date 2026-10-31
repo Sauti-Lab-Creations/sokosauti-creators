@@ -1766,3 +1766,63 @@ describe("feed playback with two posts", () => {
     expect(h.manager.hasWorkingJob()).toBe(true);
   });
 });
+
+describe("the bake keeps every photo whole unless the creator crops (owner, 30 Oct 2026)", () => {
+  it("asks for a whole photo inside R where the composer showed one, and fills R elsewhere", async () => {
+    const h = harness();
+    const asked: Array<{ key: string; crop: unknown; ratio: number; opts: unknown }> = [];
+    h.deps.compressPhoto = async (file, crop, ratio, opts) => {
+      asked.push({ key: (file as File).name, crop, ratio, opts });
+      return { blob: new Blob([new Uint8Array(500)], { type: "image/jpeg" }) };
+    };
+    const jpeg = (name: string) => new File([new Uint8Array(9000)], name);
+    const crop = { x: 0, y: 660, w: 1080, h: 720 };
+    const id = h.manager.enqueue({
+      draft: draft({
+        aspect: "original",
+        media: [
+          // Photo 1 is 3:2 (R 1.5); a 16:9 and a 9:16 sit inside it; the last was cropped.
+          photo({ key: "a", file: jpeg("a.jpg"), width: 3000, height: 2000 }),
+          photo({ key: "b", file: jpeg("b.jpg"), width: 1920, height: 1080 }),
+          photo({ key: "c", file: jpeg("c.jpg"), width: 1080, height: 1920 }),
+          photo({ key: "d", file: jpeg("d.jpg"), width: 1080, height: 1920 }),
+        ],
+        crops: { d: crop },
+        caption: "",
+      }),
+      wasFirstPost: false,
+      creatorName: "Amina Wanjiru",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    const base = { black: false, rotation: 0, look: null };
+    expect(asked).toEqual([
+      { key: "a.jpg", crop: null, ratio: 1.5, opts: base },
+      { key: "b.jpg", crop: null, ratio: 1.5, opts: { ...base, fit: "contain" } },
+      { key: "c.jpg", crop: null, ratio: 1.5, opts: { ...base, fit: "contain" } },
+      { key: "d.jpg", crop, ratio: 1.5, opts: base },
+    ]);
+  });
+
+  it("4:5 is the creator's choice: every photo is cut to it, as before", async () => {
+    const h = harness();
+    const fits: unknown[] = [];
+    h.deps.compressPhoto = async (_file, _crop, _ratio, opts) => {
+      fits.push(opts?.fit);
+      return { blob: new Blob([new Uint8Array(500)], { type: "image/jpeg" }) };
+    };
+    const id = h.manager.enqueue({
+      draft: draft({
+        aspect: "4:5",
+        media: [
+          photo({ key: "a", width: 3000, height: 2000 }),
+          photo({ key: "b", width: 1080, height: 1920 }),
+        ],
+        caption: "",
+      }),
+      wasFirstPost: false,
+      creatorName: "Amina Wanjiru",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(fits).toEqual([undefined, undefined]);
+  });
+});

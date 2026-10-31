@@ -7,6 +7,7 @@ import {
   backLayers,
   editTabs,
   findProblem,
+  newDraft,
   pickerFor,
   step,
   surfaces,
@@ -482,6 +483,31 @@ describe("editing", () => {
       expect(types(same.effects)).not.toContain("shapeSnack");
       const reset = run(at("original"), [{ type: "EDIT", patch: { aspect: "1:1", crops: {} } }]);
       expect(after(reset.flow).crops).toEqual({});
+    });
+
+    it("choosing Original drops every crop, so Original means whole (owner, 30 Oct 2026)", () => {
+      // A crop made at 4:5 or 1:1 is never refit to cut a photo under Original's line.
+      for (const from of ["4:5", "1:1"] as const) {
+        const { flow, effects } = run(at(from), [{ type: "EDIT", patch: { aspect: "original" } }]);
+        expect(after(flow).aspect).toBe("original");
+        expect(after(flow).crops).toEqual({});
+        expect(types(effects)).not.toContain("shapeSnack");
+      }
+      // The reviewer's path: 3:2 and 16:9 at Original, 4:5, a dragged window on photo 2, Original.
+      const p1 = photo({ key: "p1", width: 3000, height: 2000 });
+      const p2 = photo({ key: "p2", width: 3200, height: 1800 });
+      const start = composingFrom({ draft: draft({ media: [p1, p2], aspect: "original" }) });
+      const { flow } = run(start, [
+        { type: "EDIT", patch: { aspect: "4:5" } },
+        { type: "EDIT", patch: { crops: { p2: { x: 450, y: 0, w: 1440, h: 1800 } } } },
+        { type: "EDIT", patch: { aspect: "original" } },
+      ]);
+      expect(after(flow).crops).toEqual({});
+      // A crop made at Original stays: it is the creator's own, and the stage note names Reset.
+      const own = run(flow, [
+        { type: "EDIT", patch: { crops: { p2: { x: 100, y: 0, w: 2700, h: 1800 } } } },
+      ]);
+      expect(after(own.flow).crops.p2).toEqual({ x: 100, y: 0, w: 2700, h: 1800 });
     });
 
     it("a single photo never shows the snackbar", () => {
@@ -981,5 +1007,22 @@ describe("the status bar (2.5)", () => {
       expect(themeFor({ ...composer, layer }, { appBar: true })).toBe("#040403");
     }
     expect(themeFor({ ...composer, layer: "typeMenu" }, { appBar: true })).toBe("#14110E");
+  });
+});
+
+describe("a new draft's photo shape (owner, 30 Oct 2026)", () => {
+  it("starts at Original, so nothing is cut unless the creator chooses 4:5, 1:1 or a crop", () => {
+    expect(newDraft(SEED, "upload", null).aspect).toBe("original");
+    expect(newDraft(SEED, "photo", null).aspect).toBe("original");
+    expect(newDraft(SEED, "brand", collab()).aspect).toBe("original");
+    // A restored caption brings no shape with it: the draft starts at Original as well.
+    const restored = newDraft({ ...SEED, caption: "Kept", restored: true }, "upload", null);
+    expect(restored.aspect).toBe("original");
+    expect(restored.crops).toEqual({});
+  });
+
+  it("the composer a pick opens from the launcher starts at Original", () => {
+    const { flow } = toComposer(ok({ media: [photo({ width: 3000, height: 2000 })] }));
+    expect((flow as ComposingFlow).draft.aspect).toBe("original");
   });
 });

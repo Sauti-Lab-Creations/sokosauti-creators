@@ -11,11 +11,12 @@ import { noteAttention, SIGNAL } from "@/lib/feed-taste";
 import { publishPostMetricsRefresh } from "@/hooks/use-notifications";
 import { Skeleton } from "@/components/ui/skeleton";
 import { clampFeedRatio, clampGridRatio } from "@/lib/media/feedRatio";
-import { homeFrame } from "@/lib/media/frames";
+import { homeFrame, viewFit } from "@/lib/media/frames";
 import { thumb } from "@/lib/media/thumb";
 import { useUploadBusy } from "@/components/create/createStore";
 import { FEED_FRAMES } from "@/components/create/flags";
 import { t } from "@/components/posts/copy";
+import { PhotoFill } from "@/components/posts/PhotoFill";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
 
@@ -96,8 +97,9 @@ export function ContentCard({
     if (v && v.videoWidth && v.videoHeight) reportRatio(v.videoWidth / v.videoHeight);
   };
   // A carousel keeps the first photo's shape so the card doesn't resize while
-  // swiping; a photo of another shape (an older carousel) is centre-cut to slide
-  // 1's box. Carousels made since create-v3 have every slide at that shape.
+  // swiping; a photo of another shape (an older carousel, a GIF) shows whole over
+  // a soft fill (viewFit). Carousels made since create-v3 have every slide at that
+  // shape, a photo of another shape baked whole inside it.
   const handleSlideRatio = (idx: number) => (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (!img.naturalWidth || !img.naturalHeight) return;
@@ -179,6 +181,11 @@ export function ContentCard({
   // In-range media matches the box exactly, so cover and contain look the
   // same; they only differ for capped shapes (feed fills, centred; grid letterboxes).
   const singleMediaFit = isFeed ? "object-cover object-center" : "object-contain";
+  // Home never cuts a photo (owner, 30 Oct 2026): a photo file not within 1 % of its box (an older
+  // post of an odd shape, a GIF) shows whole over a soft fill. Reels keep the 4:5 window and Full.
+  const photoPost = isFeed && post.type === "Photo";
+  const coverWhole = photoPost && viewFit(rawRatio, mediaRatio) === "contain";
+  const slideWhole = (i: number) => photoPost && viewFit(slideRatios[i], mediaRatio) === "contain";
   // Home cuts a tall (or very wide) Reel to its frame: the "Full" chip opens it whole in the post
   // sheet (create-v3 1.5). Bottom-left, where Home's floating + button can't cover it (it sat
   // under the button on JustPosted's card at 390 px).
@@ -319,6 +326,7 @@ export function ContentCard({
                 const srcSet = srcSetFor(src);
                 return (
                   <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
+                    {slideWhole(i) && <PhotoFill src={src} />}
                     <img
                       src={thumb(src, W)}
                       srcSet={srcSet}
@@ -329,7 +337,7 @@ export function ContentCard({
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
                       onLoad={handleSlideRatio(i)}
-                      className={`relative h-full w-full ${singleMediaFit}`}
+                      className={`relative h-full w-full ${slideWhole(i) ? "object-contain" : singleMediaFit}`}
                     />
                   </div>
                 );
@@ -337,6 +345,7 @@ export function ContentCard({
             </div>
           ) : !coverFailed && post.cover_url && !coverIsVideo ? (
             <>
+              {coverWhole && <PhotoFill src={post.cover_url} />}
               <img
                 src={coverThumb}
                 srcSet={coverSrcSet}
@@ -347,7 +356,7 @@ export function ContentCard({
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none absolute inset-0 h-full w-full ${singleMediaFit} transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-0 h-full w-full ${coverWhole ? "object-contain" : singleMediaFit} transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (

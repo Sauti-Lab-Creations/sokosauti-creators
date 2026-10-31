@@ -101,14 +101,19 @@ const en = {
   // FEED_FRAMES off (the rollback): Home has no Full chip, so the old words.
   "note.reelCrop.legacy": "The home feed shows a 4:5 crop of your reel. Tap to see the full frame.",
   "note.carouselShape":
-    "Every photo uses photo 1's shape ({ratio}). Tap Crop to choose what shows in each.",
-  "note.gifShape": "GIFs post as they are, so Home shows the middle of photo {i}.",
+    "Photos of other shapes show whole in photo 1's shape ({ratio}). Tap Crop to fill it.",
+  "note.gifShape": "GIFs post as they are, so photo {i} shows whole, on a soft fill.",
   "note.videoLandscape":
     "Videos plays this full screen. A landscape video fills the width, with your caption below it.",
   "note.photoBlack":
     "This photo looks completely black. If that's not right, choose another photo.",
+  // FEED_FRAMES off (the rollback): Original cuts a photo past Home's limits to them.
   "note.photoCrop":
     "Some of this photo is outside the feed frame. Tap Adjust to choose what shows.",
+  "note.photoWhole": "Home shows all of this photo, on a soft fill. Tap Crop to fill the frame.",
+  // The one cut at Original: the creator's own crop, made in Crop after choosing Original.
+  "note.photoCut":
+    "You cropped this photo, so Home shows part of it. Tap Reset in Crop to post all of it.",
   "note.overReel": "Over 90 seconds, so this posts as a Video in the Videos tab.",
   "note.partial": "{n} files couldn't be used ({reason}).",
   "note.partial.one": "One file couldn't be used ({reason}).",
@@ -197,12 +202,16 @@ const en = {
   // S7. Aspect menu and Adjust
   "aspect.menu.a11y": "Photo shape",
   "aspect.45": "4:5",
-  "aspect.45.sub": "Portrait · fills the most of Home",
+  "aspect.45.sub": "Portrait · crops to fill the most of Home",
   "aspect.11": "1:1",
-  "aspect.11.sub": "Square",
+  "aspect.11.sub": "Square · crops each photo",
   "aspect.orig": "Original",
-  "aspect.orig.sub": "Your photo's own shape, within Home's limits",
-  "aspect.orig.subCarousel": "Photo 1's shape ({ratio}), for every photo",
+  // Choosing Original drops every crop; only a crop made at Original afterwards cuts (note.photoCut).
+  "aspect.orig.sub": "Keeps the whole photo, unless you crop it",
+  "aspect.orig.subCarousel":
+    "Keeps every photo whole in photo 1's shape ({ratio}), unless you crop it",
+  // FEED_FRAMES off (the rollback): Original cuts a photo past Home's limits, so the old line.
+  "aspect.orig.sub.legacy": "Your photo's own shape, within Home's limits",
   "adjust.title": "Adjust",
   "adjust.done": "Done",
   "adjust.reset": "Reset",
@@ -280,6 +289,7 @@ const en = {
   // create-v3 5.6. Crop and rotate
   "crop.shape.a11y": "Photo shape",
   "crop.shapeAll": "The shape applies to every photo in this post.",
+  "crop.whole": "Not cropped: the whole photo posts. Drag or pinch to crop it to this frame.",
   "crop.rotate": "Rotate",
   "crop.rotate.a11y": "Rotate photo {i} a quarter turn clockwise",
   "crop.reset": "Reset",

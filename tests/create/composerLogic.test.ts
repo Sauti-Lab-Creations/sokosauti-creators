@@ -36,6 +36,7 @@ import {
   reorderTarget,
   savedCrop,
   slideRatio,
+  slideFit,
   stageFit,
   stageRatio,
   stageWidth,
@@ -45,6 +46,7 @@ import {
   titleA11y,
   titleText,
   visibleRect,
+  wholeBoxStyle,
   zoomCrop,
 } from "../../src/components/create/composerLogic";
 import { findProblem } from "../../src/components/create/createMachine";
@@ -55,17 +57,18 @@ import { draftSeed, saveDraftFields } from "../../src/lib/create/persist";
 const close = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 describe("the stage is the feed render (S5 item 3)", () => {
-  it("fills a reel's box at its own shape, clamped to 4:5 to 1.91:1", () => {
-    expect(stageRatio(draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] }))).toBe(
-      0.8,
-    );
+  it("shows a reel whole at its own shape, 9:20 to 16:9, as a Video (owner, 30 Oct)", () => {
+    // The owner's tall Reel: all of it on the stage, not Home's 4:5 middle.
+    expect(
+      stageRatio(draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] })),
+    ).toBeCloseTo(9 / 16);
     expect(
       stageRatio(draft({ kind: "Reel", media: [video({ width: 1920, height: 1080 })] })),
     ).toBeCloseTo(16 / 9);
-    expect(stageRatio(draft({ kind: "Reel", media: [video({ width: 2560, height: 1080 })] }))).toBe(
-      1.91,
-    );
-    expect(stageFit("Reel")).toBe("cover");
+    expect(
+      stageRatio(draft({ kind: "Reel", media: [video({ width: 2560, height: 1080 })] })),
+    ).toBeCloseTo(16 / 9);
+    expect(stageFit("Reel")).toBe("contain");
   });
 
   it("shows a Video whole between 9:16 and 16:9", () => {
@@ -91,6 +94,34 @@ describe("the stage is the feed render (S5 item 3)", () => {
     expect(stageRatio(draft({ media: [tall], aspect: "1:1" }))).toBe(1);
     expect(stageRatio(draft({ media: [tall], aspect: "original" }))).toBe(0.8);
     expect(stageRatio(draft({ media: [wide], aspect: "original" }))).toBeCloseTo(4 / 3);
+  });
+
+  it("shows a photo of another shape whole at Original, and fills R at 4:5 or with a crop", () => {
+    const wide = photo({ key: "w", width: 3000, height: 2000 });
+    const tall = photo({ key: "t", width: 1080, height: 1920 });
+    const d = draft({ media: [wide, tall], aspect: "original" });
+    expect(slideFit(d, wide, 1.5)).toBe("cover");
+    expect(slideFit(d, tall, 1.5)).toBe("contain");
+    const cropped = { ...d, crops: { t: { x: 0, y: 660, w: 1080, h: 720 } } };
+    expect(slideFit(cropped, tall, 1.5)).toBe("cover");
+    expect(slideFit({ ...d, aspect: "4:5" }, tall, 0.8)).toBe("cover");
+  });
+
+  it("places a whole photo centred in its box, in percent", () => {
+    // A 9:16 photo in a 3:2 box: the full height, 37.5 % of the width, from 31.25 %.
+    expect(wholeBoxStyle(1080, 1920, 1.5)).toEqual({
+      left: "31.25%",
+      top: "0%",
+      width: "37.5%",
+      height: "100%",
+    });
+    // A 16:9 photo in a 4:5 box: the full width, 45 % of the height, from 27.5 %.
+    expect(wholeBoxStyle(1920, 1080, 0.8)).toEqual({
+      left: "0%",
+      top: "27.5%",
+      width: "100%",
+      height: "45%",
+    });
   });
 
   it("gives a GIF its own clamped shape, since it posts uncropped", () => {

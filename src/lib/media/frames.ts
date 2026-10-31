@@ -4,8 +4,12 @@
 // carousels and Reels (4:5 to 1.91:1, filled); Videos plays a Video whole on black. A carousel has
 // one shape (R, from photo 1) for every photo. Pure and tested in node (tests/media/frames.test.ts).
 //
-// The only crop a viewer surface applies is a centred `object-fit: cover` (Home card, profile
-// tile). Photos are cut to their box when they are baked; video files are never cropped.
+// Nothing is cut unless the creator chooses to crop (owner, 30 Oct 2026). At Original a photo whose
+// shape isn't R is shown and baked whole inside R over a soft fill made from the photo itself
+// (`photoFit`, `wholeBox`); 4:5, 1:1 and a creator's own crop fill R. Viewers show a photo file
+// whole when it isn't within 1 % of their box (`viewFit`); the only centred `object-fit: cover`
+// left is the profile tile's thumbnail and Home's 4:5 window on a tall Reel. Video files are never
+// cropped.
 import type { Aspect, CropRect, Draft, PickedMedia } from "@/components/create/types";
 import { FEED_FRAMES, GRID_45 } from "@/components/create/flags";
 
@@ -99,7 +103,11 @@ export function draftPhotoRatio(draft: Pick<Draft, "media" | "aspect">): number 
   return postRatio(draft.aspect, first?.type === "photo" ? first : null);
 }
 
-/** The composer stage box (replaces composerLogic.stageRatio and stageFit). */
+/**
+ * The composer stage box (replaces composerLogic.stageRatio and stageFit). A Video and a Reel show
+ * whole, from 9:20 to 16:9, contained (a Reel's `cropped` says Home cuts it, so the stage outlines
+ * the part Home shows); photos take R, each slide fitted by `photoFit`.
+ */
 export function stageFrame(draft: Pick<Draft, "kind" | "media" | "aspect">): Frame {
   const first: PickedMedia | undefined = draft.media[0];
   if (!first) return { ratio: HOME_MIN, fit: "cover", cropped: false };
@@ -112,9 +120,100 @@ export function stageFrame(draft: Pick<Draft, "kind" | "media" | "aspect">): Fra
         "contain",
       );
     }
-    return homeFrame("Reel", first.width, first.height);
+    return {
+      ratio: raw === null ? HOME_MIN : clamp(raw, VIDEO_STAGE_MIN, VIDEO_STAGE_MAX),
+      fit: "contain",
+      cropped: homeFrame("Reel", first.width, first.height).cropped,
+    };
   }
   return frame(raw, draftPhotoRatio(draft), "cover");
+}
+
+/**
+ * How a photo fills the post's box R (owner, 30 Oct 2026: nothing is cut unless the creator
+ * chooses to). "contain": it is shown and baked whole inside R over a soft fill, which happens at
+ * Original to a photo the creator hasn't cropped whose shape is more than 1 % from R (another
+ * carousel slide, or photo 1 past Home's 4:5 to 1.91:1). "cover": it fills R, at 4:5 or 1:1, with
+ * the creator's own crop, or already R's shape. A GIF is never cut (it posts as it is), so it is
+ * contained whenever its shape isn't R. FEED_FRAMES off: every photo fills its box, as before.
+ */
+export function photoFit(
+  aspect: Aspect,
+  photo: { width: number; height: number; gif?: boolean },
+  ratio: number,
+  crop?: CropRect | null,
+): Frame["fit"] {
+  if (!FEED_FRAMES) return "cover";
+  const raw = rawRatio(photo.width, photo.height);
+  if (raw === null || !differs(raw, ratio)) return "cover";
+  if (photo.gif) return "contain";
+  return aspect === "original" && !crop ? "contain" : "cover";
+}
+
+/**
+ * The box a whole `w` × `h` photo is baked into at `ratio`: the photo's own size, grown on one
+ * side to R's shape, so the photo fills it one way and the fill shows on the other.
+ */
+export function wholeBox(w: number, h: number, ratio: number): { w: number; h: number } {
+  if (!(w > 0 && h > 0 && ratio > 0)) return { w: Math.max(0, w), h: Math.max(0, h) };
+  return w / h > ratio ? { w, h: w / ratio } : { w: h * ratio, h };
+}
+
+/**
+ * Where media of shape `raw` sits when shown whole (contain) in a box of shape `box`, as fractions
+ * of the box: left, top, width and height.
+ */
+export function wholeIn(raw: number, box: number): CropRect {
+  if (!(raw > 0 && box > 0)) return { x: 0, y: 0, w: 1, h: 1 };
+  if (raw > box) {
+    const h = box / raw;
+    return { x: 0, y: (1 - h) / 2, w: 1, h };
+  }
+  const w = raw / box;
+  return { x: (1 - w) / 2, y: 0, w, h: 1 };
+}
+
+/**
+ * The part of a Reel Home shows (its centred `clampHome` window), over the Reel shown whole in a
+ * box of shape `box`, as fractions of the box; null when Home shows it all.
+ */
+export function homeWindow(raw: number, box: number): CropRect | null {
+  if (!(raw > 0)) return null;
+  const home = clampHome(raw);
+  if (!differs(raw, home)) return null;
+  const media = wholeIn(raw, box);
+  const w = home > raw ? media.w : media.w * (home / raw);
+  const h = home > raw ? media.h * (raw / home) : media.h;
+  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+}
+
+/**
+ * How a viewer (the Home card, the post sheet) fits a photo file in its box: "cover" when the file
+ * is within 1 % of the box (baked to it, so nothing is cut), else "contain" over a soft fill, so an
+ * older post of another shape is never cut either. Unknown until the file loads: "cover" (nothing
+ * shows yet). FEED_FRAMES off: Home's old cover.
+ */
+export function viewFit(
+  raw: number | null | undefined,
+  box: number | null | undefined,
+): Frame["fit"] {
+  if (!FEED_FRAMES || !raw || !box || !(raw > 0) || !(box > 0)) return "cover";
+  return differs(raw, box) ? "contain" : "cover";
+}
+
+// ---- the soft fill behind a whole photo (the bake's, and the composer's preview of it) ----
+
+/** The fill is the photo drawn this small on its long edge, then scaled back up. */
+export const FILL_EDGE = 12;
+/** The black laid over the fill, so the photo stands out from it. */
+export const FILL_DIM = 0.3;
+
+/** The fill's small size for a box of `ratio`: FILL_EDGE on its long edge. */
+export function fillSize(ratio: number): { w: number; h: number } {
+  if (!(ratio > 0)) return { w: FILL_EDGE, h: FILL_EDGE };
+  return ratio >= 1
+    ? { w: FILL_EDGE, h: Math.max(1, Math.round(FILL_EDGE / ratio)) }
+    : { w: Math.max(1, Math.round(FILL_EDGE * ratio)), h: FILL_EDGE };
 }
 
 /**
@@ -131,15 +230,6 @@ export function detailFrame(kind: FrameKind, w: number, h: number): Frame {
         ? clamp(raw, DETAIL_MIN, DETAIL_MAX_VIDEO)
         : clampHome(raw);
   return frame(raw, ratio, "contain");
-}
-
-/**
- * How the post sheet fits a carousel slide in its box (slide 1's shape). A GIF slide keeps its own
- * shape, so it is centre-cut as every other surface cuts it (1.7); a JPEG slide is R already, and
- * an older carousel's mixed shapes are shown whole.
- */
-export function detailSlideFit(url: string): Frame["fit"] {
-  return FEED_FRAMES && /\.gif([?#]|$)/i.test(url) ? "cover" : "contain";
 }
 
 /** Profile tile: 4:5 (GRID_45) or 1:1, cover, centred. */

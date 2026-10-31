@@ -208,7 +208,8 @@ export function newDraft(seed: DraftSeed, intent: Intent, collab: CollabContext 
     intent,
     kind,
     media: [],
-    aspect: "4:5",
+    // Nothing is cut unless the creator chooses to (owner, 30 Oct 2026): every photo starts whole.
+    aspect: "original",
     crops: {},
     edit: DEFAULT_EDIT,
     coverAt: null,
@@ -900,6 +901,17 @@ function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv)
           collab: draft.collab,
         });
         if (!ok) delete patch.kind;
+      }
+      // Original means the whole photo (owner, 30 Oct 2026): choosing it drops every crop, so a
+      // crop made at 4:5 or 1:1 never comes back refit to cut a photo under a line that says
+      // nothing is cut. A crop made in Crop at Original afterwards is the creator's own and stays.
+      if (
+        FEED_FRAMES &&
+        patch.aspect === "original" &&
+        draft.aspect !== "original" &&
+        !("crops" in patch)
+      ) {
+        patch.crops = {};
       }
       const refit = refitCrops(draft, { ...draft, ...patch }, "crops" in patch);
       const next: Draft = refit.draft;

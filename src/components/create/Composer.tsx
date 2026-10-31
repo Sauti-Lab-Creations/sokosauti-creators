@@ -46,6 +46,7 @@ import {
   readingEdits,
   readingPostLabel,
   readingTitle,
+  slideFit,
   stageRatio,
   titleA11y,
   titleText,
@@ -163,13 +164,15 @@ function flightSource(stage: HTMLElement | null, draft: Draft) {
   // The post's look flies with it (the bake makes the file after the handoff).
   const { ops } = first?.type === "photo" && !first.gif ? opsFor(draft.edit) : { ops: [] };
   if (ops.length) el.style.filter = cssFilter(ops);
+  // A photo 1 the stage shows whole (past Home's limits at Original) flies whole too.
+  const whole = first?.type === "photo" && slideFit(draft, first, stageRatio(draft)) === "contain";
   Object.assign(el.style, {
     position: "fixed",
     left: `${r.left}px`,
     top: `${r.top}px`,
     width: `${r.width}px`,
     height: `${r.height}px`,
-    objectFit: "cover",
+    objectFit: whole ? "contain" : "cover",
     borderRadius: "24px",
     background: "#14110E",
     pointerEvents: "none",
@@ -1028,7 +1031,8 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
           FEED_FRAMES && photos.length > 1 ? ratioName(postRatio("original", photos[0])) : null
         }
         onPick={(aspect) => {
-          // The machine refits each crop at the new shape (FEED_FRAMES); before, they reset.
+          // The machine refits each crop at 4:5 or 1:1 and drops them all at Original, which
+          // keeps every photo whole (FEED_FRAMES); before, any choice reset them.
           if (aspect !== draft.aspect) edit(FEED_FRAMES ? { aspect } : { aspect, crops: {} });
           closeLayer();
         }}

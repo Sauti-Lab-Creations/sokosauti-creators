@@ -57,11 +57,24 @@ describe("photo notes", () => {
   const p32 = photo({ width: 3000, height: 2000 });
   const p916 = photo({ width: 1080, height: 1920 });
 
-  it("a carousel at Original whose photos differ from photo 1's shape says so, with R", () => {
+  it("a carousel at Original whose photos differ from photo 1's shape says they show whole, with R", () => {
     const d = draft({ media: [p45, p32], aspect: "original" });
     expect(stageNotes(d)).toEqual([t("note.carouselShape", { ratio: "4:5" })]);
     const wide = draft({ media: [p32, p916], aspect: "original" });
     expect(stageNotes(wide)).toEqual([t("note.carouselShape", { ratio: "3:2" })]);
+    // The note says nothing is cut, and is true: the owner's rule of 30 Oct.
+    expect(t("note.carouselShape", { ratio: "3:2" })).toContain("show whole");
+    expect(t("note.carouselShape", { ratio: "3:2" })).not.toMatch(/\bcut\b|outside/);
+  });
+
+  it("no carousel note once the creator has cropped every photo of another shape", () => {
+    const tall = photo({ key: "t", width: 1080, height: 1920 });
+    const d = draft({
+      media: [p32, tall],
+      aspect: "original",
+      crops: { t: { x: 0, y: 660, w: 1080, h: 720 } },
+    });
+    expect(stageNotes(d)).toEqual([]);
   });
 
   it("no carousel note when every photo has photo 1's shape, or at 4:5 and 1:1", () => {
@@ -72,12 +85,53 @@ describe("photo notes", () => {
     expect(stageNotes(draft({ media: [p45, p32], aspect: "1:1" }))).toEqual([]);
   });
 
-  it("a 9:16 photo at Original says part of it is outside the frame", () => {
-    expect(stageNotes(draft({ media: [p916], aspect: "original" }))).toEqual([t("note.photoCrop")]);
+  it("a 9:16 photo at Original says Home shows all of it; the cut note once the creator crops", () => {
+    expect(stageNotes(draft({ media: [p916], aspect: "original" }))).toEqual([
+      t("note.photoWhole"),
+    ]);
+    expect(t("note.photoWhole")).toContain("all of this photo");
+    const cropped = draft({
+      media: [p916],
+      aspect: "original",
+      crops: { [p916.key]: { x: 0, y: 285, w: 1080, h: 1350 } },
+    });
+    expect(stageNotes(cropped)).toEqual([t("note.photoCut")]);
     expect(stageNotes(draft({ media: [p916], aspect: "4:5" }))).toEqual([]);
   });
 
-  it("a GIF in a carousel of another shape says Home shows its middle; alone it posts as it is", () => {
+  it("a crop of the creator's that cuts a photo at Original says so and names Reset", () => {
+    // Choosing Original drops the crops (the machine), so the only crop here is one made in Crop
+    // at Original: a window smaller than the photo.
+    const cut = draft({
+      media: [p32],
+      aspect: "original",
+      crops: { [p32.key]: { x: 300, y: 200, w: 2400, h: 1600 } },
+    });
+    expect(stageNotes(cut)).toEqual([t("note.photoCut")]);
+    expect(t("note.photoCut")).toContain("Reset");
+    // The reviewer's path on a carousel: photo 2 cut by its own crop at Original.
+    const two = draft({
+      media: [p32, photo({ key: "wide", width: 3200, height: 1800 })],
+      aspect: "original",
+      crops: { wide: { x: 350, y: 0, w: 2700, h: 1800 } },
+    });
+    expect(stageNotes(two, 1)).toEqual([t("note.photoCut")]);
+    expect(stageNotes(two, 0)).toEqual([]);
+    // A crop that is the whole photo cuts nothing; at 4:5 and 1:1 the menu already says "crops".
+    const whole = draft({
+      media: [p32],
+      aspect: "original",
+      crops: { [p32.key]: { x: 0, y: 0, w: 3000, h: 2000 } },
+    });
+    expect(stageNotes(whole)).toEqual([]);
+    expect(stageNotes({ ...cut, aspect: "4:5" })).toEqual([]);
+    expect(stageNotes({ ...cut, aspect: "1:1" })).toEqual([]);
+    // The menu's Original line admits the one cut it allows.
+    expect(t("aspect.orig.sub")).toBe("Keeps the whole photo, unless you crop it");
+    expect(t("aspect.orig.subCarousel", { ratio: "3:2" })).toContain("unless you crop it");
+  });
+
+  it("a GIF in a carousel of another shape says it shows whole; alone it posts as it is", () => {
     const gif = photo({ gif: true, mime: "image/gif", width: 500, height: 500 });
     const d = draft({ media: [p45, gif], aspect: "4:5" });
     expect(stageNotes(d, 1)).toEqual([t("note.gifShape", { i: 2 })]);
