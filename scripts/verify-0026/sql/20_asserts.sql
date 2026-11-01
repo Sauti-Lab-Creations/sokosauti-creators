@@ -315,6 +315,19 @@ UPDATE public.content_reports SET target_id = :B, target_owner_id = :B WHERE tar
 SELECT zz.ok(NOT pg_temp.held(:P12), 'T7 one about another creator holds nothing of A''s');
 ROLLBACK;
 BEGIN;
+-- A chat report (its owner isn't A) suspending A: the suspension row comes first, the evidence later.
+SELECT pg_temp.report('harassment', 'open', 'conversation', :E2, NULL) AS rid \gset
+INSERT INTO public.account_suspensions (user_id, report_id, reason) VALUES (:A, :'rid', 'chat report');
+SELECT zz.ok(pg_temp.why(:P8) = 'licence_ended' AND pg_temp.held(:P8) AND pg_temp.held(:P12),
+             'T7 a suspension still at work (its report open, its evidence copy to come): every file of the creator held');
+SELECT public.release_booked_files_detail(50) AS j \gset
+SELECT zz.ok((:'j'::jsonb ->> 'released')::int = 0 AND (:'j'::jsonb ->> 'held')::int = 6,
+             'T7 nothing of the creator goes meanwhile (P8, P9, P11 to P14 held)');
+UPDATE public.content_reports SET status = 'actioned', action_taken = 'suspended' WHERE id = :'rid';
+SELECT zz.ok(NOT pg_temp.held(:P8) AND (public.release_booked_files_detail(50) ->> 'licence_ended')::int = 5,
+             'T7 once the suspension''s steps are done (actioned), the licence-ended files go');
+ROLLBACK;
+BEGIN;
 SELECT pg_temp.report('violence', 'actioned', 'profile', :A, :A, '{}', ARRAY[:F12], ARRAY['suspended']) AS _ \gset
 SELECT zz.ok(pg_temp.held(:P12), 'T7 evidence a takedown still owes (pending_files): held');
 UPDATE public.content_reports SET status = 'dismissed' WHERE target_id = :A;

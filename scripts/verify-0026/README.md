@@ -81,6 +81,7 @@ The same base as `scripts/verify-0021` and `scripts/verify-0023`, whose helpers 
   - an open report naming the file (not once actioned);
   - an open report about the post;
   - an open report about the creator's account (not another creator's);
+  - a suspension still at work: its report is still open (a chat report's, whose owner isn't the creator). It holds every file of the creator until it is actioned, then the licence-ended files go;
   - `pending_files` (not on a dismissed report);
   - a copy being made, found by post, by delivery or by a source file.
 

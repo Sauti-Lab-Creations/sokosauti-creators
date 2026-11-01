@@ -104,6 +104,10 @@ describe("what 0026 promises", () => {
     expect(held).toMatch(/r\.status = 'open'/);
     expect(held).toMatch(/r\.target_type = 'post' AND r\.target_id = p_post/);
     expect(held).toMatch(/r\.target_owner_id = p_creator/);
+    // A suspension still at work, found through its own report (a chat report's owner may differ).
+    expect(held).toMatch(
+      /account_suspensions s\s+JOIN public\.content_reports r ON r\.id = s\.report_id\s+WHERE s\.user_id = p_creator AND r\.status = 'open'/,
+    );
     expect(held).toMatch(/c\.status = 'copying'/);
     expect(fn("release_booked_files_detail")).toContain(
       "AND NOT public.booked_files_held(b.post_id, b.creator_id, b.deliverable_id, b.files)",

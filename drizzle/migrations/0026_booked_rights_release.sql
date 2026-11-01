@@ -26,8 +26,10 @@
 --                                        0017 keep them: a child-safety report that isn't dismissed and
 --                                        names a file; an open report that names a file, is about the
 --                                        post, or is about anything of the creator's (a suspension copies
---                                        every file of the account); evidence a report still owes
---                                        (pending_files, 0019); a brand copy being made from the files.
+--                                        every file of the account); a suspension of the creator whose
+--                                        report is still open (its evidence copy is still to come);
+--                                        evidence a report still owes (pending_files, 0019); a brand
+--                                        copy being made from the files.
 --   booked_release_reason(row, now)      why a removed booked post's files may go now, or NULL:
 --                                        'settled' (0021 and 0023's rules, unchanged),
 --                                        'licence_ended' or 'rights_ended' (D7, below).
@@ -183,6 +185,13 @@ AS $$
                        AND (r.evidence_paths && COALESCE(p_files, '{}'::text[])
                             OR (r.target_type = 'post' AND r.target_id = p_post)
                             OR r.target_owner_id = p_creator))))
+      -- A suspension still at work: its report stays open until every step has run, and its account
+      -- evidence (every file) is copied after the suspension row is written. A chat report's owner
+      -- need not be the member suspended, so the row's own report is asked.
+      OR EXISTS (
+           SELECT 1 FROM public.account_suspensions s
+             JOIN public.content_reports r ON r.id = s.report_id
+            WHERE s.user_id = p_creator AND r.status = 'open')
       OR EXISTS (
            SELECT 1 FROM public.brand_ad_copies c
             WHERE c.status = 'copying'
