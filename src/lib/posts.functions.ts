@@ -716,10 +716,10 @@ export const markCommunityVideoUnprocessable = createServerFn({ method: "POST" }
 
 // Never refused for a booked post (AD-SPEC O3): it is deleted by the server and SokoSauti is told
 // (before the brand approved it, the delivery is withdrawn and its slot reopens; after, the post
-// goes and the brand keeps what it approved). Any other post is deleted as before, and its files
-// are queued for clean-up (create-v3 3.6, DELETE_POST_FILES). A suspended account is refused on
-// every post; a post that is already gone answers `gone`. A failure is thrown as its code only
-// (DeleteErrorCode: account_suspended, not_authorized, failed).
+// goes and the brand can still save and run the version it approved). Any other post is deleted as
+// before, and its files are queued for clean-up (create-v3 3.6, DELETE_POST_FILES). A suspended
+// account is refused on every post; a post that is already gone answers `gone`. A failure is thrown
+// as its code only (DeleteErrorCode: account_suspended, not_authorized, failed).
 export const deletePost = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ post_id: z.string().uuid() }).parse(d))
