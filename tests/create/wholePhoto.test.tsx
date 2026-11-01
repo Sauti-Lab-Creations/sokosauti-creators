@@ -35,7 +35,7 @@ const slide = (p: PickedPhoto, d: Draft, ratio: number, box?: number, frame?: bo
 const homeFrames = (html: string) =>
   [
     ...html.matchAll(
-      /data-home-frame="".*?<div class="absolute" style="left:([\d.]+)%;top:([\d.]+)%;width:([\d.]+)%;height:([\d.]+)%;box-shadow:[^"]*9999px[^"]*">(.*?)<\/div><\/div>/g,
+      /data-home-frame="".*?<div class="absolute @container" style="left:([\d.]+)%;top:([\d.]+)%;width:([\d.]+)%;height:([\d.]+)%;box-shadow:[^"]*9999px[^"]*">(.*?)<\/div><\/div>/g,
     ),
   ].map((m) => ({
     at: [m[1], m[2], m[3], m[4]].map((n) => Math.round(Number(n) * 100) / 100),
@@ -155,6 +155,17 @@ describe("the Home frame over the whole photo (owner, 1 Nov 2026, B Instagram 4:
     expect(q).toHaveLength(1);
     expect(q[0].label).toBe(false);
     expect(q[0].at[1]).toBeCloseTo(3.13, 1);
+  });
+
+  it("the label shows only on a frame at least 8rem wide (a 4:1 slide's 38 px middle has none)", () => {
+    // The frame is a size container and the label appears from 8rem: in the harness, the 4:1 slide
+    // of a 9:19.5 carousel framed 38 px wide in a 191 px stage had its 128 px label over the part.
+    const kisha = photo({ key: "k", width: 900, height: 1950 });
+    const html = slide(kisha, draft({ media: [kisha], aspect: "original" }), 0.8, 900 / 1950, true);
+    expect(html).toContain('<div class="absolute @container" style="left:');
+    const label = /<span class="([^"]*)">Home shows this part<\/span>/.exec(html);
+    expect(label).not.toBeNull();
+    expect(label![1].split(" ")).toEqual(expect.arrayContaining(["hidden", "@min-[8rem]:block"]));
   });
 
   it("nothing is framed when Home shows it all: in range, at 4:5 or 1:1, or cropped by the creator", () => {

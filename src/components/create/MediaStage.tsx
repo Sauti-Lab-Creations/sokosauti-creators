@@ -147,7 +147,9 @@ const pct = (n: number) => `${Number((n * 100).toFixed(4))}%`;
  * shown whole: outlined (1 px white/80), the trimmed rest dimmed. `at` is in fractions of the box it
  * is drawn in (frames.ts `homePartIn`). `label` puts "Home shows this part" on the frame's top edge
  * ("edge", where there is room above it) or just inside it ("inside"); the stage's note says it
- * otherwise.
+ * otherwise. The label shows only on a frame at least 8rem wide (a container query on the frame):
+ * on a narrower one (a 4:1 slide's middle in a 9:19.5 carousel's stage, 38 px) it would cover the
+ * part it names, and the note under the stage says it.
  */
 export function HomeFrame({
   at,
@@ -165,7 +167,7 @@ export function HomeFrame({
       className={cn("pointer-events-none absolute inset-0 overflow-hidden", className)}
     >
       <div
-        className="absolute"
+        className="absolute @container"
         style={{
           left: pct(at.x),
           top: pct(at.y),
@@ -178,7 +180,7 @@ export function HomeFrame({
         {label && (
           <span
             className={cn(
-              "absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/70 px-2 py-0.5 text-[12px] font-semibold leading-4 text-white ring-1 ring-inset ring-white/30",
+              "absolute left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded-full bg-black/70 px-2 py-0.5 text-[12px] font-semibold leading-4 text-white ring-1 ring-inset ring-white/30 @min-[8rem]:block",
               label === "edge" ? "top-0 -translate-y-1/2" : "top-2",
             )}
           >
