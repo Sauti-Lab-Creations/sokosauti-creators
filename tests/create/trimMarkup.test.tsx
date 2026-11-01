@@ -58,9 +58,29 @@ describe("the video tools row", () => {
     ]);
   });
 
-  it("is v3a's row while checking, and with VIDEO_TRIM off", () => {
-    expect(labels(row({ state: "checking" }))).toEqual(["Edit tools", "Cover", "Preview"]);
+  it("is v3a's row with VIDEO_TRIM off", () => {
     expect(labels(row({ state: "off" }))).toEqual(["Edit tools", "Cover", "Preview"]);
+  });
+
+  it("while checking, holds Trim's and Sound's places so Cover and Preview never move under a finger", () => {
+    /** The row's children in order: a button's name, or "slot" for a held place. */
+    const order = (html: string) =>
+      [
+        ...html.matchAll(
+          /<(button)[^>]*aria-label="([^"]+)"|<span aria-hidden="true" class="h-14 /g,
+        ),
+      ].map((m) => (m[1] ? m[2] : "slot"));
+    // The check's first moments: nothing to tap yet.
+    const held = row({ state: "checking", hold: true });
+    expect(order(held)).toEqual(["slot", "slot", "slot", "slot"]);
+    expect(held).toContain('aria-busy="true"');
+    // Then Cover and Preview in the places they keep once Trim and Sound arrive.
+    const waiting = row({ state: "checking", hold: false });
+    expect(order(waiting)).toEqual(["slot", "slot", "Cover", "Preview"]);
+    expect(order(row({ state: "ok", facts }))).toEqual(["Trim", "Sound", "Cover", "Preview"]);
+    // The tab stop is the first button there is.
+    expect(waiting).toMatch(/<button[^>]*tabindex="0"[^>]*aria-label="Cover"/);
+    expect(row({ state: "ok", facts })).not.toContain("aria-busy");
   });
 });
 

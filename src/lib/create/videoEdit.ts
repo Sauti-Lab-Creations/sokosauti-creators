@@ -334,6 +334,21 @@ function storageFacts(): Promise<StorageFacts> {
   );
 }
 
+/**
+ * The support check's cheap half (type, OPFS, free space), with no file reading and no worker: run
+ * at once, so a video this phone can't trim is known before the tools row settles. Null: the
+ * worker still has to open the file (videoEditSupport).
+ */
+export function videoEditPrecheck(
+  file: Blob,
+  mime: string,
+): Promise<Extract<VideoEditSupport, { ok: false }> | null> {
+  return storageFacts().then(
+    (env) => storageCheck(mime, file.size, env),
+    () => null,
+  );
+}
+
 const supportCache = new WeakMap<Blob, Promise<VideoEditSupport>>();
 
 /**
