@@ -33,7 +33,7 @@ import {
 import { t } from "./copy";
 import { PostThumb } from "./PostOptionsSheet";
 import { optionsHeader, type PostTarget } from "./postOptions";
-import { LEAVE_LOW_MS, LEAVE_MS, usePostActions, usePostManage } from "./usePostActions";
+import { usePostActions, usePostManage } from "./usePostActions";
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -95,8 +95,6 @@ export function EditCaptionSheet({
   // Back while saving, or with changes, keeps the sheet: a new history entry, so the next Back
   // closes it and not the page.
   const [entry, setEntry] = useState(0);
-  const leave = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => clearTimeout(leave.current ?? undefined), []);
 
   const requestClose = (fromBack: boolean) => {
     if (saving) {
@@ -110,9 +108,21 @@ export function EditCaptionSheet({
     }
     onClose();
   };
-  // The sheet's entry first, then the question's on top of it (effects run in this order).
-  useBackToClose(open, () => requestClose(true), entry);
-  useBackToClose(open && discard, () => setDiscard(false));
+  // One history entry, the sheet's. "Discard your changes?" has none of its own: Back while it is
+  // up answers Keep editing (and puts the sheet's entry back), so no close of the question ever
+  // pops an entry another listener could take for a Back.
+  useBackToClose(
+    open,
+    () => {
+      if (discard) {
+        setDiscard(false);
+        setEntry((n) => n + 1);
+      } else {
+        requestClose(true);
+      }
+    },
+    entry,
+  );
 
   // The caret after an @ or #, put back as the new text is drawn (before the next key can land).
   const caretAfter = useRef<number | null>(null);
@@ -295,7 +305,7 @@ export function EditCaptionSheet({
         </div>
       </ComposerModal>
       <DiscardSheet
-        open={discard}
+        open={open && discard}
         noun=""
         lowTier={lowTier}
         layer="postOver"
@@ -307,10 +317,9 @@ export function EditCaptionSheet({
         }}
         onKeep={() => setDiscard(false)}
         onDiscard={() => {
+          // Both go together: the question never outlives its sheet.
           setDiscard(false);
-          // After the question has left and its history entry is off.
-          clearTimeout(leave.current ?? undefined);
-          leave.current = setTimeout(onClose, lowTier ? LEAVE_LOW_MS : LEAVE_MS);
+          onClose();
         }}
       />
     </>
