@@ -224,6 +224,53 @@ describe("updatePostCaption", () => {
     ]);
   });
 
+  it("never tells a creator twice about the same post: an @handle removed and added back", async () => {
+    const db = fakeDb(reel({ caption: "Plain words", title: "Plain words" }));
+    for (let i = 0; i < 3; i++) {
+      await edit(db, "Plain words @baraka");
+      await edit(db, "Plain words");
+    }
+    expect(db.tables.notifications).toEqual([
+      expect.objectContaining({ user_id: BARAKA, actor_id: ME, type: "mention", post_id: POST }),
+    ]);
+    // A creator told about this post when it was made isn't told again by an edit either.
+    const made = fakeDb(reel({ caption: "Plain words", title: "Plain words" }));
+    made.tables.notifications!.push({
+      user_id: AMINA,
+      actor_id: ME,
+      type: "mention",
+      post_id: POST,
+      body: "first",
+    });
+    await edit(made, "Plain words @amina @baraka");
+    expect(made.tables.notifications!.map((n) => n.user_id)).toEqual([AMINA, BARAKA]);
+  });
+
+  it("tells nobody when it can't check who was told already", async () => {
+    const db = fakeDb(reel({ caption: "Plain words", title: "Plain words" }));
+    const admin = db.admin as unknown as { from(t: string): Record<string, unknown> };
+    const from = admin.from.bind(admin);
+    admin.from = (t: string) => {
+      const b = from(t);
+      if (t !== "notifications") return b;
+      return {
+        ...b,
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              eq: () => ({ in: async () => ({ data: null, error: { message: "down" } }) }),
+            }),
+          }),
+        }),
+      };
+    };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await edit(db, "Plain words @baraka");
+    quiet.mockRestore();
+    expect(res.caption).toBe("Plain words @baraka");
+    expect(db.tables.notifications).toEqual([]);
+  });
+
   it("an unchanged caption writes nothing and tells nobody", async () => {
     const db = fakeDb(reel());
     const res = await edit(db, "Matatu art tour with @amina\nSecond line");

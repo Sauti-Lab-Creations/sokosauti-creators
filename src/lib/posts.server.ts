@@ -322,7 +322,12 @@ async function notifyMentions(
   await notifyHandles(supabase, userId, id, handles, preview, deps);
 }
 
-/** Sends a "mention" notification to each creator in `handles` but the author. Never throws. */
+/**
+ * Sends a "mention" notification to each creator in `handles` but the author. Never throws.
+ * `onceFor`: a caption edit, so a creator this author already told about this post is not told
+ * again (removing an @handle and adding it back never re-notifies); if that can't be checked,
+ * nobody is told.
+ */
 async function notifyHandles(
   supabase: SupabaseClient,
   userId: string,
@@ -330,6 +335,7 @@ async function notifyHandles(
   handles: string[],
   preview: string,
   deps: CreatePostDeps,
+  onceFor = false,
 ): Promise<void> {
   try {
     if (handles.length > 0) {
@@ -337,9 +343,24 @@ async function notifyHandles(
         .from("profiles")
         .select("id,handle")
         .in("handle", handles);
-      const targets = ((mentioned ?? []) as Array<{ id: string }>).filter((p) => p.id !== userId);
-      if (targets.length > 0) {
-        const admin = await adminOf(deps);
+      let targets = ((mentioned ?? []) as Array<{ id: string }>).filter((p) => p.id !== userId);
+      const admin = targets.length > 0 ? await adminOf(deps) : null;
+      if (admin && onceFor) {
+        const { data: told, error } = await admin
+          .from("notifications")
+          .select("user_id")
+          .eq("post_id", id)
+          .eq("actor_id", userId)
+          .eq("type", "mention")
+          .in(
+            "user_id",
+            targets.map((p) => p.id),
+          );
+        if (error) throw error;
+        const already = new Set(((told ?? []) as Array<{ user_id: string }>).map((r) => r.user_id));
+        targets = targets.filter((p) => !already.has(p.id));
+      }
+      if (admin && targets.length > 0) {
         await admin.from("notifications").insert(
           targets.map((p) => ({
             user_id: p.id,
@@ -381,7 +402,8 @@ export interface CaptionEditDeps extends CreatePostDeps {
  * the old create sheet is kept. The update goes through the creator's own session, so RLS and
  * 0021's booked_post_locked (a paid partnership while its booking is open or paid) still decide.
  * caption_edited_at is stamped while MEDIA_SHAPE_ENABLED. Only creators the old caption didn't
- * mention are told. An unchanged caption writes nothing.
+ * mention, and who were never told about this post, are told: an @handle removed and added back
+ * never notifies twice. An unchanged caption writes nothing.
  */
 export async function updateCaptionForUser(
   supabase: SupabaseClient,
@@ -438,9 +460,10 @@ export async function updateCaptionForUser(
   if (error) throw error;
   if (!updated) throw new Error("gone");
 
+  // Only creators the old words didn't mention, and never one already told about this post.
   const before = new Set(mentionedHandles(`${oldCaption}\n${oldTitle}`));
   const fresh = mentionedHandles(caption).filter((h) => !before.has(h));
-  await notifyHandles(supabase, userId, input.post_id, fresh, caption.slice(0, 140), deps);
+  await notifyHandles(supabase, userId, input.post_id, fresh, caption.slice(0, 140), deps, true);
   return { ok: true, caption, title, caption_edited_at: editedAt };
 }
 
