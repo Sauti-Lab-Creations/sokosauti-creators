@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { z } from "zod";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   useMutation,
@@ -115,6 +116,9 @@ import { myDirectoryListingStatus } from "@/lib/paystack.functions";
 import { myProfile } from "@/lib/posts.functions";
 import { deliveringFor, uploadActions, uploads } from "@/lib/upload/manager";
 
+/** `?booking={id}`: a booked post's Post options opened Collabs at its booking. */
+const CollabsSearch = z.object({ booking: z.string().uuid().optional().catch(undefined) });
+
 export const Route = createFileRoute("/collaborations")({
   head: () => ({
     meta: [
@@ -132,6 +136,7 @@ export const Route = createFileRoute("/collaborations")({
     ],
     links: [{ rel: "canonical", href: "https://creators.sokosauti.com/collaborations" }],
   }),
+  validateSearch: (s: Record<string, unknown>) => CollabsSearch.parse(s),
   component: CollabsPage,
 });
 
@@ -496,6 +501,17 @@ function PremiumCollabs({
       window.removeEventListener("offline", update);
     };
   }, []);
+
+  // "Open in Collabs" from a booked post's Post options (`?booking=`, create-v3 3.2): its booking's
+  // sheet opens once, as soon as the list has it.
+  const { booking: linkedBooking } = Route.useSearch();
+  const linkedOpened = useRef(false);
+  useEffect(() => {
+    if (!linkedBooking || linkedOpened.current || !dataReady) return;
+    linkedOpened.current = true;
+    const hit = items.find((i) => i.b.id.toLowerCase() === linkedBooking.toLowerCase());
+    if (hit) setSheet({ kind: "detail", id: hit.b.id });
+  }, [linkedBooking, dataReady, items]);
 
   // A collab that disappears from the list closes its sheet.
   const detailGone = !!detailOpenId && dataReady && !items.some((i) => i.b.id === detailOpenId);

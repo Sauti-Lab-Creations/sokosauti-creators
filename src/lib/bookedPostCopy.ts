@@ -8,8 +8,16 @@
 // it, so deleting one only withdraws it: the changes go up as a new post. Decision (b): the wording
 // follows whether the creator agreed to a licence, never its version, so the owner's v1 test booking
 // reads the same.
+//
+// create-v3 3.4 extends it for the Delete sheet (DeletePostSheet) on every post, not only booked
+// ones: deleteSheetCopy names the case, the title by kind ("Delete this reel?"), a plain post's
+// body by where it shows (src/components/posts/copy.ts), the Brand deal line, and "You can't undo
+// this." A booked post's body is deleteDialogCopy's, word for word (licence v2's for an approved,
+// sent-back or unchecked post). The snackbar after the delete is deletedToast, by kind, with the case
+// the sheet showed and whether its booking carries a licence.
+import { t } from "@/components/posts/copy";
 import type { BookingState, DeleteOutcome, OwnerBooking } from "@/lib/booked-posts.server";
-import { brandMention, partnershipLine, type PaidBrand } from "@/lib/paidLabel";
+import { brandMention, partnershipLine, type PaidBrand, type PaidLabel } from "@/lib/paidLabel";
 
 /**
  * The brand in the creator's own copy (as the create flow names it, collabLabels brandOf):
@@ -120,19 +128,12 @@ export function deleteDialogCopy(
     return PLAIN_DELETE;
   }
   const brand = brandWord(booking.brand);
-  // The label quoted as fans see it (a brand with no profile here shows its business name there).
-  const pair = you ? `“${partnershipLine(booking.brand, you)}”` : "“Paid partnership”";
+  const pair = quotedPair(booking.brand, you);
   const kind = NOUN[booking.contentType];
   const base = { title: "Delete this post?", confirm: "Delete", cancel: "Keep" };
   const delivered = booking.deliveryStatus === "delivered" || booking.reviewStatus !== "none";
   if (!fresh && ["none", "pending_review", "revision_requested"].includes(booking.reviewStatus)) {
-    const approved = booking.adLicence
-      ? "they can still run the version they approved as their own ad on SokoSauti Creators"
-      : "it still counts for the booking";
-    return {
-      ...base,
-      body: `Your post and its ${pair} label come down. We couldn't check with ${brand} just now: if they approved it, ${approved}; if not, it's withdrawn from the booking.`,
-    };
+    return { ...base, body: uncheckedBody(booking.brand, you, !!booking.adLicence) };
   }
   if (!delivered) {
     return { ...base, body: `It was never sent to ${brand}, so it doesn't count for the booking.` };
@@ -175,37 +176,194 @@ export function deleteDialogCopy(
   }
 }
 
+/** The label quoted as fans see it (a brand with no profile here shows its business name there). */
+function quotedPair(brand: PaidBrand, you: string | null | undefined): string {
+  return you ? `“${partnershipLine(brand, you)}”` : "“Paid partnership”";
+}
+
 /**
- * The toast after the delete, by what SokoSauti answered. `adLicence`: the booking the dialog showed
- * carries a licence the creator agreed to.
+ * A booked post whose review couldn't be checked just now: words true either way (licence v2, C3).
+ * `adLicence`: the booking carries a licence the creator agreed to; false when that isn't known
+ * either (a label whose booking couldn't be read), since an approved post counts for the booking
+ * with or without one.
+ */
+function uncheckedBody(
+  brand: PaidBrand,
+  you: string | null | undefined,
+  adLicence: boolean,
+): string {
+  const approved = adLicence
+    ? "they can still run the version they approved as their own ad on SokoSauti Creators"
+    : "it still counts for the booking";
+  return `Your post and its ${quotedPair(brand, you)} label come down. We couldn't check with ${brandWord(brand)} just now: if they approved it, ${approved}; if not, it's withdrawn from the booking.`;
+}
+
+/** While a booked post is checked with SokoSauti as the sheet opens (myPostBooking). */
+export function checkingLine(brand: PaidBrand): string {
+  return `Checking this post with ${brandWord(brand)}…`;
+}
+
+/** Which words the Delete sheet shows (create-v3 3.4). */
+export type DeleteCase =
+  | "plain"
+  | "deal"
+  | "notSent"
+  | "pending"
+  | "changes"
+  | "approved"
+  | "paidNeverApproved"
+  | "closed"
+  | "unknown";
+
+/** The post as the Delete sheet knows it. */
+export type DeleteSheetInfo = {
+  /** posts.type: Photo, Reel, Video or Write. */
+  type: string;
+  /** A carousel's photo count; 0 or 1 for anything else. */
+  slideCount: number;
+  paid: PaidLabel;
+  /** The booking (null: none, or refunded or cancelled); undefined: not known. */
+  booking: OwnerBooking | null | undefined;
+};
+
+export type DeleteSheetCopy = {
+  case: DeleteCase;
+  title: string;
+  body: string;
+  /** "You can't undo this.", or null where nothing about the booking changes (notSent). */
+  final: string | null;
+};
+
+/** "photo", "post" (a carousel or Write), "reel" or "video". */
+export function postNoun(post: { type: string; slideCount?: number }): string {
+  if (post.type === "Reel") return "reel";
+  if (post.type === "Video") return "video";
+  if (post.type === "Write" || (post.slideCount ?? 0) > 1) return "post";
+  return "photo";
+}
+
+/** "Photo", "Post", "Reel" or "Video". */
+export function postKind(post: { type: string; slideCount?: number }): string {
+  const noun = postNoun(post);
+  return noun.charAt(0).toUpperCase() + noun.slice(1);
+}
+
+/** A live booking: one that still shows the label (not refunded or cancelled). */
+export function liveBooking(booking: OwnerBooking | null | undefined): booking is OwnerBooking {
+  return !!booking && booking.bookingState !== "refunded" && booking.bookingState !== "cancelled";
+}
+
+/** The case of a live booking, by the same steps as deleteDialogCopy. */
+function bookedCase(booking: OwnerBooking, fresh: boolean): DeleteCase {
+  if (!fresh && ["none", "pending_review", "revision_requested"].includes(booking.reviewStatus)) {
+    return "unknown";
+  }
+  const delivered = booking.deliveryStatus === "delivered" || booking.reviewStatus !== "none";
+  if (!delivered) return "notSent";
+  switch (booking.reviewStatus) {
+    case "approved":
+    case "launched":
+      return "approved";
+    case "revision_requested":
+      return "changes";
+    case "replaced":
+    case "withdrawn":
+      return "closed";
+    default:
+      return booking.bookingState === "paid" ? "paidNeverApproved" : "pending";
+  }
+}
+
+/** Where a plain post showed, by kind: "…your profile, Home and search…" */
+function plainBody(info: Pick<DeleteSheetInfo, "type" | "slideCount">): string {
+  if (info.type === "Video") return t("delete.body.videos");
+  if (info.slideCount > 1) return t("delete.body.carousel", { n: info.slideCount });
+  return t("delete.body.home");
+}
+
+/**
+ * The Delete sheet's words for the creator's own post (create-v3 3.4). `fresh` is false when a live
+ * booking couldn't be checked with SokoSauti; a booked label whose booking isn't known (`booking`
+ * undefined, or null while the post shows "Paid partnership") is `unknown` too. A booking refunded
+ * or cancelled since the label was loaded is known: the plain words, as phase 1b's dialog says. A
+ * booked post's body is phase 1b's (deleteDialogCopy); the others are kind-aware.
+ */
+export function deleteSheetCopy(
+  info: DeleteSheetInfo,
+  you: string | null | undefined,
+  now: Date = new Date(),
+  fresh: boolean = true,
+): DeleteSheetCopy {
+  const title = t("delete.title", { noun: postNoun(info) });
+  const final = t("delete.final");
+  const label = info.paid;
+  if (liveBooking(info.booking)) {
+    const which = bookedCase(info.booking, fresh);
+    const body = deleteDialogCopy(info.booking, you, now, fresh).body;
+    return { case: which, title, body, final: which === "notSent" ? null : final };
+  }
+  if (label?.kind === "booked" && !info.booking) {
+    // The label is on the post but its booking isn't known: say what can't be known.
+    return { case: "unknown", title, body: uncheckedBody(label.brand, you, false), final };
+  }
+  if (label?.kind === "deal") {
+    return {
+      case: "deal",
+      title,
+      body: `${plainBody(info)} ${t("delete.deal", { brand: label.brand })}`,
+      final,
+    };
+  }
+  return { case: "plain", title, body: plainBody(info), final };
+}
+
+/**
+ * The snackbar after the delete, by what SokoSauti answered (create-v3 3.4): "{Kind} deleted…".
+ * `shown` is the case the sheet showed: an approval that crossed a promised withdrawal says so.
+ * `adLicence`: the booking the sheet showed carries a licence the creator agreed to (licence v2,
+ * C3: the brand can still run the version it approved as its own ad).
  */
 export function deletedToast(
   outcome: DeleteOutcome,
   now: Date = new Date(),
+  kind: string = "Post",
+  shown?: DeleteCase,
   { adLicence = false }: { adLicence?: boolean } = {},
 ): string {
-  if (!outcome.booked) return "Post deleted";
+  const deleted = `${kind} deleted`;
+  if (!outcome.booked) return deleted;
   const brand = brandWord(outcome.brand);
   switch (outcome.outcome) {
     case "withdrawn":
       // A sent-back post's slot was already open: deleting it didn't reopen anything.
       return !outcome.sentBack && canDeliverAgain(outcome.bookingState, outcome.endsAt, now)
-        ? "Post deleted. It's withdrawn from the booking, so you can deliver a new one."
-        : "Post deleted. It's withdrawn from the booking.";
+        ? `${deleted}. It's withdrawn from the booking, so you can deliver a new one.`
+        : `${deleted}. It's withdrawn from the booking.`;
     case "kept":
+      if (shown === "pending" || shown === "changes") {
+        return adLicence
+          ? `${deleted}. ${brand} approved it just before, so they can still run it as their own ad on SokoSauti Creators.`
+          : `${deleted}. ${brand} approved it just before, so it still counts for the booking.`;
+      }
       return adLicence
-        ? `Post deleted. ${brand} can still run the version they approved as their own ad on SokoSauti Creators.`
-        : `Post deleted. ${brand} approved it, so it still counts for the booking.`;
+        ? `${deleted}. ${brand} can still run the version they approved as their own ad on SokoSauti Creators.`
+        : `${deleted}. ${brand} approved it, so it still counts for the booking.`;
     case "pending":
-      return `Post deleted. We'll let ${brand} know in a few minutes.`;
+      return `${deleted}. We'll let ${brand} know in a few minutes.`;
     case "none":
-      return "Post deleted";
+      return deleted;
   }
 }
 
-/** A failed delete, in words: the delete guard's code never reaches the creator. */
+/**
+ * A failed delete, in words (phase 1b's tile dialog, the POST_MENU rollback): the delete guard's
+ * code never reaches the creator, nor deletePost's own codes (create-v3 3.6).
+ */
 export function deleteErrorText(e: unknown): string {
   const m = e instanceof Error ? e.message : typeof e === "string" ? e : "";
-  if (!m || /booked_post_locked|42501/.test(m)) return "Couldn't delete this post. Try again.";
+  if (!m || /booked_post_locked|42501|^failed$/.test(m))
+    return "Couldn't delete this post. Try again.";
+  if (m === "account_suspended") return t("delete.err.suspended");
+  if (m === "not_authorized") return "Not authorized";
   return m;
 }

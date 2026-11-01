@@ -28,9 +28,11 @@ import {
   listFollowers,
 } from "@/lib/creator-profile.functions";
 import { getMessagingRule, startDirectConversation } from "@/lib/chat.functions";
-import { getPostById, type FeedPost } from "@/lib/posts.functions";
-import { PostDetailSheet } from "@/components/PostDetailSheet";
-import { BrandWorkChips, TilePaidChip } from "@/components/PaidLabel";
+import { BrandWorkChips } from "@/components/PaidLabel";
+import { POST_MENU } from "@/components/create/flags";
+import { openPostOptions } from "@/components/posts/postActions";
+import { targetFromTile } from "@/components/posts/postOptions";
+import { PostTile } from "@/components/posts/PostTile";
 import { labelOf, type PaidLabel } from "@/lib/paidLabel";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -78,53 +80,6 @@ function Stat({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
-
-type TilePost = {
-  id: string;
-  cover_url: string;
-  title: string;
-  paid?: PaidLabel;
-  collab_brand: string | null;
-};
-
-function CreatorPostTile({ post }: { post: TilePost }) {
-  const getFn = useServerFn(getPostById);
-  const [openPost, setOpenPost] = useState<FeedPost | null>(null);
-  const [opening, setOpening] = useState(false);
-  const open = async () => {
-    if (opening) return;
-    setOpening(true);
-    try {
-      const p = await getFn({ data: { id: post.id } });
-      if (p) setOpenPost(p);
-      else toast.error("Post not found");
-    } catch (e: any) {
-      toast.error(e?.message ?? "Couldn't open post");
-    } finally {
-      setOpening(false);
-    }
-  };
-  return (
-    <>
-      <button
-        type="button"
-        onClick={open}
-        className="group relative aspect-square w-full overflow-hidden bg-surface active:scale-[0.98]"
-      >
-        <img src={post.cover_url} alt={post.title} className="h-full w-full object-cover" onContextMenu={(e) => e.preventDefault()} draggable={false} />
-        <TilePaidChip label={labelOf(post)} />
-        {opening && (
-          <span className="absolute inset-0 grid place-items-center bg-background/60">
-            <Loader2 className="h-4 w-4 animate-spin text-foreground" />
-          </span>
-        )}
-      </button>
-      {openPost && <PostDetailSheet post={openPost} onClose={() => setOpenPost(null)} />}
-    </>
-  );
-}
-
-
 
 function CreatorProfilePage() {
   const { handle } = Route.useParams();
@@ -341,7 +296,15 @@ function CreatorProfilePage() {
                     ? brandWork
                     : creator.posts_list
                   ).map((p) => (
-                    <CreatorPostTile key={p.id} post={p} />
+                    <PostTile
+                      key={p.id}
+                      post={p}
+                      onOptions={
+                        isMe && POST_MENU
+                          ? () => openPostOptions(targetFromTile(p, handle), "profile")
+                          : undefined
+                      }
+                    />
                   ))}
                 </div>
 

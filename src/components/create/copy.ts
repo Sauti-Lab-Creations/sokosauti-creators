@@ -78,6 +78,7 @@ const en = {
   "brief.meta": "{code} · Shows “Paid partnership” with {pair}",
   "brief.unfunded": "{brand} hasn't funded this booking yet. You can deliver once it's paid.",
   "brief.back": "Back to Collabs",
+  "brief.sameFile": "What you post is what {brand} receives, looks and crop included.",
 
   // S5. Stage
   "stage.meta": "{duration} · {size}",
@@ -85,14 +86,34 @@ const en = {
   "stage.adjust": "Adjust",
   "stage.aspect": "{aspect}",
   "stage.aspect.a11y": "Photo shape: {aspect}. Change",
+  "stage.aspect.gif.a11y": "Photo shape: {aspect}, the GIF's own",
+  "aspect.gif": "GIFs post as they are, so the post keeps the GIF's shape.",
   "stage.count": "{i}/{n}",
+  "stage.dest.home": "Home feed",
+  "stage.dest.videos": "Videos tab",
+  "stage.noPreview": "Preview not available",
   "stage.a11y": "Preview your {kind}. Double-tap to see it full screen",
   "stage.slide.a11y": "Photo {i} of {n}",
 
   // S5. Stage notes
-  "note.reelCrop": "The home feed shows a 4:5 crop of your reel. Tap to see the full frame.",
+  "note.reelCrop":
+    "Home shows the middle of your reel at 4:5. People can tap Full to see all of it.",
+  // FEED_FRAMES off (the rollback): Home has no Full chip, so the old words.
+  "note.reelCrop.legacy": "The home feed shows a 4:5 crop of your reel. Tap to see the full frame.",
+  "note.carouselShape":
+    "Photos of other shapes show whole in photo 1's shape ({ratio}). Tap Crop to fill it.",
+  "note.gifShape": "GIFs post as they are, so photo {i} shows whole, on a soft fill.",
+  "note.videoLandscape":
+    "Videos plays this full screen. A landscape video fills the width, with your caption below it.",
+  "note.photoBlack":
+    "This photo looks completely black. If that's not right, choose another photo.",
+  // FEED_FRAMES off (the rollback): Original cuts a photo past Home's limits to them.
   "note.photoCrop":
     "Some of this photo is outside the feed frame. Tap Adjust to choose what shows.",
+  "note.photoWhole": "Home shows all of this photo, on a soft fill. Tap Crop to fill the frame.",
+  // The one cut at Original: the creator's own crop, made in Crop after choosing Original.
+  "note.photoCut":
+    "You cropped this photo, so Home shows part of it. Tap Reset in Crop to post all of it.",
   "note.overReel": "Over 90 seconds, so this posts as a Video in the Videos tab.",
   "note.partial": "{n} files couldn't be used ({reason}).",
   "note.partial.one": "One file couldn't be used ({reason}).",
@@ -181,11 +202,16 @@ const en = {
   // S7. Aspect menu and Adjust
   "aspect.menu.a11y": "Photo shape",
   "aspect.45": "4:5",
-  "aspect.45.sub": "Best for the feed",
+  "aspect.45.sub": "Portrait · crops to fill the most of Home",
   "aspect.11": "1:1",
-  "aspect.11.sub": "Square",
+  "aspect.11.sub": "Square · crops each photo",
   "aspect.orig": "Original",
-  "aspect.orig.sub": "As shot, trimmed to the feed's limits",
+  // Choosing Original drops every crop; only a crop made at Original afterwards cuts (note.photoCut).
+  "aspect.orig.sub": "Keeps the whole photo, unless you crop it",
+  "aspect.orig.subCarousel":
+    "Keeps every photo whole in photo 1's shape ({ratio}), unless you crop it",
+  // FEED_FRAMES off (the rollback): Original cuts a photo past Home's limits, so the old line.
+  "aspect.orig.sub.legacy": "Your photo's own shape, within Home's limits",
   "adjust.title": "Adjust",
   "adjust.done": "Done",
   "adjust.reset": "Reset",
@@ -198,16 +224,97 @@ const en = {
   "adjust.zoomOut": "Zoom out",
   "adjust.slide.a11y": "Adjust photo {i} of {n}",
 
+  // create-v3 5.2. The tools row under the stage
+  "tools.a11y": "Edit tools",
+  "tools.looks": "Looks",
+  "tools.light": "Light",
+  "tools.crop": "Crop",
+  "tools.preview": "Preview",
+  "tools.cover": "Cover",
+  "tools.look.a11y": "Looks: {name}",
+  "tools.changed.a11y": "{tool}, changed",
+  "tools.gif": "GIFs post as they are, so they can't be edited.",
+
+  // create-v3 5.3. The Edit layer
+  "edit.title": "Edit",
+  "edit.title.slide": "Edit · photo {i} of {n}",
+  "edit.back.a11y": "Done editing",
+  "edit.done": "Done",
+  "edit.compare.a11y": "Show the original",
+  "edit.before": "Original",
+  "edit.showingOriginal": "Showing the original",
+  "edit.showingEdit": "Showing your edit",
+  "edit.hold": "Press and hold to see the original",
+  "edit.slides.a11y": "Photo to edit",
+  "edit.slide.a11y": "Photo {i} of {n}",
+  "edit.tabs.a11y": "Edit",
+  "edit.tab.looks": "Looks",
+  "edit.tab.light": "Light",
+  "edit.tab.crop": "Crop",
+
+  // create-v3 5.4. Looks (names are the same in every language)
+  "looks.a11y": "Looks",
+  "looks.applied": "{name} look applied",
+  "look.item.a11y": "{name}: {hint}",
+  "look.original": "Original",
+  "look.original.hint": "No look",
+  "look.jua.hint": "Warm and bright",
+  "look.pwani.hint": "Airy coast light",
+  "look.soko.hint": "Bold market colour",
+  "look.machweo.hint": "Golden sunset",
+  "look.kahawa.hint": "Warm matte",
+  "look.mvua.hint": "Soft and cool",
+  "look.usiku.hint": "Moody night",
+  "look.kivuli.hint": "Black and white",
+  "looks.strength": "Strength",
+  "looks.strength.value": "{n}%",
+  "looks.strength.vt": "{n} percent",
+  "looks.allPhotos": "Applies to all {n} photos",
+
+  // create-v3 5.5. Light
+  "light.a11y": "Light",
+  "light.brightness": "Brightness",
+  "light.contrast": "Contrast",
+  "light.saturation": "Saturation",
+  "light.warmth": "Warmth",
+  "light.fade": "Fade",
+  "light.vignette": "Vignette",
+  "light.changed": "{tool} {value}",
+  "light.vt": "{tool} {value}",
+  "light.plus": "plus {n}",
+  "light.minus": "minus {n}",
+  "light.reset.vt": "{tool} reset",
+  "light.reset": "Reset light",
+
+  // create-v3 5.6. Crop and rotate
+  "crop.shape.a11y": "Photo shape",
+  "crop.shapeAll": "The shape applies to every photo in this post.",
+  "crop.whole": "Not cropped: the whole photo posts. Drag or pinch to crop it to this frame.",
+  "crop.rotate": "Rotate",
+  "crop.rotate.a11y": "Rotate photo {i} a quarter turn clockwise",
+  "crop.reset": "Reset",
+  "crop.reset.a11y": "Reset the crop and rotation of photo {i}",
+
   // S8. Cover picker
   "cover.title": "Cover",
   "cover.hint": "Drag to choose your cover",
   "cover.done": "Done",
   "cover.a11y": "Cover at {time}",
+  "cover.profile": "On your profile",
 
   // S9. Full preview
   "preview.a11y": "Full-screen preview",
+  "preview.homeView": "Home view",
+  "preview.homeView.a11y": "Show what Home shows",
+  "preview.fullFrame": "Full frame",
+  // FEED_FRAMES off (the rollback): the one pill the preview had before.
   "preview.feedView": "Feed view",
   "preview.feedView.a11y": "Show what the home feed shows",
+  "preview.homeWindow": "Home shows this part",
+  "preview.videosView": "Videos view",
+  "preview.videosView.a11y": "Show how the Videos tab plays it",
+  "preview.clean": "Clean",
+  "preview.noCaption": "Your caption",
   "preview.close.a11y": "Close preview",
   "preview.soundOn.a11y": "Turn sound on",
   "preview.soundOff.a11y": "Turn sound off",
@@ -227,6 +334,7 @@ const en = {
 
   // S17. Snackbar
   "snack.removed": "Photo removed",
+  "snack.shape": "Every photo now uses photo 1's shape.",
   "snack.undo": "Undo",
 
   // 4.3. A pick that doesn't fit the booking

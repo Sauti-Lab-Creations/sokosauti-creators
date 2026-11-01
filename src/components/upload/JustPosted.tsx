@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { EYEBROW, FOCUS, SKELETON } from "@/components/collab/ui";
+import { FEED_FRAMES } from "@/components/create/flags";
 import type { PostKind } from "@/components/create/types";
 import { FeedPost } from "@/components/FeedPost";
 import { useSession } from "@/hooks/use-session";
@@ -29,6 +30,7 @@ import {
   creatorOf,
   glowTransition,
   localPost,
+  localRatio,
 } from "./uploadUi";
 
 export type JustPostedProps = {
@@ -78,6 +80,10 @@ export function JustPosted({ postId, job, onGone }: JustPostedProps) {
     return job && creator ? localPost(job, creator) : null;
   }, [job, profile]);
   const post = server.data ?? local;
+  // The card's shape from the prepared files, so it doesn't jump when the server's copy loads.
+  const ratio = localRatio(job) ?? undefined;
+  // A Video's row thumbnail at the clip's shape, 9:16 to 16:9.
+  const videoThumbRatio = Math.min(16 / 9, Math.max(9 / 16, ratio ?? 16 / 9));
   const kind: PostKind | null =
     job?.kind ??
     (server.data && server.data.type !== "Write" ? server.data.type : null) ??
@@ -143,11 +149,21 @@ export function JustPosted({ postId, job, onGone }: JustPostedProps) {
       </div>
       {kind === "Video" ? (
         <div className="flex h-[72px] items-center gap-3 rounded-xl bg-surface pl-3 pr-1.5 ring-1 ring-inset ring-hairline">
-          <Thumb
-            url={job?.thumbUrl ?? server.data?.cover_url ?? null}
-            kind="Video"
-            className="h-9 w-16 rounded-sm"
-          />
+          {FEED_FRAMES ? (
+            <span className="h-12 shrink-0" style={{ aspectRatio: `${videoThumbRatio}` }}>
+              <Thumb
+                url={job?.local?.cover ?? job?.thumbUrl ?? server.data?.cover_url ?? null}
+                kind="Video"
+                className="h-full w-full rounded-sm"
+              />
+            </span>
+          ) : (
+            <Thumb
+              url={job?.thumbUrl ?? server.data?.cover_url ?? null}
+              kind="Video"
+              className="h-9 w-16 rounded-sm"
+            />
+          )}
           <p className="min-w-0 flex-1 truncate text-[15px] font-semibold leading-5">
             {t("just.video")}
           </p>
@@ -164,7 +180,7 @@ export function JustPosted({ postId, job, onGone }: JustPostedProps) {
         </div>
       ) : post ? (
         <div className="relative overflow-hidden rounded-3xl bg-background ring-1 ring-inset ring-hairline">
-          <FeedPost post={post} />
+          <FeedPost post={post} initialRatio={FEED_FRAMES ? ratio : undefined} />
           <span
             aria-hidden
             className="pointer-events-none absolute inset-0 rounded-[inherit] ring-2 ring-inset ring-primary/60"

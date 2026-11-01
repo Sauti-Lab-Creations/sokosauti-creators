@@ -1,0 +1,139 @@
+// Post options and the Delete sheet as they first draw (create-v3 3.2, 3.3): the rows and header,
+// the title by kind, the case's words with "You can't undo this.", what goes with the post, Keep
+// below Delete, and a booked post checked with SokoSauti before Delete is offered.
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+
+import { DeletePostSheet } from "../../src/components/posts/DeletePostSheet";
+import { PostOptionsSheet } from "../../src/components/posts/PostOptionsSheet";
+import type { PostTarget } from "../../src/components/posts/postOptions";
+import type { OwnerBooking } from "../../src/lib/booked-posts.server";
+
+const render = (node: ReactNode) =>
+  renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>)
+    .replace(/<!-- -->/g, "")
+    .replace(/&#x27;/g, "'")
+    .replace(/&quot;/g, '"');
+
+/** The visible text, in order. */
+const text = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const BOOKED = {
+  kind: "booked" as const,
+  brand: { username: "kilimofresh", name: "Kilimo Fresh Ltd", handle: null },
+  since: "2026-11-03T09:00:00Z",
+};
+const booking: OwnerBooking = {
+  campaignCode: "SS-66666666",
+  bookingId: "66666666-7777-4888-8999-000000000000",
+  brand: BOOKED.brand,
+  contentType: "reel",
+  bookingState: "open",
+  deliveryStatus: "delivered",
+  reviewStatus: "pending_review",
+  deliveredAt: "2026-11-03T09:00:00Z",
+  reviewedAt: null,
+  paidAt: null,
+  endsAt: "2026-11-30T23:59:59Z",
+};
+const target = (over: Partial<PostTarget> = {}): PostTarget => ({
+  id: "44444444-4444-4444-8444-444444444444",
+  type: "Photo",
+  slideCount: 0,
+  caption: "Fresh from the farm",
+  createdAt: "2026-11-03T09:00:00Z",
+  coverUrl: "https://x.supabase.co/storage/v1/object/public/creator-media/u/1-cover.jpg",
+  paid: null,
+  likes: 12,
+  comments: 1,
+  handle: "amina",
+  ...over,
+});
+const noop = () => {};
+
+describe("Post options", () => {
+  it("a plain post: its kind and day, the caption, Share, Copy link and Delete", () => {
+    const html = render(
+      <PostOptionsSheet open target={target()} lowTier={false} onClose={noop} onAction={noop} />,
+    );
+    expect(html).toContain('role="dialog"');
+    expect(text(html)).toBe("Photo · Posted 3 Nov Fresh from the farm Share Copy link Delete");
+    expect(html).toContain('aria-label="Close"');
+    // The cover as a small Storage thumbnail.
+    expect(html).toContain("/storage/v1/render/image/public/creator-media/u/1-cover.jpg?width=120");
+    expect(html).not.toMatch(/boost|promot|upgrade/i);
+  });
+
+  it("a booked post from the grid: its status, Open in Collabs, and what Delete does", () => {
+    const html = render(
+      <PostOptionsSheet
+        open
+        target={target({ type: "Reel", paid: BOOKED, booking })}
+        lowTier={false}
+        onClose={noop}
+        onAction={noop}
+      />,
+    );
+    expect(text(html)).toBe(
+      "Reel · Posted 3 Nov Waiting for @kilimofresh to approve Share Copy link Open in Collabs Delete Also withdraws it from @kilimofresh's booking",
+    );
+  });
+});
+
+describe("the Delete sheet", () => {
+  it("a plain photo: the title, the words, what goes with it, Delete above Keep", () => {
+    const html = render(<DeletePostSheet open target={target()} lowTier={false} onClose={noop} />);
+    expect(html).toContain('role="alertdialog"');
+    expect(text(html)).toBe(
+      "Delete this photo? It'll be removed from your profile, Home and search, with its likes and comments. You can't undo this. 12 likes 1 comment Delete Keep",
+    );
+    expect(html).not.toContain('disabled=""');
+  });
+
+  it("a carousel with a Brand deal and no likes yet", () => {
+    const html = render(
+      <DeletePostSheet
+        open
+        target={target({
+          slideCount: 3,
+          paid: { kind: "deal", brand: "Tusker" },
+          likes: 0,
+          comments: 0,
+        })}
+        lowTier={false}
+        onClose={noop}
+      />,
+    );
+    expect(text(html)).toBe(
+      "Delete this post? All 3 photos will be removed from your profile, Home and search, with their likes and comments. Its “Brand deal · Tusker” label goes with it. You can't undo this. Delete Keep",
+    );
+  });
+
+  it("a booked post is checked with SokoSauti first (phase 1b): Delete waits for the answer", () => {
+    for (const t of [
+      target({ type: "Reel", paid: BOOKED, booking }),
+      // From Home: the booking comes with getPostManageInfo.
+      target({ type: "Reel", paid: BOOKED }),
+    ]) {
+      const html = render(<DeletePostSheet open target={t} lowTier={false} onClose={noop} />);
+      expect(text(html)).toContain("Delete this reel? Checking this post with @kilimofresh…");
+      expect(html).toContain('aria-busy="true"');
+      expect(html).toMatch(/<button type="button" disabled=""[^>]*>Delete<\/button>/);
+    }
+  });
+
+  it("a Video says the Videos tab", () => {
+    const html = render(
+      <DeletePostSheet open target={target({ type: "Video" })} lowTier={false} onClose={noop} />,
+    );
+    expect(text(html)).toContain(
+      "Delete this video? It'll be removed from your profile, the Videos tab and search, with its likes and comments.",
+    );
+  });
+});

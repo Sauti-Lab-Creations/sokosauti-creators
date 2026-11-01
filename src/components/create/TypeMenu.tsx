@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check } from "lucide-react";
 import { haptic } from "@/lib/android/haptics";
 import { typeOptions } from "@/lib/create/inferType";
@@ -6,10 +6,10 @@ import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
 import { formatDuration, t } from "./copy";
 import { LOW_TIER_MS, STATE_LAYER, usePresence } from "./composerHooks";
+import { menuPlacement, type MenuAnchor } from "./menuPlacement";
 import type { Draft, PostKind } from "./types";
 
-/** Where a menu hangs from: its anchor's box on screen. */
-export type MenuAnchor = { left: number; top: number; bottom: number; width: number };
+export type { MenuAnchor };
 
 /** One menu row: a title, a subtitle, and whether it is the current choice. */
 export type MenuItem = {
@@ -26,7 +26,8 @@ export type MenuItem = {
 /**
  * A Material 3 menu (spec S6 and S7): #1E1A16, radius 16, items at least 56 tall, scaling from its
  * anchor 0.8 to 1 with a fade over 150 ms. `role="menu"` with `menuitemradio` rows; arrows move
- * between rows, Escape and a tap outside close it. Focus starts on the checked row.
+ * between rows, Escape and a tap on the transparent scrim close it. Focus starts on the checked
+ * row. It stays inside the screen (menuPlacement), opening upwards near the bottom.
  */
 export function M3Menu({
   open,
@@ -47,6 +48,14 @@ export function M3Menu({
 }) {
   const { mounted, shown } = usePresence(open, lowTier ? LOW_TIER_MS : 150);
   const rows = useRef<Array<HTMLButtonElement | null>>([]);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // The menu's own height, measured once it is laid out, decides whether it opens upwards.
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    if (!mounted) return;
+    const el = menuRef.current;
+    if (el) setHeight(el.scrollHeight);
+  }, [mounted, items.length]);
   const start = useRef(0);
   start.current = Math.max(
     0,
@@ -84,8 +93,7 @@ export function M3Menu({
     live[(at + step + live.length) % live.length]?.focus();
   };
 
-  const left = anchor ? Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8)) : 16;
-  const top = anchor ? anchor.bottom + 4 : 64;
+  const place = menuPlacement(anchor, width, height, window.innerWidth, window.innerHeight);
   const motion = lowTier
     ? "transition-opacity duration-[120ms]"
     : "transition-[opacity,transform,translate,scale] duration-150 ease-standard";
@@ -100,15 +108,17 @@ export function M3Menu({
         }}
       />
       <div
+        ref={menuRef}
         role="menu"
         aria-label={label}
         onKeyDown={onKey}
         className={cn(
-          "fixed z-[79] origin-top-left rounded-lg bg-surface-elevated py-2 shadow-card ring-1 ring-inset ring-hairline motion-reduce:transition-none",
+          "fixed z-[79] overflow-y-auto overscroll-contain rounded-lg bg-surface-elevated py-2 shadow-[0_8px_24px_rgb(0_0_0/0.5)] ring-1 ring-white/10 motion-reduce:transition-none",
+          place.above ? "origin-bottom-left" : "origin-top-left",
           motion,
           shown ? "scale-100 opacity-100" : cn("opacity-0", !lowTier && "scale-[0.8]"),
         )}
-        style={{ left, top, width }}
+        style={{ left: place.left, top: place.top, width, maxHeight: place.maxHeight }}
       >
         {items.flatMap((item, i) => [
           ...(i === firstAction && i > 0

@@ -13,7 +13,7 @@ import type { Job } from "@/lib/upload/uploadMachine";
 import { cn } from "@/lib/utils";
 import { useAnnouncer, useEntered, useLowTier, useUploadEvents } from "./hooks";
 import { ProgressRing, Thumb, type RingLook } from "./parts";
-import { LOW_FADE_MS, PILL_ANCHOR, spokenLabel } from "./uploadUi";
+import { jobThumb, LOW_FADE_MS, PILL_ANCHOR, spokenLabel } from "./uploadUi";
 
 export type UploadPillProps = {
   /** Tap: opens the upload tray for the job the pill shows. */
@@ -83,7 +83,7 @@ function Pill({
         >
           <ProgressRing pct={pct} look={look}>
             <Thumb
-              url={job.thumbUrl}
+              {...jobThumb(job)}
               kind={job.kind}
               target="pill"
               className="h-9 w-9 rounded-full"

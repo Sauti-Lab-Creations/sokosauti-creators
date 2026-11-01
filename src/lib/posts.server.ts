@@ -20,7 +20,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { LOCATION_ENABLED } from "@/components/create/flags";
-import type { CheckedBooking, DeliverableType } from "@/lib/booked-posts.server";
+import type {
+  CheckedBooking,
+  DeleteOutcome,
+  DeliverableType,
+  Withdraw,
+} from "@/lib/booked-posts.server";
 import { containsLink, sanitizeText } from "@/lib/moderation";
 import type { CreatePostInput } from "@/lib/posts.functions";
 import { MAX_LOCATION_LENGTH } from "@/lib/posts.shared";
@@ -236,4 +241,199 @@ async function notifyMentions(
   } catch (e) {
     console.error("mention notify failed", e);
   }
+}
+
+// ---------------------------------------------------------------- deleting a post
+
+/**
+ * Owner decision OD-2 (create-v3 3.6), on from launch: when a creator deletes a post that isn't a
+ * paid partnership, its photo and video files are queued for the storage cleanup worker, so old
+ * links stop working. Off: the files stay, as before. Kill switch, kept.
+ */
+export const DELETE_POST_FILES: boolean = true;
+
+/** What a post points at, read before it is deleted (afterwards the row is gone). */
+export type PostFiles = {
+  creator_id: string;
+  cover_url: string | null;
+  media_url: string | null;
+  trailer_url: string | null;
+  slides: string[] | null;
+  collab_brand: string | null;
+};
+
+/**
+ * The creator-media paths of a deleted post its creator's delete may clean up: those in the
+ * creator's own folder, and a normalised trailer the post pointed at (it may sit in the folder of
+ * the helper who made it; reports.server.ts takedownAllowed's rule). Never an avatar, another
+ * folder's plain file or an outside URL. Deduplicated.
+ */
+export function deletedPostPaths(
+  userId: string,
+  files: Pick<PostFiles, "cover_url" | "media_url" | "trailer_url" | "slides">,
+  storagePath: (value: unknown) => string | null,
+  normTrailer: RegExp,
+): string[] {
+  const values = [files.cover_url, files.media_url, files.trailer_url, ...(files.slides ?? [])];
+  const out = new Set<string>();
+  for (const v of values) {
+    const path = storagePath(v);
+    if (!path || path.includes("..")) continue;
+    if (path.startsWith(`${userId}/`) || normTrailer.test(path)) out.add(path);
+  }
+  return [...out];
+}
+
+/**
+ * A Postgres array literal with every element double-quoted, for an `ov` filter: supabase-js joins
+ * an array with bare commas, which a path with a comma or a brace would split.
+ */
+export function pgArray(values: string[]): string {
+  return `{${values.map((v) => `"${v.replace(/[\\"]/g, (c) => `\\${c}`)}"`).join(",")}}`;
+}
+
+/** The posts row a delete reads first; null when it is gone. Throws when the read fails. */
+async function readPostFiles(admin: SupabaseClient, postId: string): Promise<PostFiles | null> {
+  const { data, error } = await admin
+    .from("posts")
+    .select("creator_id,cover_url,media_url,trailer_url,slides,collab_brand")
+    .eq("id", postId)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as PostFiles | null) ?? null;
+}
+
+/**
+ * The paths a safety hold or a brand keeps, out of `paths`. Throws when any check can't be read, so
+ * nothing is queued (the files stay; that is never the unsafe side).
+ * - Child safety (0017's storage hold, as queue_account_storage reads it): a report for child
+ *   safety that isn't dismissed and lists the path as evidence.
+ * - Any open report that lists the path, or that is about this post: its evidence may still be
+ *   copying.
+ * - Booked media (0021 is_booked_media, frozen_booked_media): a booked post's files until its
+ *   delivery is settled.
+ * - A brand's Ad Manager copy (0023) that is not purged and copies from the path.
+ */
+async function heldPaths(
+  admin: SupabaseClient,
+  postId: string,
+  paths: string[],
+): Promise<Set<string>> {
+  const { isMissingSchema, frozenPaths } = await import("@/lib/booked-posts.server");
+  const held = new Set<string>();
+  const want = new Set(paths);
+
+  const { data: reports, error: reportError } = await admin
+    .from("content_reports")
+    .select("reason,status,evidence_paths")
+    .overlaps("evidence_paths", pgArray(paths))
+    .neq("status", "dismissed");
+  if (reportError) throw reportError;
+  for (const r of (reports ?? []) as Array<{
+    reason: string;
+    status: string;
+    evidence_paths: string[] | null;
+  }>) {
+    if (r.reason !== "child_safety" && r.status !== "open") continue;
+    for (const p of r.evidence_paths ?? []) if (want.has(p)) held.add(p);
+  }
+
+  const { data: aboutPost, error: aboutError } = await admin
+    .from("content_reports")
+    .select("id")
+    .eq("target_type", "post")
+    .eq("target_id", postId)
+    .eq("status", "open")
+    .limit(1);
+  if (aboutError) throw aboutError;
+  if ((aboutPost ?? []).length > 0) return want;
+
+  for (const p of await frozenPaths(admin, paths)) held.add(p);
+
+  const { data: copies, error: copyError } = await admin
+    .from("brand_ad_copies")
+    .select("source_paths")
+    .overlaps("source_paths", pgArray(paths))
+    .neq("status", "purged");
+  if (copyError && !isMissingSchema(copyError)) throw copyError;
+  for (const c of (copies ?? []) as Array<{ source_paths: string[] | null }>) {
+    for (const p of c.source_paths ?? []) if (want.has(p)) held.add(p);
+  }
+  return held;
+}
+
+/**
+ * Queues a deleted post's files (DELETE_POST_FILES) for the storage cleanup worker, which still
+ * refuses a path another post uses and frozen booked media when it runs. Returns the queued paths.
+ */
+export async function queueDeletedPostFiles(
+  admin: SupabaseClient,
+  userId: string,
+  postId: string,
+  files: PostFiles,
+): Promise<string[]> {
+  const { NORM_TRAILER, PUBLIC_BUCKET, storagePath } = await import("@/lib/reports.server");
+  const paths = deletedPostPaths(userId, files, storagePath, NORM_TRAILER);
+  if (paths.length === 0) return [];
+  const held = await heldPaths(admin, postId, paths);
+  const free = paths.filter((p) => !held.has(p));
+  if (held.size > 0) {
+    console.info("[posts] deleted post's files kept by a hold", postId, [...held]);
+  }
+  if (free.length === 0) return [];
+  const { error } = await admin.from("storage_cleanup_queue").upsert(
+    free.map((path) => ({ bucket_id: PUBLIC_BUCKET, path })),
+    { onConflict: "bucket_id,path", ignoreDuplicates: true },
+  );
+  if (error) throw error;
+  console.info("[posts] deleted post's files queued", postId, free.length);
+  return free;
+}
+
+/**
+ * deletePost (create-v3 3.6): the creator's own delete through deleteOwnPost (never refused for a
+ * booked post; a suspended account is refused on every post; a post that is gone answers `gone`),
+ * then, with DELETE_POST_FILES, the files of a post that wasn't a paid partnership are queued.
+ * Only when deleteOwnPost answered `booked: false` and the post named no brand: a self-declared
+ * deal may be an older delivery the brand still points at, and a booked post's files are released
+ * only by release_booked_files. A failed read or queue never fails the delete: the files stay.
+ */
+export async function deletePostForUser(
+  supabase: SupabaseClient,
+  admin: SupabaseClient,
+  userId: string,
+  postId: string,
+  withdraw: Withdraw,
+  opts: { files?: boolean } = {},
+): Promise<DeleteOutcome> {
+  const { deleteOwnPost } = await import("@/lib/booked-posts.server");
+  let files: PostFiles | null = null;
+  if (opts.files ?? DELETE_POST_FILES) {
+    try {
+      files = await readPostFiles(admin, postId);
+    } catch (e) {
+      console.warn("[posts] files not read before a delete", postId, errorMessage(e));
+    }
+  }
+  const outcome = await deleteOwnPost(supabase, admin, userId, postId, withdraw);
+  if (
+    files &&
+    !outcome.booked &&
+    !outcome.gone &&
+    files.creator_id === userId &&
+    !files.collab_brand?.trim()
+  ) {
+    try {
+      await queueDeletedPostFiles(admin, userId, postId, files);
+    } catch (e) {
+      console.error("[posts] deleted post's files not queued", postId, errorMessage(e));
+    }
+  }
+  return outcome;
+}
+
+function errorMessage(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  const m = e && typeof e === "object" ? (e as { message?: unknown }).message : null;
+  return typeof m === "string" ? m : String(e);
 }

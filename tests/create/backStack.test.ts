@@ -192,7 +192,7 @@ describe("pushes", () => {
     t.stack.sync([...LC, "typeMenu"]);
     t.androidBack();
     expect(t.backs).toEqual([{ layer: "typeMenu", animate: true }]);
-    t.stack.sync([...LC, "adjust"]);
+    t.stack.sync([...LC, "edit"]);
     expect(t.history.pushes).toBe(3);
     expect(t.stack.snapshot()).toMatchObject({ depth: 2, short: true, armed: false });
 
@@ -527,7 +527,7 @@ describe("leaving the flow", () => {
     t.history.userBack();
     t.history.flush();
     expect(t.routerSaw()).toBe(1);
-    t.stack.sync([...LC, "adjust"]);
+    t.stack.sync([...LC, "edit"]);
     // The two layers and the reserve, pushed before destroy; nothing after.
     expect(t.history.pushes).toBe(3);
   });
@@ -536,11 +536,11 @@ describe("leaving the flow", () => {
 describe("predictive back", () => {
   it("skips the flow's own exit animation when Chrome drew one", () => {
     const t = setup();
-    t.stack.sync([...LC, "adjust"]);
+    t.stack.sync([...LC, "edit"]);
     t.androidBack(true);
     t.androidBack();
     expect(t.backs).toEqual([
-      { layer: "adjust", animate: false },
+      { layer: "edit", animate: false },
       { layer: "composer", animate: true },
     ]);
   });

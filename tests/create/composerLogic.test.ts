@@ -9,8 +9,10 @@ import {
   capCaption,
   captionTokens,
   counterTone,
+  coverBoxRatio,
   coverKeyStep,
   cropZoom,
+  draftLabel,
   draftNoun,
   editsFor,
   fitWindow,
@@ -30,16 +32,21 @@ import {
   readingRatio,
   readingEdits,
   readingTitle,
+  slideKeyStep,
   reorderTarget,
   savedCrop,
+  slideRatio,
+  slideFit,
   stageFit,
   stageRatio,
   stageWidth,
+  stripThumbHeight,
   swipeCloses,
   timeAt,
   titleA11y,
   titleText,
   visibleRect,
+  wholeBoxStyle,
   zoomCrop,
 } from "../../src/components/create/composerLogic";
 import { findProblem } from "../../src/components/create/createMachine";
@@ -50,17 +57,18 @@ import { draftSeed, saveDraftFields } from "../../src/lib/create/persist";
 const close = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 describe("the stage is the feed render (S5 item 3)", () => {
-  it("fills a reel's box at its own shape, clamped to 4:5 to 1.91:1", () => {
-    expect(stageRatio(draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] }))).toBe(
-      0.8,
-    );
+  it("shows a reel whole at its own shape, 9:20 to 16:9, as a Video (owner, 30 Oct)", () => {
+    // The owner's tall Reel: all of it on the stage, not Home's 4:5 middle.
+    expect(
+      stageRatio(draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] })),
+    ).toBeCloseTo(9 / 16);
     expect(
       stageRatio(draft({ kind: "Reel", media: [video({ width: 1920, height: 1080 })] })),
     ).toBeCloseTo(16 / 9);
-    expect(stageRatio(draft({ kind: "Reel", media: [video({ width: 2560, height: 1080 })] }))).toBe(
-      1.91,
-    );
-    expect(stageFit("Reel")).toBe("cover");
+    expect(
+      stageRatio(draft({ kind: "Reel", media: [video({ width: 2560, height: 1080 })] })),
+    ).toBeCloseTo(16 / 9);
+    expect(stageFit("Reel")).toBe("contain");
   });
 
   it("shows a Video whole between 9:16 and 16:9", () => {
@@ -88,14 +96,92 @@ describe("the stage is the feed render (S5 item 3)", () => {
     expect(stageRatio(draft({ media: [wide], aspect: "original" }))).toBeCloseTo(4 / 3);
   });
 
+  it("shows a photo of another shape whole at Original, and fills R at 4:5 or with a crop", () => {
+    const wide = photo({ key: "w", width: 3000, height: 2000 });
+    const tall = photo({ key: "t", width: 1080, height: 1920 });
+    const d = draft({ media: [wide, tall], aspect: "original" });
+    expect(slideFit(d, wide, 1.5)).toBe("cover");
+    expect(slideFit(d, tall, 1.5)).toBe("contain");
+    const cropped = { ...d, crops: { t: { x: 0, y: 660, w: 1080, h: 720 } } };
+    expect(slideFit(cropped, tall, 1.5)).toBe("cover");
+    expect(slideFit({ ...d, aspect: "4:5" }, tall, 0.8)).toBe("cover");
+  });
+
+  it("places a whole photo centred in its box, in percent", () => {
+    // A 9:16 photo in a 3:2 box: the full height, 37.5 % of the width, from 31.25 %.
+    expect(wholeBoxStyle(1080, 1920, 1.5)).toEqual({
+      left: "31.25%",
+      top: "0%",
+      width: "37.5%",
+      height: "100%",
+    });
+    // A 16:9 photo in a 4:5 box: the full width, 45 % of the height, from 27.5 %.
+    expect(wholeBoxStyle(1920, 1080, 0.8)).toEqual({
+      left: "0%",
+      top: "27.5%",
+      width: "100%",
+      height: "45%",
+    });
+  });
+
   it("gives a GIF its own clamped shape, since it posts uncropped", () => {
     const gif = photo({ gif: true, mime: "image/gif", width: 500, height: 250 });
     expect(stageRatio(draft({ media: [gif], aspect: "4:5" }))).toBe(1.91);
   });
 
-  it("takes the skeleton's shape from the picked files while reading (S3)", () => {
-    expect(readingRatio([{ type: "video/mp4" }])).toBeCloseTo(9 / 16);
+  it("reads any pick on a 4:5 skeleton (S3, create-v3 1.4 item 10)", () => {
+    expect(readingRatio([{ type: "video/mp4" }])).toBe(0.8);
     expect(readingRatio([{ type: "image/jpeg" }, { type: "image/png" }])).toBe(0.8);
+  });
+
+  it("frames every photo of a carousel at photo 1's shape, R (create-v3 1.4 item 3)", () => {
+    const wide = photo({ key: "w", width: 3000, height: 2000 });
+    const tall = photo({ key: "t", width: 1080, height: 1920 });
+    const d = draft({ media: [wide, tall], aspect: "original" });
+    expect(slideRatio(d, wide)).toBeCloseTo(1.5);
+    expect(slideRatio(d, tall)).toBeCloseTo(1.5);
+    // The tall photo's default crop is a 3:2 band across its middle.
+    const c = photoCrop(tall, slideRatio(d, tall), {});
+    expect(c.w / c.h).toBeCloseTo(1.5, 2);
+    expect(c.y + c.h / 2).toBeCloseTo(960, -1);
+  });
+
+  it("sizes strip thumbnails at R across 64 px, 34 to 80 tall", () => {
+    expect(stripThumbHeight(0.8)).toBe(80);
+    expect(stripThumbHeight(1)).toBe(64);
+    expect(stripThumbHeight(1.5)).toBe(43);
+    expect(stripThumbHeight(1.91)).toBe(34);
+    expect(stripThumbHeight(0.5)).toBe(80);
+  });
+
+  it("gives the cover box the clip's whole frame, 9:20 to 16:9", () => {
+    expect(
+      coverBoxRatio(draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] })),
+    ).toBeCloseTo(9 / 16);
+    expect(
+      coverBoxRatio(draft({ kind: "Video", media: [video({ width: 1080, height: 2400 })] })),
+    ).toBeCloseTo(0.45);
+    expect(
+      coverBoxRatio(draft({ kind: "Reel", media: [video({ width: 2560, height: 1080 })] })),
+    ).toBeCloseTo(16 / 9);
+    expect(coverBoxRatio(draft({ kind: "Reel", media: [video({ width: 0, height: 0 })] }))).toBe(
+      0.8,
+    );
+  });
+
+  it("shows the paid label the post will have in the Videos view", () => {
+    expect(draftLabel(draft({}))).toBeNull();
+    expect(draftLabel(draft({ paid: { on: true, brand: " Tusker " } }))).toEqual({
+      kind: "deal",
+      brand: "Tusker",
+    });
+    expect(draftLabel(draft({ paid: { on: false, brand: "Tusker" } }))).toBeNull();
+    const now = new Date("2026-11-03T09:00:00Z");
+    expect(draftLabel(draft({ collab: collab({ brandUsername: "safaricom" }) }), now)).toEqual({
+      kind: "booked",
+      brand: { username: "safaricom", name: "Safaricom", handle: null },
+      since: now.toISOString(),
+    });
   });
 
   it("narrows once the height cap is reached", () => {
@@ -475,5 +561,26 @@ describe("a caption typed while the pick is read", () => {
     expect(editsFor(typed, second)).toEqual({});
     expect(editsFor(typed, null)).toEqual({});
     expect(editsFor(typed, second)).toBe(editsFor({ files: null, patch: {} }, first));
+  });
+});
+
+describe("slideKeyStep: the Crop tab's photo switcher (create-v3 5.3)", () => {
+  // Photo, GIF, photo, photo.
+  const gifs = [false, true, false, false];
+  it("moves along with the arrows, past a GIF, wrapping round", () => {
+    expect(slideKeyStep(gifs, 0, "ArrowRight")).toBe(2);
+    expect(slideKeyStep(gifs, 2, "ArrowLeft")).toBe(0);
+    expect(slideKeyStep(gifs, 3, "ArrowDown")).toBe(0);
+    expect(slideKeyStep(gifs, 0, "ArrowUp")).toBe(3);
+  });
+
+  it("goes to the first and last photo that can be framed with Home and End", () => {
+    expect(slideKeyStep([true, false, false, true], 2, "Home")).toBe(1);
+    expect(slideKeyStep([true, false, false, true], 1, "End")).toBe(2);
+  });
+
+  it("ignores other keys", () => {
+    expect(slideKeyStep(gifs, 0, "Enter")).toBeNull();
+    expect(slideKeyStep(gifs, 0, " ")).toBeNull();
   });
 });

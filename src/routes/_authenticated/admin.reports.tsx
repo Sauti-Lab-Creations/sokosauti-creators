@@ -574,6 +574,8 @@ function EvidenceGrid({ reportId, count }: { reportId: string; count: number }) 
       </p>
     );
   }
+  // Each file shows whole in its square (contain, never cut): a moderator judges the file, not its
+  // middle, and nothing in this app cuts a post's media (AGENTS.md "Media frames: never cut").
   return (
     <div className="mt-2 grid grid-cols-3 gap-2">
       {(evidence.data ?? []).map((u, i) =>
@@ -594,7 +596,7 @@ function EvidenceGrid({ reportId, count }: { reportId: string; count: number }) 
             src={u}
             alt=""
             onError={() => failed(i)}
-            className="aspect-square w-full rounded-lg object-cover"
+            className="aspect-square w-full rounded-lg bg-black object-contain"
           />
         ),
       )}
@@ -624,7 +626,7 @@ function EvidenceVideo({ src, onFail }: { src: string; onFail: () => void }) {
         if (playing) void v.play().catch(() => {});
       }}
       onError={onFail}
-      className="aspect-square w-full rounded-lg bg-black object-cover"
+      className="aspect-square w-full rounded-lg bg-black object-contain"
     />
   );
 }

@@ -8,9 +8,14 @@ import type { OwnerBooking } from "../../src/lib/booked-posts.server";
 import {
   PLAIN_DELETE,
   canDeliverAgain,
+  checkingLine,
   deleteDialogCopy,
   deleteErrorText,
+  deleteSheetCopy,
   deletedToast,
+  postKind,
+  postNoun,
+  type DeleteSheetInfo,
 } from "../../src/lib/bookedPostCopy";
 
 const NOW = new Date("2026-11-10T09:00:00Z");
@@ -199,7 +204,7 @@ describe("a new delivery after a withdrawal", () => {
 
 describe("the toast after the delete", () => {
   const brand = { username: "kilimofresh", name: "Kilimo Fresh Ltd", handle: null };
-  it("says the slot reopened, that the brand keeps its copy, or that SokoSauti hears later", () => {
+  it("says the slot reopened, what the brand can still do with what it approved, or that SokoSauti hears later", () => {
     expect(deletedToast({ booked: false })).toBe("Post deleted");
     expect(
       deletedToast(
@@ -217,7 +222,11 @@ describe("the toast after the delete", () => {
     expect(deletedToast({ booked: true, outcome: "kept", brand })).toBe(
       "Post deleted. @kilimofresh approved it, so it still counts for the booking.",
     );
-    expect(deletedToast({ booked: true, outcome: "kept", brand }, NOW, { adLicence: true })).toBe(
+    expect(
+      deletedToast({ booked: true, outcome: "kept", brand }, NOW, "Post", undefined, {
+        adLicence: true,
+      }),
+    ).toBe(
       "Post deleted. @kilimofresh can still run the version they approved as their own ad on SokoSauti Creators.",
     );
     expect(deletedToast({ booked: true, outcome: "pending", brand })).toBe(
@@ -263,5 +272,181 @@ describe("the toast after the delete", () => {
     );
     expect(deleteErrorText(new Error("Not authorized"))).toBe("Not authorized");
     expect(deleteErrorText(null)).toBe("Couldn't delete this post. Try again.");
+  });
+});
+
+describe("the Delete sheet (create-v3 3.4): every post, by kind, with the booked words (licence v2)", () => {
+  const BOOKED = {
+    kind: "booked" as const,
+    brand: { username: "kilimofresh", name: "Kilimo Fresh Ltd", handle: null },
+    since: "2026-11-03T09:00:00Z",
+  };
+  const info = (over: Partial<DeleteSheetInfo> = {}): DeleteSheetInfo => ({
+    type: "Photo",
+    slideCount: 0,
+    paid: null,
+    booking: null,
+    ...over,
+  });
+  const sheet = (over: Partial<DeleteSheetInfo> = {}, fresh = true) =>
+    deleteSheetCopy(info(over), "amina", NOW, fresh);
+
+  it("names the post by kind: photo, post (a carousel or Write), reel, video", () => {
+    expect(postNoun({ type: "Photo", slideCount: 0 })).toBe("photo");
+    expect(postNoun({ type: "Photo", slideCount: 1 })).toBe("photo");
+    expect(postNoun({ type: "Photo", slideCount: 4 })).toBe("post");
+    expect(postNoun({ type: "Write" })).toBe("post");
+    expect(postNoun({ type: "Reel" })).toBe("reel");
+    expect(postKind({ type: "Video" })).toBe("Video");
+    expect(sheet({ type: "Reel" }).title).toBe("Delete this reel?");
+    expect(sheet({ slideCount: 3 }).title).toBe("Delete this post?");
+  });
+
+  it("plain: where it showed, by kind, and that it can't be undone", () => {
+    expect(sheet()).toEqual({
+      case: "plain",
+      title: "Delete this photo?",
+      body: "It'll be removed from your profile, Home and search, with its likes and comments.",
+      final: "You can't undo this.",
+    });
+    expect(sheet({ type: "Video" }).body).toBe(
+      "It'll be removed from your profile, the Videos tab and search, with its likes and comments.",
+    );
+    expect(sheet({ slideCount: 4 }).body).toBe(
+      "All 4 photos will be removed from your profile, Home and search, with their likes and comments.",
+    );
+  });
+
+  it("a refunded or cancelled booking is the plain case (AD-SPEC 2.4 as amended)", () => {
+    for (const bookingState of ["refunded", "cancelled"] as const) {
+      expect(sheet({ type: "Reel", booking: booking({ bookingState }) }).case).toBe("plain");
+      // Refunded since the grid loaded its "Paid partnership" label: the check knows, so the
+      // plain words, as phase 1b's dialog said.
+      for (const fresh of [true, false]) {
+        expect(
+          sheet({ type: "Reel", paid: BOOKED, booking: booking({ bookingState }) }, fresh),
+        ).toEqual({
+          case: "plain",
+          title: "Delete this reel?",
+          body: "It'll be removed from your profile, Home and search, with its likes and comments.",
+          final: "You can't undo this.",
+        });
+      }
+    }
+  });
+
+  it("a Brand deal: the plain body, then its label goes with it", () => {
+    expect(sheet({ paid: { kind: "deal", brand: "Mitumba Hub" }, slideCount: 3 })).toEqual({
+      case: "deal",
+      title: "Delete this post?",
+      body: "All 3 photos will be removed from your profile, Home and search, with their likes and comments. Its “Brand deal · Mitumba Hub” label goes with it.",
+      final: "You can't undo this.",
+    });
+  });
+
+  it("a booked post: the delete dialog's body word for word, in each case", () => {
+    const cases: Array<[Partial<OwnerBooking>, string]> = [
+      [{}, "pending"],
+      [{ reviewStatus: "revision_requested" }, "changes"],
+      [{ reviewStatus: "approved" }, "approved"],
+      [{ reviewStatus: "launched" }, "approved"],
+      [{ bookingState: "paid" }, "paidNeverApproved"],
+      [{ reviewStatus: "replaced" }, "closed"],
+      [{ reviewStatus: "withdrawn" }, "closed"],
+      [{ deliveryStatus: "unsent", reviewStatus: "none" }, "notSent"],
+    ];
+    for (const [over, which] of cases) {
+      const out = sheet({ type: "Reel", paid: BOOKED, booking: booking(over) });
+      expect(out.case).toBe(which);
+      expect(out.body).toBe(body(over));
+      expect(out.title).toBe("Delete this reel?");
+      // Nothing about the booking changes for one never sent, so no "can't undo" line.
+      expect(out.final).toBe(which === "notSent" ? null : "You can't undo this.");
+    }
+  });
+
+  it("not checked with SokoSauti, or the booking isn't known: the words true either way", () => {
+    const neutral =
+      "Your post and its “Kilimo Fresh Ltd × @amina” label come down. We couldn't check with @kilimofresh just now: if they approved it, it still counts for the booking; if not, it's withdrawn from the booking.";
+    expect(sheet({ paid: BOOKED, booking: booking() }, false)).toMatchObject({
+      case: "unknown",
+      body: neutral,
+    });
+    // Under the ad licence the creator agreed to: what the brand can still do if it approved.
+    expect(
+      sheet({ paid: BOOKED, booking: booking({ adLicence: { months: 12, paid: false } }) }, false),
+    ).toMatchObject({
+      case: "unknown",
+      body: "Your post and its “Kilimo Fresh Ltd × @amina” label come down. We couldn't check with @kilimofresh just now: if they approved it, they can still run the version they approved as their own ad on SokoSauti Creators; if not, it's withdrawn from the booking.",
+    });
+    // The booking itself isn't known (nor its licence): an approved post counts for it either way.
+    expect(sheet({ paid: BOOKED, booking: undefined })).toMatchObject({
+      case: "unknown",
+      body: neutral,
+    });
+    expect(sheet({ paid: BOOKED, booking: null })).toMatchObject({
+      case: "unknown",
+      body: neutral,
+    });
+    // What SokoSauti already settled stays as it is.
+    expect(
+      sheet({ paid: BOOKED, booking: booking({ reviewStatus: "approved" }) }, false).case,
+    ).toBe("approved");
+  });
+
+  it("checking a booked post as the sheet opens names the brand", () => {
+    expect(checkingLine(BOOKED.brand)).toBe("Checking this post with @kilimofresh…");
+    expect(checkingLine({ username: null, name: null, handle: null })).toBe(
+      "Checking this post with the brand…",
+    );
+  });
+});
+
+describe("the snackbar after the delete, by kind (create-v3 3.4)", () => {
+  const brand = { username: "kilimofresh", name: "Kilimo Fresh Ltd", handle: null };
+  it("names the kind, and says when the brand approved it just before", () => {
+    expect(deletedToast({ booked: false }, NOW, "Reel")).toBe("Reel deleted");
+    expect(
+      deletedToast(
+        {
+          booked: true,
+          outcome: "withdrawn",
+          brand,
+          bookingState: "open",
+          endsAt: null,
+          sentBack: false,
+        },
+        NOW,
+        "Video",
+      ),
+    ).toBe("Video deleted. It's withdrawn from the booking, so you can deliver a new one.");
+    expect(deletedToast({ booked: true, outcome: "kept", brand }, NOW, "Photo", "approved")).toBe(
+      "Photo deleted. @kilimofresh approved it, so it still counts for the booking.",
+    );
+    expect(
+      deletedToast({ booked: true, outcome: "kept", brand }, NOW, "Photo", "approved", {
+        adLicence: true,
+      }),
+    ).toBe(
+      "Photo deleted. @kilimofresh can still run the version they approved as their own ad on SokoSauti Creators.",
+    );
+    for (const shown of ["pending", "changes"] as const) {
+      expect(deletedToast({ booked: true, outcome: "kept", brand }, NOW, "Reel", shown)).toBe(
+        "Reel deleted. @kilimofresh approved it just before, so it still counts for the booking.",
+      );
+      expect(
+        deletedToast({ booked: true, outcome: "kept", brand }, NOW, "Reel", shown, {
+          adLicence: true,
+        }),
+      ).toBe(
+        "Reel deleted. @kilimofresh approved it just before, so they can still run it as their own ad on SokoSauti Creators.",
+      );
+    }
+    expect(deletedToast({ booked: true, outcome: "kept", brand }, NOW, "Reel", "unknown")).toBe(
+      "Reel deleted. @kilimofresh approved it, so it still counts for the booking.",
+    );
+    expect(deletedToast({ booked: true, outcome: "pending", brand }, NOW, "Post")).toBe(
+      "Post deleted. We'll let @kilimofresh know in a few minutes.",
+    );
   });
 });

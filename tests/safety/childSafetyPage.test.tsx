@@ -118,9 +118,12 @@ describe("the in-app paths the page names exist", () => {
   });
 
   it("videos have Report in the left-hand buttons", () => {
-    const videos = source("src/routes/videos.tsx");
-    expect(videos).toContain('label="Report"');
-    expect(videos).toContain("function SlideRail");
+    // The Videos page draws its overlays with VideoSlideChrome (create-v3 1.5), rail included.
+    expect(source("src/routes/videos.tsx")).toContain("<VideoSlideChrome");
+    const chrome = source("src/components/videos/VideoSlideChrome.tsx");
+    expect(chrome).toContain('label="Report"');
+    expect(chrome).toContain("function SlideRail");
+    expect(chrome).toMatch(/const RAIL\s*=\s*\n?\s*"absolute left-1/);
   });
 
   it("comments have Report under them", () => {
