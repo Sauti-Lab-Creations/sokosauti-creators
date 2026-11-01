@@ -854,14 +854,90 @@ export async function runWithdrawOutbox(
   return result;
 }
 
-/** The release step (AD-SPEC 4.5, step 3): settled deliveries' files queued for removal. */
-export async function releaseBookedFiles(admin: SupabaseClient): Promise<number> {
-  const { data, error } = await admin.rpc("release_booked_files", { p_limit: 50 });
+/** Deliveries the release step takes a run. */
+export const RELEASE_BATCH = 50;
+
+/**
+ * One run of the release step (release_booked_files_detail, migration 0026): what it released, and
+ * what it kept.
+ */
+export type ReleaseResult = {
+  /** Deliveries whose files were queued this run, in all. */
+  released: number;
+  /** Of those: settled by 0021 and 0023's rules (withdrawn, refunded, the brand's copy made...). */
+  settled: number;
+  /** Of those: approved files whose licence ended early (suspension, refund, moderator; D7). */
+  licenceEnded: number;
+  /** Of those: approved files whose 12-month rights window is over (D7). */
+  rightsEnded: number;
+  /** Due, but a report or a brand copy being made still holds the files. */
+  held: number;
+  /** Approved files the creator deleted, kept for the brand until its window ends (D7). */
+  waiting: number;
+  /** Due and held by nothing, left for the next run (the per-run limit). */
+  backlog: number;
+};
+
+export function noRelease(): ReleaseResult {
+  return {
+    released: 0,
+    settled: 0,
+    licenceEnded: 0,
+    rightsEnded: 0,
+    held: 0,
+    waiting: 0,
+    backlog: 0,
+  };
+}
+
+function count(v: unknown): number {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+}
+
+/** release_booked_files_detail's jsonb answer; a missing or odd count reads as 0. */
+export function releaseResultOf(data: unknown): ReleaseResult {
+  const d = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  return {
+    released: count(d.released),
+    settled: count(d.settled),
+    licenceEnded: count(d.licence_ended),
+    rightsEnded: count(d.rights_ended),
+    held: count(d.held),
+    waiting: count(d.waiting),
+    backlog: count(d.backlog),
+  };
+}
+
+/** PostgREST doesn't have the function (its migration isn't applied), not a call that failed. */
+function functionMissing(error: unknown, name: string): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  const text = typeof message === "string" ? message : "";
+  return (
+    (code === "PGRST202" || code === "42883" || /could not find the function/i.test(text)) &&
+    text.includes(name)
+  );
+}
+
+/**
+ * The release step (AD-SPEC 4.5, step 3, with owner decision D7): settled deliveries' files, and
+ * the files of approved posts the creator deleted once the brand's rights end, queued for removal,
+ * unless a report or a copy being made holds them (migration 0026). Before 0026 it is 0021/0023's
+ * step, which keeps every approved post's files, and counts what it released as settled; before
+ * 0021, nothing. A failure of the step itself throws (the caller logs it), never the older step.
+ */
+export async function releaseBookedFiles(admin: SupabaseClient): Promise<ReleaseResult> {
+  const detail = await admin.rpc("release_booked_files_detail", { p_limit: RELEASE_BATCH });
+  if (!detail.error) return releaseResultOf(detail.data);
+  if (!functionMissing(detail.error, "release_booked_files_detail")) throw detail.error;
+  const { data, error } = await admin.rpc("release_booked_files", { p_limit: RELEASE_BATCH });
   if (error) {
-    if (isMissingSchema(error)) return 0;
+    if (isMissingSchema(error)) return noRelease();
     throw error;
   }
-  return typeof data === "number" ? data : 0;
+  const released = typeof data === "number" ? data : 0;
+  return { ...noRelease(), released, settled: released };
 }
 
 /**

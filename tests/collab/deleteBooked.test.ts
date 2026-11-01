@@ -25,10 +25,13 @@ import {
   deleteOwnPost,
   labelsFor,
   markRemovedByModeration,
+  noRelease,
   ownerBookings,
+  RELEASE_BATCH,
   reconcileBookedPosts,
   refreshOwnerBooking,
   releaseBookedFiles,
+  releaseResultOf,
   runWithdrawOutbox,
   type Withdraw,
 } from "../../src/lib/booked-posts.server";
@@ -506,14 +509,92 @@ describe("the withdraw outbox", () => {
       sent: 0,
       failed: 0,
     });
-    await expect(releaseBookedFiles(db.client)).resolves.toBe(0);
+    await expect(releaseBookedFiles(db.client)).resolves.toEqual(noRelease());
+    expect(db.rpcs.map((r) => r.fn)).toEqual([
+      "release_booked_files_detail",
+      "release_booked_files",
+    ]);
+  });
+});
+
+describe("the release step (AD-SPEC 4.5; owner decision D7, migration 0026)", () => {
+  const missing = (fn: string) => ({
+    data: null,
+    error: { code: "PGRST202", message: `Could not find the function public.${fn}(p_limit)` },
   });
 
-  it("the release step asks the database for 50 settled deliveries at a time", async () => {
+  it("asks for 50 deliveries at a time and reports why it released and what it kept", async () => {
     const db = fakeDb({});
-    db.answerRpc(() => ({ data: 3, error: null }));
-    await expect(releaseBookedFiles(db.client)).resolves.toBe(3);
-    expect(db.rpcs).toEqual([{ fn: "release_booked_files", args: { p_limit: 50 } }]);
+    db.answerRpc(() => ({
+      data: {
+        released: 3,
+        settled: 1,
+        licence_ended: 1,
+        rights_ended: 1,
+        held: 2,
+        waiting: 4,
+        backlog: 0,
+      },
+      error: null,
+    }));
+    await expect(releaseBookedFiles(db.client)).resolves.toEqual({
+      released: 3,
+      settled: 1,
+      licenceEnded: 1,
+      rightsEnded: 1,
+      held: 2,
+      waiting: 4,
+      backlog: 0,
+    });
+    expect(db.rpcs).toEqual([
+      { fn: "release_booked_files_detail", args: { p_limit: RELEASE_BATCH } },
+    ]);
+    expect(RELEASE_BATCH).toBe(50);
+  });
+
+  it("before 0026, runs 0021/0023's step and counts what it released as settled (approved files stay)", async () => {
+    const db = fakeDb({});
+    db.answerRpc((fn) => (fn === "release_booked_files" ? { data: 3, error: null } : missing(fn)));
+    await expect(releaseBookedFiles(db.client)).resolves.toEqual({
+      ...noRelease(),
+      released: 3,
+      settled: 3,
+    });
+    expect(db.rpcs).toEqual([
+      { fn: "release_booked_files_detail", args: { p_limit: 50 } },
+      { fn: "release_booked_files", args: { p_limit: 50 } },
+    ]);
+  });
+
+  it("a failing release is an error for the caller to log, never the older step instead", async () => {
+    for (const error of [
+      { code: "57014", message: "canceling statement due to statement timeout" },
+      // A helper the step calls is gone: the step itself is there, so this is a failure.
+      { code: "42883", message: "function public.booked_rights_end(timestamptz) does not exist" },
+      { code: "42703", message: 'column "payout_paid_at" does not exist' },
+    ]) {
+      const db = fakeDb({});
+      db.answerRpc(() => ({ data: null, error }));
+      await expect(releaseBookedFiles(db.client)).rejects.toBe(error);
+      expect(db.rpcs.map((r) => r.fn)).toEqual(["release_booked_files_detail"]);
+    }
+  });
+
+  it("the older step's own failure after 0021 is an error too", async () => {
+    const db = fakeDb({});
+    const down = { code: "08006", message: "connection failure" };
+    db.answerRpc((fn) =>
+      fn === "release_booked_files" ? { data: null, error: down } : missing(fn),
+    );
+    await expect(releaseBookedFiles(db.client)).rejects.toBe(down);
+  });
+
+  it("reads a missing, negative, fractional or non-numeric count as 0", () => {
+    expect(releaseResultOf(null)).toEqual(noRelease());
+    expect(releaseResultOf("3")).toEqual(noRelease());
+    expect(
+      releaseResultOf({ released: "2", settled: -1, rights_ended: 1.5, held: "x", waiting: 7 }),
+    ).toEqual({ ...noRelease(), released: 2, waiting: 7 });
   });
 });
 
