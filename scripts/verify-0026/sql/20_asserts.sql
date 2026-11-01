@@ -450,6 +450,32 @@ BEGIN;
 UPDATE public.post_bookings SET notice_sent_at = NULL WHERE post_id = :P12;
 SELECT zz.ok(pg_temp.why(:P12, '2099-01-01 00:00:00+00') IS NULL, 'T8 a withdraw SokoSauti hasn''t confirmed: not yet');
 ROLLBACK;
+-- The unconfirmed withdraw gates every rule, the old ones too (SokoSauti can still approve the post until
+-- it stamps the removal): three posts otherwise due now, by D7's window, 0021's withdrawn rule and its 30
+-- days after the payment, each with notice_sent_at cleared, then put back.
+BEGIN;
+CREATE TEMP TABLE notices AS
+  SELECT post_id, notice_sent_at FROM public.post_bookings WHERE post_id IN (:P9, :P11, :P12);
+SELECT zz.set_payout(:K2, 'paid', '2024-01-05 10:00:00+00') AS _ \gset
+UPDATE public.post_bookings SET review_status = 'pending_review', paid_at = now() - interval '31 days' WHERE post_id = :P12;
+UPDATE public.post_bookings SET notice_sent_at = NULL WHERE post_id IN (:P9, :P11, :P12);
+SELECT zz.ok(pg_temp.why(:P11) IS NULL, 'T8 unconfirmed withdraw: an approved post whose window ended (P11) is not released');
+SELECT zz.ok(pg_temp.why(:P9) IS NULL, 'T8 unconfirmed withdraw: nor a withdrawn post (P9, 0021''s rule)');
+SELECT zz.ok(pg_temp.why(:P12) IS NULL, 'T8 unconfirmed withdraw: nor a post in review paid 31 days ago (P12, 0021''s 30 days)');
+SELECT public.release_booked_files_detail(50) AS j \gset
+SELECT zz.ok((:'j'::jsonb ->> 'released')::int = 0
+             AND NOT pg_temp.released(:P9) AND NOT pg_temp.released(:P11) AND NOT pg_temp.released(:P12)
+             AND public.is_booked_media(:F11),
+             'T8 the step releases none of them while the withdraw is unconfirmed');
+UPDATE public.post_bookings b SET notice_sent_at = n.notice_sent_at FROM notices n WHERE b.post_id = n.post_id;
+SELECT zz.ok(pg_temp.why(:P11) = 'rights_ended' AND pg_temp.why(:P9) = 'settled' AND pg_temp.why(:P12) = 'settled',
+             'T8 the withdraw confirmed again: P11 rights ended, P9 and P12 settled');
+SELECT public.release_booked_files_detail(50) AS j \gset
+SELECT zz.ok((:'j'::jsonb ->> 'released')::int = 3 AND (:'j'::jsonb ->> 'settled')::int = 2
+             AND (:'j'::jsonb ->> 'rights_ended')::int = 1
+             AND pg_temp.released(:P9) AND pg_temp.released(:P11) AND pg_temp.released(:P12) AND pg_temp.queued(:F11),
+             'T8 and the step releases each of them');
+ROLLBACK;
 BEGIN;
 UPDATE public.post_bookings SET reviewed_at = '2024-01-01 10:00:00+00' WHERE post_id = :P7;
 SELECT zz.set_payout(:K1, 'paid', '2024-01-05 10:00:00+00') AS _ \gset

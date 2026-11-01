@@ -94,7 +94,7 @@ The same base as `scripts/verify-0021` and `scripts/verify-0023`, whose helpers 
   A failed copy holds nothing once the window is over. A ready or purged copy settles the post as 0023 did. The holds also keep 0021's withdrawn post.
 - **T8 Never this step's:**
   - a moderator's or a child-safety removal;
-  - a withdraw not yet confirmed;
+  - a withdraw not yet confirmed. This gate keeps every rule, the old ones too: an approved post whose window ended, a withdrawn post and a post in review paid 31 days ago all stay while `notice_sent_at` is empty, and each is released once it is set again;
   - a post still up;
   - a sent-back post (0021's 30-day rule applies);
   - a post in review on an open booking.
