@@ -16,6 +16,7 @@ import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { VideoPaidHandle, VideoPaidLabel } from "@/components/PaidLabel";
 import { ReportSheet } from "@/components/report/ReportSheet";
 import { FEED_FRAMES } from "@/components/create/flags";
+import { FULLSCREEN_BUTTON } from "@/components/reels/fullscreen";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { useSession } from "@/hooks/use-session";
 import { formatCount } from "@/lib/creator-data";
@@ -427,6 +428,7 @@ function SlideRail({
           icon={<Maximize2 className="h-6 w-6" />}
           label={t("reels.fullscreen")}
           a11y={t("reels.fullscreen.a11y")}
+          fullscreen
           onClick={onFullscreen}
         />
       )}
@@ -512,6 +514,7 @@ export function RailButton({
   label,
   a11y,
   pressed,
+  fullscreen,
   onClick,
 }: {
   icon: ReactNode;
@@ -520,6 +523,8 @@ export function RailButton({
   a11y?: string;
   /** A toggle's state (Like), as the stacked row says it. */
   pressed?: boolean;
+  /** The Full screen button: focus comes back to it after full screen (reels/fullscreen.ts). */
+  fullscreen?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -528,6 +533,7 @@ export function RailButton({
       onClick={onClick}
       aria-label={a11y}
       aria-pressed={pressed}
+      {...(fullscreen ? { [FULLSCREEN_BUTTON]: "" } : {})}
       className={RAIL_ITEM}
     >
       <span className={cn("grid h-9 w-9 place-items-center", ON_MEDIA)}>{icon}</span>

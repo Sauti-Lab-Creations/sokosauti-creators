@@ -47,6 +47,8 @@ import { cn } from "@/lib/utils";
 import {
   enterFullscreen,
   exitFullscreen,
+  focusBack,
+  focusOpener,
   fullscreenSupported,
   offersFullscreen,
   unlockOrientation,
@@ -449,7 +451,10 @@ function ReelSlide({
   }, [place, settled]);
 
   // Full screen (7.3): offered where the browser can; leaving it by any path unlocks the
-  // orientation and comes back to this slide.
+  // orientation and comes back to this slide. Focus follows (WCAG 2.4.3): in, to "Exit full
+  // screen"; out, back to the Full screen button that opened it.
+  const openerRef = useRef<ReturnType<typeof focusOpener>>(null);
+  const exitRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setCanFull(fullscreenSupported());
     const onChange = () => {
@@ -459,16 +464,29 @@ function ReelSlide({
       setFull(now);
       if (was && !now) {
         unlockOrientation();
-        requestAnimationFrame(() => ref.current?.scrollIntoView({ block: "start" }));
+        requestAnimationFrame(() => {
+          ref.current?.scrollIntoView({ block: "start" });
+          focusBack(openerRef.current, ref.current);
+          openerRef.current = null;
+        });
       }
     };
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
+  // Only the slide in full screen draws Exit, so its focus moves there as soon as it is drawn.
+  useEffect(() => {
+    if (full) exitRef.current?.focus({ preventScroll: true });
+  }, [full]);
+
   const goFull = useCallback(() => {
     const el = mediaRef.current;
-    if (el) void enterFullscreen(el);
+    if (!el) return;
+    openerRef.current = focusOpener();
+    void enterFullscreen(el).then((ok) => {
+      if (!ok) openerRef.current = null;
+    });
   }, []);
 
   const mediaBox: CSSProperties | undefined =
@@ -547,6 +565,7 @@ function ReelSlide({
             // In full screen: the reel on black, an exit button and the sound, nothing else.
             <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
               <button
+                ref={exitRef}
                 type="button"
                 onClick={exitFullscreen}
                 aria-label={t("reels.exitFullscreen.a11y")}

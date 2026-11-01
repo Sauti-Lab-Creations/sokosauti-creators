@@ -72,7 +72,7 @@ const { ReelsPage } = await import("../../src/components/reels/ReelsPage");
 const { REELS_PAGER_HEIGHT, slidePlace, captionRoom } =
   await import("../../src/components/reels/layout");
 const { VideoSlideChrome } = await import("../../src/components/videos/VideoSlideChrome");
-const { fullscreenSupported, offersFullscreen } =
+const { FULLSCREEN_BUTTON, focusBack, focusOpener, fullscreenSupported, offersFullscreen } =
   await import("../../src/components/reels/fullscreen");
 const { REEL_INFO } = await import("../../src/lib/media/frames");
 
@@ -276,9 +276,12 @@ describe("the chrome in each layout", () => {
     const names = [...row.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]);
     expect(names.at(-1)).toBe("Watch this reel full screen");
     // A wide reel drawn over (a short landscape screen) has it in the rail.
-    expect(chrome("overlay", { onFullscreen: () => {} })).toContain(
-      'aria-label="Watch this reel full screen"',
-    );
+    const overlay = chrome("overlay", { onFullscreen: () => {} });
+    expect(overlay).toContain('aria-label="Watch this reel full screen"');
+    // Both carry the mark focus comes back to after full screen.
+    expect(FULLSCREEN_BUTTON).toBe("data-reel-fullscreen");
+    expect(wide).toMatch(/<button[^>]*data-reel-fullscreen="[^"]*"[^>]*>/);
+    expect(overlay).toMatch(/<button[^>]*data-reel-fullscreen="[^"]*"[^>]*>/);
   });
 
   it("the composer's Reels view draws the same stacked block without actions", () => {
@@ -326,6 +329,46 @@ describe("full screen", () => {
     const fs = read("src/components/reels/fullscreen.ts");
     expect(fs).toContain('requestFullscreen({ navigationUI: "hide" })');
     expect(fs).toContain('lock?.("landscape")');
+  });
+
+  it("moves focus to Exit on the way in and back to Full screen on the way out (WCAG 2.4.3)", () => {
+    const page = read("src/components/reels/ReelsPage.tsx");
+    // In: what had focus is kept, then Exit (drawn only in full screen) takes it.
+    expect(page).toContain("openerRef.current = focusOpener();");
+    expect(page).toContain("ref={exitRef}");
+    expect(page).toMatch(/if \(full\) exitRef\.current\?\.focus\(\{ preventScroll: true \}\);/);
+    // Out, by any path (Exit, Back, the system gesture): back to the slide's Full screen button.
+    expect(page).toMatch(
+      /scrollIntoView\(\{ block: "start" \}\);\s+focusBack\(openerRef\.current, ref\.current\);/,
+    );
+  });
+
+  it("focusOpener keeps the focused button, never the page itself", () => {
+    const button = { isConnected: true, focus: () => {} };
+    const body = { isConnected: true, focus: () => {} };
+    expect(focusOpener({ activeElement: button, body } as never)).toBe(button);
+    expect(focusOpener({ activeElement: body, body } as never)).toBeNull();
+    expect(focusOpener({ activeElement: null, body } as never)).toBeNull();
+    expect(focusOpener(undefined)).toBeNull();
+  });
+
+  it("focusBack gives focus to the opener, or the slide's own Full screen button if it was redrawn", () => {
+    const focused: string[] = [];
+    const el = (name: string, isConnected = true) => ({
+      isConnected,
+      focus: (o?: FocusOptions) => focused.push(`${name}:${String(o?.preventScroll)}`),
+    });
+    const redrawn = el("row button");
+    const slide = {
+      querySelector: (s: string) => (s === "[data-reel-fullscreen]" ? redrawn : null),
+    };
+    expect(focusBack(el("opener"), slide)).not.toBeNull();
+    // A turn to landscape and back redrew the row: the old button is gone.
+    expect(focusBack(el("old", false), slide)).toBe(redrawn);
+    // Nothing had focus (a tap that didn't focus): still the slide's button, not the page's top.
+    expect(focusBack(null, slide)).toBe(redrawn);
+    expect(focused).toEqual(["opener:true", "row button:true", "row button:true"]);
+    expect(focusBack(null, { querySelector: () => null })).toBeNull();
   });
 });
 
