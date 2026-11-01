@@ -1,8 +1,9 @@
 // The Delete sheet (create-v3 3.3, 3.4), for the creator's own post on every surface; it replaces
 // phase 1b's tile dialog. The post's thumbnail, "Delete this reel?", the words for its case (a
-// booked post's are phase 1b's, checked with SokoSauti as the sheet opens), what goes with it
-// (likes and comments), and Delete above Keep, which has focus. Never refused for a booked post;
-// the server re-derives everything and the snackbar says what happened.
+// booked post's are licence v2's, checked with SokoSauti as the sheet opens: the post and its label
+// come down, what the brand can still do with a version it approved, and that a sent-back one needn't
+// be deleted), what goes with it (likes and comments), and Delete above Keep, which has focus. Never
+// refused for a booked post; the server re-derives everything and the snackbar says what happened.
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -155,7 +156,7 @@ export function DeletePostSheet({
     try {
       const outcome = await withTimeout(delFn({ data: { post_id: target.id } }), DELETE_TIMEOUT_MS);
       setDeleting(false);
-      actions.afterDelete(target, outcome, copy.case, startedAt);
+      actions.afterDelete(target, outcome, copy, startedAt);
       onClose();
     } catch (e) {
       const code = deleteErrorCode(e);

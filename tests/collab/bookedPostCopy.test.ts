@@ -308,6 +308,7 @@ describe("the Delete sheet (create-v3 3.4): every post, by kind, with the booked
       title: "Delete this photo?",
       body: "It'll be removed from your profile, Home and search, with its likes and comments.",
       final: "You can't undo this.",
+      adLicence: false,
     });
     expect(sheet({ type: "Video" }).body).toBe(
       "It'll be removed from your profile, the Videos tab and search, with its likes and comments.",
@@ -330,6 +331,8 @@ describe("the Delete sheet (create-v3 3.4): every post, by kind, with the booked
           title: "Delete this reel?",
           body: "It'll be removed from your profile, Home and search, with its likes and comments.",
           final: "You can't undo this.",
+          adLicence: false,
+          adLicence: false,
         });
       }
     }
@@ -341,6 +344,7 @@ describe("the Delete sheet (create-v3 3.4): every post, by kind, with the booked
       title: "Delete this post?",
       body: "All 3 photos will be removed from your profile, Home and search, with their likes and comments. Its “Brand deal · Mitumba Hub” label goes with it.",
       final: "You can't undo this.",
+      adLicence: false,
     });
   });
 
@@ -362,6 +366,67 @@ describe("the Delete sheet (create-v3 3.4): every post, by kind, with the booked
       expect(out.title).toBe("Delete this reel?");
       // Nothing about the booking changes for one never sent, so no "can't undo" line.
       expect(out.final).toBe(which === "notSent" ? null : "You can't undo this.");
+    }
+  });
+
+  it("licence v2 (C3) on the sheet: the owner's @support × @iam_ian booking, approved and sent back", () => {
+    const support = { username: "support", name: "SokoSauti Support", handle: "support" };
+    const ian = (over: Partial<OwnerBooking>) =>
+      deleteSheetCopy(
+        {
+          type: "Reel",
+          slideCount: 0,
+          paid: { kind: "booked", brand: support, since: "2026-10-30T16:35:00Z" },
+          booking: booking({ brand: support, adLicence: { months: 12, paid: false }, ...over }),
+        },
+        "iam_ian",
+        NOW,
+      );
+    expect(ian({ reviewStatus: "approved" })).toEqual({
+      case: "approved",
+      title: "Delete this reel?",
+      body: "Your post and its “@support × @iam_ian” label come down. @support already approved it, so its photo or video is kept for them, and they can still run it as their own ad on SokoSauti Creators for 12 months from your payout or their approval, whichever is later, without adding your username.",
+      final: "You can't undo this.",
+      adLicence: true,
+    });
+    expect(ian({ reviewStatus: "revision_requested" })).toEqual({
+      case: "changes",
+      title: "Delete this reel?",
+      body: "@support asked for changes. You don't have to delete this reel: you can post your changes as a new post. Deleting it withdraws it from the booking. You can deliver a new one by 30 Nov. If you don't, @support gets back the whole payment for this booking.",
+      final: "You can't undo this.",
+      adLicence: true,
+    });
+    // Without a licence agreed to: no ad, and the approved post still counts for the booking.
+    expect(ian({ reviewStatus: "approved", adLicence: null })).toMatchObject({
+      body: "Your post and its “@support × @iam_ian” label come down. @support already approved it, so it still counts for the booking.",
+      adLicence: false,
+    });
+    // No v1 words on any booked case: no credit, no copy the brand "keeps".
+    for (const reviewStatus of [
+      "none",
+      "pending_review",
+      "approved",
+      "launched",
+      "revision_requested",
+      "replaced",
+      "withdrawn",
+    ] as const) {
+      for (const fresh of [true, false]) {
+        const out = deleteSheetCopy(
+          {
+            type: "Reel",
+            slideCount: 0,
+            paid: BOOKED,
+            booking: booking({ reviewStatus, adLicence: { months: 12, paid: true } }),
+          },
+          "amina",
+          NOW,
+          fresh,
+        );
+        expect(out.body).not.toMatch(
+          /credited|keeps? (a|the|their) copy|after you're paid|from your payment/,
+        );
+      }
     }
   });
 

@@ -232,6 +232,11 @@ export type DeleteSheetCopy = {
   body: string;
   /** "You can't undo this.", or null where nothing about the booking changes (notSent). */
   final: string | null;
+  /**
+   * The booking the words are for carries a licence the creator agreed to (licence v2, C3): the
+   * snackbar after the delete then says what the brand can still do with the version it approved.
+   */
+  adLicence: boolean;
 };
 
 /** "photo", "post" (a carousel or Write), "reel" or "video". */
@@ -286,7 +291,9 @@ function plainBody(info: Pick<DeleteSheetInfo, "type" | "slideCount">): string {
  * booking couldn't be checked with SokoSauti; a booked label whose booking isn't known (`booking`
  * undefined, or null while the post shows "Paid partnership") is `unknown` too. A booking refunded
  * or cancelled since the label was loaded is known: the plain words, as phase 1b's dialog says. A
- * booked post's body is phase 1b's (deleteDialogCopy); the others are kind-aware.
+ * booked post's body is the delete dialog's (deleteDialogCopy, licence v2's words: the post and its
+ * label come down, what the brand can still do with an approved version, and that a sent-back one
+ * needn't be deleted); the others are kind-aware.
  */
 export function deleteSheetCopy(
   info: DeleteSheetInfo,
@@ -300,11 +307,23 @@ export function deleteSheetCopy(
   if (liveBooking(info.booking)) {
     const which = bookedCase(info.booking, fresh);
     const body = deleteDialogCopy(info.booking, you, now, fresh).body;
-    return { case: which, title, body, final: which === "notSent" ? null : final };
+    return {
+      case: which,
+      title,
+      body,
+      final: which === "notSent" ? null : final,
+      adLicence: !!info.booking.adLicence,
+    };
   }
   if (label?.kind === "booked" && !info.booking) {
     // The label is on the post but its booking isn't known: say what can't be known.
-    return { case: "unknown", title, body: uncheckedBody(label.brand, you, false), final };
+    return {
+      case: "unknown",
+      title,
+      body: uncheckedBody(label.brand, you, false),
+      final,
+      adLicence: false,
+    };
   }
   if (label?.kind === "deal") {
     return {
@@ -312,9 +331,10 @@ export function deleteSheetCopy(
       title,
       body: `${plainBody(info)} ${t("delete.deal", { brand: label.brand })}`,
       final,
+      adLicence: false,
     };
   }
-  return { case: "plain", title, body: plainBody(info), final };
+  return { case: "plain", title, body: plainBody(info), final, adLicence: false };
 }
 
 /**

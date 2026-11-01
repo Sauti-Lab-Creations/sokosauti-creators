@@ -157,7 +157,8 @@ function deleteSubtitle(booking: OwnerBooking | null | undefined): string | null
   if (!liveBooking(booking)) return null;
   const brand = brandWord(booking.brand);
   if (booking.reviewStatus === "approved" || booking.reviewStatus === "launched") {
-    return t("options.delete.kept", { brand });
+    // Licence v2: the brand can still run what it approved as its own ad, never "keeps a copy".
+    return t(booking.adLicence ? "options.delete.keptAd" : "options.delete.kept", { brand });
   }
   const before =
     booking.reviewStatus === "pending_review" || booking.reviewStatus === "revision_requested";
