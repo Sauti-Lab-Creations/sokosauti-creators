@@ -162,10 +162,10 @@ function EditScreen({
 
   useEffect(() => pushThemeColor(THEME_COLORS.media), []);
 
+  // Focus on the title as it opens; the composer puts it back on the tool that opened it when it
+  // closes (the composer is inert behind this, so the opener can't be read here).
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
     titleRef.current?.focus({ preventScroll: true });
-    return () => prev?.focus?.({ preventScroll: true });
   }, []);
 
   useEffect(() => {

@@ -637,6 +637,27 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
   const thumbOps = first?.type === "photo" && !first.gif ? opsFor(draft?.edit).ops : [];
   const thumbFilter = thumbOps.length ? cssFilter(thumbOps) : undefined;
   const covered = !!layer;
+  // The control that opened a layer (a tool, Cover, the type chip) has focus again when the layer
+  // goes (11.5: TalkBack keeps its place). The layer can't do it itself: by the time it mounts the
+  // composer behind it is inert and focus has already dropped to the page. Focus is put back when
+  // it is on the page or still in the closing layer, never when something in the composer has it.
+  const opener = useRef<HTMLElement | null>(null);
+  const barWrapRef = useRef<HTMLDivElement>(null);
+  const rememberOpener = () => {
+    if (covered) return;
+    const el = typeof document === "undefined" ? null : document.activeElement;
+    opener.current = el instanceof HTMLElement && el !== document.body ? el : null;
+  };
+  useEffect(() => {
+    if (covered) return;
+    const el = opener.current;
+    opener.current = null;
+    if (!el?.isConnected) return;
+    const now = document.activeElement;
+    const inComposer =
+      !!now && (!!scrollRef.current?.contains(now) || !!barWrapRef.current?.contains(now));
+    if (!inComposer) el.focus({ preventScroll: true });
+  }, [covered]);
   // The aspect or type menu hangs over the stage (create-v3 1.4 item 4).
   const menuOpen = layer === "aspectMenu" || layer === "typeMenu";
   // What posts: a trim or Sound off changes the size (create-v3 5.7).
@@ -658,12 +679,14 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
     // The cover is being made from the one video: the cover picker and the preview wait for it.
     if ((l === "cover" || l === "preview") && clip && preparing) return;
     if (l === "typeMenu" || l === "aspectMenu") setAnchor(anchorOf(el));
+    rememberOpener();
     dispatchCreate({ type: "OPEN_LAYER", layer: l });
   };
   const closeLayer = () => dispatchCreate({ type: "CLOSE_LAYER" });
   /** "Trim to 1:30" (create-v3 5.7): a Reel of the first 90 s, on Edit › Trim. */
   const trimToReel = (from: "note" | "typeMenu" | "card") => {
     if (clip && preparing) return;
+    rememberOpener();
     dispatchCreate({ type: "TRIM_TO_REEL", from });
   };
   const pickForStage = () =>
@@ -964,6 +987,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
               onTool={(tab) => {
                 // The video's cover is being made from the one video: Trim and Sound wait for it.
                 if (clip && preparing) return;
+                rememberOpener();
                 dispatchCreate({ type: "EDIT_OPEN", tab });
               }}
               onCover={() => openLayer("cover", null)}
@@ -1051,7 +1075,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         />
       </div>
 
-      <div inert={covered}>
+      <div ref={barWrapRef} inert={covered}>
         <ActionBar
           label={postText}
           disabled={!composer || composer.empty || !!reading}
