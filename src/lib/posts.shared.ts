@@ -65,12 +65,7 @@ export const SHAPE_DOES_NOT_FIT = "This post's shape or length doesn't fit its t
  * booked_post_locked), and anything else as `failed`, which the creator can try again.
  */
 export type CaptionEditCode =
-  | "links"
-  | "account_suspended"
-  | "not_authorized"
-  | "gone"
-  | "booked_post_locked"
-  | "failed";
+  "links" | "account_suspended" | "not_authorized" | "gone" | "booked_post_locked" | "failed";
 
 /** The code of an error from updatePostCaption, on the server (to answer with) and on the phone. */
 export function captionEditCode(e: unknown): CaptionEditCode {

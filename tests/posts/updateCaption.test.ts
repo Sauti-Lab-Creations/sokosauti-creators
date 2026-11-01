@@ -46,7 +46,8 @@ function fakeDb(
           return { data: null, error: null };
         }
         if (update) {
-          if (who !== "user") throw new Error("captions are written with the creator's own session");
+          if (who !== "user")
+            throw new Error("captions are written with the creator's own session");
           updates.push(update);
           if (opts.updateError) return { data: null, error: opts.updateError };
           const rows = tables[table]!.filter((r) => filters.every((f) => f(r)));
@@ -136,7 +137,9 @@ describe("updatePostCaption", () => {
       title: "Kariakoo colours",
     });
     // caption_edited_at is 0025's: not written while MEDIA_SHAPE_ENABLED is off.
-    expect(db.updates).toEqual([{ caption: "Kariakoo colours\nshot on a Sunday", title: "Kariakoo colours" }]);
+    expect(db.updates).toEqual([
+      { caption: "Kariakoo colours\nshot on a Sunday", title: "Kariakoo colours" },
+    ]);
   });
 
   it("an empty caption is allowed; the title falls back to '{Type} by {name}'", async () => {
@@ -187,9 +190,9 @@ describe("updatePostCaption", () => {
 
   it("refuses a suspended account (0018's trigger guards only inserts), and fails closed when it can't tell", async () => {
     const db = fakeDb(reel());
-    await expect(
-      edit(db, "hello", { suspended: async () => new Set([ME]) }),
-    ).rejects.toThrow("account_suspended");
+    await expect(edit(db, "hello", { suspended: async () => new Set([ME]) })).rejects.toThrow(
+      "account_suspended",
+    );
     await expect(
       edit(db, "hello", {
         suspended: async () => {

@@ -182,7 +182,10 @@ const GIF_PATH = /\.gif(\?|$)/i;
  * most REEL_MAX_MS. Nothing stated, nothing checked (older clients).
  */
 export function shapeFits(
-  data: Pick<CreatePostInput, "type" | "cover_url" | "media_width" | "media_height" | "duration_ms">,
+  data: Pick<
+    CreatePostInput,
+    "type" | "cover_url" | "media_width" | "media_height" | "duration_ms"
+  >,
 ): boolean {
   if (
     data.type === "Photo" &&
@@ -403,8 +406,7 @@ export async function updateCaptionForUser(
   } | null;
   if (!old) throw new Error("gone");
   if (old.creator_id !== userId) throw new Error("not_authorized");
-  const suspended =
-    deps.suspended ?? (await import("@/lib/reports.server")).suspendedIdsStrict;
+  const suspended = deps.suspended ?? (await import("@/lib/reports.server")).suspendedIdsStrict;
   if ((await suspended(admin, [userId])).has(userId)) throw new Error("account_suspended");
 
   const oldCaption = old.caption ?? "";

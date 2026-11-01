@@ -37,6 +37,19 @@ export type PublicCreator = {
   }[];
 };
 
+/** A posts row as getCreatorProfile reads it (its column list is built at runtime). */
+type CreatorPostRow = {
+  id: string;
+  type: string;
+  title: string;
+  cover_url: string;
+  collab_brand: string | null;
+  created_at: string;
+  views: number | null;
+  slides: string[] | null;
+  duration_ms?: number | null;
+};
+
 export type ProfilePreview = {
   id: string;
   handle: string;
@@ -70,7 +83,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
         .from("posts")
         // duration_ms is migration 0025's: the Video tile's length, named only while
         // MEDIA_SHAPE_ENABLED.
-        .select<string, Record<string, any>>(
+        .select<string, CreatorPostRow>(
           `id,type,title,cover_url,collab_brand,created_at,views,slides${MEDIA_SHAPE_ENABLED ? ",duration_ms" : ""}`,
         )
         .eq("creator_id", p.id)

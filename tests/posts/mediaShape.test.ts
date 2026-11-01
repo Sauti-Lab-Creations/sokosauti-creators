@@ -96,7 +96,14 @@ function input(over: Partial<Row> = {}): CreatePostInput {
 }
 
 const photoInput = (w: number, h: number, cover = `${ME}/1-abcde-cover.jpg`) =>
-  input({ type: "Photo", media_url: null, trailer_url: null, cover_url: cover, media_width: w, media_height: h });
+  input({
+    type: "Photo",
+    media_url: null,
+    trailer_url: null,
+    cover_url: cover,
+    media_width: w,
+    media_height: h,
+  });
 
 /** posts.server and posts.functions with MEDIA_SHAPE_ENABLED on. */
 async function withShapeOn() {
@@ -125,7 +132,9 @@ describe("CreateSchema's shape fields", () => {
       media_height: 1920,
       duration_ms: 41_500,
     });
-    expect(input({ media_width: null, media_height: null, duration_ms: null }).media_width).toBeNull();
+    expect(
+      input({ media_width: null, media_height: null, duration_ms: null }).media_width,
+    ).toBeNull();
   });
 
   it("refuses one of the pair alone, and values 0025's CHECKs would refuse", () => {
@@ -157,7 +166,11 @@ describe("the shape check (create-v3 7)", () => {
   it("holds a Reel to 90.5 s; a Video's length and shape are free", () => {
     expect(shapeFits(input({ duration_ms: 90_500 }))).toBe(true);
     expect(shapeFits(input({ duration_ms: 90_501 }))).toBe(false);
-    expect(shapeFits(input({ type: "Video", duration_ms: 3_600_000, media_width: 1920, media_height: 1080 }))).toBe(true);
+    expect(
+      shapeFits(
+        input({ type: "Video", duration_ms: 3_600_000, media_width: 1920, media_height: 1080 }),
+      ),
+    ).toBe(true);
     expect(shapeFits(input({ media_width: 1080, media_height: 1920 }))).toBe(true);
   });
 
@@ -228,7 +241,11 @@ describe("createPost with MEDIA_SHAPE_ENABLED on", () => {
       duration_ms: 41_500,
     });
     await server.createPostForUser(f.supabase, ME, reel, { admin: f.admin });
-    expect(f.inserts[0]).toMatchObject({ media_width: 1080, media_height: 1920, duration_ms: 41_500 });
+    expect(f.inserts[0]).toMatchObject({
+      media_width: 1080,
+      media_height: 1920,
+      duration_ms: 41_500,
+    });
     expect(f.inserts[0]).not.toHaveProperty("caption_edited_at");
   });
 
@@ -236,7 +253,11 @@ describe("createPost with MEDIA_SHAPE_ENABLED on", () => {
     const { server } = await withShapeOn();
     const f = fakes();
     await server.createPostForUser(f.supabase, ME, input(), { admin: f.admin });
-    expect(f.inserts[0]).toMatchObject({ media_width: null, media_height: null, duration_ms: null });
+    expect(f.inserts[0]).toMatchObject({
+      media_width: null,
+      media_height: null,
+      duration_ms: null,
+    });
   });
 
   it("refuses a photo outside Home's shapes and a Reel over 90.5 s, inserting nothing", async () => {
@@ -258,13 +279,24 @@ describe("createPost with MEDIA_SHAPE_ENABLED on", () => {
       bookingId: BOOKING,
       campaignCode: "SS-66666666",
       endsAt: null,
-      brand: { user_id: "brand-1", username: "kilimofresh", business_name: "Kilimo", logo_url: null },
+      brand: {
+        user_id: "brand-1",
+        username: "kilimofresh",
+        business_name: "Kilimo",
+        logo_url: null,
+      },
       slotsLeft: 1,
     };
     await server.createPostForUser(
       f.supabase,
       ME,
-      input({ booking_id: BOOKING, content_type: "reel", media_width: 1080, media_height: 1920, duration_ms: 41_500 }),
+      input({
+        booking_id: BOOKING,
+        content_type: "reel",
+        media_width: 1080,
+        media_height: 1920,
+        duration_ms: 41_500,
+      }),
       { admin: f.admin, bookingFor: async () => booking },
     );
     expect(f.rpcs.map((r) => r.fn)).toEqual(["create_booked_post"]);
@@ -279,7 +311,9 @@ describe("createPost with MEDIA_SHAPE_ENABLED on", () => {
 
   it("the reads name the four columns, and FeedPost carries them", async () => {
     const { functions } = await withShapeOn();
-    expect(functions.feedPostColumns()).toContain(`collab_brand,${MEDIA_SHAPE_COLUMNS},video_normalized`);
+    expect(functions.feedPostColumns()).toContain(
+      `collab_brand,${MEDIA_SHAPE_COLUMNS},video_normalized`,
+    );
     expect(functions.mediaShapeOf({ media_width: 1080, media_height: 1350 })).toEqual({
       media_width: 1080,
       media_height: 1350,
@@ -304,21 +338,36 @@ describe("createPost with MEDIA_SHAPE_ENABLED on", () => {
 
 describe("postedShape", () => {
   it("is the prepared size, and a Reel's or Video's length in ms", () => {
-    expect(postedShape(draft({ kind: "Photo", media: [photo()] }), { width: 1152, height: 1440 })).toEqual({
+    expect(
+      postedShape(draft({ kind: "Photo", media: [photo()] }), { width: 1152, height: 1440 }),
+    ).toEqual({
       media_width: 1152,
       media_height: 1440,
     });
     expect(
-      postedShape(draft({ kind: "Video", media: [video({ duration: 754.25 })] }), { width: 1920, height: 1080 }),
+      postedShape(draft({ kind: "Video", media: [video({ duration: 754.25 })] }), {
+        width: 1920,
+        height: 1080,
+      }),
     ).toEqual({ media_width: 1920, media_height: 1080, duration_ms: 754_250 });
   });
 
   it("leaves out what it doesn't know or a CHECK would refuse", () => {
     expect(postedShape(draft({ kind: "Photo", media: [photo()] }), null)).toEqual({});
-    expect(postedShape(draft({ kind: "Photo", media: [photo()] }), { width: 0, height: 0 })).toEqual({});
-    expect(postedShape(draft({ kind: "Photo", media: [photo()] }), { width: 20000, height: 10 })).toEqual({});
-    expect(postedShape(draft({ kind: "Reel", media: [video({ duration: null })] }), null)).toEqual({});
-    expect(postedShape(draft({ kind: "Video", media: [video({ duration: Number.NaN })] }), null)).toEqual({});
-    expect(postedShape(draft({ kind: "Video", media: [video({ duration: 30_000 })] }), null)).toEqual({});
+    expect(
+      postedShape(draft({ kind: "Photo", media: [photo()] }), { width: 0, height: 0 }),
+    ).toEqual({});
+    expect(
+      postedShape(draft({ kind: "Photo", media: [photo()] }), { width: 20000, height: 10 }),
+    ).toEqual({});
+    expect(postedShape(draft({ kind: "Reel", media: [video({ duration: null })] }), null)).toEqual(
+      {},
+    );
+    expect(
+      postedShape(draft({ kind: "Video", media: [video({ duration: Number.NaN })] }), null),
+    ).toEqual({});
+    expect(
+      postedShape(draft({ kind: "Video", media: [video({ duration: 30_000 })] }), null),
+    ).toEqual({});
   });
 });

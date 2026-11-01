@@ -870,9 +870,7 @@ export const getPostManageInfo = createServerFn({ method: "GET" })
 export const updatePostCaption = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z
-      .object({ post_id: z.string().uuid(), caption: z.string().max(MAX_CAPTION_LENGTH) })
-      .parse(d),
+    z.object({ post_id: z.string().uuid(), caption: z.string().max(MAX_CAPTION_LENGTH) }).parse(d),
   )
   .handler(async ({ data, context }) => {
     const { updateCaptionForUser } = await import("@/lib/posts.server");
