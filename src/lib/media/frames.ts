@@ -267,6 +267,22 @@ export function viewFit(
 }
 
 /**
+ * A Home photo's fit while it may still be streaming in (a carousel slide has no opacity gate, and
+ * Chromium paints it progressively before its load event): `viewFit` against the box drawn now once
+ * the photo's own shape is known (loaded, or read from its header); before that "contain", so it is
+ * never drawn zoomed and cut. A photo that fills its box looks the same either way. FEED_FRAMES off:
+ * Home's old cover.
+ */
+export function loadingFit(
+  raw: number | null | undefined,
+  box: number | null | undefined,
+): Frame["fit"] {
+  if (!FEED_FRAMES) return "cover";
+  if (!raw || !(raw > 0) || !Number.isFinite(raw)) return "contain";
+  return viewFit(raw, box);
+}
+
+/**
  * Post sheet box: Photo, Gif and Write the photo range (clampPhoto); a video (stored Reel)
  * clamp(r, 9/16, 1.91) and a reel (stored Video) clamp(r, 9/16, 16/9), all contain, so the sheet is
  * where a viewer sees a tall video whole.

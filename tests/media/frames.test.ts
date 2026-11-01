@@ -43,6 +43,7 @@ import {
   tileSize,
   videosBand,
   viewFit,
+  loadingFit,
   wholeBox,
   wholeIn,
 } from "../../src/lib/media/frames";
@@ -374,6 +375,27 @@ describe("viewFit: viewers never cut a photo (owner, 30 Oct)", () => {
     expect(viewFit(1.505, 1.5)).toBe("cover");
     expect(viewFit(null, 0.8)).toBe("cover");
     expect(viewFit(1.5, null)).toBe("cover");
+  });
+});
+
+describe("loadingFit: a Home photo that may still be streaming in is never drawn cut", () => {
+  it("draws a photo whose shape isn't known yet whole", () => {
+    // A carousel slide paints before its load event; until its header or load says its shape,
+    // contain (a photo that fills its box looks the same either way).
+    expect(loadingFit(undefined, 0.8)).toBe("contain");
+    expect(loadingFit(null, 9 / 16)).toBe("contain");
+    expect(loadingFit(0, 0.8)).toBe("contain");
+    expect(loadingFit(Number.NaN, 0.8)).toBe("contain");
+  });
+
+  it("once the shape is known, fits it against the box drawn now, as viewFit", () => {
+    // The owner's 0.467 photo in the 9:16 box its header gave the card: whole, black bars.
+    const box = homeFrame("Photo", 224, 480).ratio;
+    expect(box).toBeCloseTo(9 / 16, 6);
+    expect(loadingFit(224 / 480, box)).toBe("contain");
+    expect(loadingFit(9 / 16, 9 / 16)).toBe("cover");
+    expect(loadingFit(1.505, 1.5)).toBe("cover");
+    expect(loadingFit(4, 1.91)).toBe("contain");
   });
 });
 

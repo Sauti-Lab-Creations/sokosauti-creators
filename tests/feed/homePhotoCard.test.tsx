@@ -120,6 +120,54 @@ describe("a Home carousel: the counter over the photo, the dots under it", () =>
   });
 });
 
+describe("a carousel streaming in before its load event is never drawn cut", () => {
+  /** Each slide's wrapper: whether it holds the matte, and its <img>'s fit. */
+  const slides = (html: string) =>
+    [
+      ...html.matchAll(
+        /<div class="relative h-full w-full shrink-0 overflow-hidden">(.*?)<img[^>]*class="([^"]*)"/g,
+      ),
+    ].map((m) => ({
+      matte: m[1].includes("data-photo-matte"),
+      fit: /object-contain/.test(m[2]) ? "contain" : /object-cover/.test(m[2]) ? "cover" : "?",
+    }));
+
+  it("photo 1 known taller than 9:16 (the owner's 0.467): whole on the matte before it loads", () => {
+    // Known before the load event, from JustPosted's prepared file or the polled image header.
+    const s = slides(card(post({ slides: five }), 0.467));
+    expect(s).toHaveLength(5);
+    expect(s[0]).toEqual({ matte: true, fit: "contain" });
+    // Slides 2 to 5 aren't known yet: drawn whole, no matte until their shape says they need it.
+    for (const later of s.slice(1)) expect(later).toEqual({ matte: false, fit: "contain" });
+  });
+
+  it("photo 1 at the box's own shape fills it, before and after it loads", () => {
+    const s = slides(card(post({ slides: five }), 9 / 16));
+    expect(s[0]).toEqual({ matte: false, fit: "cover" });
+  });
+
+  it("nothing known yet: every slide whole, no matte (the box is 4:5 until a size arrives)", () => {
+    const html = card(post({ slides: five }));
+    expect(boxRatio(html)).toBeCloseTo(0.8, 4);
+    for (const s of slides(html)) expect(s).toEqual({ matte: false, fit: "contain" });
+  });
+
+  it("fits photo 1 from its polled header against the box drawn now, and polls the slide on screen", () => {
+    const src = readFileSync(
+      new URL("../../src/components/ContentCard.tsx", import.meta.url),
+      "utf8",
+    );
+    // The box drawn now, not the loaded box (null until the load event).
+    expect(src).toContain("const box = mediaRatio ?? placeholderRatio;");
+    expect(src).toMatch(/const firstRaw = headerSize\s+\? headerSize\.w \/ headerSize\.h/);
+    expect(src).toContain("slideRatios[i] ?? (i === 0 ? firstRaw : undefined)");
+    expect(src).toContain("loadingFit(slideRaw(i), box)");
+    // The slide on screen (2 to n) has its header polled too.
+    expect(src).toMatch(/const img = slideImgs\.current\[slideIdx\];/);
+    expect(src).toMatch(/pollImageSize\(img, \(w, h\) =>\s+setSlideRatios/);
+  });
+});
+
 describe("first paint: the image header, polled once per frame (reels-rename 5.3)", () => {
   function fakeEnv() {
     let t = 0;

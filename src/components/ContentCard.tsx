@@ -15,6 +15,7 @@ import {
   firstPaintRatio,
   homeFrame,
   homeFullChip,
+  loadingFit,
   viewFit,
   type FrameKind,
 } from "@/lib/media/frames";
@@ -200,8 +201,6 @@ export function ContentCard({
   // post of an odd shape, a GIF, a photo taller than 9:16) shows whole on the black matte. Videos
   // keep the 4:5 window and Full.
   const photoPost = isFeed && (post.type === "Photo" || post.type === "Write");
-  const coverWhole = photoPost && viewFit(rawRatio, mediaRatio) === "contain";
-  const slideWhole = (i: number) => photoPost && viewFit(slideRatios[i], mediaRatio) === "contain";
   // Home cuts a tall (or very wide) video to its frame, and long-form plays best whole: the "Full"
   // chip opens it in the post sheet, with controls (create-v3 1.5; reels-rename 4: also for a video
   // over a minute). Bottom-left, where Home's floating + button can't cover it (it sat under the
@@ -223,6 +222,33 @@ export function ContentCard({
     if (!isFeed || !FEED_FRAMES || !inView || mediaRatio !== null || headerSize || !img) return;
     return pollImageSize(img, (w, h) => setHeaderSize({ w, h }));
   }, [isFeed, inView, mediaRatio, headerSize]);
+  // A carousel slide has no opacity gate: Chromium paints it while it streams in, before its load
+  // event. So each slide is fitted against the box drawn now (the loaded box, else the first-paint
+  // box) from the first thing that knows its own shape: its load, else its image header (photo 1's
+  // is polled above; the slide on screen is polled below), else, for photo 1, the caller's prepared
+  // file. Until then it is drawn whole (`loadingFit`), never zoomed and cut; the matte goes behind it
+  // once its shape is known not to fill the box. The owner's 0.467 carousel streams in whole at 9:16
+  // with its black bars, and nothing moves when it finishes loading.
+  const box = mediaRatio ?? placeholderRatio;
+  const firstRaw = headerSize
+    ? headerSize.w / headerSize.h
+    : initialRatio && initialRatio > 0 && Number.isFinite(initialRatio)
+      ? initialRatio
+      : undefined;
+  const slideRaw = (i: number) => slideRatios[i] ?? (i === 0 ? firstRaw : undefined);
+  const coverWhole = photoPost && viewFit(rawRatio, box) === "contain";
+  const slideWhole = (i: number) => photoPost && loadingFit(slideRaw(i), box) === "contain";
+  const slideMatte = (i: number) => photoPost && viewFit(slideRaw(i), box) === "contain";
+  const slideImgs = useRef<Array<HTMLImageElement | null>>([]);
+  useEffect(() => {
+    const img = slideImgs.current[slideIdx];
+    if (!isFeed || !FEED_FRAMES || !inView || !hasSlides || slideIdx === 0 || !img) return;
+    if (slideRatios[slideIdx] !== undefined) return;
+    const idx = slideIdx;
+    return pollImageSize(img, (w, h) =>
+      setSlideRatios((r) => (r[idx] !== undefined ? r : { ...r, [idx]: w / h })),
+    );
+  }, [isFeed, inView, hasSlides, slideIdx, slideRatios]);
   // A grid card letterboxes capped shapes on plain black (no blurred copy of the photo).
   const showBackdrop = !isFeed && (hasSlides
     ? needsBackdrop(slideRatios[slideIdx], mediaRatio)
@@ -351,9 +377,12 @@ export function ContentCard({
                 const srcSet = srcSetFor(src);
                 return (
                   <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
-                    {slideWhole(i) && <PhotoMatte />}
+                    {slideMatte(i) && <PhotoMatte />}
                     <img
-                      ref={i === 0 ? headerImg : undefined}
+                      ref={(el) => {
+                        slideImgs.current[i] = el;
+                        if (i === 0) headerImg.current = el;
+                      }}
                       src={thumb(src, W)}
                       srcSet={srcSet}
                       sizes={coverSizes}
