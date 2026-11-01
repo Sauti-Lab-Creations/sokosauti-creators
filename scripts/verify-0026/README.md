@@ -81,7 +81,13 @@ The same base as `scripts/verify-0021` and `scripts/verify-0023`, whose helpers 
   - an open report naming the file (not once actioned);
   - an open report about the post;
   - an open report about the creator's account (not another creator's);
-  - a suspension still at work: its report is still open (a chat report's, whose owner isn't the creator). It holds every file of the creator until it is actioned, then the licence-ended files go;
+  - a suspension still at work. The suspension row is written minutes before the account's evidence is copied, and a Suspend can run on a report that is already actioned. It holds every file of the creator while:
+    - its report is open (a chat report's, whose owner isn't the creator);
+    - its report's lease is held: Remove, then Suspend, on one report; Report to authorities, then Suspend;
+    - the report has not recorded this member's suspension (a Suspend cut off when its lease ran out; a second chat member, whose record is not the first one's);
+    - its latest record for this member says "repeat the suspension steps" (an account listed only in part).
+
+    Once the report records the suspension without that note and the lease has ended, the licence-ended files go;
   - `pending_files` (not on a dismissed report);
   - a copy being made, found by post, by delivery or by a source file.
 

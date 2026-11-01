@@ -19,11 +19,15 @@ SET TimeZone = 'UTC';
 \set P13 '''00000000-0000-4000-8000-000000000013'''
 \set P14 '''00000000-0000-4000-8000-000000000014'''
 \set D12 '''d1d1d1d1-0012-4d12-8d12-d1d1d1d1d1d1'''
+\set F7 '''aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/7.mp4'''
 \set F8 '''aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/8-a.jpg'''
 \set F9 '''aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/9.jpg'''
+\set F11 '''aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/11.mp4'''
 \set F12 '''aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/12.jpg'''
 \set E1 '''e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1'''
 \set E2 '''e2e2e2e2-e2e2-4e2e-8e2e-e2e2e2e2e2e2'''
+\set L1 '''f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1'''
+\set L2 '''f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2'''
 
 -- The release reason and the holds of one booked post, and whether it was released.
 CREATE OR REPLACE FUNCTION pg_temp.why(p_post uuid, p_now timestamptz DEFAULT now()) RETURNS text
@@ -45,6 +49,11 @@ LANGUAGE sql AS $$
   VALUES (p_type, p_target, p_owner, p_reason, p_status, p_paths, p_pending, p_actions[cardinality(p_actions)],
           COALESCE((SELECT jsonb_agg(jsonb_build_object('action', a, 'at', now())) FROM unnest(p_actions) a), '[]'::jsonb))
   RETURNING id $$;
+-- A Suspend recorded as the moderator page records it (record_report_action, 0018; the moderator doesn't
+-- matter to the holds): the report actioned, and a 'suspended' entry in history whose detail starts with
+-- the member's id (reports.server.ts: say("suspended", `${owner}: ${detail}`)).
+CREATE OR REPLACE FUNCTION pg_temp.suspended(p_report uuid, p_user uuid, p_detail text) RETURNS jsonb
+LANGUAGE sql AS $$ SELECT public.record_report_action(p_report, NULL, 'suspended', '', '', p_user::text || ': ' || p_detail) $$;
 -- A brand's copy (brand user C1, booking K3), in a given state, copying from p_sources.
 CREATE OR REPLACE FUNCTION pg_temp.copy(p_asset uuid, p_post uuid, p_deliverable uuid, p_sources text[], p_status text)
 RETURNS void LANGUAGE sql AS $$
@@ -323,9 +332,70 @@ SELECT zz.ok(pg_temp.why(:P8) = 'licence_ended' AND pg_temp.held(:P8) AND pg_tem
 SELECT public.release_booked_files_detail(50) AS j \gset
 SELECT zz.ok((:'j'::jsonb ->> 'released')::int = 0 AND (:'j'::jsonb ->> 'held')::int = 6,
              'T7 nothing of the creator goes meanwhile (P8, P9, P11 to P14 held)');
-UPDATE public.content_reports SET status = 'actioned', action_taken = 'suspended' WHERE id = :'rid';
+SELECT pg_temp.suspended(:'rid', :A, 'suspended, sign-in banned, sessions ended; 7 account files copied to evidence and queued for deletion') AS _ \gset
 SELECT zz.ok(NOT pg_temp.held(:P8) AND (public.release_booked_files_detail(50) ->> 'licence_ended')::int = 5,
-             'T7 once the suspension''s steps are done (actioned), the licence-ended files go');
+             'T7 once the report records A''s suspension (its steps done), the licence-ended files go');
+ROLLBACK;
+-- A Suspend on a report that is already actioned: Remove, then Suspend, on one report about A's live
+-- post P7. Not open, so the lease and the history say whether the suspension is still at work.
+BEGIN;
+SELECT pg_temp.report('violence', 'open', 'post', :P7, :A, ARRAY[:F7]) AS rid \gset
+SELECT public.record_report_action(:'rid', NULL, 'removed', '', '', 'post removed, 1 files taken down') AS _ \gset
+SELECT public.claim_report_action(:'rid', 180, :L1) AS _ \gset
+INSERT INTO public.account_suspensions (user_id, report_id, reason) VALUES (:A, :'rid', 'Report: violence');
+SELECT public.release_booked_files_detail(50) AS j \gset
+SELECT zz.ok((SELECT status FROM public.content_reports WHERE id = :'rid') = 'actioned'
+             AND (:'j'::jsonb ->> 'released')::int = 0 AND (:'j'::jsonb ->> 'held')::int = 6
+             AND NOT pg_temp.queued(:F11) AND public.is_booked_media(:F11),
+             'T7 Remove, then Suspend on the same (actioned) report: while the Suspend holds the lease, nothing of the creator goes');
+SELECT pg_temp.suspended(:'rid', :A, 'suspended, sign-in banned, sessions ended; 7 account files copied to evidence and queued for deletion') AS _ \gset
+SELECT zz.ok(pg_temp.held(:P8) AND pg_temp.held(:P12),
+             'T7 recorded, but the lease is still held (its last step): still held');
+SELECT public.release_report_action(:'rid', :L1) AS _ \gset
+SELECT public.release_booked_files_detail(50) AS j \gset
+SELECT zz.ok((:'j'::jsonb ->> 'licence_ended')::int = 5 AND (:'j'::jsonb ->> 'settled')::int = 1
+             AND (:'j'::jsonb ->> 'held')::int = 0 AND pg_temp.queued(:F11),
+             'T7 recorded and the lease ended: the licence-ended files go (P8, P11 to P14), with P9');
+ROLLBACK;
+-- Report to authorities, then a Suspend that is cut off; then a repeat that lists the account only in part.
+BEGIN;
+SELECT pg_temp.report('scam', 'open', 'post', :P7, :A) AS rid \gset
+SELECT public.record_report_action(:'rid', NULL, 'reported_to_authorities', '', 'OB-2026-114', '') AS _ \gset
+SELECT public.claim_report_action(:'rid', 180, :L1) AS _ \gset
+INSERT INTO public.account_suspensions (user_id, report_id, reason) VALUES (:A, :'rid', 'Report: scam');
+SELECT zz.ok(pg_temp.held(:P8) AND pg_temp.held(:P12) AND (public.release_booked_files_detail(50) ->> 'released')::int = 0,
+             'T7 Report to authorities, then Suspend (actioned report, lease held): every file of the creator held');
+UPDATE public.content_reports SET working_until = now() - interval '1 second' WHERE id = :'rid';
+SELECT public.release_booked_files_detail(50) AS j \gset
+SELECT zz.ok((:'j'::jsonb ->> 'released')::int = 0 AND (:'j'::jsonb ->> 'held')::int = 6,
+             'T7 the Suspend cut off before it recorded itself (its lease ran out): still held');
+SELECT public.claim_report_action(:'rid', 180, :L2) AS _ \gset
+SELECT pg_temp.suspended(:'rid', :A, 'suspended, sign-in banned, sessions ended; 1000 account files copied to evidence and queued for deletion; the account has more than 20000 files: repeat the suspension steps until this note is gone') AS _ \gset
+SELECT public.release_report_action(:'rid', :L2) AS _ \gset
+SELECT public.release_booked_files_detail(50) AS j \gset
+SELECT zz.ok((:'j'::jsonb ->> 'released')::int = 0 AND (:'j'::jsonb ->> 'held')::int = 6 AND public.is_booked_media(:F11),
+             'T7 a repeat that listed the account only in part ("repeat the suspension steps"): still held');
+SELECT public.claim_report_action(:'rid', 180, :L1) AS _ \gset
+SELECT pg_temp.suspended(:'rid', :A, 'suspended, sign-in banned, sessions ended; 812 account files copied to evidence and queued for deletion') AS _ \gset
+SELECT public.release_report_action(:'rid', :L1) AS _ \gset
+SELECT zz.ok((public.release_booked_files_detail(50) ->> 'licence_ended')::int = 5,
+             'T7 the next repeat, listed whole (its latest record has no such note): the licence-ended files go');
+ROLLBACK;
+-- A second member of a chat: B was suspended through the chat report and recorded; A's Suspend runs next.
+BEGIN;
+SELECT pg_temp.report('harassment', 'open', 'conversation', :E2, NULL) AS rid \gset
+INSERT INTO public.account_suspensions (user_id, report_id, reason) VALUES (:B, :'rid', 'chat report');
+SELECT pg_temp.suspended(:'rid', :B, 'suspended, sign-in banned, sessions ended; 2 account files copied to evidence and queued for deletion') AS _ \gset
+SELECT public.claim_report_action(:'rid', 180, :L1) AS _ \gset
+INSERT INTO public.account_suspensions (user_id, report_id, reason) VALUES (:A, :'rid', 'chat report');
+SELECT zz.ok(pg_temp.held(:P8) AND pg_temp.held(:P12) AND (public.release_booked_files_detail(50) ->> 'released')::int = 0,
+             'T7 a second chat member''s Suspend under the lease: every file of A held');
+UPDATE public.content_reports SET working_until = now() - interval '1 second' WHERE id = :'rid';
+SELECT zz.ok(pg_temp.held(:P8) AND pg_temp.held(:P12) AND (public.release_booked_files_detail(50) ->> 'released')::int = 0,
+             'T7 cut off before it recorded A: still held (B''s record is not A''s)');
+SELECT pg_temp.suspended(:'rid', :A, 'suspended, sign-in banned, sessions ended; 7 account files copied to evidence and queued for deletion') AS _ \gset
+SELECT zz.ok((public.release_booked_files_detail(50) ->> 'licence_ended')::int = 5,
+             'T7 once the report records A''s suspension, A''s licence-ended files go');
 ROLLBACK;
 BEGIN;
 SELECT pg_temp.report('violence', 'actioned', 'profile', :A, :A, '{}', ARRAY[:F12], ARRAY['suspended']) AS _ \gset

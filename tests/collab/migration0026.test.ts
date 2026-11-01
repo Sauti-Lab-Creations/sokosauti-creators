@@ -104,13 +104,34 @@ describe("what 0026 promises", () => {
     expect(held).toMatch(/r\.status = 'open'/);
     expect(held).toMatch(/r\.target_type = 'post' AND r\.target_id = p_post/);
     expect(held).toMatch(/r\.target_owner_id = p_creator/);
-    // A suspension still at work, found through its own report (a chat report's owner may differ).
+    // A suspension still at work, found through its own report (a chat report's owner may differ):
+    // open, leased (a Suspend can run on a report already actioned), not yet recorded for this
+    // member, or last recorded with a note to repeat the steps.
     expect(held).toMatch(
-      /account_suspensions s\s+JOIN public\.content_reports r ON r\.id = s\.report_id\s+WHERE s\.user_id = p_creator AND r\.status = 'open'/,
+      /account_suspensions s\s+JOIN public\.content_reports r ON r\.id = s\.report_id\s+WHERE s\.user_id = p_creator\s+AND \(r\.status = 'open'\s+OR r\.working_until > now\(\)/,
+    );
+    expect(held).toContain("h.value ->> 'action' = 'suspended'");
+    expect(held).toContain("h.value ->> 'detail' LIKE s.user_id::text || ':%'");
+    expect(held).toMatch(
+      /ORDER BY h\.n DESC\s+LIMIT 1\) LIKE '%repeat the suspension steps%', true\)/,
     );
     expect(held).toMatch(/c\.status = 'copying'/);
     expect(fn("release_booked_files_detail")).toContain(
       "AND NOT public.booked_files_held(b.post_id, b.creator_id, b.deliverable_id, b.files)",
+    );
+  });
+
+  it("reads a Suspend's record as the moderator page writes it", () => {
+    const REPORTS = read("src/lib/reports.server.ts");
+    // The hold finds this member's record by the detail's "<user id>: " prefix...
+    expect(REPORTS).toContain('return say("suspended", `${owner}: ${detail}`);');
+    // ...and keeps holding while it says to repeat: the account listed only in part among others.
+    expect(REPORTS).toContain("files: repeat the suspension steps until this note is gone`");
+    // The row is written before the evidence is copied, under the report's lease.
+    const suspend = REPORTS.slice(REPORTS.indexOf("async function suspendAccount("));
+    expect(suspend.indexOf('from("account_suspensions").upsert(')).toBeGreaterThan(-1);
+    expect(suspend.indexOf('from("account_suspensions").upsert(')).toBeLessThan(
+      suspend.indexOf("await listAccountFiles(admin, owner)"),
     );
   });
 
