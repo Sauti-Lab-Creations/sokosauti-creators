@@ -162,6 +162,13 @@
       "when": 1792417082287,
       "tag": "0023_brand_ad_copies",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1792417084287,
+      "tag": "0025_posts_media_shape",
+      "breakpoints": true
     }
   ]
 }
