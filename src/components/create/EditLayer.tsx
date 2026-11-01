@@ -7,6 +7,7 @@ import { ArrowLeft, Check, Columns2, Crop, SunMedium, Wand2 } from "lucide-react
 import { haptic } from "@/lib/android/haptics";
 import { THEME_COLORS, pushThemeColor } from "@/lib/android/themeColor";
 import { cssFilter, editOf, lookById, opsFor } from "@/lib/create/looks";
+import type { VideoFacts } from "@/lib/create/videoEdit";
 import { gifSetsShape } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
@@ -18,9 +19,19 @@ import { CropCanvas, CropPanel } from "./edit/CropPanel";
 import { LightPanel } from "./edit/LightPanel";
 import { lookName } from "./edit/editLabels";
 import { LooksPanel } from "./edit/LooksPanel";
+import { VideoEditScreen } from "./edit/VideoEdit";
 import { FEED_FRAMES } from "./flags";
 import { SlideImage } from "./MediaStage";
-import type { Draft, EditTab, LightTool, LookEdit, LookId, PickedPhoto, Rotation } from "./types";
+import type {
+  Draft,
+  EditTab,
+  LightTool,
+  LookEdit,
+  LookId,
+  PickedPhoto,
+  Rotation,
+  Trim,
+} from "./types";
 
 /** localStorage: the "Press and hold" hint was shown once. */
 const HOLD_HINT_KEY = "sokosauti.create.holdHint";
@@ -62,11 +73,39 @@ export type EditLayerProps = {
   /** Turn a photo to `rotation` (a new preview is made, then ROTATE). */
   onRotate: (photo: PickedPhoto, rotation: Rotation) => void;
   onClose: () => void;
+  /** A video's Trim and Sound (create-v3 5.7): what the support check learnt, the flow's video. */
+  video?: {
+    facts: VideoFacts | null;
+    element: HTMLVideoElement | null;
+    strips: Map<string, string[]>;
+    onTrim: (range: Trim) => void;
+    onMute: (on: boolean) => void;
+  };
 };
 
 export default function EditLayer(props: EditLayerProps) {
   const { mounted, shown } = usePresence(props.open, props.lowTier ? LOW_TIER_MS : 300);
   if (!mounted) return null;
+  const v = props.video;
+  if (props.draft.media[0]?.type === "video") {
+    if (!v) return null;
+    return (
+      <VideoEditScreen
+        open={props.open}
+        shown={shown}
+        draft={props.draft}
+        tab={props.tab}
+        facts={v.facts}
+        video={v.element}
+        strips={v.strips}
+        lowTier={props.lowTier}
+        onTab={props.onTab}
+        onTrim={v.onTrim}
+        onMute={v.onMute}
+        onClose={props.onClose}
+      />
+    );
+  }
   return <EditScreen {...props} shown={shown} />;
 }
 

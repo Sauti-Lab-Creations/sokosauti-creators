@@ -1,5 +1,15 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import { Crop, Eye, Image as ImageIcon, SunMedium, Wand2 } from "lucide-react";
+import {
+  Crop,
+  Eye,
+  Image as ImageIcon,
+  Info,
+  Scissors,
+  SunMedium,
+  Volume2,
+  VolumeX,
+  Wand2,
+} from "lucide-react";
 import { lightChanged, lookById } from "@/lib/create/looks";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
@@ -7,6 +17,7 @@ import { STATE_LAYER } from "./composerHooks";
 import { t } from "./copy";
 import { PHOTO_LOOKS } from "./flags";
 import type { Draft, EditTab, PickedPhoto } from "./types";
+import type { VideoTools } from "./useVideoTools";
 
 type Tool = {
   key: string;
@@ -22,31 +33,48 @@ type Tool = {
 
 const ICON = "h-6 w-6";
 
+/** The row's last button when video tools were left out: 48 px, icon only (create-v3 5.2). */
+const INFO: Tool = {
+  key: "info",
+  label: "",
+  a11y: t("tools.fewer.a11y"),
+  icon: <Info className={ICON} strokeWidth={1.75} aria-hidden />,
+  onPress: () => {},
+};
+
 /**
  * The tools row under the stage (create-v3 5.2, EDIT_TOOLS): Looks, Light, Crop and Preview for
- * photos; Cover and Preview for a video (Trim and Sound arrive in v3b). A tool with a change shows
- * a dot and says so. With a GIF on the stage the photo tools are unavailable: a tap explains why.
- * Arrow keys move between the buttons (one tab stop).
+ * photos; Trim, Sound, Cover and Preview for a video this phone can trim (v3b, VIDEO_TRIM), else
+ * Cover and Preview and, when tools were left out, a 48 px Info button that says why. Tools a
+ * phone can't run are left out, never greyed. A tool with a change shows a dot and says so. With a
+ * GIF on the stage the photo tools are unavailable: a tap explains why. Arrow keys move between
+ * the buttons (one tab stop).
  */
 export function ToolsRow({
   draft,
   slide,
   coverUrl,
+  video = { state: "off" },
   onTool,
   onCover,
   onPreview,
   onGif,
+  onInfo,
 }: {
   draft: Draft;
   /** The photo on the stage. */
   slide: number;
   /** The chosen cover (video), shown in the Cover button. */
   coverUrl: string | null;
+  /** What this phone can do with the video (Trim and Sound, or why not). */
+  video?: VideoTools;
   onTool: (tab: EditTab) => void;
   onCover: () => void;
   onPreview: () => void;
   /** A photo tool tapped with a GIF on the stage: the snackbar says why. */
   onGif: () => void;
+  /** "Why are some video tools missing?" */
+  onInfo?: () => void;
 }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const first = draft.media[0];
@@ -61,10 +89,42 @@ export function ToolsRow({
   };
 
   let tools: Tool[];
+  let info = false;
   if (first.type === "video") {
     // A phone that can't show the video has no cover to choose and nothing to preview.
     if (!first.previewable) return null;
+    const said = (name: string, changed: boolean) =>
+      changed ? t("tools.changed.a11y", { tool: name }) : name;
+    const trimmed = !!draft.trim;
+    const muted = !!draft.mute;
+    const editing: Tool[] =
+      video.state === "ok"
+        ? [
+            {
+              key: "trim",
+              label: t("tools.trim"),
+              a11y: said(t("tools.trim"), trimmed),
+              icon: <Scissors className={ICON} strokeWidth={1.75} aria-hidden />,
+              changed: trimmed,
+              onPress: () => onTool("trim"),
+            },
+            {
+              key: "sound",
+              label: t("tools.sound"),
+              a11y: said(t("tools.sound"), muted),
+              icon: muted ? (
+                <VolumeX className={ICON} strokeWidth={1.75} aria-hidden />
+              ) : (
+                <Volume2 className={ICON} strokeWidth={1.75} aria-hidden />
+              ),
+              changed: muted,
+              onPress: () => onTool("sound"),
+            },
+          ]
+        : [];
+    info = video.state === "missing" && !!onInfo;
     tools = [
+      ...editing,
       {
         key: "cover",
         label: t("tools.cover"),
@@ -154,33 +214,41 @@ export function ToolsRow({
       onKeyDown={onKeyDown}
       className="flex gap-2 px-4"
     >
-      {tools.map((tool, i) => (
+      {[...tools, ...(info ? [INFO] : [])].map((tool, i) => (
         <button
           key={tool.key}
           type="button"
           tabIndex={i === 0 ? 0 : -1}
           aria-label={tool.a11y}
           aria-disabled={tool.disabled || undefined}
-          onClick={tool.onPress}
+          onClick={tool === INFO ? onInfo : tool.onPress}
           className={cn(
-            "relative flex h-14 min-w-14 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-foreground/90 min-[380px]:min-w-16",
+            tool === INFO
+              ? "relative grid h-14 w-12 shrink-0 place-items-center rounded-2xl text-foreground/90"
+              : "relative flex h-14 min-w-14 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-foreground/90 min-[380px]:min-w-16",
             tool.disabled && "opacity-[0.38]",
             STATE_LAYER,
             FOCUS,
           )}
         >
-          <span className="relative grid h-[30px] place-items-center">
-            {tool.icon}
-            {tool.changed && (
-              <span
-                aria-hidden
-                className="absolute -right-1 top-0.5 h-1.5 w-1.5 rounded-full bg-primary"
-              />
-            )}
-          </span>
-          <span className="max-w-[72px] truncate text-[12px] font-semibold leading-4">
-            {tool.label}
-          </span>
+          {tool === INFO ? (
+            tool.icon
+          ) : (
+            <>
+              <span className="relative grid h-[30px] place-items-center">
+                {tool.icon}
+                {tool.changed && (
+                  <span
+                    aria-hidden
+                    className="absolute -right-1 top-0.5 h-1.5 w-1.5 rounded-full bg-primary"
+                  />
+                )}
+              </span>
+              <span className="max-w-[72px] truncate text-[12px] font-semibold leading-4">
+                {tool.label}
+              </span>
+            </>
+          )}
         </button>
       ))}
     </div>

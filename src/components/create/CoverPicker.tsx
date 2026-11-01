@@ -109,10 +109,13 @@ function CoverScreen({
   onClose: () => void;
 }) {
   const clip = draft.media[0]?.type === "video" ? draft.media[0] : null;
-  const duration =
-    clip?.duration ?? (video && Number.isFinite(video.duration) ? video.duration : 0);
+  const full = clip?.duration ?? (video && Number.isFinite(video.duration) ? video.duration : 0);
+  // The cover can only be chosen inside the trim (create-v3 5.7): the strip and the selector span
+  // the range that posts, `lo` to `lo + duration`.
+  const lo = draft.trim?.start ?? 0;
+  const duration = draft.trim ? Math.max(0, draft.trim.end - draft.trim.start) : full;
   const count = lowTier ? FILMSTRIP_FRAMES_LOW : FILMSTRIP_FRAMES;
-  const [startAt] = useState(() => draft.coverAt ?? 0);
+  const [startAt] = useState(() => Math.min(lo + duration, Math.max(lo, draft.coverAt ?? lo)));
   const [time, setTime] = useState(startAt);
   const timeRef = useRef(startAt);
   const clipKey = clip?.key ?? null;
@@ -178,7 +181,10 @@ function CoverScreen({
   // the video goes to the chosen time.
   useEffect(() => {
     if (!video || !clipKey || duration <= 0) return;
-    const key = `${clipKey}:${count}`;
+    const key =
+      lo > 0 || duration < full
+        ? `${clipKey}:${count}:${lo}-${lo + duration}`
+        : `${clipKey}:${count}`;
     let cancelled = false;
     /** Draws the frame the creator chose over the preview, once per pause in their dragging. */
     const holdStill = () => {
@@ -202,7 +208,7 @@ function CoverScreen({
       if (kept) setFrames(kept);
       else {
         const urls: string[] = [];
-        for (const at of filmstripTimes(duration, count)) {
+        for (const at of filmstripTimes(duration, count).map((x) => lo + x)) {
           // The creator has the video (a drag, or its seek still on its way): wait for them.
           while (!cancelled && (dragging.current !== null || seekBusy.current)) {
             await new Promise((r) => setTimeout(r, WAIT_MS));
@@ -237,7 +243,7 @@ function CoverScreen({
     return () => {
       cancelled = true;
     };
-  }, [video, clipKey, duration, count, strips, onVideo]);
+  }, [video, clipKey, duration, full, lo, count, strips, onVideo]);
 
   /**
    * Seeks the preview while dragging: at most one seek in flight and one per frame, the latest wish
@@ -263,7 +269,7 @@ function CoverScreen({
   const timeFromPointer = (e: ReactPointerEvent) => {
     const r = stripRef.current?.getBoundingClientRect();
     if (!r) return time;
-    return timeAt(e.clientX - r.left, r.width, duration);
+    return lo + timeAt(e.clientX - r.left, r.width, duration);
   };
 
   const release = (at: number) => {
@@ -276,7 +282,7 @@ function CoverScreen({
   // A Reel taller than Home's 4:5: the part Home shows is outlined, the rest dimmed.
   const homeWindow =
     FEED_FRAMES && draft.kind === "Reel" && ratio < HOME_MIN && differs(ratio, HOME_MIN);
-  const pos = positionOf(time, stripW, duration);
+  const pos = positionOf(time - lo, stripW, duration);
   const selectorLeft = Math.max(0, Math.min(stripW - SELECTOR_W, pos - SELECTOR_W / 2));
   const fade = lowTier
     ? "transition-opacity duration-[120ms]"
@@ -439,14 +445,15 @@ function CoverScreen({
               ref={sliderRef}
               role="slider"
               tabIndex={0}
-              aria-valuemin={0}
-              aria-valuemax={Math.round(duration * 10) / 10}
+              aria-valuemin={Math.round(lo * 10) / 10}
+              aria-valuemax={Math.round((lo + duration) * 10) / 10}
               aria-valuenow={Math.round(time * 10) / 10}
               aria-valuetext={t("cover.a11y", { time: formatDuration(time) })}
               aria-label={t("cover.title")}
               onKeyDown={(e) => {
-                const next = coverKeyStep(e.key, time, duration, count);
-                if (next === null) return;
+                const step = coverKeyStep(e.key, time - lo, duration, count);
+                if (step === null) return;
+                const next = lo + step;
                 e.preventDefault();
                 choose(next);
                 seek(next);

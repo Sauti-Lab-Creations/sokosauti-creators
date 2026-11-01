@@ -89,9 +89,10 @@ const ALLOW: Allow[] = [
   },
   {
     file: "components/create/Composer.tsx",
-    match: /objectFit: whole \? "contain" : "cover"/,
+    match: /\.style\.objectFit = fit/,
+    count: 2,
     reason:
-      "The handoff ghost: whole when the stage shows photo 1 whole (slideFit), else the frame that fills R.",
+      "The handoff ghost (and its picture under a vignette): whole when the stage shows photo 1 whole (slideFit), else the frame that fills R.",
   },
   {
     file: "components/create/CoverPicker.tsx",
@@ -150,6 +151,12 @@ const ALLOW: Allow[] = [
     match:
       /ctx\.drawImage\(video, \(w - sw\) \/ 2, \(h - sh\) \/ 2, sw, sh, 0, 0, c\.width, c\.height\)/,
     reason: "filmstripFrame: the same 48×64 scrubber frames, cover-fit.",
+  },
+  {
+    file: "components/create/edit/TrimPanel.tsx",
+    match: /className="h-full w-full object-cover"/,
+    reason:
+      "Trim's filmstrip (create-v3 5.7): the same 48×64 scrubber frames to find the cut by; the clip shows whole on the canvas above.",
   },
   // ---- reads that post nothing ----
   {

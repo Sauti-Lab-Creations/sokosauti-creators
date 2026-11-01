@@ -10,12 +10,14 @@ import {
   Image as ImageIcon,
   ImageOff,
   ImagePlus,
+  Scissors,
+  VolumeX,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN_SECONDARY, FOCUS, ICON_TILE } from "@/components/collab/ui";
 import { rejectionCopy } from "@/lib/create/validatePicked";
 import { collabEmpty } from "./collabLabels";
-import { STATE_LAYER, asideWhen } from "./composerHooks";
+import { STATE_LAYER, asideWhen, useRangeLoop } from "./composerHooks";
 import { formatDuration, formatSize, t } from "./copy";
 import {
   aspectName,
@@ -34,8 +36,9 @@ import { cssFilter, opsFor, vignetteBackground } from "@/lib/create/looks";
 import { paintFill } from "@/lib/create/softFill";
 import { LocalPhotoFill } from "@/components/posts/PhotoFill";
 import { fillSize, gifSetsShape, homeWindow, ratioName } from "@/lib/media/frames";
-import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
-import type { Draft, LookEdit, PickedPhoto, Rejection } from "./types";
+import { editedBytes, postedSeconds } from "@/lib/create/videoEdit";
+import { EDIT_TOOLS, FEED_FRAMES, VIDEO_TRIM } from "./flags";
+import type { Draft, LookEdit, PickedPhoto, Rejection, Trim } from "./types";
 
 /** The layers the stage opens. */
 export type StageLayer = "preview" | "cover" | "edit" | "aspectMenu";
@@ -156,6 +159,7 @@ export function MediaStage({
   onOpen,
   onPick,
   onGifShape,
+  onTrimToReel,
 }: {
   /** The draft shown; null while the first pick is read. */
   draft: Draft | null;
@@ -182,6 +186,8 @@ export function MediaStage({
   onPick: () => void;
   /** The shape chip while a GIF first sets R: why it can't change (FEED_FRAMES). */
   onGifShape?: () => void;
+  /** A Reel-only booking's card kept the clip and this phone can trim it: "Trim to 1:30". */
+  onTrimToReel?: () => void;
 }) {
   if (readingFiles && (!draft || draft.media.length === 0)) {
     const ratio = readingRatio(readingFiles);
@@ -199,7 +205,9 @@ export function MediaStage({
   }
 
   if (!draft || empty || draft.media.length === 0) {
-    if (card) return <StageCard card={card} boxRef={boxRef} onPick={onPick} />;
+    if (card) {
+      return <StageCard card={card} boxRef={boxRef} onPick={onPick} onTrimToReel={onTrimToReel} />;
+    }
     if (draft?.collab) {
       const copy = collabEmpty(draft.collab, draft.kind);
       return (
@@ -271,6 +279,7 @@ export function MediaStage({
                 active={videoHere}
                 fit={stageFit(draft.kind)}
                 canPlay={canPlay && !preparing}
+                range={draft.trim ?? null}
               />
               {win && !preparing && <HomeWindow at={win} />}
               {preparing && <Skeleton lowTier={lowTier} solid className="absolute -inset-px" />}
@@ -307,13 +316,20 @@ export function MediaStage({
                 )}
               >
                 <span className={cn(CHIP, "min-w-0")}>
+                  {/* What posts: the trimmed length and its size (create-v3 5.7). */}
                   {first.duration !== null
                     ? t("stage.meta", {
-                        duration: formatDuration(first.duration),
-                        size: formatSize(first.bytes),
+                        duration: formatDuration(postedSeconds(draft) ?? first.duration),
+                        size: formatSize(editedBytes(draft)),
                       })
                     : formatSize(first.bytes)}
                 </span>
+                {VIDEO_TRIM && draft.mute && !preparing && (
+                  <span aria-hidden className={cn(CHIP, "shrink-0")}>
+                    <VolumeX className="h-3.5 w-3.5 shrink-0" />
+                    {t("stage.muted")}
+                  </span>
+                )}
                 {!preparing && !EDIT_TOOLS && (
                   <button
                     type="button"
@@ -444,17 +460,22 @@ export function SoftFill({
   );
 }
 
-/** The shared video in the stage: muted, looping, playing while half of it is on screen. */
+/**
+ * The shared video in the stage: muted, looping (inside the trim, create-v3 5.7), playing while
+ * half of it is on screen.
+ */
 function StageVideo({
   video,
   active,
   fit,
   canPlay,
+  range,
 }: {
   video: HTMLVideoElement | null;
   active: boolean;
   fit: "cover" | "contain";
   canPlay: boolean;
+  range: Trim | null;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(true);
@@ -480,6 +501,7 @@ function StageVideo({
   }, []);
 
   const play = active && canPlay && inView && pageVisible;
+  useRangeLoop(video, play, range);
   useEffect(() => {
     if (!video || !active) return;
     video.muted = true;
@@ -763,15 +785,21 @@ export function SlideImage({
   );
 }
 
-/** Every picked file was refused for the booking: the card, in the stage (S1-d copy). */
+/**
+ * Every picked file was refused for the booking: the card, in the stage (S1-d copy). A Reel-only
+ * booking's card for a clip over 90 s adds "Trim to 1:30" where this phone can trim (create-v3
+ * 5.7); the booking checks are unchanged.
+ */
 function StageCard({
   card,
   boxRef,
   onPick,
+  onTrimToReel,
 }: {
   card: Rejection;
   boxRef: Ref<HTMLDivElement>;
   onPick: () => void;
+  onTrimToReel?: () => void;
 }) {
   const copy = rejectionCopy(card);
   return (
@@ -786,6 +814,21 @@ function StageCard({
             <p className="mt-1 text-[15px] leading-[22px] text-muted-foreground">{copy.body}</p>
           </div>
         </div>
+        {onTrimToReel && card.reason === "mismatch" && card.video && (
+          <button
+            type="button"
+            aria-label={t("note.trimToReel.a11y")}
+            onClick={onTrimToReel}
+            className={cn(
+              "relative mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-primary px-4 text-[15px] font-bold text-background",
+              FOCUS,
+              STATE_LAYER,
+            )}
+          >
+            <Scissors className="h-[18px] w-[18px]" aria-hidden />
+            {t("note.trimToReel")}
+          </button>
+        )}
         <button
           type="button"
           onClick={onPick}
