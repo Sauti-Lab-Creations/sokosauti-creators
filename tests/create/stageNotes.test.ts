@@ -100,7 +100,7 @@ describe("photo notes", () => {
     const wide = draft({ media: [p32, p916], aspect: "original" });
     expect(stageNotes(wide)).toEqual([t("note.carouselShape", { ratio: "3:2" })]);
     expect(t("note.carouselShape", { ratio: "3:2" })).toBe(
-      "Home shows each photo in photo 1's shape (3:2), the part in the frame. Tap the post to see all of it. Tap Crop to choose the part.",
+      "Home shows each photo in photo 1's shape (3:2), the part in the frame. Tap the post to see all of it. Crop keeps only the part you choose.",
     );
     // Kisha Dali's 9:19.5 carousel: photo 1 posts whole, Home shows its 4:5 middle.
     const tall = photo({ width: 900, height: 1950 });
@@ -144,17 +144,25 @@ describe("photo notes", () => {
     expect(stageNotes(draft({ media: [p916], aspect: "4:5" }))).toEqual([]);
     expect(stageNotes(draft({ media: [p45], aspect: "original" }))).toEqual([]);
     expect(stageNotes(draft({ media: [p32], aspect: "original" }))).toEqual([]);
-    // The owner's words for it, and the way to choose the part: Crop.
+    // The owner's words for it, and the way to choose the part: Crop, which cuts the post itself
+    // (no focal point is stored), so the note says the post then keeps only that part.
     expect(t("note.photoPart")).toBe(
-      "Home shows this part. Tap the post to see all of it. Tap Crop to choose the part.",
+      "Home shows this part. Tap the post to see all of it. Tap Crop to choose the part; the post keeps only that part.",
     );
     expect(createCopy.sw!["note.photoPart"]).toBe(
-      "Home inaonyesha sehemu hii. Gusa chapisho kuiona yote. Gusa Crop kuchagua sehemu.",
+      "Home inaonyesha sehemu hii. Gusa chapisho kuiona yote. Gusa Crop kuchagua sehemu; chapisho kinabaki na sehemu hiyo tu.",
     );
-    // The Crop tool's own line says its window is Home's frame.
+    // The Crop tool's own line says its window is Home's frame and that moving it crops the post;
+    // once cropped, it says the post keeps only the frame's part.
     expect(t("crop.whole")).toBe(
-      "Not cropped: the whole photo posts, and Home shows this frame. Drag or pinch to choose the part.",
+      "Not cropped: Home shows this frame. Drag or pinch to crop, and the post keeps only that part.",
     );
+    expect(t("crop.cut")).toBe("Cropped: the post keeps only the part in the frame.");
+    for (const key of ["crop.whole", "crop.cut", "note.photoCut", "note.carouselShape"] as const) {
+      // Nothing says the whole photo still posts after a crop.
+      expect(t(key, { ratio: "4:5" })).not.toMatch(/whole photo posts|choose the part\.$/);
+      expect(createCopy.sw![key], key).toBeTruthy();
+    }
   });
 
   it("a photo taller than 4:5 at Original says Home shows this part; cut once cropped", () => {
@@ -180,6 +188,11 @@ describe("photo notes", () => {
     });
     expect(stageNotes(cut)).toEqual([t("note.photoCut")]);
     expect(t("note.photoCut")).toContain("Reset");
+    // Home shows all of a crop; what the crop loses is the rest of the photo, in the post.
+    expect(t("note.photoCut")).toBe(
+      "You cropped this photo: the post keeps only this part. Tap Reset in Crop to post all of it.",
+    );
+    expect(t("note.photoCut")).not.toContain("Home shows part");
     // The reviewer's path on a carousel: photo 2 cut by its own crop at Original.
     const two = draft({
       media: [p32, photo({ key: "wide", width: 3200, height: 1800 })],
