@@ -30,6 +30,12 @@ import {
   clampPhoto,
   postRatio,
   ratioName,
+  REEL_DOCK_H,
+  REEL_INFO,
+  REEL_TOP_BAR,
+  REEL_WIDE,
+  reelLayout,
+  reelPlace,
   refitCrop,
   stageFrame,
   stageSize,
@@ -408,6 +414,106 @@ describe("tileFrame and videosBand", () => {
     expect(band(9 / 16, 360, 740)).toEqual([50, 640]);
     expect(band(9 / 16, 412, 915)).toEqual([91.3, 732.4]);
     expect(band(0, 390, 844)).toEqual([0, 844]);
+  });
+});
+
+describe("reelLayout: the Reels tab (reels-rename 7.3)", () => {
+  // [reel, r, 360×740 (stage 360×675), 412×915 (stage 412×850)], each [layout, w, h, black each
+  // side or above and below], as the spec's table says.
+  type Cell = [ReturnType<typeof reelLayout>["layout"], number, number];
+  const TABLE: Array<[string, number, Cell, Cell]> = [
+    ["9:20", 9 / 20, ["overlay", 304, 675], ["overlay", 383, 850]],
+    ["9:16", 9 / 16, ["overlay", 360, 640], ["overlay", 412, 732]],
+    ["3:4", 3 / 4, ["overlay", 360, 480], ["stacked", 412, 549]],
+    ["4:5", 4 / 5, ["overlay", 360, 450], ["stacked", 412, 515]],
+    ["1:1", 1, ["stacked", 360, 360], ["stacked", 412, 412]],
+    ["16:9", 16 / 9, ["stacked", 360, 203], ["stacked", 412, 232]],
+  ];
+  const at = (r: number, vw: number, vh: number) => reelLayout({ r, vw, vh, dockH: REEL_DOCK_H });
+
+  it("uses the dock, the top bar and the info budget the spec names", () => {
+    expect([REEL_DOCK_H, REEL_TOP_BAR, REEL_INFO, REEL_WIDE]).toEqual([65, 72, 184, 1.2]);
+    // The budget: creator row 40, 8, caption 40, 4, paid label 20, 8, actions 56, 8.
+    expect(40 + 8 + 40 + 4 + 20 + 8 + 56 + 8).toBe(REEL_INFO);
+  });
+
+  it("lays out every row of the table on both phones", () => {
+    for (const [name, r, small, big] of TABLE) {
+      for (const [[vw, vh], [layout, w, h]] of [
+        [[360, 740], small],
+        [[412, 915], big],
+      ] as Array<[[number, number], Cell]>) {
+        const l = at(r, vw, vh);
+        expect(l.stage, name).toEqual({ w: vw, h: vh - 65 });
+        expect([l.layout, Math.round(l.media.w), Math.round(l.media.h)], `${name} ${vw}`).toEqual([
+          layout,
+          w,
+          h,
+        ]);
+      }
+    }
+  });
+
+  it("puts black where the spec says: beside a tall reel, above and below a 9:16 one", () => {
+    expect(r1(at(9 / 20, 360, 740).media.x)).toBe(28.1);
+    expect(r1(at(9 / 20, 412, 915).media.x)).toBe(14.8);
+    expect(at(9 / 16, 360, 740).media).toMatchObject({ x: 0, y: 17.5 });
+    expect(r1(at(9 / 16, 412, 915).media.y)).toBe(58.8);
+    // Overlay media is centred in the stage; nothing reaches under the dock.
+    for (const [, r] of TABLE) {
+      for (const [vw, vh] of [
+        [360, 740],
+        [412, 915],
+      ]) {
+        const l = at(r, vw, vh);
+        expect(l.media.y + l.media.h).toBeLessThanOrEqual(l.stage.h + 1e-9);
+        expect(l.media.w).toBeLessThanOrEqual(l.stage.w + 1e-9);
+      }
+    }
+  });
+
+  it("centres a stacked reel and its info block together under the top bar", () => {
+    const l = at(1, 360, 740);
+    // 603 px under the bar; the group is 360 + 184 = 544 tall: 29.5 px above it and below it.
+    expect(l.media.y).toBe(72 + (603 - 544) / 2);
+    expect(at(16 / 9, 412, 915).media.y).toBeCloseTo(72 + (778 - 231.75 - 184) / 2, 6);
+    // The drawn block's own height centres it when known.
+    expect(reelPlace(1, { w: 360, h: 675 }, { infoHeight: 120 }).media.y).toBe(
+      72 + (603 - 480) / 2,
+    );
+  });
+
+  it("keeps a stacked block that grew (an opened caption) above the dock, the reel sliding under the bar", () => {
+    // 1:1 on 360×740 with a 260 px block: 620 px of group in 603 px under the bar.
+    const l = reelPlace(1, { w: 360, h: 675 }, { infoHeight: 260 });
+    expect(l.layout).toBe("stacked");
+    expect(l.media.y).toBe(675 - 620);
+    expect(l.media.y + l.media.h + 260).toBe(675);
+    // Never above the screen's top.
+    expect(reelPlace(1, { w: 360, h: 675 }, { infoHeight: 400 }).media.y).toBe(0);
+  });
+
+  it("offers Full screen from 1.2 wide", () => {
+    expect(at(1.19, 360, 740).wide).toBe(false);
+    expect(at(1.2, 360, 740).wide).toBe(true);
+    expect(at(16 / 9, 412, 915).wide).toBe(true);
+    expect(at(1, 412, 915).wide).toBe(false);
+  });
+
+  it("follows the safe area, a column of at most 480 and an unknown shape at 9:16", () => {
+    // A 48 px status bar above the top bar leaves 730 px: 4:5 (515 + 184) still stacks, 3:4 (549 +
+    // 184) no longer does.
+    expect(reelLayout({ r: 4 / 5, vw: 412, vh: 915, dockH: 65, topBar: 120 }).layout).toBe(
+      "stacked",
+    );
+    expect(reelLayout({ r: 3 / 4, vw: 412, vh: 915, dockH: 65, topBar: 120 }).layout).toBe(
+      "overlay",
+    );
+    const desk = reelLayout({ r: 16 / 9, vw: 1280, vh: 800, dockH: 65 });
+    expect(desk.stage).toEqual({ w: 480, h: 735 });
+    expect(desk.media.w).toBe(480);
+    expect(reelLayout({ r: null, vw: 360, vh: 740, dockH: 65 })).toEqual(at(9 / 16, 360, 740));
+    expect(reelLayout({ r: Number.NaN, vw: 360, vh: 740, dockH: 65 }).layout).toBe("overlay");
   });
 });
 

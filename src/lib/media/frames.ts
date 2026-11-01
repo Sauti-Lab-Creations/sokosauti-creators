@@ -288,6 +288,97 @@ export function tileFrame(): Frame {
   return { ratio: GRID_45 ? 4 / 5 : 1, fit: "cover", cropped: false };
 }
 
+// ---- the Reels tab (reels-rename 7.3; owner, 1 Nov 2026: full screen, edge to edge, organized) ----
+
+/** The Reels column is as wide as the dock: the screen, up to 480 px, centred on black. */
+export const REEL_STAGE_MAX_W = 480;
+/** The top bar over a reel: 24 px of padding and the 48 px controls (plus the safe area). */
+export const REEL_TOP_BAR = 72;
+/**
+ * The stacked info block's budget: creator row 40, 8, caption 40, 4, paid label 20, 8, actions 56,
+ * 8. A reel is stacked only when its media and this fit under the top bar.
+ */
+export const REEL_INFO = 184;
+/** The dock's height at the default text size: 48 px targets, 16 px of padding and the hairline. */
+export const REEL_DOCK_H = 65;
+/** A reel this wide or wider (width over height) gets Full screen. */
+export const REEL_WIDE = 1.2;
+/** The shape a reel is laid out at before its size is known (no stored size, poster or metadata). */
+export const REEL_UNKNOWN = 9 / 16;
+
+/**
+ * Where a reel sits in the Reels tab. "overlay": the media fills the stage one way, centred, with the
+ * rail and caption over its lower part. "stacked": the media is full width with the info block
+ * (creator row, caption, paid label, one row of actions) under it on black, the two centred together
+ * under the top bar. `wide`: the actions end with Full screen.
+ */
+export type ReelLayout = {
+  stage: { w: number; h: number };
+  media: { w: number; h: number; x: number; y: number };
+  layout: "overlay" | "stacked";
+  wide: boolean;
+};
+
+/**
+ * A reel of shape `r` in a stage of `stage.w` × `stage.h` (the column between the top of the screen
+ * and the dock): contained, never cut. Stacked when the media and the info block's budget `info` fit
+ * under the top bar, else overlay. `infoHeight` is the block's drawn height, which centres the
+ * stacked group (the budget when unknown). A bad `r` is laid out at 9:16.
+ */
+export function reelPlace(
+  r: number | null | undefined,
+  stage: { w: number; h: number },
+  opts: { topBar?: number; info?: number; infoHeight?: number } = {},
+): ReelLayout {
+  const shape = r && Number.isFinite(r) && r > 0 ? r : REEL_UNKNOWN;
+  const topBar = opts.topBar ?? REEL_TOP_BAR;
+  const info = opts.info ?? REEL_INFO;
+  const sw = Math.max(0, stage.w);
+  const sh = Math.max(0, stage.h);
+  const fullWidth = sh === 0 || shape >= sw / sh;
+  const w = fullWidth ? sw : sh * shape;
+  const h = fullWidth ? sw / shape : sh;
+  const stacked = h + info <= sh - topBar;
+  const block = opts.infoHeight ?? info;
+  // A stacked group taller than the room under the bar (an opened caption, large text) keeps its
+  // actions above the dock: the reel's top slides under the bar instead.
+  const room = sh - topBar - (h + block);
+  const y = stacked
+    ? room >= 0
+      ? topBar + room / 2
+      : Math.max(0, sh - (h + block))
+    : (sh - h) / 2;
+  return {
+    stage: { w: sw, h: sh },
+    media: { w, h, x: (sw - w) / 2, y },
+    layout: stacked ? "stacked" : "overlay",
+    wide: shape >= REEL_WIDE,
+  };
+}
+
+/**
+ * The Reels tab on a `vw` × `vh` screen with a `dockH` dock: the stage is min(vw, 480) wide and
+ * vh − dockH tall (nothing plays under the dock), and the reel is placed in it by `reelPlace`.
+ * `topBar` is 72 px plus the top safe area; `info` the stacked block's budget, 184 px.
+ */
+export function reelLayout({
+  r,
+  vw,
+  vh,
+  dockH,
+  topBar = REEL_TOP_BAR,
+  info = REEL_INFO,
+}: {
+  r: number | null | undefined;
+  vw: number;
+  vh: number;
+  dockH: number;
+  topBar?: number;
+  info?: number;
+}): ReelLayout {
+  return reelPlace(r, { w: Math.min(vw, REEL_STAGE_MAX_W), h: vh - dockH }, { topBar, info });
+}
+
 /** Where a ratio-`r` reel sits on a `vw` × `vh` Reels screen (contain): its band's top and height. */
 export function videosBand(r: number, vw: number, vh: number): { top: number; height: number } {
   if (!(r > 0) || vw <= 0 || vh <= 0) return { top: 0, height: Math.max(0, vh) };
