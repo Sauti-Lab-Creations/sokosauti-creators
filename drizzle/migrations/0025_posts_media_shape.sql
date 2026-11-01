@@ -40,9 +40,13 @@
 -- 0025_posts_media_shape.sql (or the SQL editor). Record it in drizzle.__drizzle_migrations with
 -- created_at = 1792417084287 (its "when" in meta/_journal.json) and hash = the sha256 of this file as
 -- committed (sha256sum drizzle/migrations/0025_posts_media_shape.sql), only after it printed COMMIT.
--- Adding the columns takes a brief ACCESS EXCLUSIVE lock on posts (no rewrite: nullable, no
--- default); the constraints are added NOT VALID and then validated, which scans posts under a lock
--- that lets reads and writes go on. lock_timeout is 3 s, and a timeout changes nothing: run it again.
+-- Locks: ADD COLUMN takes an ACCESS EXCLUSIVE lock on posts (no rewrite: nullable, no default),
+-- and in this one-transaction apply it is held until COMMIT, so both VALIDATE CONSTRAINT scans of
+-- posts run under it too: every read and write of posts (Home, the post sheet, likes, view counts)
+-- waits until the apply commits, for about as long as two scans of posts take. Adding the CHECKs
+-- NOT VALID and validating them only lets reads and writes go on when VALIDATE runs in a later
+-- transaction; here it doesn't. lock_timeout is 3 s: if posts is busy the apply gives up and changes
+-- nothing, so run it again in a quieter moment.
 -- Safe to re-run. It needs none of 0020 to 0024. scripts/verify-0025/run.sh applies it twice on a
 -- local PostgreSQL built from the repo's migrations (0000 to 0019, then 0021 and 0023, production's
 -- columns) and checks the columns, the CHECKs, the grants and 0021's guard.

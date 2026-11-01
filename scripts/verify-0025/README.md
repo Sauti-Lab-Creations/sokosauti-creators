@@ -28,7 +28,10 @@ has them. 0020, 0022 and 0024 are not applied; 0025 needs none of them.
 - **Alone** (`sql/05_alone.sql`, rolled back): 0025 applies on drizzle 0000 to 0019 without 0021 or 0023.
 - **Before 0025** (`sql/10_pre.sql`): 0021 and 0023 are there; none of the four columns or the two CHECKs.
 - **Lock timeout** (`lock.sh`, before the first apply): with a reader holding `posts` in an open transaction, 0025
-  gives up after its 3 s `lock_timeout` and adds nothing, so the operator just runs it again.
+  gives up after its 3 s `lock_timeout` and adds nothing, so the operator just runs it again (L1). And what the
+  header says about locks (L2): with the whole file run in one open transaction (then rolled back), `posts` still
+  holds ACCESS EXCLUSIVE after both VALIDATEs, and a reader with a 0.5 s `lock_timeout` is turned away: in the
+  one-transaction apply, reads and writes of `posts` wait until COMMIT.
 - **T0**: applying it changed no posts row (but for the four new NULL columns), no `post_bookings` or cleanup queue
   row, and no trigger, policy, grant or other constraint on `posts`.
 - **After 0025** (`sql/20_asserts.sql`, every scenario rolled back):
