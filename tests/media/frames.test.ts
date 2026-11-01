@@ -40,7 +40,12 @@ import {
   wholeBox,
   wholeIn,
 } from "../../src/lib/media/frames";
-import { clampFeedRatio, clampPhotoRatio, MAX_RATIO, MIN_RATIO } from "../../src/lib/media/feedRatio";
+import {
+  clampFeedRatio,
+  clampPhotoRatio,
+  MAX_RATIO,
+  MIN_RATIO,
+} from "../../src/lib/media/feedRatio";
 import { draft, photo, video } from "../create/fixtures";
 
 /** The shapes the table is checked against: [name, width, height]. */
@@ -448,7 +453,8 @@ describe("sizes (section 1.3)", () => {
   });
 
   it("a Home photo card at the spec's sizes (reels-rename 5.1): full width, no other height cap", () => {
-    const card = (r: number, w: number) => size(homeCardSize(homeFrame("Photo", r * 1000, 1000).ratio, w));
+    const card = (r: number, w: number) =>
+      size(homeCardSize(homeFrame("Photo", r * 1000, 1000).ratio, w));
     expect(card(9 / 16, 360)).toEqual([360, 640]);
     expect(card(9 / 16, 412)).toEqual([412, 732.4]);
     expect(card(0.8, 360)).toEqual([360, 450]);

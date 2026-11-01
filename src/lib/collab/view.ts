@@ -499,7 +499,10 @@ export function detailView(item: CollabItem, ctx: ViewCtx): DetailView {
       notesLabel: `Notes from ${n.mid}`,
     },
     deliver,
-    uploads: (b.escrow?.items ?? []).map((i) => ({ ...i, name: deliverableName(i, ctx.creatorName) })),
+    uploads: (b.escrow?.items ?? []).map((i) => ({
+      ...i,
+      name: deliverableName(i, ctx.creatorName),
+    })),
     notes,
     brandMid: n.mid,
     brandStart: n.start,

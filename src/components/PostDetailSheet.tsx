@@ -120,7 +120,8 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
     noteAttention(post, SIGNAL.share);
     const url = typeof window !== "undefined" ? window.location.origin + postPath(post) : "";
     try {
-      if (typeof navigator !== "undefined" && navigator.share) await navigator.share({ title, text: `View ${title} on SokoSauti`, url });
+      if (typeof navigator !== "undefined" && navigator.share)
+        await navigator.share({ title, text: `View ${title} on SokoSauti`, url });
       else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
     } catch {}
   };

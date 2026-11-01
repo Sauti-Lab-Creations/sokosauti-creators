@@ -1,8 +1,9 @@
-// What sits over a video on the Videos page (create-v3 1.5): the bottom gradient, the rail
-// (creator, like, comments, views, share, report), Subscribe, the handle row, the caption and the
-// paid label. The composer's full preview draws the same parts in `preview` mode (1.4 item 9), so a
-// creator's Videos view can't drift from the real page: their own handle, the draft caption, the
-// paid label as it will show, and the rail's icons without counts or actions.
+// What sits over a reel on the Reels page (create-v3 1.5; the Videos tab renamed, owner 1 Nov 2026:
+// a reel is stored posts.type 'Video'): the bottom gradient, the rail (creator, like, comments,
+// views, share, report), Subscribe, the handle row, the caption and the paid label. The composer's
+// full preview draws the same parts in `preview` mode (1.4 item 9), so a creator's Reels view can't
+// drift from the real page: their own handle, the draft caption, the paid label as it will show,
+// and the rail's icons without counts or actions.
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -239,7 +240,11 @@ function SlideRail({
     const url = window.location.origin + postPath(post);
     try {
       if (navigator.share)
-        await navigator.share({ title: displayTitle(post), text: `Watch ${displayTitle(post)} on SokoSauti`, url });
+        await navigator.share({
+          title: displayTitle(post),
+          text: `Watch ${displayTitle(post)} on SokoSauti`,
+          url,
+        });
       else {
         await navigator.clipboard.writeText(url);
         toast.success("Link copied");

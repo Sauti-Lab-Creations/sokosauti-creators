@@ -181,7 +181,7 @@ export function draftNoun(draft: Pick<Draft, "kind" | "media">): string {
 }
 
 /**
- * The paid label the post will show (the Videos view, 1.4 item 9): brand work is a booked
+ * The paid label the post will show (the Reels view, 1.4 item 9): brand work is a booked
  * partnership, the creator's own Brand deal shows their words, otherwise nothing.
  */
 export function draftLabel(draft: Pick<Draft, "collab" | "paid">, now = new Date()): PaidLabel {

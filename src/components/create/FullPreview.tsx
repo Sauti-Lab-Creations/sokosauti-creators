@@ -30,10 +30,10 @@ const VIEW_CHIP = cn(
 
 /**
  * The full preview (spec S9; create-v3 1.4 item 9): the media on black as its destination shows
- * it. Photos are swiped as they will post. A Reel that Home crops opens in Home view (the whole
- * frame, the centred Home window outlined and the rest dimmed, until the creator switches to Full
- * frame); a Video opens in Videos view, under the same overlays the Videos tab draws, with Clean
- * to see the frame alone. A video plays with sound (the creator tapped) with a sound button. Back,
+ * it. Photos are swiped as they will post. A video (stored Reel) that Home crops opens in Home view
+ * (the whole frame, the centred Home window outlined and the rest dimmed, until the creator
+ * switches to Full frame); a reel (stored Video) opens in Reels view, under the same overlays the
+ * Reels tab draws, with Clean to see the frame alone. A video plays with sound (the creator tapped) with a sound button. Back,
  * the X or a swipe down (past 120 px or faster than 0.5 px/ms) closes it, sliding down as it fades.
  */
 export function FullPreview({
@@ -47,7 +47,7 @@ export function FullPreview({
 }: {
   open: boolean;
   draft: Draft;
-  /** The creator, as the Videos view shows them. */
+  /** The creator, as the Reels view shows them. */
   me: CreateMe;
   slide: number;
   video: HTMLVideoElement | null;
@@ -101,7 +101,7 @@ function PreviewScreen({
   const videosView = FEED_FRAMES && !!clip && draft.kind === "Video";
   const [sound, setSound] = useState(true);
   const [windowOn, setWindowOn] = useState(feedView);
-  // Videos view starts with the Videos tab's overlays; Clean shows the frame alone.
+  // Reels view starts with the Reels tab's overlays; Clean shows the frame alone.
   const [chrome, setChrome] = useState(true);
   const [area, setArea] = useState({ w: 0, h: 0 });
   const [dy, setDy] = useState(0);

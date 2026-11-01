@@ -3,7 +3,8 @@
 // here (src/routes/videos.tsx), keeping `?p=`.
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { ReelsPage, watchQuery } from "@/components/reels/ReelsPage";
+import { ReelsPage } from "@/components/reels/ReelsPage";
+import { watchQuery } from "@/components/reels/watchQuery";
 
 /** `?p=<post id>` puts that reel first (a shared link). */
 export const ReelsSearchSchema = z.object({ p: z.string().uuid().optional() });
@@ -31,7 +32,9 @@ export const Route = createFileRoute("/reels")({
     <div className="fixed inset-0 z-40 grid place-items-center bg-black px-6 text-center text-white">
       <div>
         <h1 className="text-xl font-bold">Undergoing System Maintenance</h1>
-        <p className="mt-2 text-sm text-white/70">We will be back soon. Thank you for your patience.</p>
+        <p className="mt-2 text-sm text-white/70">
+          We will be back soon. Thank you for your patience.
+        </p>
       </div>
     </div>
   ),

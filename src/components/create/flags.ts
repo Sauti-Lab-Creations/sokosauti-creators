@@ -27,9 +27,9 @@ export const COMMUNITY_GATE: boolean = true;
 
 /**
  * One frame rule per kind on every surface (create-v3 section 1, src/lib/media/frames.ts): the
- * composer's stage is the Home card for photos and Reels and the Videos screen for a Video, a
- * carousel has one shape, the post sheet shows a Reel whole and Home has the "Full" chip. Off
- * brings back each surface's own rule.
+ * composer's stage is the Home card for photos and videos (stored Reel) and the Reels screen for a
+ * reel (stored Video), a carousel has one shape, the post sheet shows a tall video whole and Home
+ * has the "Full" chip. Off brings back each surface's own rule.
  */
 export const FEED_FRAMES: boolean = true;
 

@@ -7,9 +7,9 @@ import type { DType, RateRow } from "./model";
  * The rate card's rows in stored order (photo, reel, video, post), each with its label from
  * src/lib/vocabulary.ts: key `reel` is a "Video" (Home feed), key `video` a "Reel" (Reels tab).
  */
-export const RATE_FIELDS: Array<[DType, string]> = (["photo", "reel", "video", "post"] as const).map(
-  (key): [DType, string] => [key, formatLabel(key)],
-);
+export const RATE_FIELDS: Array<[DType, string]> = (
+  ["photo", "reel", "video", "post"] as const
+).map((key): [DType, string] => [key, formatLabel(key)]);
 
 /** Where a format's post lives, under its label on the rate card: "Home feed" or "Reels tab". */
 export function ratePlace(key: DType): string {

@@ -92,9 +92,7 @@ export function ContentCard({
   const EPS = 0.01;
   const frameKind: FrameKind =
     post.type === "Reel" ? "Reel" : post.type === "Write" ? "Write" : "Photo";
-  const clampRatio = isFeed
-    ? (r: number) => homeFrame(frameKind, r, 1).ratio
-    : clampGridRatio;
+  const clampRatio = isFeed ? (r: number) => homeFrame(frameKind, r, 1).ratio : clampGridRatio;
   const needsBackdrop = (raw: number | undefined, box: number | null) =>
     !!raw && !!box && Math.abs(raw - box) / box > EPS;
   const reportRatio = (r: number) => {
@@ -289,9 +287,7 @@ export function ContentCard({
             </span>
           )}
           {/* Home's carousel (reels-rename 5.2): where you are, "1/5", top-right; dots under it. */}
-          {hasSlides && isFeed && (
-            <CarouselCounter index={slideIdx} count={allSlides.length} />
-          )}
+          {hasSlides && isFeed && <CarouselCounter index={slideIdx} count={allSlides.length} />}
 
           {/* Visual — only mount once near viewport */}
           {inView && (isReel ? (

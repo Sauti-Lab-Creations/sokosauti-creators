@@ -13,7 +13,9 @@ vi.mock("@tanstack/react-router", () => ({ useNavigate: () => () => {} }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/postViews.functions", () => ({ recordPostView: async () => ({}) }));
 vi.mock("@/lib/posts.functions", () => ({}));
-vi.mock("@/hooks/use-in-view", () => ({ useInView: () => ({ ref: { current: null }, inView: true }) }));
+vi.mock("@/hooks/use-in-view", () => ({
+  useInView: () => ({ ref: { current: null }, inView: true }),
+}));
 vi.mock("@/hooks/use-watch-tracker", () => ({ useWatchTracker: () => {} }));
 vi.mock("@/hooks/use-notifications", () => ({ publishPostMetricsRefresh: async () => {} }));
 vi.mock("@/components/create/createStore", () => ({ useUploadBusy: () => false }));
@@ -80,7 +82,9 @@ describe("a Home photo card takes the photo's own shape, up to 9:16", () => {
   });
 
   it("a Home video (stored Reel) keeps its 4:5 window", () => {
-    expect(boxRatio(card(post({ type: "Reel", trailer_url: "https://cdn.test/v.mp4" }), 9 / 16))).toBeCloseTo(0.8, 4);
+    expect(
+      boxRatio(card(post({ type: "Reel", trailer_url: "https://cdn.test/v.mp4" }), 9 / 16)),
+    ).toBeCloseTo(0.8, 4);
   });
 });
 
@@ -104,7 +108,9 @@ describe("a Home carousel: the counter over the photo, the dots under it", () =>
     expect(dots).toBeGreaterThan(box);
     // The box closes before the dots row opens: it is the article's next child.
     expect(html).toMatch(/<\/div><\/div><div aria-hidden="true" data-carousel-dots=""/);
-    const row = /<div aria-hidden="true" data-carousel-dots="" class="([^"]*)">(.*?)<\/div>/.exec(html)!;
+    const row = /<div aria-hidden="true" data-carousel-dots="" class="([^"]*)">(.*?)<\/div>/.exec(
+      html,
+    )!;
     expect(row[1]).toContain("h-5");
     expect(row[2].match(/<span/g)).toHaveLength(5);
     expect(row[2]).toContain("w-4 bg-primary");
@@ -180,7 +186,9 @@ describe("first paint: the image header, polled once per frame (reels-rename 5.3
     const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
     const src = read("src/components/ContentCard.tsx");
     expect(src).toContain("pollImageSize(img, (w, h) => setHeaderSize({ w, h }))");
-    expect(src).toContain("firstPaintRatio(frameKind, { initial: initialRatio, header: headerSize })");
+    expect(src).toContain(
+      "firstPaintRatio(frameKind, { initial: initialRatio, header: headerSize })",
+    );
     for (const f of [
       "src/components/ContentCard.tsx",
       "src/components/FeedPost.tsx",
@@ -188,7 +196,9 @@ describe("first paint: the image header, polled once per frame (reels-rename 5.3
       "src/components/AppShell.tsx",
       "src/styles.css",
     ]) {
-      expect(read(f), f).not.toMatch(/overflow-anchor:\s*none|overflowAnchor|\[overflow-anchor:none\]/);
+      expect(read(f), f).not.toMatch(
+        /overflow-anchor:\s*none|overflowAnchor|\[overflow-anchor:none\]/,
+      );
     }
   });
 });
@@ -199,14 +209,20 @@ describe("a Home video (stored Reel) with long-form on Home (reels-rename 4)", (
   it("loads only its metadata until half of it is on screen", () => {
     const html = card(video, 16 / 9);
     expect(html).toMatch(/<video[^>]*preload="metadata"/);
-    const src = readFileSync(new URL("../../src/components/ContentCard.tsx", import.meta.url), "utf8");
+    const src = readFileSync(
+      new URL("../../src/components/ContentCard.tsx", import.meta.url),
+      "utf8",
+    );
     expect(src).toContain('preload={onScreen ? "auto" : "metadata"}');
     // onScreen is "at least half of the card is on screen".
     expect(src).toMatch(/e\.isIntersecting && e\.intersectionRatio >= 0\.5/);
   });
 
   it("shows Full when Home cuts it or it is over a minute (frames.ts homeFullChip)", () => {
-    const src = readFileSync(new URL("../../src/components/ContentCard.tsx", import.meta.url), "utf8");
+    const src = readFileSync(
+      new URL("../../src/components/ContentCard.tsx", import.meta.url),
+      "utf8",
+    );
     expect(src).toContain("homeFullChip(rawRatio, seconds)");
     expect(src).toContain('aria-label={t("card.full.a11y")}');
   });

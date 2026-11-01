@@ -90,7 +90,8 @@ const en = {
   "note.reelCrop":
     "Home shows the middle of your video at 4:5. People can tap Full to see all of it.",
   // FEED_FRAMES off (the rollback): Home has no Full chip, so the old words.
-  "note.reelCrop.legacy": "The home feed shows a 4:5 crop of your video. Tap to see the full frame.",
+  "note.reelCrop.legacy":
+    "The home feed shows a 4:5 crop of your video. Tap to see the full frame.",
   "note.carouselShape":
     "Photos of other shapes show whole in photo 1's shape ({ratio}). Tap Crop to fill it.",
   "note.gifShape": "GIFs post as they are, so photo {i} shows whole, with black bars.",

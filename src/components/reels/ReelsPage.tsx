@@ -2,19 +2,19 @@
 // 'Video' (src/lib/vocabulary.ts). The route (src/routes/reels.tsx) is thin: head, search, loader;
 // /videos redirects there (src/routes/videos.tsx), so old links keep working.
 import { useNavigate } from "@tanstack/react-router";
-import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Volume2, VolumeX, ChevronLeft } from "lucide-react";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { recordPostView } from "@/lib/postViews.functions";
-import { listPosts, type FeedPost } from "@/lib/posts.functions";
+import { type FeedPost } from "@/lib/posts.functions";
 import { feedCaption } from "@/lib/feed-caption";
 import { useMyInteractions } from "@/hooks/use-my-interactions";
 import { publishPostMetricsRefresh, usePostMetrics } from "@/hooks/use-notifications";
 import { useWatchTracker } from "@/hooks/use-watch-tracker";
 import { usePersonalFeed } from "@/hooks/use-personal-feed";
-import { noteAttention, noteImpression, SIGNAL, tastePayload } from "@/lib/feed-taste";
+import { noteAttention, noteImpression, SIGNAL } from "@/lib/feed-taste";
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 import { BottomNav } from "@/components/AppShell";
 import { CommentsPanel } from "@/components/CommentsPanel";
@@ -27,26 +27,9 @@ import { PostActionsHost } from "@/components/posts/PostActionsHost";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { RailMore, VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
 import { labelOf } from "@/lib/paidLabel";
+import { watchQuery } from "./watchQuery";
 
 
-/** The Reels tab's posts (stored Video), ranked for this viewer. The query key stays "watch". */
-export const watchQuery = queryOptions({
-  queryKey: ["posts", "watch"],
-  queryFn: async (): Promise<{ posts: FeedPost[]; unavailable: boolean }> => {
-    try {
-      const posts = await listPosts({ data: { scope: "watch", taste: tastePayload(getAnonViewerKey()) } });
-      return { posts, unavailable: false };
-    } catch (error) {
-      console.error("listPosts(watch) failed", error);
-      return { posts: [], unavailable: true };
-    }
-  },
-  retry: false,
-  // Re-rank for this viewer on every visit; usePersonalFeed keeps the slides
-  // already reached in place, so a refresh never yanks the current video.
-  staleTime: 30_000,
-  refetchOnMount: "always",
-});
 type Tab = "explore" | "foryou" | "following";
 
 function isPlayableVideoUrl(value: string | null | undefined) {

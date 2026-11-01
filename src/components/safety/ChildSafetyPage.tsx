@@ -149,8 +149,8 @@ export default function ChildSafetyPage() {
                 from strangers.
               </li>
               <li>
-                Every post, video, reel, comment, profile, chat and story has a Report option, and child
-                safety reports go straight to our safety team.
+                Every post, video, reel, comment, profile, chat and story has a Report option, and
+                child safety reports go straight to our safety team.
               </li>
             </ul>
           </Section>

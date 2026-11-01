@@ -70,7 +70,12 @@ describe("the vocabulary table (SPEC 1.1)", () => {
       noun: "video",
       nouns: "video",
     });
-    expect(KIND_WORDS.sw.Video).toEqual({ label: "Reel", plural: "Reel", noun: "reel", nouns: "reel" });
+    expect(KIND_WORDS.sw.Video).toEqual({
+      label: "Reel",
+      plural: "Reel",
+      noun: "reel",
+      nouns: "reel",
+    });
     expect(KIND_WORDS.sw.Photo).toEqual({
       label: "Picha",
       plural: "Picha",
@@ -164,9 +169,9 @@ describe("every name helper delegates to it (SPEC 1.3)", () => {
   });
 
   it("Collabs' deliverable lines, type names and rate card rows", () => {
-    expect(deliverablesLine({ reel: { count: 1, unit_rate: 1 }, photo: { count: 2, unit_rate: 1 } })).toBe(
-      "2 Photos · 1 Video",
-    );
+    expect(
+      deliverablesLine({ reel: { count: 1, unit_rate: 1 }, photo: { count: 2, unit_rate: 1 } }),
+    ).toBe("2 Photos · 1 Video");
     expect(deliverablesLine({ video: { count: 3, unit_rate: 1 } })).toBe("3 Reels");
     expect(
       deliverablesSentence({ reel: { count: 1, unit_rate: 1 }, video: { count: 2, unit_rate: 1 } }),

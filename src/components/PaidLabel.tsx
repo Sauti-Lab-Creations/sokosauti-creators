@@ -5,7 +5,7 @@
 //
 // - FeedPaidHeader: the Home card's header, "@brand × @creator" with each name its own button,
 //   then "Paid partnership".
-// - VideoPaidLabel: the Videos slide's handle row and pill.
+// - VideoPaidLabel: the Reels slide's handle row and pill.
 // - DetailPaidRow: the post detail's row, with its sub line.
 // - TilePaidChip: the profile grid's chip.
 // - AboutLabelSheet: what the label means, from any of them, with "Report this label".
@@ -178,7 +178,7 @@ export function FeedPaidHeader({
 }
 
 /**
- * The Videos slide (over the video, white text): the handle row, "@brand × @creator" for a booked
+ * The Reels slide (over the reel, white text): the handle row, "@brand × @creator" for a booked
  * post, and under the caption the pill, ShieldCheck "Paid partnership" or "Brand deal · {brand}".
  */
 export function VideoPaidHandle({ label, creator }: { label: PaidLabel; creator: Creator }) {

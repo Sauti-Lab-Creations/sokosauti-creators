@@ -6,7 +6,8 @@ import { isRedirect } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vitest";
 import { APP_PATHS } from "../../src/lib/appMode";
 
-vi.mock("@/components/reels/ReelsPage", () => ({ ReelsPage: () => null, watchQuery: {} }));
+vi.mock("@/components/reels/ReelsPage", () => ({ ReelsPage: () => null }));
+vi.mock("@/components/reels/watchQuery", () => ({ watchQuery: {} }));
 
 const reels = await import("../../src/routes/reels");
 const videos = await import("../../src/routes/videos");
@@ -52,16 +53,21 @@ describe("/videos redirects to /reels", () => {
 
 describe("/reels", () => {
   it("is the Reels page, named Reels, canonical at /reels", () => {
-    const head = (reels.Route.options.head as () => {
-      meta: Array<Record<string, string>>;
-      links: Array<Record<string, string>>;
-    })();
+    const head = (
+      reels.Route.options.head as () => {
+        meta: Array<Record<string, string>>;
+        links: Array<Record<string, string>>;
+      }
+    )();
     expect(head.meta).toContainEqual({ title: "Reels · SokoSauti Creators Hub" });
     expect(head.meta).toContainEqual({
       name: "description",
       content: "Watch full-screen reels from African creators on SokoSauti.",
     });
-    expect(head.meta).toContainEqual({ property: "og:title", content: "Reels · SokoSauti Creators Hub" });
+    expect(head.meta).toContainEqual({
+      property: "og:title",
+      content: "Reels · SokoSauti Creators Hub",
+    });
     expect(head.meta).toContainEqual({
       property: "og:url",
       content: "https://creators.sokosauti.com/reels",
