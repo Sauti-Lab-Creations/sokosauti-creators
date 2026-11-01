@@ -252,6 +252,23 @@ describe("what Collabs shows of a delivery", () => {
     expect(whatToDeliverText(null, bd)).toBeNull();
   });
 
+  it("recognises a machine line written before Story was retired, and never shows its stored keys", () => {
+    // MCP book_creator wrote "1 × story" into the line before 25 Oct 2026; 0023 left it. The
+    // model drops a `story` breakdown key, so the words come from the four formats only.
+    expect(
+      whatToDeliverText("1 × reel, 1 × story\n\nShow the mango loaf", {
+        reel: { count: 1, unit_rate: 500 },
+      }),
+    ).toBe("1 Video\nShow the mango loaf");
+    expect(whatToDeliverText("1 × story, 2 × photo", { photo: { count: 2, unit_rate: 100 } })).toBe(
+      "2 Photos",
+    );
+    // A line naming only the retired Story leaves the brand's direction.
+    expect(whatToDeliverText("1 × story\nBehind the counter", {})).toBe("Behind the counter");
+    // An unknown word is not a machine line: the text is shown as written.
+    expect(whatToDeliverText("1 × tweet", bd)).toBe("1 × tweet");
+  });
+
   it("names a delivered item by its title in today's words, else its format, never the raw key", () => {
     expect(deliverableName({ title: "Reel by Amina", content_type: "reel" }, "Amina")).toBe(
       "Video by Amina",

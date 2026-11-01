@@ -282,8 +282,13 @@ export function typeName(t: (typeof TYPE_ORDER)[number]): string {
   return formatLabel(t);
 }
 
-/** SokoSauti's machine line ("2 × photo, 1 × reel"): the first line of `deliverables_description`. */
-const MACHINE_LINE = /^\d+ × (photo|reel|video|post)(, \d+ × (photo|reel|video|post))*$/;
+/**
+ * SokoSauti's machine line ("2 × photo, 1 × reel"): the first line of `deliverables_description`.
+ * Bookings made before Story was retired (25 Oct 2026) can still carry "1 × story" in it; the line
+ * is recognised all the same, and the breakdown's words (which skip Story) take its place.
+ */
+const MACHINE_LINE =
+  /^\d+ × (photo|reel|video|story|post)(, \d+ × (photo|reel|video|story|post))*$/;
 
 /**
  * "What to deliver" as people read it (reels-rename 8): SokoSauti stores the booking's machine line
