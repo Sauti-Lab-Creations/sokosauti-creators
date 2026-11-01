@@ -267,6 +267,34 @@ describe('the whole post is one tap away (owner, 1 Nov 2026: "Tapping Full or th
 
 const five = [1, 2, 3, 4, 5].map((i) => `https://cdn.test/u/1-slide-${i}.jpg`);
 
+describe("Home fetches each image at the width its cover draws it", () => {
+  const store = "https://x.supabase.co/storage/v1/object/public/creator-media/u/1-cover.jpg";
+  const sizesOf = (html: string) =>
+    [...html.matchAll(/<img[^>]*sizes="([^"]*)"/g)].map((m) => m[1]);
+  it("a panorama's card asks for a rendition as wide as it is drawn; a tall photo's for the card", () => {
+    // 4:1 alone: a 1.91 card, the photo drawn 2.09 × its width.
+    expect(sizesOf(card(post({ cover_url: store }), 4))).toEqual([
+      "(max-width: 640px) 210vw, 1008px",
+    ]);
+    expect(card(post({ cover_url: store }), 4)).toContain(
+      "width=2400&amp;resize=contain&amp;quality=70 2400w",
+    );
+    // 9:19.5 alone: drawn as wide as its card.
+    expect(sizesOf(card(post({ cover_url: store }), 9 / 19.5))).toEqual([
+      "(max-width: 640px) 100vw, 480px",
+    ]);
+    // A grid card is unchanged: half the phone.
+    const grid = renderToStaticMarkup(
+      createElement(ContentCard, {
+        post: post({ cover_url: store }),
+        variant: "grid",
+        initialRatio: 4,
+      }),
+    );
+    expect(sizesOf(grid)).toEqual(["(max-width: 640px) 50vw, 240px"]);
+  });
+});
+
 describe("a Home carousel: the counter over the photo, the dots in FeedPost's action row", () => {
   it("shows 1/5 top-right, read as Photo 1 of 5", () => {
     const html = card(post({ slides: five }), 0.467);

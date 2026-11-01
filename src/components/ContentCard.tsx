@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { clampGridRatio } from "@/lib/media/feedRatio";
 import { firstPaintRatio, homeFrame, homeFullChip, type FrameKind } from "@/lib/media/frames";
 import { pollImageSize, probeImageSize } from "@/lib/media/headerPoll";
-import { thumb } from "@/lib/media/thumb";
+import { homeImageSources, thumb } from "@/lib/media/thumb";
 import { useUploadBusy } from "@/components/create/createStore";
 import { FEED_FRAMES } from "@/components/create/flags";
 import { t } from "@/components/posts/copy";
@@ -148,11 +148,7 @@ export function ContentCard({
   // Responsive thumbnails: a grid card is ~half the phone width, a feed card
   // spans the full width, so the feed variant requests sharper sources.
   const W = isFeed ? 720 : 480;
-  const widths = isFeed ? [480, 720, 1080] : [320, 480, 720];
-  const srcSetFor = (url: string) => widths.map((w) => `${thumb(url, w)} ${w}w`).join(", ");
   const coverThumb = thumb(post.cover_url, W);
-  const coverSrcSet = post.cover_url ? srcSetFor(post.cover_url) : undefined;
-  const coverSizes = isFeed ? "(max-width: 640px) 100vw, 480px" : "(max-width: 640px) 50vw, 240px";
 
   // Reel countdown of remaining time (playback follows on-screen state below).
   useEffect(() => {
@@ -255,6 +251,16 @@ export function ContentCard({
       ? initialRatio
       : null;
   const fullChip = FEED_FRAMES && isFeed && isReel && homeFullChip(rawRatio ?? firstRaw, seconds);
+  // Each image's renditions: on Home at the width its cover draws it (wider than the card for a
+  // panorama or a wide slide in a tall carousel's card: homeImageSources), in a grid half the phone.
+  const sources = (url: string, raw: number | null | undefined) =>
+    isFeed
+      ? homeImageSources(url, raw, mediaRatio ?? placeholderRatio)
+      : {
+          srcSet: [320, 480, 720].map((w) => `${thumb(url, w)} ${w}w`).join(", "),
+          sizes: "(max-width: 640px) 50vw, 240px",
+        };
+  const coverSources = post.cover_url ? sources(post.cover_url, rawRatio ?? firstRaw) : null;
   // A grid card letterboxes capped shapes on plain black (no blurred copy of the photo).
   const showBackdrop = !isFeed && (hasSlides
     ? needsBackdrop(slideRatios[slideIdx], mediaRatio)
@@ -360,8 +366,8 @@ export function ContentCard({
               {!coverFailed && post.cover_url ? (
                 <img
                   src={thumb(post.cover_url, W)}
-                  srcSet={coverSrcSet}
-                  sizes={coverSizes}
+                  srcSet={coverSources?.srcSet}
+                  sizes={coverSources?.sizes}
                   alt={title}
                   loading="lazy"
                   decoding="async"
@@ -391,7 +397,10 @@ export function ContentCard({
               }}
             >
               {allSlides.map((src, i) => {
-                const srcSet = srcSetFor(src);
+                const { srcSet, sizes } = sources(
+                  src,
+                  slideRatios[i] ?? (i === 0 ? firstRaw : null),
+                );
                 return (
                   <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
                     <img
@@ -400,7 +409,7 @@ export function ContentCard({
                       }}
                       src={thumb(src, W)}
                       srcSet={srcSet}
-                      sizes={coverSizes}
+                      sizes={sizes}
                       alt={`${title} ${i + 1}`}
                       loading={i === 0 ? "eager" : "lazy"}
                       decoding="async"
@@ -418,8 +427,8 @@ export function ContentCard({
               <img
                 ref={headerImg}
                 src={coverThumb}
-                srcSet={coverSrcSet}
-                sizes={coverSizes}
+                srcSet={coverSources?.srcSet}
+                sizes={coverSources?.sizes}
                 alt={title}
                 loading="lazy"
                 decoding="async"
