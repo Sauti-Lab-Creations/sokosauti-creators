@@ -87,6 +87,16 @@ describe("Post options", () => {
     expect(text(html)).toBe(
       "Reel · Posted 3 Nov Waiting for @kilimofresh to approve Share Copy link Edit caption Locked while @kilimofresh's booking is open Open in Collabs Delete Also withdraws it from @kilimofresh's booking",
     );
+    // The locked row dims its icon and label only; the reason under it keeps full contrast
+    // (muted-foreground on popover is 6.3:1; dimmed to 60 % it was 3.0:1).
+    const locked = html.match(/<button[^>]*aria-disabled="true"[^>]*>([\s\S]*?)<\/button>/);
+    expect(locked).not.toBeNull();
+    expect(locked![0].match(/<button[^>]*>/)![0]).not.toContain("opacity-60");
+    expect(locked![1]).toMatch(/<svg[^>]*opacity-60/);
+    expect(locked![1]).toMatch(/<span class="[^"]*opacity-60[^"]*">Edit caption<\/span>/);
+    expect(locked![1]).toMatch(
+      /<span class="block text-\[12px\] leading-4 text-muted-foreground">Locked while/,
+    );
   });
 });
 
