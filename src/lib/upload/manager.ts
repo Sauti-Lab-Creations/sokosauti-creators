@@ -733,7 +733,8 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
         const photos = draft.media.filter((m) => m.type === "photo");
         // One frame for every photo (create-v3 1.4 item 3): R from photo 1, the Home card's shape.
         // A photo of another shape the creator hasn't cropped posts whole at its own shape, with no
-        // matte in the file (photoFit "contain"; owner, 1 Nov 2026): Home's card shows its middle.
+        // matte in the file (photoFit "contain"; owner, 1 Nov 2026): Home's card shows its middle,
+        // so the bake sizes it to cover that R card 1080 px wide (`wholeLongEdge`).
         const postR = draftPhotoRatio(draft);
         // One look and light for every photo (5.4), baked into each JPEG (V-1). GIFs post as they are.
         const look: BakeLook | null = isIdentity(draft.edit) ? null : opsFor(draft.edit);

@@ -182,10 +182,14 @@ describe("the black guard on a prepared photo", () => {
   });
 
   it("keeps a whole photo's light edges in the posted file: no black output, no redo (owner, 30 Oct)", async () => {
-    // The same night-edges photo baked whole at its own 3:2 shape (no matte), as Original does now.
+    // The same night-edges photo baked whole at its own 3:2 shape (no matte), as Original does now,
+    // alone (its own R, which Home shows whole: 1440 long) and as a slide covering a 4:5 card (1350
+    // tall, so Home's cover draws it 1080 device px tall without enlarging).
     const file = photo(nightEdges);
-    const posted = await mod.compressPhoto(file, null, 0.8, { black: false, fit: "contain" });
-    expect(posted).toMatchObject({ path: "worker", width: 1440, height: 960 });
+    const alone = await mod.compressPhoto(file, null, 1.5, { black: false, fit: "contain" });
+    expect(alone).toMatchObject({ path: "worker", width: 1440, height: 960 });
+    const slide = await mod.compressPhoto(file, null, 0.8, { black: false, fit: "contain" });
+    expect(slide).toMatchObject({ path: "worker", width: 2025, height: 1350 });
   });
 
   it("fails a frame the stage showed with light in it that comes out black on both canvases", async () => {

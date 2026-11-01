@@ -1,5 +1,6 @@
 // Photos on the phone (spec S3 and 5.3): a stage preview when picked, and at Post a JPEG cropped to
-// the frame the creator chose, long edge at most 1440, quality 0.85. Re-encoding strips EXIF (GPS
+// the frame the creator chose, long edge at most 1440 (a whole photo: enough to cover Home's card
+// 1080 px wide, at most 2400; `wholeLongEdge`), quality 0.85. Re-encoding strips EXIF (GPS
 // included) and turns a 4 to 8 MB photo into about 300 to 600 KB. The work runs in
 // compress.worker.ts and falls back to the main thread when the phone has no OffscreenCanvas.
 // GIFs are never baked: they post unchanged (only their first frame is previewed here).
@@ -24,8 +25,15 @@ import type { DecodedImage } from "./inspect";
 import { cssFilter, whiteUnder } from "./looks";
 import { drawTransform, rotatedSize, sourceRect, swapsSides } from "./rotate";
 
-/** The longest edge of a posted photo. */
+/** The longest edge of a posted photo (a crop, 4:5 or 1:1; a whole photo at least this). */
 export const PHOTO_MAX_EDGE = 1440;
+/**
+ * Home's card at its widest, in device pixels: Instagram's 1080 (a 360 px phone at 3×). A whole
+ * photo is baked big enough to cover the card at this width without enlarging (`wholeLongEdge`).
+ */
+export const HOME_SPAN = 1080;
+/** The longest edge of a whole photo: a 9:20 phone photo at 1080 wide (2.6 MP). */
+export const WHOLE_MAX_EDGE = 2400;
 /** JPEG quality of a posted photo. */
 export const PHOTO_QUALITY = 0.85;
 /** JPEG quality of the stage preview. */
@@ -45,6 +53,28 @@ export function fitLongEdge(width: number, height: number, max: number) {
     width: Math.max(1, Math.round(width * scale)),
     height: Math.max(1, Math.round(height * scale)),
   };
+}
+
+/**
+ * The long edge a whole photo (`fit: "contain"`) is baked at: big enough that the file covers Home's
+ * card, `HOME_SPAN` wide at `card` (the post's R, the card's shape), without enlarging; at least
+ * `base` (1440), at most WHOLE_MAX_EDGE. Home's cover draws a tall photo across the card's full
+ * width and a panorama, or a wide carousel slide, across its full height (owner, 1 Nov 2026, "B
+ * Instagram 4:5"), so a 1440 long edge left a 9:16 photo 810 px wide, enlarged 1.33× on a 3× phone
+ * (9:19.5: 1.62×). 9:16 → 1080 × 1920, 9:19.5 → 1080 × 2340, 9:20 → 1080 × 2400; a 4:1 panorama →
+ * 2262 × 566 (the 1.91 card is 565 px tall); a 16:9 slide in a 4:5 carousel → 2400 × 1350; shapes
+ * Home shows whole (4:5 to 1.91 alone) stay at 1440. `fitLongEdge` then never enlarges the source.
+ */
+export function wholeLongEdge(
+  width: number,
+  height: number,
+  card: number,
+  base: number = PHOTO_MAX_EDGE,
+): number {
+  if (!(width > 0 && height > 0 && card > 0)) return base;
+  const scale = Math.max(HOME_SPAN / width, HOME_SPAN / card / height);
+  const need = Math.ceil(scale * Math.max(width, height) - 1e-9);
+  return Math.min(Math.max(base, WHOLE_MAX_EDGE), Math.max(base, need));
 }
 
 /** A look to bake: the filter functions (looks.ts `opsFor`) and the vignette's alpha. */
@@ -67,8 +97,9 @@ export type ImageJob =
       crop: CropRect | null;
       ratio: number;
       /**
-       * "contain": the whole photo at its own shape, `crop` and `ratio` unused, no matte (owner,
-       * 30 Oct and 1 Nov 2026); "cover" (or none): the crop fills the `ratio` box, as before.
+       * "contain": the whole photo at its own shape, `crop` unused, no matte (owner, 30 Oct and
+       * 1 Nov 2026), sized to cover Home's `ratio` card (`wholeLongEdge`); "cover" (or none): the
+       * crop fills the `ratio` box, as before.
        */
       fit?: "cover" | "contain";
       maxEdge: number;
@@ -375,9 +406,10 @@ export async function runImageJob(
     const th = turnedSrc.height;
     const k = bw / sw;
     if (job.fit === "contain") {
-      // The whole photo at its own shape (after the turn), long edge at most 1440: nothing is cut
-      // and nothing is added, so Home's card fills with the photo itself (owner, 1 Nov 2026).
-      const out = fitLongEdge(tw, th, job.maxEdge);
+      // The whole photo at its own shape (after the turn): nothing is cut and nothing is added, so
+      // Home's card fills with the photo itself (owner, 1 Nov 2026), sized to cover that card
+      // (R, `job.ratio`) at 1080 px wide without enlarging, 2400 at most (`wholeLongEdge`).
+      const out = fitLongEdge(tw, th, wholeLongEdge(tw, th, job.ratio, job.maxEdge));
       const { blob, filter } = await drawJpeg(
         bitmap,
         { x: 0, y: 0, w: bw, h: bh },
@@ -626,9 +658,9 @@ export async function decodePreview(
 }
 
 /**
- * The photo as posted: cropped to the creator's frame (or centred at `ratio`), or with `fit:
- * "contain"` whole at its own shape, no matte; turned, with its look and light, 1440 max, JPEG
- * 0.85. A black output is made again on the software canvas; still black where the stage
+ * The photo as posted: cropped to the creator's frame (or centred at `ratio`), 1440 max, or with
+ * `fit: "contain"` whole at its own shape, no matte, covering Home's `ratio` card 1080 px wide
+ * (2400 max); turned, with its look and light, JPEG 0.85. A black output is made again on the software canvas; still black where the stage
  * showed the frame with light in it, it fails (PhotoBlackError), so a black photo is never posted
  * by mistake.
  */
