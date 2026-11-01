@@ -1,7 +1,8 @@
 // The shape a post's media box takes. The rules live in ./frames.ts (one frame rule per kind, used
 // by every surface); this module keeps the older names so existing imports keep working. Full-width
-// Home cards take a photo's or a video's shape within 4:5 to 1.91:1 and draw it whole (owner,
-// 1 Nov 2026); grid cards allow 1:2 to 2:1 and letterbox extremes on black.
+// Home cards take a photo's or a video's shape within 4:5 to 1.91:1 and are filled by it, trimming a
+// taller or wider one (owner, 1 Nov 2026); grid cards allow 1:2 to 2:1 and letterbox extremes on
+// black.
 import { GRID_MAX, GRID_MIN, HOME_MAX, HOME_MIN, clampGrid, clampHome } from "./frames";
 
 /** The tallest feed card: 4:5. */

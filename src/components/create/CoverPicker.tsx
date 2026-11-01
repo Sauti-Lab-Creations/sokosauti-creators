@@ -14,14 +14,14 @@ import {
   filmstripFrame,
   filmstripTimes,
 } from "@/lib/create/cover";
-import { tileFrame } from "@/lib/media/frames";
+import { clampHome, homePartIn, tileFrame } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS, SEGMENT_ON } from "@/components/collab/ui";
 import { formatDuration, t } from "./copy";
 import { coverBoxRatio, coverKeyStep, positionOf, stageFit, timeAt } from "./composerLogic";
 import { LOW_TIER_MS, STATE_LAYER, seekFrame, usePresence, whenVideoReady } from "./composerHooks";
 import { FEED_FRAMES } from "./flags";
-import { Skeleton, VideoSlot } from "./MediaStage";
+import { HomeFrame, Skeleton, VideoSlot } from "./MediaStage";
 import type { Draft } from "./types";
 
 /** The selector over the filmstrip: 56×76. */
@@ -272,9 +272,14 @@ function CoverScreen({
   };
 
   const ratio = coverBoxRatio(draft);
-  // The whole frame, as the cover is captured; Home shows a video whole too (owner, 1 Nov 2026), so
-  // there is no part of it to outline.
+  // The whole frame, as the cover is captured, with the part a Home video's card shows framed on it
+  // when the card trims it (owner, 1 Nov 2026, "B Instagram 4:5"), as the stage frames it.
   const fit = FEED_FRAMES ? "contain" : stageFit(draft.kind);
+  const clipRatio = clip && clip.width > 0 && clip.height > 0 ? clip.width / clip.height : null;
+  const homePart =
+    FEED_FRAMES && draft.kind === "Reel" && clipRatio
+      ? homePartIn(clipRatio, clampHome(clipRatio), ratio)
+      : null;
   const pos = positionOf(time, stripW, duration);
   const selectorLeft = Math.max(0, Math.min(stripW - SELECTOR_W, pos - SELECTOR_W / 2));
   const fade = lowTier
@@ -364,6 +369,7 @@ function CoverScreen({
               !still && "invisible",
             )}
           />
+          {homePart && <HomeFrame at={homePart} label={homePart.y >= 0.06 ? "edge" : "inside"} />}
         </div>
 
         {FEED_FRAMES && (

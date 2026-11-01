@@ -1,34 +1,47 @@
 // The notes under the stage (spec S5 item 4; create-v3 1.4 item 11): each shows exactly when the
-// draft calls for it, in the frame each kind gets.
+// draft calls for it, in the frame each kind gets. Since 1 Nov 2026 ("B Instagram 4:5") Home's card
+// trims what is past 4:5 or 1.91:1 and the stage frames the part it shows: the note says so, and
+// points to Crop for photos.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createCopy, t } from "../../src/components/create/copy";
 import { stageNotes } from "../../src/lib/create/validatePicked";
 import { draft, photo, video } from "./fixtures";
 
 describe("video notes", () => {
-  it("a Home video taller than 4:5 says Home shows all of it, with black bars beside it, and Full", () => {
+  it("a Home video taller than 4:5 or wider than 1.91:1 says Home shows this part, and Full shows all", () => {
     for (const [w, h] of [
       [1080, 1920],
       [1080, 2400],
       [3024, 4032],
+      [2390, 1000],
+      [4000, 1000],
     ]) {
-      const tall = draft({ kind: "Reel", media: [video({ width: w, height: h })] });
-      expect(stageNotes(tall), `${w}x${h}`).toEqual([t("note.videoWhole")]);
+      const trimmed = draft({ kind: "Reel", media: [video({ width: w, height: h })] });
+      expect(stageNotes(trimmed), `${w}x${h}`).toEqual([t("note.videoPart")]);
     }
-    expect(t("note.videoWhole")).toBe(
-      "Home shows all of your video, with black bars beside it. People can tap Full to watch it bigger.",
+    expect(t("note.videoPart")).toBe(
+      "Home shows this part of your video. Tap Full on the post to see all of it.",
     );
-    // No 4:5 window, no "middle" any more (owner, 1 Nov 2026: nothing is cut on Home).
-    expect("note.reelCrop" in createCopy.en).toBe(false);
-    expect(t("note.videoWhole")).not.toMatch(/middle|4:5|\bcut\b|crop/i);
+    expect(createCopy.sw!["note.videoPart"]).toBe(
+      "Home inaonyesha sehemu hii ya video yako. Gusa Full kwenye chapisho kuiona yote.",
+    );
   });
 
-  it("a Home video wider than 1.91:1 says the bars are above and below it", () => {
-    const wide = draft({ kind: "Reel", media: [video({ width: 2390, height: 1000 })] });
-    expect(stageNotes(wide)).toEqual([t("note.videoWholeWide")]);
-    expect(t("note.videoWholeWide")).toBe(
-      "Home shows all of your video, with black bars above and below it. People can tap Full to watch it bigger.",
-    );
+  it("#40's notes that promised the whole video or photo on Home are gone, in both languages", () => {
+    for (const key of [
+      "note.videoWhole",
+      "note.videoWholeWide",
+      "note.photoWhole",
+      "note.photoWholeWide",
+      "note.reelCrop",
+    ]) {
+      expect(key in createCopy.en, key).toBe(false);
+      expect(key in createCopy.sw!, key).toBe(false);
+    }
+    // No note says Home has black bars any more.
+    const all = [...Object.values(createCopy.en), ...Object.values(createCopy.sw!)];
+    expect(all.filter((text) => /black bars|mistari myeusi/i.test(text!))).toEqual([]);
   });
 
   it("a Home video whose shape is its card's (4:5 to 1.91:1), or of unknown size, has no note", () => {
@@ -81,14 +94,21 @@ describe("photo notes", () => {
   const p32 = photo({ width: 3000, height: 2000 });
   const p916 = photo({ width: 1080, height: 1920 });
 
-  it("a carousel at Original whose photos differ from photo 1's shape says they show whole, with R", () => {
+  it("a carousel at Original whose photos differ from photo 1's shape says Home shows each in it", () => {
     const d = draft({ media: [p45, p32], aspect: "original" });
     expect(stageNotes(d)).toEqual([t("note.carouselShape", { ratio: "4:5" })]);
     const wide = draft({ media: [p32, p916], aspect: "original" });
     expect(stageNotes(wide)).toEqual([t("note.carouselShape", { ratio: "3:2" })]);
-    // The note says nothing is cut, and is true: the owner's rule of 30 Oct.
-    expect(t("note.carouselShape", { ratio: "3:2" })).toContain("show whole");
-    expect(t("note.carouselShape", { ratio: "3:2" })).not.toMatch(/\bcut\b|outside/);
+    expect(t("note.carouselShape", { ratio: "3:2" })).toBe(
+      "Home shows each photo in photo 1's shape (3:2), the part in the frame. Tap the post to see all of it. Crop keeps only the part you choose.",
+    );
+    // Kisha Dali's 9:19.5 carousel: photo 1 posts whole, Home shows its 4:5 middle.
+    const tall = photo({ width: 900, height: 1950 });
+    const kisha = draft({
+      media: [tall, photo({ key: "b", width: 900, height: 1950 })],
+      aspect: "original",
+    });
+    expect(stageNotes(kisha)).toEqual([t("note.carouselShape", { ratio: "4:5" })]);
   });
 
   it("no carousel note once the creator has cropped every photo of another shape", () => {
@@ -109,34 +129,47 @@ describe("photo notes", () => {
     expect(stageNotes(draft({ media: [p45, p32], aspect: "1:1" }))).toEqual([]);
   });
 
-  it("a 9:16 or 3:4 photo at Original shows whole in Home's 4:5 card, with bars; 4:5 fills it", () => {
-    expect(stageNotes(draft({ media: [p916], aspect: "original" }))).toEqual([
-      t("note.photoWhole"),
-    ]);
-    expect(
-      stageNotes(draft({ media: [photo({ width: 3024, height: 4032 })], aspect: "original" })),
-    ).toEqual([t("note.photoWhole")]);
+  it("a 9:16, 3:4, 9:19.5 or panorama photo at Original says Home shows this part; 4:5 fills", () => {
+    for (const [w, h] of [
+      [1080, 1920],
+      [3024, 4032],
+      [900, 1950],
+      [6000, 1500],
+    ]) {
+      expect(
+        stageNotes(draft({ media: [photo({ width: w, height: h })], aspect: "original" })),
+        `${w}x${h}`,
+      ).toEqual([t("note.photoPart")]);
+    }
     expect(stageNotes(draft({ media: [p916], aspect: "4:5" }))).toEqual([]);
     expect(stageNotes(draft({ media: [p45], aspect: "original" }))).toEqual([]);
-  });
-
-  it("a panorama at Original says its bars are above and below it", () => {
-    expect(
-      stageNotes(draft({ media: [photo({ width: 6000, height: 1500 })], aspect: "original" })),
-    ).toEqual([t("note.photoWholeWide")]);
-    expect(t("note.photoWholeWide")).toBe(
-      "Home shows all of this photo, with black bars above and below it. Tap Crop to fill the frame.",
+    expect(stageNotes(draft({ media: [p32], aspect: "original" }))).toEqual([]);
+    // The owner's words for it, and the way to choose the part: Crop, which cuts the post itself
+    // (no focal point is stored), so the note says the post then keeps only that part.
+    expect(t("note.photoPart")).toBe(
+      "Home shows this part. Tap the post to see all of it. Tap Crop to choose the part; the post keeps only that part.",
     );
+    expect(createCopy.sw!["note.photoPart"]).toBe(
+      "Home inaonyesha sehemu hii. Gusa chapisho kuiona yote. Gusa Crop kuchagua sehemu; chapisho kinabaki na sehemu hiyo tu.",
+    );
+    // The Crop tool's own line says its window is Home's frame and that moving it crops the post;
+    // once cropped, it says the post keeps only the frame's part.
+    expect(t("crop.whole")).toBe(
+      "Not cropped: Home shows this frame. Drag or pinch to crop, and the post keeps only that part.",
+    );
+    expect(t("crop.cut")).toBe("Cropped: the post keeps only the part in the frame.");
+    for (const key of ["crop.whole", "crop.cut", "note.photoCut", "note.carouselShape"] as const) {
+      // Nothing says the whole photo still posts after a crop.
+      expect(t(key, { ratio: "4:5" })).not.toMatch(/whole photo posts|choose the part\.$/);
+      expect(createCopy.sw![key], key).toBeTruthy();
+    }
   });
 
-  it("a photo taller than 4:5 at Original says Home shows all of it, with black bars; cut once cropped", () => {
+  it("a photo taller than 4:5 at Original says Home shows this part; cut once cropped", () => {
     const phone = photo({ width: 1080, height: 2340 });
     expect(stageNotes(draft({ media: [phone], aspect: "original" }))).toEqual([
-      t("note.photoWhole"),
+      t("note.photoPart"),
     ]);
-    expect(t("note.photoWhole")).toBe(
-      "Home shows all of this photo, with black bars beside it. Tap Crop to fill the frame.",
-    );
     const cropped = draft({
       media: [phone],
       aspect: "original",
@@ -155,6 +188,11 @@ describe("photo notes", () => {
     });
     expect(stageNotes(cut)).toEqual([t("note.photoCut")]);
     expect(t("note.photoCut")).toContain("Reset");
+    // Home shows all of a crop; what the crop loses is the rest of the photo, in the post.
+    expect(t("note.photoCut")).toBe(
+      "You cropped this photo: the post keeps only this part. Tap Reset in Crop to post all of it.",
+    );
+    expect(t("note.photoCut")).not.toContain("Home shows part");
     // The reviewer's path on a carousel: photo 2 cut by its own crop at Original.
     const two = draft({
       media: [p32, photo({ key: "wide", width: 3200, height: 1800 })],
@@ -177,11 +215,54 @@ describe("photo notes", () => {
     expect(t("aspect.orig.subCarousel", { ratio: "3:2" })).toContain("unless you crop it");
   });
 
-  it("a GIF in a carousel of another shape says it shows whole; alone it posts as it is", () => {
+  it("a GIF in a carousel of another shape says Home shows its middle; alone it posts as it is", () => {
     const gif = photo({ gif: true, mime: "image/gif", width: 500, height: 500 });
     const d = draft({ media: [p45, gif], aspect: "4:5" });
     expect(stageNotes(d, 1)).toEqual([t("note.gifShape", { i: 2 })]);
     expect(stageNotes(draft({ media: [gif], aspect: "4:5" }))).toEqual([t("note.gif")]);
+  });
+
+  it("a GIF alone past 4:5 to 1.91:1 says Home shows this part (no Crop: it posts as it is)", () => {
+    for (const [w, h] of [
+      [480, 960],
+      [270, 600],
+      [1200, 300],
+    ]) {
+      const gif = photo({ gif: true, mime: "image/gif", width: w, height: h });
+      for (const aspect of ["original", "4:5", "1:1"] as const) {
+        expect(stageNotes(draft({ media: [gif], aspect })), `${w}x${h} ${aspect}`).toEqual([
+          t("note.gifPart"),
+        ]);
+      }
+    }
+    // Inside the range it fills its card exactly: no part to name.
+    for (const [w, h] of [
+      [400, 500],
+      [640, 360],
+    ]) {
+      const gif = photo({ gif: true, mime: "image/gif", width: w, height: h });
+      expect(stageNotes(draft({ media: [gif], aspect: "original" })), `${w}x${h}`).toEqual([
+        t("note.gif"),
+      ]);
+    }
+    expect(t("note.gifPart")).toBe(
+      "GIFs post as they are. Home shows this part. Tap the post to see all of it.",
+    );
+    expect(t("note.gifPart")).not.toContain("Crop");
+    expect(createCopy.sw!["note.gifPart"]).toBe(
+      "GIF huchapishwa kama zilivyo. Home inaonyesha sehemu hii. Gusa chapisho kuiona yote.",
+    );
+  });
+
+  it("shows a note in full up to three lines: the carousel note's Crop line isn't cut at 360 px", () => {
+    const src = readFileSync(
+      new URL("../../src/components/create/Composer.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(src).toContain('<span className="line-clamp-3">{note}</span>');
+    expect(src).not.toContain('<span className="line-clamp-2">{note}</span>');
+    // The longest of Home's notes, about three lines of 48 characters at 360 px.
+    expect(t("note.carouselShape", { ratio: "1.91:1" }).length).toBeLessThanOrEqual(3 * 48);
   });
 
   it("a photo that still looks black says so", () => {

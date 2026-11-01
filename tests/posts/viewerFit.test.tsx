@@ -73,13 +73,13 @@ const post = (over: Partial<FeedPost> = {}): FeedPost => ({
   ...over,
 });
 
-async function sheet(p: FeedPost): Promise<string> {
+async function sheet(p: FeedPost, initialSlide?: number): Promise<string> {
   const { PostDetailSheet } = await import("../../src/components/PostDetailSheet");
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client: new QueryClient() },
-      createElement(PostDetailSheet, { post: p, onClose: () => {} }),
+      createElement(PostDetailSheet, { post: p, onClose: () => {}, initialSlide }),
     ),
   );
 }
@@ -118,6 +118,54 @@ describe("the post sheet's carousel (reels-rename 5.2)", () => {
     const html = await sheet(post({ slides: [] }));
     expect(html).not.toContain("data-carousel-dots");
     expect(html).not.toContain("Photo 1 of");
+    expect(html).not.toContain("data-slide-nav");
+  });
+
+  const three = [
+    "https://cdn.test/u/1-cover.jpg",
+    "https://cdn.test/u/1-slide-2.jpg",
+    "https://cdn.test/u/1-slide-3.jpg",
+  ];
+
+  it("opens at the photo Home's card showed (a tap on slide 3 shows photo 3 whole)", async () => {
+    const html = await sheet(post({ slides: three }), 2);
+    expect(html).toContain('<span aria-hidden="true">3/3</span>');
+    expect(html).toContain('<span class="sr-only">Photo 3 of 3</span>');
+    expect(html).toContain("transform:translateX(-200%)");
+    // Out of range or none: photo 1 or the last.
+    expect(await sheet(post({ slides: three }))).toContain(">1/3<");
+    expect(await sheet(post({ slides: three }), 9)).toContain(">3/3<");
+    expect(await sheet(post({ slides: three }), -1)).toContain(">1/3<");
+  });
+
+  it("has previous and next buttons for the keyboard, a mouse and TalkBack, not drawn on touch", async () => {
+    const first = await sheet(post({ slides: three }));
+    const nav = (html: string, which: string) =>
+      new RegExp(`<button type="button" data-slide-nav="${which}"[^>]*>`).exec(html)?.[0] ?? "";
+    expect(nav(first, "prev")).toContain('aria-label="Previous photo"');
+    expect(nav(first, "next")).toContain('aria-label="Next photo"');
+    // At photo 1 there is no previous one; at the last no next one.
+    expect(nav(first, "prev")).toContain('aria-disabled="true"');
+    expect(nav(first, "next")).not.toContain("aria-disabled=");
+    const last = await sheet(post({ slides: three }), 2);
+    expect(nav(last, "next")).toContain('aria-disabled="true"');
+    expect(nav(last, "prev")).not.toContain("aria-disabled=");
+    // Hidden from sight until focused or under a mouse; in the accessibility tree always.
+    for (const which of ["prev", "next"]) {
+      const cls = /class="([^"]*)"/.exec(nav(first, which))?.[1] ?? "";
+      expect(cls.split(" ")[0]).toBe("sr-only");
+      expect(cls).toContain("focus-visible:not-sr-only");
+      expect(cls).toContain("pointer-fine:not-sr-only");
+      expect(cls).not.toMatch(/(^| )(hidden|invisible|pointer-coarse:)/);
+    }
+    // Left and Right move it too, from the media box (the buttons are inside it).
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(
+      new URL("../../src/components/PostDetailSheet.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(src).toContain("onKeyDown={hasSlides ? onSlideKey : undefined}");
+    expect(src).toMatch(/e\.key !== "ArrowLeft" && e\.key !== "ArrowRight"/);
   });
 });
 

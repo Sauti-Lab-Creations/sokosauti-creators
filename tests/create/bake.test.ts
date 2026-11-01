@@ -3,17 +3,22 @@
 // `ctx.filter` over a white filtered like the photo, the CPU path when the probe fails, the
 // rotation's one transform, the vignette, a plain photo drawn as before, the crop scaled into a
 // decode the phone made smaller than the file's header says, and (owner, 30 Oct 2026) a photo baked
-// whole inside R on the black matte (1 Nov 2026: no soft fill), on the worker's canvas, the CPU look
-// path and the main thread's software canvas.
+// whole (1 Nov 2026: at its own shape, with no matte or soft fill in the file), on the worker's
+// canvas, the CPU look path and the main thread's software canvas.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BAKE_CTX_FILTER,
+  HOME_SPAN,
+  PHOTO_MAX_EDGE,
+  WHOLE_MAX_EDGE,
   canvasFilterWorks,
+  fitLongEdge,
   probePasses,
   runImageJob,
   sameShape,
   setFilterPathForTest,
+  wholeLongEdge,
   type ImageJob,
 } from "../../src/lib/create/compressImage";
 import { applyChain } from "../../src/lib/create/filterCpu";
@@ -325,40 +330,108 @@ describe("the crop, in the header's pixels, on a decode of another size", () => 
   });
 });
 
-describe("a whole photo, baked inside R on the black matte (owner, 30 Oct and 1 Nov 2026)", () => {
-  it("keeps all of a 4:3 photo in a 4:5 JPEG: black over the JPEG, the photo across its width", async () => {
-    const r = await runImageJob(compress({ fit: "contain" }));
-    // 4000 × 3000 grown to 4:5 is 4000 × 5000, posted at 1440 on the long edge.
-    expect({ width: r.width, height: r.height }).toEqual({ width: 1152, height: 1440 });
-    // No soft fill: no small canvas, no copy of the photo drawn behind it.
+describe("a whole photo, baked at its own shape with no matte (owner, 30 Oct and 1 Nov 2026)", () => {
+  // Home's card fills with the file and trims what doesn't fit ("B Instagram 4:5"), so black baked
+  // into the pixels would show there: the file is the photo and nothing else, whatever R is.
+  it("keeps all of a 4:3 photo in a 4:3 JPEG: no matte, every pixel the photo's", async () => {
+    const r = await runImageJob(compress({ fit: "contain", ratio: 4 / 3 }));
+    // 4000 × 3000 alone (R 4:3: Home shows it whole) posted at 1440 on the long edge, its own shape.
+    expect({ width: r.width, height: r.height }).toEqual({ width: 1440, height: 1080 });
     expect(canvases).toHaveLength(1);
     expect(calls("drawImage")).toHaveLength(1);
-    // White (JPEG has no transparency), then the matte over the whole JPEG, then white again
-    // under the photo itself, then the whole photo, 1152 × 864, centred.
-    expect(calls("fillRect")).toEqual([
-      ["fillRect", "rgb(255, 255, 255)", 0, 0, 1152, 1440],
-      ["fillRect", PHOTO_MATTE, 0, 0, 1152, 1440],
-      ["fillRect", "rgb(255, 255, 255)", 0, 288, 1152, 864],
-    ]);
-    expect(calls("setTransform")[0]).toEqual(["setTransform", 1, 0, 0, 1, 0, 288]);
-    expect(calls("drawImage")[0].slice(2)).toEqual([0, 0, 4000, 3000, 0, 0, 1152, 864]);
-  });
-
-  it("turns a whole photo with the same transform, moved to its place", async () => {
-    const r = await runImageJob(compress({ fit: "contain", rotation: 90 }));
-    // Turned, 3000 × 4000 grown to 4:5 is 3200 × 4000: the photo 1080 wide in a 1152 × 1440 JPEG.
-    expect({ width: r.width, height: r.height }).toEqual({ width: 1152, height: 1440 });
-    expect(calls("setTransform")[0]).toEqual(["setTransform", 0, 1, -1, 0, 1116, 0]);
+    // White under the photo (JPEG has no transparency) over the whole JPEG, and no matte anywhere.
+    expect(calls("fillRect")).toEqual([["fillRect", "rgb(255, 255, 255)", 0, 0, 1440, 1080]]);
+    expect(output().ctx.log.some((l) => l[0] === "fillRect" && l[1] === PHOTO_MATTE)).toBe(false);
+    expect(calls("setTransform")[0]).toEqual(["setTransform", 1, 0, 0, 1, 0, 0]);
     expect(calls("drawImage")[0].slice(2)).toEqual([0, 0, 4000, 3000, 0, 0, 1440, 1080]);
   });
 
-  it("puts the look over the photo only, on the CPU path it ships on: the matte stays black", async () => {
-    const r = await runImageJob(compress({ fit: "contain", look: usiku }));
+  // The phone photos #40 baked into a 4:5 file with black beside them: [name, w, h, posted]. Each
+  // covers Home's 4:5 card 1080 px wide (Instagram's width) without enlarging: Home's cover draws
+  // it across the card's full width (1080 device px on a 360 px phone at 3×).
+  const TALL: Array<[string, number, number, [number, number]]> = [
+    ["3:4", 3024, 4032, [1080, 1440]],
+    ["9:16", 1080, 1920, [1080, 1920]],
+    ["9:16 (4K)", 2160, 3840, [1080, 1920]],
+    ["9:19.5", 1080, 2340, [1080, 2340]],
+    ["9:20", 1080, 2400, [1080, 2400]],
+    // A smaller source is never enlarged.
+    ["9:19.5 (900 wide)", 900, 1950, [900, 1950]],
+    ["9:16 (720p)", 720, 1280, [720, 1280]],
+    // Past 9:20 the long edge stops at 2400 (a 1:4 scrolling screenshot is 600 wide).
+    ["1:4", 1080, 4320, [600, 2400]],
+  ];
+  it.each(TALL)(
+    "keeps a %s phone photo whole at its own shape: no matte in the file",
+    async (_, w, h, [ow, oh]) => {
+      env.whole = { width: w, height: h };
+      const r = await runImageJob(compress({ fit: "contain", ratio: 0.8 }));
+      expect({ width: r.width, height: r.height }).toEqual({ width: ow, height: oh });
+      expect(r.width / r.height).toBeCloseTo(w / h, 2);
+      expect({ srcWidth: r.srcWidth, srcHeight: r.srcHeight }).toEqual({
+        srcWidth: w,
+        srcHeight: h,
+      });
+      // One fill, over the whole JPEG, and it is the white under the photo, never black.
+      expect(calls("fillRect")).toEqual([["fillRect", "rgb(255, 255, 255)", 0, 0, ow, oh]]);
+      // The whole bitmap, drawn over the whole JPEG: the photo is every pixel of the file.
+      expect(calls("drawImage")).toHaveLength(1);
+      expect(calls("drawImage")[0].slice(2)).toEqual([0, 0, w, h, 0, 0, ow, oh]);
+    },
+  );
+
+  // [name, w, h, R (the card), posted]: wide photos cover Home's card at its full height.
+  const WIDE: Array<[string, number, number, number, [number, number]]> = [
+    // Alone, inside 4:5 to 1.91: Home shows all of it, 1440 on the long edge as before.
+    ["16:9 alone", 3840, 2160, 16 / 9, [1440, 810]],
+    ["1.91 alone", 3820, 2000, 1.91, [1440, 754]],
+    // A panorama: the 1.91 card is 565 px tall at 1080 wide, so the file is 566 tall.
+    ["4:1 panorama", 6000, 1500, 1.91, [2262, 566]],
+    // A 16:9 slide in a 4:5 carousel's card covers its height: 1350 tall, 2400 long (the cap).
+    ["16:9 slide in 4:5", 3840, 2160, 0.8, [2400, 1350]],
+    ["1:1 slide in 4:5", 3000, 3000, 0.8, [1440, 1440]],
+    ["4:3 slide in 4:5", 4000, 3000, 0.8, [1800, 1350]],
+  ];
+  it.each(WIDE)(
+    "sizes a %s photo to cover Home's card, whole and never enlarged",
+    async (_, w, h, card, [ow, oh]) => {
+      env.whole = { width: w, height: h };
+      const r = await runImageJob(compress({ fit: "contain", ratio: card }));
+      expect({ width: r.width, height: r.height }).toEqual({ width: ow, height: oh });
+      expect(calls("drawImage")[0].slice(2)).toEqual([0, 0, w, h, 0, 0, ow, oh]);
+      expect(calls("fillRect")).toEqual([["fillRect", "rgb(255, 255, 255)", 0, 0, ow, oh]]);
+    },
+  );
+
+  it("wholeLongEdge: covers Home's card 1080 wide, at least 1440, at most 2400", () => {
+    expect(HOME_SPAN).toBe(1080);
+    expect(WHOLE_MAX_EDGE).toBe(2400);
+    expect(wholeLongEdge(1080, 1920, 0.8)).toBe(1920);
+    expect(wholeLongEdge(1080, 2340, 0.8)).toBe(2340);
+    expect(wholeLongEdge(1080, 21600, 0.8)).toBe(2400);
+    expect(wholeLongEdge(3024, 4032, 0.8)).toBe(1440);
+    expect(wholeLongEdge(4000, 3000, 4 / 3)).toBe(1440);
+    // No size or no card: 1440, as before.
+    expect(wholeLongEdge(0, 0, 0.8)).toBe(1440);
+    expect(wholeLongEdge(1080, 1920, 0)).toBe(1440);
+    // A crop (fit cover) is not sized this way: still 1440 on the long edge.
+    expect(fitLongEdge(2400, 3000, PHOTO_MAX_EDGE)).toEqual({ width: 1152, height: 1440 });
+  });
+
+  it("turns a whole photo with the same transform, over the whole JPEG", async () => {
+    const r = await runImageJob(compress({ fit: "contain", rotation: 90 }));
+    // Turned, 3000 × 4000: posted 1080 × 1440, its own shape.
+    expect({ width: r.width, height: r.height }).toEqual({ width: 1080, height: 1440 });
+    expect(calls("setTransform")[0]).toEqual(["setTransform", 0, 1, -1, 0, 1080, 0]);
+    expect(calls("drawImage")[0].slice(2)).toEqual([0, 0, 4000, 3000, 0, 0, 1440, 1080]);
+  });
+
+  it("puts the look over every pixel on the CPU path it ships on: they are all the photo's", async () => {
+    const r = await runImageJob(compress({ fit: "contain", ratio: 4 / 3, look: usiku }));
     expect(r.filter).toBe("cpu");
     expect(calls("drawImage")).toHaveLength(1);
     expect(calls("drawImage")[0][1]).toBe("none");
-    // The chain runs over the photo's own pixels (0, 288, 1152 × 864), never the matte.
-    expect(calls("getImageData")).toEqual([["getImageData", 0, 288, 1152, 864]]);
+    expect(calls("getImageData")).toEqual([["getImageData", 0, 0, 1440, 1080]]);
     const read = output().ctx.log.findIndex((l) => l[0] === "getImageData");
     const lastDraw = output()
       .ctx.log.map((l) => l[0])
@@ -366,29 +439,36 @@ describe("a whole photo, baked inside R on the black matte (owner, 30 Oct and 1 
     expect(read).toBeGreaterThan(lastDraw);
   });
 
-  it("draws the matte without ctx.filter and the photo through it when that path is on", async () => {
+  it("draws the photo through ctx.filter when that path is on, still with no matte", async () => {
     setFilterPathForTest("ctx");
     const r = await runImageJob(compress({ fit: "contain", look: usiku }));
     expect(r.filter).toBe("ctx");
-    const matte = output().ctx.log.find((l) => l[0] === "fillRect" && l[1] === PHOTO_MATTE);
-    expect(matte).toBeDefined();
+    expect(output().ctx.log.some((l) => l[0] === "fillRect" && l[1] === PHOTO_MATTE)).toBe(false);
     expect(calls("drawImage")[0][1]).toBe(cssFilter(usiku.ops));
   });
 
   it("is made the same on the main thread's software canvas", async () => {
     vi.stubGlobal("document", { createElement: () => new DocCanvas() });
-    const r = await runImageJob(compress({ fit: "contain" }), { software: true });
-    expect({ width: r.width, height: r.height }).toEqual({ width: 1152, height: 1440 });
+    const r = await runImageJob(compress({ fit: "contain", ratio: 4 / 3 }), { software: true });
+    expect({ width: r.width, height: r.height }).toEqual({ width: 1440, height: 1080 });
     expect(canvases.every((c) => c instanceof DocCanvas)).toBe(true);
     expect(calls("drawImage")).toHaveLength(1);
-    expect(calls("drawImage")[0].slice(2)).toEqual([0, 0, 4000, 3000, 0, 0, 1152, 864]);
-    expect(calls("fillRect")[1]).toEqual(["fillRect", PHOTO_MATTE, 0, 0, 1152, 1440]);
+    expect(calls("drawImage")[0].slice(2)).toEqual([0, 0, 4000, 3000, 0, 0, 1440, 1080]);
+    expect(calls("fillRect")).toEqual([["fillRect", "rgb(255, 255, 255)", 0, 0, 1440, 1080]]);
   });
 
-  it("a crop of the creator's (fit cover) is drawn as before: no fill", async () => {
+  it("a crop of the creator's (fit cover) is drawn as before: R's shape, no fill", async () => {
     const r = await runImageJob(compress({ crop: { x: 0, y: 0, w: 2400, h: 3000 } }));
     expect({ width: r.width, height: r.height }).toEqual({ width: 1152, height: 1440 });
     expect(calls("drawImage")).toHaveLength(1);
     expect(canvases).toHaveLength(1);
+  });
+
+  it("has no matte left in the bake's source", () => {
+    const src = readFileSync(
+      new URL("../../src/lib/create/compressImage.ts", import.meta.url),
+      "utf8",
+    );
+    expect(src).not.toMatch(/PHOTO_MATTE|wholeBox/);
   });
 });

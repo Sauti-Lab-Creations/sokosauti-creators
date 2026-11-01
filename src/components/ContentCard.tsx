@@ -11,17 +11,9 @@ import { noteAttention, SIGNAL } from "@/lib/feed-taste";
 import { publishPostMetricsRefresh } from "@/hooks/use-notifications";
 import { Skeleton } from "@/components/ui/skeleton";
 import { clampGridRatio } from "@/lib/media/feedRatio";
-import {
-  firstPaintRatio,
-  homeFrame,
-  homeFullChip,
-  homeMatte,
-  loadingFit,
-  viewFit,
-  type FrameKind,
-} from "@/lib/media/frames";
+import { firstPaintRatio, homeFrame, homeFullChip, type FrameKind } from "@/lib/media/frames";
 import { pollImageSize, probeImageSize } from "@/lib/media/headerPoll";
-import { thumb } from "@/lib/media/thumb";
+import { homeImageSources, thumb } from "@/lib/media/thumb";
 import { useUploadBusy } from "@/components/create/createStore";
 import { FEED_FRAMES } from "@/components/create/flags";
 import { t } from "@/components/posts/copy";
@@ -39,12 +31,16 @@ function fmtTime(s: number) {
   return `${m}:${r}`;
 }
 
+/** How long a tap waits for a second one (a double tap likes) before it acts alone. */
+const DOUBLE_TAP_MS = 300;
+
 /**
  * `variant`: "grid" for 2-column grids (explore more) — tapping opens the
  * post sheet; "feed" for the full-bleed single-column home feed, where the
  * card is media only (FeedPost adds the header, actions and caption):
- * tapping a reel toggles sound, tapping a video opens the player, and a
- * double tap fires `onDoubleTap` (like).
+ * tapping a photo opens the post sheet (all of it, whole), tapping a Home
+ * video toggles sound, tapping a reel opens the Reels tab, and a double tap
+ * fires `onDoubleTap` (like).
  */
 export function ContentCard({
   post,
@@ -74,6 +70,14 @@ export function ContentCard({
   const title = displayTitle(post);
   const navigate = useNavigate();
   const lastTap = useRef(0);
+  // A single tap on a Home photo opens the sheet once no second tap (a like) follows.
+  const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (tapTimer.current) clearTimeout(tapTimer.current);
+    },
+    [],
+  );
   const recordView = useServerFn(recordPostView);
   const [open, setOpen] = useState(false);
   const [muted, setMuted] = useState(true);
@@ -94,9 +98,9 @@ export function ContentCard({
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
   useWatchTracker(post.id, videoRef, { post, inGrid: true });
-  // Home's frame (src/lib/media/frames.ts; owner, 1 Nov 2026): a photo, carousel, GIF, Write cover
-  // or video (stored Reel) card is the full width at the media's own shape kept within 4:5 to
-  // 1.91:1, with the media drawn whole in it; grid cards 1:2 to 2:1.
+  // Home's frame (src/lib/media/frames.ts; owner, 1 Nov 2026, "B Instagram 4:5"): a photo,
+  // carousel, GIF, Write cover or video (stored Reel) card is the full width at the media's own shape
+  // kept within 4:5 to 1.91:1, with the media filling it; grid cards 1:2 to 2:1, letterboxed.
   const EPS = 0.01;
   const frameKind: FrameKind =
     post.type === "Reel" ? "Reel" : post.type === "Write" ? "Write" : "Photo";
@@ -121,9 +125,8 @@ export function ContentCard({
     if (v && Number.isFinite(v.duration) && v.duration > 0) setSeconds(v.duration);
   };
   // A carousel keeps the first photo's shape so the card doesn't resize while
-  // swiping; a photo of another shape (an older carousel, a GIF) shows whole on
-  // the black matte (viewFit). Carousels made since create-v3 have every slide at
-  // that shape, a photo of another shape baked whole inside it.
+  // swiping; on Home every slide fills it (a photo of another shape shows its
+  // middle), in a grid card it is letterboxed.
   const handleSlideRatio = (idx: number) => (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
     if (!img.naturalWidth || !img.naturalHeight) return;
@@ -145,11 +148,7 @@ export function ContentCard({
   // Responsive thumbnails: a grid card is ~half the phone width, a feed card
   // spans the full width, so the feed variant requests sharper sources.
   const W = isFeed ? 720 : 480;
-  const widths = isFeed ? [480, 720, 1080] : [320, 480, 720];
-  const srcSetFor = (url: string) => widths.map((w) => `${thumb(url, w)} ${w}w`).join(", ");
   const coverThumb = thumb(post.cover_url, W);
-  const coverSrcSet = post.cover_url ? srcSetFor(post.cover_url) : undefined;
-  const coverSizes = isFeed ? "(max-width: 640px) 100vw, 480px" : "(max-width: 640px) 50vw, 240px";
 
   // Reel countdown of remaining time (playback follows on-screen state below).
   useEffect(() => {
@@ -204,16 +203,14 @@ export function ContentCard({
 
   const trailer = post.trailer_url ?? undefined;
   const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);
-  // Home cuts nothing (owner, 1 Nov 2026: "No content should be cropped out"): every photo, slide
-  // and video is drawn whole in its card; one taller than 4:5 or wider than 1.91:1 sits on the plain
-  // matte. A grid card letterboxes too. FEED_FRAMES off (the rollback) brings back Home's old cover.
-  const singleMediaFit = isFeed && !FEED_FRAMES ? "object-cover object-center" : "object-contain";
+  // Home's cover (owner, 1 Nov 2026, choosing "B Instagram 4:5" after #40 reached production: "Every
+  // card fills the width at Instagram's height, no black space"): every photo, slide and video fills
+  // its 4:5 to 1.91:1 card, centred, with no matte; taller is trimmed top and bottom, wider at the
+  // sides, and the post sheet (a tap, or Full) shows all of it. A grid card letterboxes on black.
+  // A carousel slide has no opacity gate (Chromium paints it while it streams in, before its load
+  // event): on Home it fills the box drawn now whatever its shape, so nothing moves when it loads.
+  const singleMediaFit = isFeed ? "object-cover object-center" : "object-contain";
   const photoPost = isFeed && (post.type === "Photo" || post.type === "Write");
-  // A video Home shows smaller than its own shape (a 9:16 phone video in its 4:5 card) or a long one
-  // plays best larger, with controls: the "Full" chip opens it in the post sheet (create-v3 1.5;
-  // reels-rename 4: also for a video over a minute). Bottom-left, where Home's floating + button
-  // can't cover it (it sat under the button on JustPosted's card at 390 px).
-  const fullChip = FEED_FRAMES && isFeed && isReel && homeFullChip(rawRatio, seconds);
   // The box before the media is known (reels-rename 5.3): the caller's ratio, else the size read
   // from the photo's header while it loads (a video's poster, the cover captured at the clip's
   // shape, below), else 4:5, each through Home's frame (3:4 before FEED_FRAMES). Every card is at
@@ -242,36 +239,28 @@ export function ContentCard({
     if (typeof Image === "undefined") return;
     return probeImageSize(posterUrl, (w, h) => setHeaderSize({ w, h }));
   }, [inView, posterUrl, mediaRatio, headerSize]);
-  // A carousel slide has no opacity gate: Chromium paints it while it streams in, before its load
-  // event. So each slide is fitted against the box drawn now (the loaded box, else the first-paint
-  // box) from the first thing that knows its own shape: its load, else its image header (photo 1's
-  // is polled above; the slide on screen is polled below), else, for photo 1, the caller's prepared
-  // file. Until then it is drawn whole (`loadingFit`), never zoomed and cut; the matte goes behind it
-  // once its shape is known not to fill the box. The owner's 0.467 carousel streams in whole in its
-  // 4:5 card with its black bars, and nothing moves when it finishes loading.
-  const box = mediaRatio ?? placeholderRatio;
+  // A video its card trims (a 9:16 phone video in its 4:5 card) or a long one: the "Full" chip
+  // shows the whole video bigger, with controls, in the post sheet (create-v3 1.5; reels-rename 4:
+  // also for a video over a minute). Its shape comes from the metadata, else the poster's header
+  // (or JustPosted's prepared cover).
+  // Bottom-left, where Home's floating + button can't cover it (it sat under the button on
+  // JustPosted's card at 390 px).
   const firstRaw = headerSize
     ? headerSize.w / headerSize.h
     : initialRatio && initialRatio > 0 && Number.isFinite(initialRatio)
       ? initialRatio
-      : undefined;
-  const slideRaw = (i: number) => slideRatios[i] ?? (i === 0 ? firstRaw : undefined);
-  const coverWhole = photoPost && viewFit(rawRatio, box) === "contain";
-  // The matte beside a Home video drawn whole: its shape once its metadata is in, else its poster's.
-  const videoMatte =
-    FEED_FRAMES && isFeed && isReel && homeMatte(rawRatio ?? firstRaw ?? null, box);
-  const slideWhole = (i: number) => photoPost && loadingFit(slideRaw(i), box) === "contain";
-  const slideMatte = (i: number) => photoPost && viewFit(slideRaw(i), box) === "contain";
-  const slideImgs = useRef<Array<HTMLImageElement | null>>([]);
-  useEffect(() => {
-    const img = slideImgs.current[slideIdx];
-    if (!isFeed || !FEED_FRAMES || !inView || !hasSlides || slideIdx === 0 || !img) return;
-    if (slideRatios[slideIdx] !== undefined) return;
-    const idx = slideIdx;
-    return pollImageSize(img, (w, h) =>
-      setSlideRatios((r) => (r[idx] !== undefined ? r : { ...r, [idx]: w / h })),
-    );
-  }, [isFeed, inView, hasSlides, slideIdx, slideRatios]);
+      : null;
+  const fullChip = FEED_FRAMES && isFeed && isReel && homeFullChip(rawRatio ?? firstRaw, seconds);
+  // Each image's renditions: on Home at the width its cover draws it (wider than the card for a
+  // panorama or a wide slide in a tall carousel's card: homeImageSources), in a grid half the phone.
+  const sources = (url: string, raw: number | null | undefined) =>
+    isFeed
+      ? homeImageSources(url, raw, mediaRatio ?? placeholderRatio)
+      : {
+          srcSet: [320, 480, 720].map((w) => `${thumb(url, w)} ${w}w`).join(", "),
+          sizes: "(max-width: 640px) 50vw, 240px",
+        };
+  const coverSources = post.cover_url ? sources(post.cover_url, rawRatio ?? firstRaw) : null;
   // A grid card letterboxes capped shapes on plain black (no blurred copy of the photo).
   const showBackdrop = !isFeed && (hasSlides
     ? needsBackdrop(slideRatios[slideIdx], mediaRatio)
@@ -291,13 +280,23 @@ export function ContentCard({
             return;
           }
           const now = Date.now();
-          if (now - lastTap.current < 300) {
+          if (now - lastTap.current < DOUBLE_TAP_MS) {
             lastTap.current = 0;
+            if (tapTimer.current) clearTimeout(tapTimer.current);
+            tapTimer.current = null;
             onDoubleTap?.();
             return;
           }
           lastTap.current = now;
-          if (isVideo) {
+          if (photoPost) {
+            // The whole post is one tap away: the sheet shows every photo whole (owner, 1 Nov 2026).
+            if (tapTimer.current) clearTimeout(tapTimer.current);
+            tapTimer.current = setTimeout(() => {
+              tapTimer.current = null;
+              noteAttention(post, SIGNAL.open);
+              setOpen(true);
+            }, DOUBLE_TAP_MS);
+          } else if (isVideo) {
             noteAttention(post, SIGNAL.open);
             navigate({ to: "/reels", search: { p: post.id } });
           } else if (isReel) {
@@ -342,7 +341,6 @@ export function ContentCard({
           {/* Visual — only mount once near viewport */}
           {inView && (isReel ? (
             <>
-              {videoMatte && <PhotoMatte />}
               <AdaptiveVideo
                 ref={videoRef}
                 src={trailer}
@@ -368,8 +366,8 @@ export function ContentCard({
               {!coverFailed && post.cover_url ? (
                 <img
                   src={thumb(post.cover_url, W)}
-                  srcSet={coverSrcSet}
-                  sizes={coverSizes}
+                  srcSet={coverSources?.srcSet}
+                  sizes={coverSources?.sizes}
                   alt={title}
                   loading="lazy"
                   decoding="async"
@@ -399,25 +397,26 @@ export function ContentCard({
               }}
             >
               {allSlides.map((src, i) => {
-                const srcSet = srcSetFor(src);
+                const { srcSet, sizes } = sources(
+                  src,
+                  slideRatios[i] ?? (i === 0 ? firstRaw : null),
+                );
                 return (
                   <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
-                    {slideMatte(i) && <PhotoMatte />}
                     <img
                       ref={(el) => {
-                        slideImgs.current[i] = el;
                         if (i === 0) headerImg.current = el;
                       }}
                       src={thumb(src, W)}
                       srcSet={srcSet}
-                      sizes={coverSizes}
+                      sizes={sizes}
                       alt={`${title} ${i + 1}`}
                       loading={i === 0 ? "eager" : "lazy"}
                       decoding="async"
                       fetchPriority={i === 0 ? "high" : "auto"}
                       draggable={false}
                       onLoad={handleSlideRatio(i)}
-                      className={`relative h-full w-full ${slideWhole(i) ? "object-contain" : singleMediaFit}`}
+                      className={`relative h-full w-full ${singleMediaFit}`}
                     />
                   </div>
                 );
@@ -425,19 +424,18 @@ export function ContentCard({
             </div>
           ) : !coverFailed && post.cover_url && !coverIsVideo ? (
             <>
-              {coverWhole && <PhotoMatte />}
               <img
                 ref={headerImg}
                 src={coverThumb}
-                srcSet={coverSrcSet}
-                sizes={coverSizes}
+                srcSet={coverSources?.srcSet}
+                sizes={coverSources?.sizes}
                 alt={title}
                 loading="lazy"
                 decoding="async"
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
                 onError={() => setCoverFailed(true)}
                 draggable={false}
-                className={`pointer-events-none absolute inset-0 h-full w-full ${coverWhole ? "object-contain" : singleMediaFit} transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-0 h-full w-full ${singleMediaFit} transition-opacity duration-300 ${coverLoaded ? "opacity-100" : "opacity-0"}`}
               />
             </>
           ) : (
@@ -477,11 +475,30 @@ export function ContentCard({
             </>
           )}
 
+          {/* A tap on a Home photo opens the post sheet (all of it); from the keyboard, this button
+              does, shown where Full sits on a video once it has focus. */}
+          {photoPost && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                noteAttention(post, SIGNAL.open);
+                setOpen(true);
+              }}
+              className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:bottom-2.5 focus-visible:left-2.5 focus-visible:z-20 focus-visible:inline-flex focus-visible:h-7 focus-visible:items-center focus-visible:rounded-full focus-visible:bg-black/55 focus-visible:px-2.5 focus-visible:text-[12px] focus-visible:font-semibold focus-visible:leading-4 focus-visible:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              {t("card.open")}
+            </button>
+          )}
+
           <div className="pointer-events-none absolute inset-0 z-[1] select-none" />
         </div>
       </article>
 
-      {open && <PostDetailSheet post={post} onClose={() => setOpen(false)} />}
+      {/* A carousel opens at the photo the card shows: the one whose part was trimmed here. */}
+      {open && (
+        <PostDetailSheet post={post} initialSlide={slideIdx} onClose={() => setOpen(false)} />
+      )}
     </>
   );
 }

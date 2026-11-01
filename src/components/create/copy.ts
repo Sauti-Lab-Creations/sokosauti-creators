@@ -87,18 +87,22 @@ const en = {
   "stage.slide.a11y": "Photo {i} of {n}",
 
   // S5. Stage notes
-  // A Home video Home shows smaller than its own shape, whole on black (owner, 1 Nov 2026): taller
-  // than 4:5 (a 9:16 phone video), or wider than 1.91:1. Home cuts nothing, so nothing to crop.
-  "note.videoWhole":
-    "Home shows all of your video, with black bars beside it. People can tap Full to watch it bigger.",
-  "note.videoWholeWide":
-    "Home shows all of your video, with black bars above and below it. People can tap Full to watch it bigger.",
+  // Home's card fills with the media and trims what is taller than 4:5 or wider than 1.91:1 (owner,
+  // 1 Nov 2026, "B Instagram 4:5"); the stage frames the part it shows. The post keeps all of it.
+  "note.videoPart": "Home shows this part of your video. Tap Full on the post to see all of it.",
+  // Crop is how a creator chooses the part, and it cuts the post itself: the post keeps only the
+  // crop (no focal point is stored; owner question).
+  "note.photoPart":
+    "Home shows this part. Tap the post to see all of it. Tap Crop to choose the part; the post keeps only that part.",
   // FEED_FRAMES off (the rollback): Home has no Full chip, so the old words.
   "note.reelCrop.legacy":
     "The home feed shows a 4:5 crop of your video. Tap to see the full frame.",
   "note.carouselShape":
-    "Photos of other shapes show whole in photo 1's shape ({ratio}). Tap Crop to fill it.",
-  "note.gifShape": "GIFs post as they are, so photo {i} shows whole, with black bars.",
+    "Home shows each photo in photo 1's shape ({ratio}), the part in the frame. Tap the post to see all of it. Crop keeps only the part you choose.",
+  "note.gifShape":
+    "GIFs post as they are, so Home shows the middle of photo {i} in photo 1's shape.",
+  // A GIF alone taller than 4:5 or wider than 1.91:1: Home trims it too, and it can't be cropped.
+  "note.gifPart": "GIFs post as they are. Home shows this part. Tap the post to see all of it.",
   "note.videoLandscape":
     "Reels shows a wide reel across the full width, with your caption under it.",
   "note.photoBlack":
@@ -106,13 +110,10 @@ const en = {
   // FEED_FRAMES off (the rollback): Original cuts a photo past Home's limits to them.
   "note.photoCrop":
     "Some of this photo is outside the feed frame. Tap Adjust to choose what shows.",
-  "note.photoWhole":
-    "Home shows all of this photo, with black bars beside it. Tap Crop to fill the frame.",
-  "note.photoWholeWide":
-    "Home shows all of this photo, with black bars above and below it. Tap Crop to fill the frame.",
-  // The one cut at Original: the creator's own crop, made in Crop after choosing Original.
+  // The one cut at Original: the creator's own crop, made in Crop after choosing Original. Home
+  // shows all of the crop; what is lost is the rest of the photo, in the post itself.
   "note.photoCut":
-    "You cropped this photo, so Home shows part of it. Tap Reset in Crop to post all of it.",
+    "You cropped this photo: the post keeps only this part. Tap Reset in Crop to post all of it.",
   "note.partial": "{n} files couldn't be used ({reason}).",
   "note.partial.one": "One file couldn't be used ({reason}).",
   "note.max10": "Up to 10 photos per post. We kept the first 10.",
@@ -206,7 +207,7 @@ const en = {
   // Choosing Original drops every crop; only a crop made at Original afterwards cuts (note.photoCut).
   "aspect.orig.sub": "Keeps the whole photo, unless you crop it",
   "aspect.orig.subCarousel":
-    "Keeps every photo whole in photo 1's shape ({ratio}), unless you crop it",
+    "Keeps every photo whole, unless you crop it; Home shows photo 1's shape ({ratio})",
   // FEED_FRAMES off (the rollback): Original cuts a photo past Home's limits, so the old line.
   "aspect.orig.sub.legacy": "Your photo's own shape, within Home's limits",
   "adjust.title": "Adjust",
@@ -286,7 +287,11 @@ const en = {
   // create-v3 5.6. Crop and rotate
   "crop.shape.a11y": "Photo shape",
   "crop.shapeAll": "The shape applies to every photo in this post.",
-  "crop.whole": "Not cropped: the whole photo posts. Drag or pinch to crop it to this frame.",
+  // The window is Home's frame (R), centred where Home's card centres it. Moving it crops the photo:
+  // the post then keeps only the part in the window (`crop.cut`).
+  "crop.whole":
+    "Not cropped: Home shows this frame. Drag or pinch to crop, and the post keeps only that part.",
+  "crop.cut": "Cropped: the post keeps only the part in the frame.",
   "crop.rotate": "Rotate",
   "crop.rotate.a11y": "Rotate photo {i} a quarter turn clockwise",
   "crop.reset": "Reset",
@@ -298,6 +303,10 @@ const en = {
   "cover.done": "Done",
   "cover.a11y": "Cover at {time}",
   "cover.profile": "On your profile",
+
+  // The part Home shows, framed over the whole media on the stage, the cover picker and the full
+  // preview (owner, 1 Nov 2026).
+  "frame.home": "Home shows this part",
 
   // S9. Full preview
   "preview.a11y": "Full-screen preview",
@@ -363,10 +372,11 @@ export type CreateCopyKey = keyof typeof en;
 export type CopyVars = Record<string, string | number>;
 
 /**
- * Swahili drafts for the lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.1) and for Home's
- * whole-media notes of the same day (`note.videoWhole*`, `note.photoWhole*`), for the P1.5
- * translator pass to check before they are shown: the app shows English only until then (`t` reads
- * `en`). The kind and place words themselves are in src/lib/vocabulary.ts.
+ * Swahili drafts for the lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.1) and for the
+ * notes of Home's 4:5 rule of the same day (`note.videoPart`, `note.photoPart`, `note.gifPart`,
+ * `frame.home`, the carousel, GIF, crop and Crop lines), for the P1.5 translator pass to check before they are shown: the
+ * app shows English only until then (`t` reads `en`). The kind and place words themselves are in
+ * src/lib/vocabulary.ts.
  */
 const sw: Partial<Record<CreateCopyKey, string>> = {
   "launcher.record.sub": "Rekodi video",
@@ -376,19 +386,25 @@ const sw: Partial<Record<CreateCopyKey, string>> = {
   "title.video": "Reel mpya",
   "stage.dest.home": "Home",
   "stage.dest.videos": "Kichupo cha Reels",
-  "note.videoWhole":
-    "Home inaonyesha video yako yote, ikiwa na mistari myeusi kando yake. Watu wanaweza kugusa Full kuiona kubwa zaidi.",
-  "note.videoWholeWide":
-    "Home inaonyesha video yako yote, ikiwa na mistari myeusi juu na chini yake. Watu wanaweza kugusa Full kuiona kubwa zaidi.",
+  "note.videoPart":
+    "Home inaonyesha sehemu hii ya video yako. Gusa Full kwenye chapisho kuiona yote.",
+  "note.photoPart":
+    "Home inaonyesha sehemu hii. Gusa chapisho kuiona yote. Gusa Crop kuchagua sehemu; chapisho kinabaki na sehemu hiyo tu.",
+  "note.carouselShape":
+    "Home inaonyesha kila picha kwa umbo la picha ya 1 ({ratio}), sehemu iliyo ndani ya fremu. Gusa chapisho kuiona yote. Crop inabaki na sehemu unayochagua tu.",
+  "note.photoCut":
+    "Umekata picha hii: chapisho kinabaki na sehemu hii tu. Gusa Reset kwenye Crop kuchapisha yote.",
+  "frame.home": "Home inaonyesha sehemu hii",
+  "crop.whole":
+    "Haijakatwa: Home inaonyesha fremu hii. Buruta au bana kukata, na chapisho kinabaki na sehemu hiyo tu.",
+  "crop.cut": "Imekatwa: chapisho kinabaki na sehemu iliyo ndani ya fremu tu.",
   "note.reelCrop.legacy": "Home inaonyesha sehemu ya 4:5 ya video yako. Gusa kuona fremu nzima.",
   "note.gifShape":
-    "GIF huchapishwa kama zilivyo, kwa hivyo picha {i} inaonyeshwa yote, ikiwa na mistari myeusi.",
+    "GIF huchapishwa kama zilivyo, kwa hivyo Home inaonyesha katikati ya picha {i} kwa umbo la picha ya 1.",
+  "note.gifPart":
+    "GIF huchapishwa kama zilivyo. Home inaonyesha sehemu hii. Gusa chapisho kuiona yote.",
   "note.videoLandscape":
     "Reels inaonyesha reel pana kwa upana wote wa skrini, na maelezo yako chini yake.",
-  "note.photoWhole":
-    "Home inaonyesha picha hii yote, ikiwa na mistari myeusi kando yake. Gusa Crop ili ijaze fremu.",
-  "note.photoWholeWide":
-    "Home inaonyesha picha hii yote, ikiwa na mistari myeusi juu na chini yake. Gusa Crop ili ijaze fremu.",
   "post.reel": "Chapisha video",
   "post.video": "Chapisha reel",
   "type.reel": "Video",
