@@ -59,6 +59,7 @@
 - Known gap (G6, #142): the files of an approved post the creator deleted stay public in `creator-media` until the brand saves.
 - The owner's test booking @support × @iam_ian (accepted 30 Oct 2026 under v1) stays v1 on record and gets v2 behaviour and wording (decision (b): the owner's own accounts; the delete copy follows whether a licence was agreed to, never its version).
 - The owner's lawyer reviews v2, the Accept bullets, the delete copy and Terms §5/§6 after go-live (decision (c), 30 Oct 2026); a change is v3.
+- Terms §5/§6 for licence v2 ship in step 1 dated "Last updated: November 2026" (`src/routes/terms.tsx`, pinned in `tests/appMode/authAndLegal.test.tsx`), never a month before they went live; if step 1 publishes in a later month, the publish commit sets that month. The Privacy Policy didn't change and keeps October 2026.
 
 ## Media frames: never cut
 

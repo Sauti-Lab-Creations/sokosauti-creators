@@ -25,7 +25,7 @@ function TermsPage() {
         ← Back to home
       </Link>
       <h1 className="mt-6 font-display text-3xl font-bold">Terms & Conditions</h1>
-      <p className="mt-2 text-sm text-muted-foreground">Last updated: October 2026</p>
+      <p className="mt-2 text-sm text-muted-foreground">Last updated: November 2026</p>
 
       <section className="mt-8 space-y-6 text-sm leading-relaxed text-foreground/90">
         <div>

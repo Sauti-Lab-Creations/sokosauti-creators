@@ -273,7 +273,10 @@ describe("legal pages", () => {
     );
     expect(t).not.toContain("We are not a party to any agreement between creators and brands");
     expect(t).not.toMatch(/credited to you/);
-    expect(t).toContain("Last updated: October 2026");
+    // §5 and §6 changed for licence v2 and publish in step 1, which can't be before November 2026:
+    // a creator who read the Terms in October sees they changed (LICENCE-V2 C5). Privacy is unchanged.
+    expect(t).toContain("Last updated: November 2026");
+    expect(t).not.toContain("Last updated: October 2026");
   });
 
   it("terms and privacy both point to the account deletion page, in every mode", () => {
