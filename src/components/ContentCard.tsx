@@ -206,10 +206,11 @@ export function ContentCard({
   // can't cover it (it sat under the button on JustPosted's card at 390 px).
   const fullChip = FEED_FRAMES && isFeed && isReel && homeFullChip(rawRatio, seconds);
   // The box before the media is known (reels-rename 5.3): the caller's ratio, else the size read
-  // from the photo's header while it loads, else 4:5, each through Home's frame (3:4 before
-  // FEED_FRAMES). Every card is at most 4:5, so only a square or wide one changes from the 4:5
-  // first box; cards mount their media 500 px early, so that change is normally off screen, and the
-  // browser's scroll anchoring keeps the post on screen still when a card above it changes.
+  // from the photo's header while it loads (a video's poster, the cover captured at the clip's
+  // shape, below), else 4:5, each through Home's frame (3:4 before FEED_FRAMES). Every card is at
+  // most 4:5, so only a square or wide one changes from the 4:5 first box; cards mount their media
+  // 500 px early, so that change is normally off screen, and the browser's scroll anchoring keeps
+  // the post on screen still when a card above it changes.
   const [headerSize, setHeaderSize] = useState<{ w: number; h: number } | null>(null);
   const headerImg = useRef<HTMLImageElement | null>(null);
   const placeholderRatio = isFeed
@@ -222,6 +223,18 @@ export function ContentCard({
     if (!isFeed || !FEED_FRAMES || !inView || mediaRatio !== null || headerSize || !img) return;
     return pollImageSize(img, (w, h) => setHeaderSize({ w, h }));
   }, [isFeed, inView, mediaRatio, headerSize]);
+  // A Home video has no <img> of its own: its poster is read the same way, from a detached image of
+  // the same URL (one request), so a square or wide video takes its shape before its metadata.
+  const posterUrl =
+    isFeed && isReel && post.cover_url && !coverIsVideo ? thumb(post.cover_url, W) : null;
+  useEffect(() => {
+    if (!FEED_FRAMES || !inView || !posterUrl || mediaRatio !== null || headerSize) return;
+    if (typeof Image === "undefined") return;
+    const probe = new Image();
+    probe.decoding = "async";
+    probe.src = posterUrl;
+    return pollImageSize(probe, (w, h) => setHeaderSize({ w, h }));
+  }, [inView, posterUrl, mediaRatio, headerSize]);
   // A carousel slide has no opacity gate: Chromium paints it while it streams in, before its load
   // event. So each slide is fitted against the box drawn now (the loaded box, else the first-paint
   // box) from the first thing that knows its own shape: its load, else its image header (photo 1's
@@ -237,7 +250,7 @@ export function ContentCard({
       : undefined;
   const slideRaw = (i: number) => slideRatios[i] ?? (i === 0 ? firstRaw : undefined);
   const coverWhole = photoPost && viewFit(rawRatio, box) === "contain";
-  // The matte beside a Home video drawn whole: its shape once its metadata is in, else the caller's.
+  // The matte beside a Home video drawn whole: its shape once its metadata is in, else its poster's.
   const videoMatte =
     FEED_FRAMES && isFeed && isReel && homeMatte(rawRatio ?? firstRaw ?? null, box);
   const slideWhole = (i: number) => photoPost && loadingFit(slideRaw(i), box) === "contain";

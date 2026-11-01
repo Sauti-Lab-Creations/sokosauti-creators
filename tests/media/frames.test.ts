@@ -473,6 +473,9 @@ describe("first paint: a Home card's box before its media loads (reels-rename 5.
   it("puts each source through Home's frame", () => {
     expect(firstPaintRatio("Photo", { header: { w: 900, h: 1950 } })).toBe(0.8);
     expect(firstPaintRatio("Reel", { header: { w: 1080, h: 1920 } })).toBe(0.8);
+    // A video's poster read before its metadata: a square or wide video starts at its shape.
+    expect(firstPaintRatio("Reel", { header: { w: 720, h: 720 } })).toBe(1);
+    expect(firstPaintRatio("Reel", { header: { w: 1280, h: 720 } })).toBeCloseTo(16 / 9);
     expect(firstPaintRatio("Photo", { initial: 0.3 })).toBe(0.8);
     expect(firstPaintRatio("Photo", { initial: 5 })).toBe(1.91);
   });

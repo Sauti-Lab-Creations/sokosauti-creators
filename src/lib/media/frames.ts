@@ -154,9 +154,11 @@ export type KnownSize = { w: number; h: number } | null | undefined;
  * A Home card's box before its media has loaded (reels-rename 5.3), from the first source known:
  * 1. `initial`, a ratio the caller knows (JustPosted's own prepared files);
  * 2. `stored`, the size saved with the post (migration 0025, once v3b is merged and on);
- * 3. `header`, the size read from the image header while the photo loads (`pollImageSize`);
+ * 3. `header`, the size read from the image header while the photo loads, or a video's poster
+ *    while it loads (`pollImageSize`);
  * 4. 4:5.
- * Each goes through Home's frame, so a 9:19.5 photo and a 9:16 video start at 4:5.
+ * Each goes through Home's frame, so a 9:19.5 photo and a 9:16 video start at 4:5 and a 16:9 video
+ * at 16:9.
  */
 export function firstPaintRatio(
   kind: FrameKind,

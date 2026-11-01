@@ -294,6 +294,9 @@ describe("first paint: the image header, polled once per frame (reels-rename 5.3
     expect(src).toContain(
       "firstPaintRatio(frameKind, { initial: initialRatio, header: headerSize })",
     );
+    // A Home video's poster is read the same way, so a square or wide video starts at its shape.
+    expect(src).toContain("probe.src = posterUrl;");
+    expect(src).toContain("return pollImageSize(probe, (w, h) => setHeaderSize({ w, h }));");
     for (const f of [
       "src/components/ContentCard.tsx",
       "src/components/FeedPost.tsx",
