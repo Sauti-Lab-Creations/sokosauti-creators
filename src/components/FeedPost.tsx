@@ -20,6 +20,7 @@ import { ContentCard } from "./ContentCard";
 import { CommentsPanel } from "./CommentsPanel";
 import { KiteShareIcon } from "./KiteShareIcon";
 import { labelOf } from "@/lib/paidLabel";
+import { displayTitle, postPath } from "@/lib/vocabulary";
 import { FeedPaidHeader } from "./PaidLabel";
 import { ReportSheet } from "./report/ReportSheet";
 
@@ -52,6 +53,8 @@ export function FeedPost({
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  // The title as people read it: an old automatic "Reel by …" on a Home video reads "Video by …".
+  const title = displayTitle(post);
   const { likedPostIds, followingIds, savedPostIds, subscribedCreatorIds } = useMyInteractions();
   const invalidate = useInvalidateMyInteractions();
 
@@ -142,10 +145,10 @@ export function FeedPost({
 
   const onShare = async () => {
     noteAttention(post, SIGNAL.share);
-    const path = post.type === "Video" ? "/videos?p=" : "/?p=";
-    const url = window.location.origin + path + post.id;
+    const url = window.location.origin + postPath(post);
     try {
-      if (navigator.share) await navigator.share({ title: post.title, text: `View ${post.title} on SokoSauti`, url });
+      if (navigator.share)
+        await navigator.share({ title, text: `View ${title} on SokoSauti`, url });
       else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
     } catch { /* user dismissed the share sheet */ }
   };
@@ -174,7 +177,7 @@ export function FeedPost({
           creator={post.creator}
           displayName={post.creator.display_name}
           postId={post.id}
-          postName={post.title || `Post by @${post.creator.handle}`}
+          postName={title || `Post by @${post.creator.handle}`}
           location={LOCATION_ENABLED ? post.location : null}
           onProfile={goToProfile}
         />
@@ -299,7 +302,7 @@ export function FeedPost({
               type: "post",
               id: post.id,
               label: "This post",
-              name: post.title || `Post by @${post.creator.handle}`,
+              name: title || `Post by @${post.creator.handle}`,
             },
             {
               type: "profile",

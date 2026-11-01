@@ -1,7 +1,7 @@
 // The notes under the stage (spec S5 item 4; create-v3 1.4 item 11): each shows exactly when the
 // draft calls for it, in the frame each kind gets.
 import { describe, expect, it } from "vitest";
-import { t } from "../../src/components/create/copy";
+import { createCopy, t } from "../../src/components/create/copy";
 import { stageNotes } from "../../src/lib/create/validatePicked";
 import { draft, photo, video } from "./fixtures";
 
@@ -10,7 +10,7 @@ describe("video notes", () => {
     const tall = draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] });
     expect(stageNotes(tall)).toEqual([t("note.reelCrop")]);
     expect(t("note.reelCrop")).toBe(
-      "Home shows the middle of your reel at 4:5. People can tap Full to see all of it.",
+      "Home shows the middle of your video at 4:5. People can tap Full to see all of it.",
     );
   });
 
@@ -27,7 +27,7 @@ describe("video notes", () => {
     }
   });
 
-  it("a Video of 1:1 or wider says Videos fills the width with the caption below", () => {
+  it("a Reel (stored Video) of 1:1 or wider says Reels shows it across the width, caption under it", () => {
     for (const [w, h] of [
       [1080, 1080],
       [1920, 1080],
@@ -43,12 +43,18 @@ describe("video notes", () => {
     ).toEqual([]);
   });
 
-  it("a long Video keeps the over-90 s note first", () => {
-    const long = draft({
+  it("no length note: a long video is a Video or a Reel like any other (no 90 s cap)", () => {
+    const longReel = draft({
       kind: "Video",
       media: [video({ width: 1920, height: 1080, duration: 134 })],
     });
-    expect(stageNotes(long)).toEqual([t("note.overReel"), t("note.videoLandscape")]);
+    expect(stageNotes(longReel)).toEqual([t("note.videoLandscape")]);
+    const longHome = draft({
+      kind: "Reel",
+      media: [video({ width: 1920, height: 1080, duration: 3600 })],
+    });
+    expect(stageNotes(longHome)).toEqual([]);
+    expect("note.overReel" in createCopy.en).toBe(false);
   });
 });
 
@@ -85,18 +91,25 @@ describe("photo notes", () => {
     expect(stageNotes(draft({ media: [p45, p32], aspect: "1:1" }))).toEqual([]);
   });
 
-  it("a 9:16 photo at Original says Home shows all of it; the cut note once the creator crops", () => {
-    expect(stageNotes(draft({ media: [p916], aspect: "original" }))).toEqual([
+  it("a 9:16 photo at Original fills Home's card: no note (owner, 1 Nov 2026)", () => {
+    expect(stageNotes(draft({ media: [p916], aspect: "original" }))).toEqual([]);
+    expect(stageNotes(draft({ media: [p916], aspect: "4:5" }))).toEqual([]);
+  });
+
+  it("a photo taller than 9:16 at Original says Home shows all of it, with black bars; cut once cropped", () => {
+    const phone = photo({ width: 1080, height: 2340 });
+    expect(stageNotes(draft({ media: [phone], aspect: "original" }))).toEqual([
       t("note.photoWhole"),
     ]);
-    expect(t("note.photoWhole")).toContain("all of this photo");
+    expect(t("note.photoWhole")).toBe(
+      "Home shows all of this photo, with black bars beside it. Tap Crop to fill the frame.",
+    );
     const cropped = draft({
-      media: [p916],
+      media: [phone],
       aspect: "original",
-      crops: { [p916.key]: { x: 0, y: 285, w: 1080, h: 1350 } },
+      crops: { [phone.key]: { x: 0, y: 210, w: 1080, h: 1920 } },
     });
     expect(stageNotes(cropped)).toEqual([t("note.photoCut")]);
-    expect(stageNotes(draft({ media: [p916], aspect: "4:5" }))).toEqual([]);
   });
 
   it("a crop of the creator's that cuts a photo at Original says so and names Reset", () => {

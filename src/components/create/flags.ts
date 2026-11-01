@@ -27,11 +27,27 @@ export const COMMUNITY_GATE: boolean = true;
 
 /**
  * One frame rule per kind on every surface (create-v3 section 1, src/lib/media/frames.ts): the
- * composer's stage is the Home card for photos and Reels and the Videos screen for a Video, a
- * carousel has one shape, the post sheet shows a Reel whole and Home has the "Full" chip. Off
- * brings back each surface's own rule.
+ * composer's stage is the Home card for photos and videos (stored Reel) and the Reels screen for a
+ * reel (stored Video), a carousel has one shape, the post sheet shows a tall video whole and Home
+ * has the "Full" chip. Off brings back each surface's own rule.
  */
 export const FEED_FRAMES: boolean = true;
+
+/**
+ * Tall photos (owner, 1 Nov 2026; reels-rename 5): a photo's Home card, post sheet box and R take
+ * its own shape from 9:16 to 1.91:1, and anything that doesn't fill its box sits on plain black.
+ * Off: the photo range is 4:5 to 1.91:1 again (the black matte stays). Only with FEED_FRAMES on.
+ */
+export const TALL_PHOTOS: boolean = true;
+
+/**
+ * The Reels tab's layout (owner, 1 Nov 2026; reels-rename 7, `reelLayout` in frames.ts): each reel
+ * whole at its own shape between the top of the screen and a solid dock, its chrome over a tall reel
+ * (overlay) or under a wide or square one (stacked), and Full screen for a wide reel. Off: the
+ * pre-1 Nov slide (every reel on the whole screen, the translucent dock over its bottom) under the
+ * new names. Only with FEED_FRAMES on.
+ */
+export const REELS_LAYOUT: boolean = true;
 
 /** Profile grid tiles at 4:5, the crop Home shows (owner decision OD-1). Off: square tiles. */
 export const GRID_45: boolean = true;

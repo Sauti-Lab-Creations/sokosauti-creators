@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { Home, PlaySquare, Briefcase, User, Plus, X, Bell, MessageCircle } from "lucide-react";
+import { Home, Clapperboard, Briefcase, User, Plus, X, Bell, MessageCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import logo from "@/assets/sokosauti-wordmark.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
@@ -26,11 +26,14 @@ import { uploadActions } from "@/lib/upload/manager";
 import { isPostingRowVisible } from "@/lib/upload/rowVisible";
 import type { Job } from "@/lib/upload/uploadMachine";
 import { cn } from "@/lib/utils";
+import { REELS_PATH, reelsTabLabel } from "@/lib/vocabulary";
 
 type NavItemDef = { to: string; label: string; icon: typeof Home; badge?: number };
 
 const HOME_NAV: NavItemDef = { to: "/", label: "Home", icon: Home };
-const VIDEOS_NAV: NavItemDef = { to: "/videos", label: "Videos", icon: PlaySquare };
+// The Reels tab (owner, 1 Nov 2026: the Videos tab renamed; /videos redirects to /reels). Its label
+// is the tab's own name, "Reels" in every language, not a kind's plural.
+const VIDEOS_NAV: NavItemDef = { to: REELS_PATH, label: reelsTabLabel(), icon: Clapperboard };
 const COLLABS_NAV: NavItemDef = { to: "/collaborations", label: "Collabs", icon: Briefcase };
 const CHAT_NAV: NavItemDef = { to: "/chat", label: "Chat", icon: MessageCircle };
 const ACCOUNT_NAV: NavItemDef = { to: "/account", label: "Account", icon: User };
@@ -329,10 +332,12 @@ function useDockHeight(navRef: { current: HTMLElement | null }) {
 }
 
 /**
- * Standalone bottom nav for fullscreen pages (e.g. the video reel) that don't use AppShell. It
- * writes `--dock-h` too, so the page's own RootSnackbar sits above it.
+ * Standalone bottom nav for fullscreen pages (the Reels tab) that don't use AppShell. It writes
+ * `--dock-h` too, so the page's own RootSnackbar sits above it, and the Reels pager ends at its top.
+ * `solid` (the Reels tab's layout, reels-rename 7.4): plain black with its top hairline, so nothing
+ * plays under it; without it the dark dock is translucent over the page.
  */
-export function BottomNav({ dark = false }: { dark?: boolean }) {
+export function BottomNav({ dark = false, solid = false }: { dark?: boolean; solid?: boolean }) {
   const { pathname } = useLocation();
   const chatUnread = useChatUnread();
   const navRef = useRef<HTMLElement>(null);
@@ -351,9 +356,15 @@ export function BottomNav({ dark = false }: { dark?: boolean }) {
       className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2"
     >
       <div
-        className={`flex items-stretch px-3 py-2 backdrop-blur-xl ${
-          dark ? "border-t border-white/10 bg-black/70" : "border-t border-border/40 bg-popover/95"
-        }`}
+        data-dock={dark && solid ? "solid" : undefined}
+        className={cn(
+          "flex items-stretch px-3 py-2",
+          dark && solid
+            ? "border-t border-white/10 bg-black"
+            : dark
+              ? "border-t border-white/10 bg-black/70 backdrop-blur-xl"
+              : "border-t border-border/40 bg-popover/95 backdrop-blur-xl",
+        )}
       >
         {items.map((item) => (
           <NavItem

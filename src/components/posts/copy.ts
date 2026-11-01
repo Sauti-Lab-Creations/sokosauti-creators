@@ -1,5 +1,5 @@
 // Every string the post surfaces show around a published post (create-v3 spec 8.3): the profile
-// grid's tiles, Home's "Full" chip and deep link, the Videos page, Post options and the Delete
+// grid's tiles, Home's "Full" chip and deep link, the Reels page, Post options and the Delete
 // sheet. Keys follow the spec; `{name}` marks a variable, filled by `t(key, vars)`. English first;
 // Swahili follows the P1.5 translator pass (tests/create/copy.test.ts checks every `t("...")`
 // against this file). A booked post's delete words and the snackbars after a delete are licence
@@ -37,7 +37,7 @@ const en = {
   "delete.body.home":
     "It'll be removed from your profile, Home and search, with its likes and comments.",
   "delete.body.videos":
-    "It'll be removed from your profile, the Videos tab and search, with its likes and comments.",
+    "It'll be removed from your profile, the Reels tab and search, with its likes and comments.",
   "delete.body.carousel":
     "All {n} photos will be removed from your profile, Home and search, with their likes and comments.",
   "delete.deal": "Its “Brand deal · {brand}” label goes with it.",
@@ -67,21 +67,70 @@ const en = {
 
   // Home card (1.5)
   "card.full": "Full",
-  "card.full.a11y": "Open the full reel",
+  "card.full.a11y": "Open the full video",
   "home.postGone": "This post isn't available.",
 
-  // Videos (1.5, 3.1)
-  "videos.h1": "Videos",
+  // Home carousels: the position counter over the photo (reels-rename 5.2)
+  "carousel.counter": "{i}/{n}",
+  "carousel.counter.a11y": "Photo {i} of {n}",
+
+  // The Reels tab (1.5, 3.1; reels-rename 7). `videos.h1` keeps its key: the page was /videos.
+  "videos.h1": "Reels",
+  "reels.empty.title": "No reels here yet",
+  "reels.empty.following": "Follow creators to see their reels.",
+  "reels.empty.body": "Check back soon.",
+  "reels.loading": "Loading reel…",
+  "report.thisReel": "This reel",
   "rail.more": "More",
   "rail.more.a11y": "Post options",
+  // A wide reel's Full screen (reels-rename 7.3) and the controls in full screen.
+  "reels.fullscreen": "Full screen",
+  "reels.fullscreen.a11y": "Watch this reel full screen",
+  "reels.exitFullscreen.a11y": "Exit full screen",
+  // The top bar (7.4).
+  "reels.back.a11y": "Back",
+  "reels.tab.explore": "Explore",
+  "reels.tab.foryou": "For You",
+  "reels.tab.following": "Following",
+  "reels.soundOn.a11y": "Unmute",
+  "reels.soundOff.a11y": "Mute",
+  // The stacked reel's row of actions (7.3): each button's spoken name, with its count.
+  "reels.like.a11y": "Like, {count}",
+  "reels.unlike.a11y": "Unlike, {count}",
+  "reels.comments.a11y": "Comments, {count}",
+  "reels.views.a11y": "{count} views",
+  "reels.share.a11y": "Share",
+  "reels.report.a11y": "Report",
+  "reels.follow.a11y": "Follow {handle}",
 } as const;
 
 export type PostsCopyKey = keyof typeof en;
 
+/**
+ * Swahili drafts for the lines the 1 Nov 2026 rename changed or added (reels-rename SPEC 10.2), for
+ * the P1.5 translator pass; the app shows English until then.
+ */
+const sw: Partial<Record<PostsCopyKey, string>> = {
+  "delete.body.videos":
+    "Itaondolewa kwenye wasifu wako, kichupo cha Reels na utafutaji, pamoja na likes na maoni yake.",
+  "card.full.a11y": "Fungua video yote",
+  "carousel.counter": "{i}/{n}",
+  "carousel.counter.a11y": "Picha {i} kati ya {n}",
+  "videos.h1": "Reels",
+  "reels.empty.title": "Bado hakuna reel hapa",
+  "reels.empty.following": "Fuata watayarishi ili uone reel zao.",
+  "reels.empty.body": "Rudi baadaye.",
+  "reels.loading": "Inapakia reel…",
+  "report.thisReel": "Reel hii",
+  "reels.fullscreen": "Skrini nzima",
+  "reels.fullscreen.a11y": "Tazama reel hii kwenye skrini nzima",
+  "reels.exitFullscreen.a11y": "Toka kwenye skrini nzima",
+};
+
 export const postsCopy: {
   en: Record<PostsCopyKey, string>;
   sw?: Partial<Record<PostsCopyKey, string>>;
-} = { en };
+} = { en, sw };
 
 /** The English string for `key`, with its placeholders filled. */
 export function t(key: PostsCopyKey, vars?: CopyVars): string {

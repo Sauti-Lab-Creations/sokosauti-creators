@@ -483,7 +483,12 @@ function PremiumCollabs({
   const groups = groupCollabs(items);
   const money = moneySummary(items);
   const activeTab = tab ?? defaultTab(groups);
-  const viewCtx: ViewCtx = { now, acct, account };
+  const viewCtx: ViewCtx = {
+    now,
+    acct,
+    account,
+    creatorName: (profile as { display_name?: string | null }).display_name ?? null,
+  };
 
   // The default tab is chosen once, on the first load; after that it is the creator's choice.
   useEffect(() => {

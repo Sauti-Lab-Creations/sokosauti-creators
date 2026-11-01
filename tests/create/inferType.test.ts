@@ -1,12 +1,13 @@
-// Type inference (spec 4.2): duration alone decides Reel or Video, 1 to 10 images are a Photo, and
-// the type menu's options and guards follow the same rules.
+// Type inference (spec 4.2; reels-rename 3.1 and 4): a picked video opens as a Video on Home (stored
+// Reel) at any length, 1 to 10 images are a Photo, and the type menu's options and guards follow the
+// same rules. There is no 90-second cap (owner, 1 Nov 2026).
 import { describe, expect, it } from "vitest";
+import * as inferType from "../../src/lib/create/inferType";
 import {
   MAX_PHOTOS,
-  REEL_MAX_SECONDS,
+  MIN_VIDEO_SECONDS,
   canSwitchTo,
   inferKind,
-  reelAllowed,
   typeMenuOffered,
   typeOptions,
   videoKind,
@@ -14,45 +15,43 @@ import {
 import { validatePicked } from "../../src/lib/create/validatePicked";
 import { okPhoto, okVideo } from "./fixtures";
 
-describe("duration decides Reel or Video (rule 3)", () => {
-  it("90.0 s is a Reel and 90.1 s a Video", () => {
-    expect(REEL_MAX_SECONDS).toBe(90);
-    expect(videoKind(90)).toBe("Reel");
-    expect(videoKind(90.1)).toBe("Video");
+describe("a video opens as a Video on Home, at any length (rule 3)", () => {
+  it("whatever its length, unknown included, a video is stored Reel", () => {
+    for (const d of [1, 12, 90, 90.1, 134, 600, 3600, null]) expect(videoKind(d)).toBe("Reel");
+    expect(MIN_VIDEO_SECONDS).toBe(1);
   });
 
-  it("a landscape 30 s clip is a Reel: orientation never matters", () => {
-    const out = validatePicked([okVideo({ width: 1920, height: 1080, duration: 30 })], {
-      intent: "upload",
-      collab: null,
-    });
-    expect(out).toMatchObject({ status: "ok", kind: "Reel" });
+  it("the 90-second cap is gone from the module", () => {
+    expect("REEL_MAX_SECONDS" in inferType).toBe(false);
+    expect("reelAllowed" in inferType).toBe(false);
   });
 
-  it("an unknown duration is a Video, with Reel still offered and allowed", () => {
-    expect(videoKind(null)).toBe("Video");
-    expect(reelAllowed(null)).toBe(true);
-    const shape = { media: "video" as const, duration: null, collab: null };
-    expect(typeOptions(shape)).toEqual([
-      { kind: "Reel", enabled: true },
-      { kind: "Video", enabled: true },
-    ]);
-    expect(canSwitchTo("Reel", shape)).toBe(true);
+  it("a landscape 30 s clip and a 2:14 clip both open as a Video (stored Reel)", () => {
+    for (const duration of [30, 134]) {
+      const out = validatePicked([okVideo({ width: 1920, height: 1080, duration })], {
+        intent: "upload",
+        collab: null,
+      });
+      expect(out).toMatchObject({ status: "ok", kind: "Reel" });
+    }
   });
 
-  it("over 90 s the Reel option is greyed with its reason, and the switch is refused", () => {
-    const shape = { media: "video" as const, duration: 134, collab: null };
-    expect(typeOptions(shape)).toEqual([
-      { kind: "Reel", enabled: false, disabledReason: "overReel" },
-      { kind: "Video", enabled: true },
-    ]);
-    expect(canSwitchTo("Reel", shape)).toBe(false);
-    expect(canSwitchTo("Video", shape)).toBe(true);
+  it("the menu offers Video then Reel, both enabled, at any length", () => {
+    for (const duration of [null, 30, 134, 3600]) {
+      const shape = { media: "video" as const, duration, collab: null };
+      expect(typeOptions(shape)).toEqual([
+        { kind: "Reel", enabled: true },
+        { kind: "Video", enabled: true },
+      ]);
+      expect(canSwitchTo("Reel", shape)).toBe(true);
+      expect(canSwitchTo("Video", shape)).toBe(true);
+    }
   });
 
-  it("inferKind: any video wins, else Photo", () => {
+  it("inferKind: any video is a Video on Home (stored Reel), else Photo", () => {
     expect(inferKind({ videos: 1, duration: 12 })).toBe("Reel");
-    expect(inferKind({ videos: 1, duration: 300 })).toBe("Video");
+    expect(inferKind({ videos: 1, duration: 300 })).toBe("Reel");
+    expect(inferKind({ videos: 1, duration: null })).toBe("Reel");
     expect(inferKind({ videos: 0, duration: null })).toBe("Photo");
   });
 });

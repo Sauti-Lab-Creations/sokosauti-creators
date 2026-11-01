@@ -25,7 +25,7 @@ describe("with FEED_FRAMES off", () => {
   it("the tall Reel's note is the old one, with no Full chip to point at", () => {
     expect(stageNotes(tallReel)).toEqual([t("note.reelCrop.legacy")]);
     expect(t("note.reelCrop.legacy")).toBe(
-      "The home feed shows a 4:5 crop of your reel. Tap to see the full frame.",
+      "The home feed shows a 4:5 crop of your video. Tap to see the full frame.",
     );
   });
 

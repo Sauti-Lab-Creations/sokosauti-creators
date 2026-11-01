@@ -81,10 +81,11 @@ describe("the creator in the screenshot (real relay rows)", () => {
   it("lists only feed deliverables, at the lowered price, once Story is dropped", () => {
     const s = screenAt("2026-10-21T09:00:00Z");
     const v = cardView(s.item("5e3c915a"), { now: s.now, acct: "present", account: MPESA });
-    expect(v.deliverables).toBe("1 Photo · 3 Reels · 2 Videos · 2 Posts");
+    // Key `reel` reads "Video", key `video` "Reel" (owner, 1 Nov 2026); the counts stay on their keys.
+    expect(v.deliverables).toBe("1 Photo · 3 Videos · 2 Reels · 2 Posts");
     expect(v.amount?.text).toMatch(/^KSh\s?8,000$/);
     const w = cardView(s.item("abbb5428"), { now: s.now, acct: "present", account: MPESA });
-    expect(w.deliverables).toBe("1 Photo · 1 Reel · 1 Video · 1 Post");
+    expect(w.deliverables).toBe("1 Photo · 1 Video · 1 Reel · 1 Post");
     expect(w.amount?.text).toMatch(/^KSh\s?4,000$/);
   });
 

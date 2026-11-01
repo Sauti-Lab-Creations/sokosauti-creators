@@ -7,8 +7,6 @@ import {
   Flag,
   MoreHorizontal,
   Send,
-  Volume2,
-  VolumeX,
   Reply,
 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
@@ -27,7 +25,9 @@ import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
 import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
-import { PhotoFill } from "@/components/posts/PhotoFill";
+import { PhotoMatte } from "@/components/posts/PhotoMatte";
+import { CarouselCounter, CarouselDots } from "@/components/posts/CarouselIndicator";
+import { displayTitle, postPath } from "@/lib/vocabulary";
 import { openPostOptions, useWhenDeleted } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { DETAIL_MAX_HEIGHT_DVH, detailFrame, viewFit, type FrameKind } from "@/lib/media/frames";
@@ -44,6 +44,8 @@ const exploreQuery = queryOptions({
 });
 
 export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
+  // The title as people read it: an old automatic "Reel by …" on a Home video reads "Video by …".
+  const title = displayTitle(post);
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -53,7 +55,6 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const [following, setFollowing] = useState(false);
   const [saved, setSaved] = useState(false);
   const [expandCaption, setExpandCaption] = useState(false);
-  const [muted, setMuted] = useState(true);
   const [slideIdx, setSlideIdx] = useState(0);
   const [commentText, setCommentText] = useState("");
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -73,7 +74,6 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   useEffect(() => { setLiked(likedPostIds.has(post.id)); }, [likedPostIds, post.id]);
   useEffect(() => { setFollowing(followingIds.has(post.creator.id)); }, [followingIds, post.creator.id]);
   useEffect(() => { setSaved(savedPostIds.has(post.id)); }, [savedPostIds, post.id]);
-  useEffect(() => { if (videoRef.current) videoRef.current.muted = muted; }, [muted]);
 
   const likeFn = useServerFn(toggleLike);
   const followFn = useServerFn(toggleFollow);
@@ -118,10 +118,10 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
 
   const onShare = async () => {
     noteAttention(post, SIGNAL.share);
-    const path = post.type === "Video" ? "/videos?p=" : "/?p=";
-    const url = typeof window !== "undefined" ? window.location.origin + path + post.id : "";
+    const url = typeof window !== "undefined" ? window.location.origin + postPath(post) : "";
     try {
-      if (typeof navigator !== "undefined" && navigator.share) await navigator.share({ title: post.title, text: `View ${post.title} on SokoSauti`, url });
+      if (typeof navigator !== "undefined" && navigator.share)
+        await navigator.share({ title, text: `View ${title} on SokoSauti`, url });
       else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
     } catch {}
   };
@@ -147,8 +147,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
         ? "Write"
         : "Photo";
   const frame = detailFrame(frameKind, mediaSize?.w ?? 0, mediaSize?.h ?? 0);
-  // Every photo is shown whole (contain), GIF slides too; one whose file isn't the box's shape (an
-  // older post, a GIF) gets the soft fill behind it rather than bare bars (owner, 30 Oct 2026).
+  // Every photo is shown whole (contain), GIF slides too, in the photo range (9:16 to 1.91:1); one
+  // whose file isn't the box's shape (an older post, a GIF, a photo taller than 9:16) sits on the
+  // plain black matte (owner, 1 Nov 2026).
   const [slideRatios, setSlideRatios] = useState<Record<number, number>>({});
   const noteSlide = (i: number, w: number, h: number) => {
     if (i === 0) noteSize(w, h);
@@ -294,7 +295,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                     type: "post",
                     id: post.id,
                     label: "This post",
-                    name: post.title || `Post by @${post.creator.handle}`,
+                    name: title || `Post by @${post.creator.handle}`,
                   },
                   {
                     type: "profile",
@@ -344,6 +345,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 muted
                 loop
                 playsInline
+                // Native controls (reels-rename 4): Home videos can be long-form now, so the sheet is
+                // where a viewer seeks, pauses and turns the sound on. No download, speed or cast.
+                controls
                 preload="metadata"
                 disablePictureInPicture
                 disableRemotePlayback
@@ -369,10 +373,10 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 >
                   {slides.map((src, i) => (
                     <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
-                      {filled(slideRatios[i]) && <PhotoFill src={src} />}
+                      {filled(slideRatios[i]) && <PhotoMatte />}
                       <img
                         src={src}
-                        alt={`${post.title} ${i + 1}`}
+                        alt={`${title} ${i + 1}`}
                         draggable={false}
                         onLoad={(e) =>
                           noteSlide(i, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
@@ -382,21 +386,16 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                     </div>
                   ))}
                 </div>
-                <div className="pointer-events-none absolute left-0 right-0 top-2 flex items-center justify-center gap-1">
-                  {slides.map((_, i) => (
-                    <span key={i}
-                      className={`h-1.5 rounded-full transition-all ${i === slideIdx ? "w-5 bg-white" : "w-1.5 bg-white/55"}`} />
-                  ))}
-                </div>
+                <CarouselCounter index={slideIdx} count={slides.length} />
               </>
             ) : (
               <>
                 {post.cover_url && filled(mediaSize ? mediaSize.w / mediaSize.h : undefined) && (
-                  <PhotoFill src={post.cover_url} />
+                  <PhotoMatte />
                 )}
                 <img
                   src={post.cover_url}
-                  alt={post.title}
+                  alt={title}
                   draggable={false}
                   onLoad={(e) =>
                     noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
@@ -406,18 +405,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
               </>
             )}
 
-            {/* Mute toggle for reel/video */}
-            {isMotion && (
-              <button
-                onClick={() => setMuted((m) => !m)}
-                aria-label={muted ? "Unmute" : "Mute"}
-                className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-black/55 text-white backdrop-blur-md"
-              >
-                {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-              </button>
-            )}
           </div>
         </div>
+        {hasSlides && <CarouselDots index={slideIdx} count={slides.length} />}
 
         {/* Action row: like/comment/share bottom-left, save bottom-right */}
         <div className="mt-3 flex items-center justify-between px-4">
@@ -480,7 +470,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
 
         {/* Title + one-line description w/ dropdown expand */}
         <div className="mt-3 space-y-2 px-4">
-          <h2 className="font-display text-lg font-bold leading-tight">{post.title}</h2>
+          <h2 className="font-display text-lg font-bold leading-tight">{title}</h2>
           {post.caption && (
             <div>
               <div className="flex items-start gap-1">
@@ -532,7 +522,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
             label={labelOf(post)}
             creatorHandle={post.creator.handle}
             postId={post.id}
-            postName={post.title || `Post by @${post.creator.handle}`}
+            postName={title || `Post by @${post.creator.handle}`}
           />
         </div>
 

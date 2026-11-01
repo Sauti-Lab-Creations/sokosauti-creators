@@ -3,8 +3,8 @@
 // `ctx.filter` over a white filtered like the photo, the CPU path when the probe fails, the
 // rotation's one transform, the vignette, a plain photo drawn as before, the crop scaled into a
 // decode the phone made smaller than the file's header says, and (owner, 30 Oct 2026) a photo baked
-// whole inside R over its soft fill, on the worker's canvas, the CPU look path and the main thread's
-// software canvas.
+// whole inside R on the black matte (1 Nov 2026: no soft fill), on the worker's canvas, the CPU look
+// path and the main thread's software canvas.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -18,7 +18,7 @@ import {
 } from "../../src/lib/create/compressImage";
 import { applyChain } from "../../src/lib/create/filterCpu";
 import { NO_LIGHT, cssFilter, opsFor, whiteUnder } from "../../src/lib/create/looks";
-import { FILL_DIM, fillSize } from "../../src/lib/media/frames";
+import { PHOTO_MATTE } from "../../src/lib/media/frames";
 
 /** What the fake canvas does: honour `ctx.filter` or not, or have no 2D context at all. */
 const env = {
@@ -59,7 +59,7 @@ class FakeCtx {
     this.log.push(["setTransform", ...m]);
   }
   getImageData(_x: number, _y: number, w: number, h: number) {
-    this.log.push(["getImageData"]);
+    this.log.push(["getImageData", _x, _y, w, h]);
     const data = new Uint8ClampedArray(w * h * 4);
     for (let i = 0; i < data.length; i += 4) data.set(this.pixel, i);
     return { data, width: w, height: h };
@@ -325,33 +325,23 @@ describe("the crop, in the header's pixels, on a decode of another size", () => 
   });
 });
 
-describe("a whole photo, baked inside R over its soft fill (owner, 30 Oct 2026)", () => {
-  const small = () => canvases.find((c) => c !== output() && c.width === fillSize(0.8).w)!;
-
-  it("keeps all of a 4:3 photo in a 4:5 JPEG: the fill over the whole JPEG, the photo across its width", async () => {
+describe("a whole photo, baked inside R on the black matte (owner, 30 Oct and 1 Nov 2026)", () => {
+  it("keeps all of a 4:3 photo in a 4:5 JPEG: black over the JPEG, the photo across its width", async () => {
     const r = await runImageJob(compress({ fit: "contain" }));
     // 4000 × 3000 grown to 4:5 is 4000 × 5000, posted at 1440 on the long edge.
     expect({ width: r.width, height: r.height }).toEqual({ width: 1152, height: 1440 });
-    // The fill: the photo drawn at 10 × 12 (its middle at 4:5), dimmed, then scaled over the JPEG.
-    const fill = small();
-    expect([fill.width, fill.height]).toEqual([fillSize(0.8).w, fillSize(0.8).h]);
-    expect(fill.ctx.log.find((l) => l[0] === "drawImage")?.slice(2)).toEqual([
-      800, 0, 2400, 3000, 0, 0, 10, 12,
+    // No soft fill: no small canvas, no copy of the photo drawn behind it.
+    expect(canvases).toHaveLength(1);
+    expect(calls("drawImage")).toHaveLength(1);
+    // White (JPEG has no transparency), then the matte over the whole JPEG, then white again
+    // under the photo itself, then the whole photo, 1152 × 864, centred.
+    expect(calls("fillRect")).toEqual([
+      ["fillRect", "rgb(255, 255, 255)", 0, 0, 1152, 1440],
+      ["fillRect", PHOTO_MATTE, 0, 0, 1152, 1440],
+      ["fillRect", "rgb(255, 255, 255)", 0, 288, 1152, 864],
     ]);
-    expect(fill.ctx.log.find((l) => l[0] === "fillRect")).toEqual([
-      "fillRect",
-      `rgba(0, 0, 0, ${FILL_DIM})`,
-      0,
-      0,
-      10,
-      12,
-    ]);
-    const [fillDraw, photoDraw] = calls("drawImage");
-    expect(fillDraw.slice(2)).toEqual([0, 0, 10, 12, 0, 0, 1152, 1440]);
-    // White under the photo (a transparent PNG), then the whole photo, 1152 × 864, centred.
-    expect(calls("fillRect")[1]).toEqual(["fillRect", "rgb(255, 255, 255)", 0, 288, 1152, 864]);
     expect(calls("setTransform")[0]).toEqual(["setTransform", 1, 0, 0, 1, 0, 288]);
-    expect(photoDraw.slice(2)).toEqual([0, 0, 4000, 3000, 0, 0, 1152, 864]);
+    expect(calls("drawImage")[0].slice(2)).toEqual([0, 0, 4000, 3000, 0, 0, 1152, 864]);
   });
 
   it("turns a whole photo with the same transform, moved to its place", async () => {
@@ -359,17 +349,16 @@ describe("a whole photo, baked inside R over its soft fill (owner, 30 Oct 2026)"
     // Turned, 3000 × 4000 grown to 4:5 is 3200 × 4000: the photo 1080 wide in a 1152 × 1440 JPEG.
     expect({ width: r.width, height: r.height }).toEqual({ width: 1152, height: 1440 });
     expect(calls("setTransform")[0]).toEqual(["setTransform", 0, 1, -1, 0, 1116, 0]);
-    expect(calls("drawImage")[1].slice(2)).toEqual([0, 0, 4000, 3000, 0, 0, 1440, 1080]);
+    expect(calls("drawImage")[0].slice(2)).toEqual([0, 0, 4000, 3000, 0, 0, 1440, 1080]);
   });
 
-  it("puts the look over the fill too, on the CPU path it ships on", async () => {
+  it("puts the look over the photo only, on the CPU path it ships on: the matte stays black", async () => {
     const r = await runImageJob(compress({ fit: "contain", look: usiku }));
     expect(r.filter).toBe("cpu");
-    // The fill, then the photo, neither through ctx.filter; then the chain runs over every pixel of
-    // the JPEG, the fill included.
-    expect(calls("drawImage")).toHaveLength(2);
-    expect(calls("drawImage").every((d) => d[1] === "none")).toBe(true);
-    expect(calls("getImageData")).toHaveLength(1);
+    expect(calls("drawImage")).toHaveLength(1);
+    expect(calls("drawImage")[0][1]).toBe("none");
+    // The chain runs over the photo's own pixels (0, 288, 1152 × 864), never the matte.
+    expect(calls("getImageData")).toEqual([["getImageData", 0, 288, 1152, 864]]);
     const read = output().ctx.log.findIndex((l) => l[0] === "getImageData");
     const lastDraw = output()
       .ctx.log.map((l) => l[0])
@@ -377,13 +366,13 @@ describe("a whole photo, baked inside R over its soft fill (owner, 30 Oct 2026)"
     expect(read).toBeGreaterThan(lastDraw);
   });
 
-  it("draws the fill through ctx.filter like the photo when that path is on", async () => {
+  it("draws the matte without ctx.filter and the photo through it when that path is on", async () => {
     setFilterPathForTest("ctx");
     const r = await runImageJob(compress({ fit: "contain", look: usiku }));
     expect(r.filter).toBe("ctx");
-    const [fillDraw, photoDraw] = calls("drawImage");
-    expect(fillDraw[1]).toBe(cssFilter(usiku.ops));
-    expect(photoDraw[1]).toBe(cssFilter(usiku.ops));
+    const matte = output().ctx.log.find((l) => l[0] === "fillRect" && l[1] === PHOTO_MATTE);
+    expect(matte).toBeDefined();
+    expect(calls("drawImage")[0][1]).toBe(cssFilter(usiku.ops));
   });
 
   it("is made the same on the main thread's software canvas", async () => {
@@ -391,8 +380,9 @@ describe("a whole photo, baked inside R over its soft fill (owner, 30 Oct 2026)"
     const r = await runImageJob(compress({ fit: "contain" }), { software: true });
     expect({ width: r.width, height: r.height }).toEqual({ width: 1152, height: 1440 });
     expect(canvases.every((c) => c instanceof DocCanvas)).toBe(true);
-    expect(calls("drawImage")[0].slice(2)).toEqual([0, 0, 10, 12, 0, 0, 1152, 1440]);
-    expect(calls("drawImage")[1].slice(2)).toEqual([0, 0, 4000, 3000, 0, 0, 1152, 864]);
+    expect(calls("drawImage")).toHaveLength(1);
+    expect(calls("drawImage")[0].slice(2)).toEqual([0, 0, 4000, 3000, 0, 0, 1152, 864]);
+    expect(calls("fillRect")[1]).toEqual(["fillRect", PHOTO_MATTE, 0, 0, 1152, 1440]);
   });
 
   it("a crop of the creator's (fit cover) is drawn as before: no fill", async () => {

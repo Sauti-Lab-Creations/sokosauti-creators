@@ -181,7 +181,7 @@ export function draftNoun(draft: Pick<Draft, "kind" | "media">): string {
 }
 
 /**
- * The paid label the post will show (the Videos view, 1.4 item 9): brand work is a booked
+ * The paid label the post will show (the Reels view, 1.4 item 9): brand work is a booked
  * partnership, the creator's own Brand deal shows their words, otherwise nothing.
  */
 export function draftLabel(draft: Pick<Draft, "collab" | "paid">, now = new Date()): PaidLabel {
@@ -247,7 +247,7 @@ export function editsFor(typed: TypedWhileReading, files: readonly File[] | null
   return files && typed.files === files ? typed.patch : NOTHING_TYPED;
 }
 
-/** A best guess at the kind while the pick is read: videos are usually reels. */
+/** The kind while the pick is read: a video opens as a Video on Home (stored Reel), at any length. */
 export function readingKind(files: readonly Pick<File, "type">[]): PostKind {
   return files.some((f) => f.type.startsWith("video/")) ? "Reel" : "Photo";
 }

@@ -4,6 +4,7 @@
 // translator review. tests/create/copy.test.ts checks every `t("...")` in src/components/create
 // and src/lib/create against this file, placeholders included. The caption contest (P1b) is not
 // built, so its strings are not here yet.
+import { kindLabel as vocabLabel, kindNoun as vocabNoun } from "@/lib/vocabulary";
 import type { PostKind } from "./types";
 
 const en = {
@@ -17,7 +18,7 @@ const en = {
   "launcher.upload.sub": "Photos or a video from your phone",
   "launcher.upload.a11y": "Upload photos or a video",
   "launcher.record.title": "Record",
-  "launcher.record.sub": "Film a reel",
+  "launcher.record.sub": "Film a video",
   "launcher.record.a11y": "Record a video with your camera",
   "launcher.photo.title": "Take photo",
   "launcher.photo.sub": "Snap a photo",
@@ -28,7 +29,7 @@ const en = {
   "launcher.brand.a11y": "{type} for {brand}, campaign {code}, {left} of {count} left",
   "launcher.brand.more": "See all in Collabs",
   "launcher.signedOut.title": "Post on SokoSauti",
-  "launcher.signedOut.body": "Sign in to share photos, reels and videos, and get booked by brands.",
+  "launcher.signedOut.body": "Sign in to share photos, videos and reels, and get booked by brands.",
   "launcher.signedOut.cta": "Sign in",
   "card.chooseAnother": "Choose another",
   "banner.camera":
@@ -37,16 +38,6 @@ const en = {
   "banner.dismiss.a11y": "Dismiss",
   "hint.camera":
     "Camera didn't open? Allow Chrome to use the camera in Settings › Apps › Chrome › Permissions.",
-
-  // Post kinds: labels, and nouns for use inside sentences.
-  "label.reel": "Reel",
-  "label.video": "Video",
-  "label.photo": "Photo",
-  "label.post": "Post",
-  "noun.reel": "reel",
-  "noun.video": "video",
-  "noun.photo": "photo",
-  "noun.photos": "{n} photos",
 
   // S3. Composer: reading
   "reading.video": "Getting your video ready…",
@@ -61,8 +52,8 @@ const en = {
 
   // S5. Composer: app bar
   "composer.back.a11y": "Back",
-  "title.reel": "New reel",
-  "title.video": "New video",
+  "title.reel": "New video",
+  "title.video": "New reel",
   "title.photo": "New photo",
   "title.photos": "{n} photos",
   "title.collab": "{type} for {brand}",
@@ -90,31 +81,32 @@ const en = {
   "aspect.gif": "GIFs post as they are, so the post keeps the GIF's shape.",
   "stage.count": "{i}/{n}",
   "stage.dest.home": "Home feed",
-  "stage.dest.videos": "Videos tab",
+  "stage.dest.videos": "Reels tab",
   "stage.noPreview": "Preview not available",
   "stage.a11y": "Preview your {kind}. Double-tap to see it full screen",
   "stage.slide.a11y": "Photo {i} of {n}",
 
   // S5. Stage notes
   "note.reelCrop":
-    "Home shows the middle of your reel at 4:5. People can tap Full to see all of it.",
+    "Home shows the middle of your video at 4:5. People can tap Full to see all of it.",
   // FEED_FRAMES off (the rollback): Home has no Full chip, so the old words.
-  "note.reelCrop.legacy": "The home feed shows a 4:5 crop of your reel. Tap to see the full frame.",
+  "note.reelCrop.legacy":
+    "The home feed shows a 4:5 crop of your video. Tap to see the full frame.",
   "note.carouselShape":
     "Photos of other shapes show whole in photo 1's shape ({ratio}). Tap Crop to fill it.",
-  "note.gifShape": "GIFs post as they are, so photo {i} shows whole, on a soft fill.",
+  "note.gifShape": "GIFs post as they are, so photo {i} shows whole, with black bars.",
   "note.videoLandscape":
-    "Videos plays this full screen. A landscape video fills the width, with your caption below it.",
+    "Reels shows a wide reel across the full width, with your caption under it.",
   "note.photoBlack":
     "This photo looks completely black. If that's not right, choose another photo.",
   // FEED_FRAMES off (the rollback): Original cuts a photo past Home's limits to them.
   "note.photoCrop":
     "Some of this photo is outside the feed frame. Tap Adjust to choose what shows.",
-  "note.photoWhole": "Home shows all of this photo, on a soft fill. Tap Crop to fill the frame.",
+  "note.photoWhole":
+    "Home shows all of this photo, with black bars beside it. Tap Crop to fill the frame.",
   // The one cut at Original: the creator's own crop, made in Crop after choosing Original.
   "note.photoCut":
     "You cropped this photo, so Home shows part of it. Tap Reset in Crop to post all of it.",
-  "note.overReel": "Over 90 seconds, so this posts as a Video in the Videos tab.",
   "note.partial": "{n} files couldn't be used ({reason}).",
   "note.partial.one": "One file couldn't be used ({reason}).",
   "note.max10": "Up to 10 photos per post. We kept the first 10.",
@@ -169,8 +161,8 @@ const en = {
   // S5. Action bar
   "post.photo": "Post photo",
   "post.photos": "Post {n} photos",
-  "post.reel": "Post reel",
-  "post.video": "Post video",
+  "post.reel": "Post video",
+  "post.video": "Post reel",
   "post.collab": "Deliver to {brand}",
   "post.preparing": "Preparing…",
   "acc.at": "@",
@@ -190,11 +182,10 @@ const en = {
 
   // S6. Type menu
   "type.menu.a11y": "Post type",
-  "type.reel": "Reel",
-  "type.reel.sub": "Home feed · loops · up to 90 s",
-  "type.reel.disabled": "Reels are 90 seconds or less. This is {duration}.",
-  "type.video": "Video",
-  "type.video.sub": "Videos tab · any length",
+  "type.reel": "Video",
+  "type.reel.sub": "Home feed · any length",
+  "type.video": "Reel",
+  "type.video.sub": "Reels tab · full screen",
   "type.photo": "Photo",
   "type.photo.sub": "Home feed · up to 10 photos",
   "type.replace": "Choose different media",
@@ -202,7 +193,7 @@ const en = {
   // S7. Aspect menu and Adjust
   "aspect.menu.a11y": "Photo shape",
   "aspect.45": "4:5",
-  "aspect.45.sub": "Portrait · crops to fill the most of Home",
+  "aspect.45.sub": "Portrait · crops each photo to 4:5",
   "aspect.11": "1:1",
   "aspect.11.sub": "Square · crops each photo",
   "aspect.orig": "Original",
@@ -311,8 +302,8 @@ const en = {
   "preview.feedView": "Feed view",
   "preview.feedView.a11y": "Show what the home feed shows",
   "preview.homeWindow": "Home shows this part",
-  "preview.videosView": "Videos view",
-  "preview.videosView.a11y": "Show how the Videos tab plays it",
+  "preview.videosView": "Reels view",
+  "preview.videosView.a11y": "Show how the Reels tab plays it",
   "preview.clean": "Clean",
   "preview.noCaption": "Your caption",
   "preview.close.a11y": "Close preview",
@@ -339,7 +330,7 @@ const en = {
 
   // 4.3. A pick that doesn't fit the booking
   "mismatch.title": "{brand} booked a {kind}",
-  "mismatch.body.reel": "Choose a video of 90 seconds or less, or trim it in your editor app.",
+  "mismatch.body.reel": "Choose a video.",
   "mismatch.body.video": "Choose a video.",
   "mismatch.body.photo": "Choose up to 10 photos.",
 
@@ -369,10 +360,45 @@ export type CreateCopyKey = keyof typeof en;
 /** Values for `{name}` placeholders. Numbers are formatted for en-KE ("1,812", "12.4"). */
 export type CopyVars = Record<string, string | number>;
 
+/**
+ * Swahili drafts for the lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.1), for the P1.5
+ * translator pass to check before they are shown: the app shows English only until then (`t` reads
+ * `en`). The kind and place words themselves are in src/lib/vocabulary.ts.
+ */
+const sw: Partial<Record<CreateCopyKey, string>> = {
+  "launcher.record.sub": "Rekodi video",
+  "launcher.signedOut.body":
+    "Ingia ili ushiriki picha, video na reel, na upate kazi kutoka kwa chapa.",
+  "title.reel": "Video mpya",
+  "title.video": "Reel mpya",
+  "stage.dest.home": "Home",
+  "stage.dest.videos": "Kichupo cha Reels",
+  "note.reelCrop":
+    "Home inaonyesha katikati ya video yako kwa 4:5. Watu wanaweza kugusa Full kuiona yote.",
+  "note.reelCrop.legacy": "Home inaonyesha sehemu ya 4:5 ya video yako. Gusa kuona fremu nzima.",
+  "note.gifShape":
+    "GIF huchapishwa kama zilivyo, kwa hivyo picha {i} inaonyeshwa yote, ikiwa na mistari myeusi.",
+  "note.videoLandscape":
+    "Reels inaonyesha reel pana kwa upana wote wa skrini, na maelezo yako chini yake.",
+  "note.photoWhole":
+    "Home inaonyesha picha hii yote, ikiwa na mistari myeusi kando yake. Gusa Crop ili ijaze fremu.",
+  "post.reel": "Chapisha video",
+  "post.video": "Chapisha reel",
+  "type.reel": "Video",
+  "type.reel.sub": "Home · urefu wowote",
+  "type.video": "Reel",
+  "type.video.sub": "Kichupo cha Reels · skrini nzima",
+  "aspect.45.sub": "Wima · hukata kila picha kuwa 4:5",
+  "preview.videosView": "Mwonekano wa Reels",
+  "preview.videosView.a11y": "Onyesha jinsi kichupo cha Reels kinavyoicheza",
+  "mismatch.body.reel": "Chagua video.",
+  "mismatch.body.video": "Chagua video.",
+};
+
 export const createCopy: {
   en: Record<CreateCopyKey, string>;
   sw?: Partial<Record<CreateCopyKey, string>>;
-} = { en };
+} = { en, sw };
 
 const NUMBER = new Intl.NumberFormat("en-KE", { maximumFractionDigits: 1 });
 
@@ -433,17 +459,15 @@ export function truncate(text: string, max: number): string {
   return chars.length > max ? `${chars.slice(0, max).join("").trimEnd()}…` : chars.join("");
 }
 
-/** A kind's label: "Reel", "Video", "Photo", or "Post" for a booking's post deliverable. */
+/**
+ * A kind's label, from src/lib/vocabulary.ts: "Video" (stored Reel, on Home), "Reel" (stored Video,
+ * in the Reels tab), "Photo", or "Post" for a booking's post deliverable.
+ */
 export function kindLabel(kind: PostKind | "Post"): string {
-  if (kind === "Reel") return t("label.reel");
-  if (kind === "Video") return t("label.video");
-  if (kind === "Photo") return t("label.photo");
-  return t("label.post");
+  return vocabLabel(kind);
 }
 
-/** A kind as a noun inside a sentence: "reel", "video", "photo", or "4 photos" for a carousel. */
+/** A kind as a noun inside a sentence: "video", "reel", "photo", or "4 photos" for a carousel. */
 export function kindNoun(kind: PostKind, photos = 1): string {
-  if (kind === "Reel") return t("noun.reel");
-  if (kind === "Video") return t("noun.video");
-  return photos > 1 ? t("noun.photos", { n: photos }) : t("noun.photo");
+  return vocabNoun(kind, photos);
 }

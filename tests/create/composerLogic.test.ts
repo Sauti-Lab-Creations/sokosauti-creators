@@ -92,7 +92,11 @@ describe("the stage is the feed render (S5 item 3)", () => {
     const wide = photo({ width: 4032, height: 3024 });
     expect(stageRatio(draft({ media: [tall], aspect: "4:5" }))).toBe(0.8);
     expect(stageRatio(draft({ media: [tall], aspect: "1:1" }))).toBe(1);
-    expect(stageRatio(draft({ media: [tall], aspect: "original" }))).toBe(0.8);
+    // The photo range is 9:16 to 1.91:1 (owner, 1 Nov 2026): a 3:4 photo keeps its own shape.
+    expect(stageRatio(draft({ media: [tall], aspect: "original" }))).toBe(0.75);
+    expect(
+      stageRatio(draft({ media: [photo({ width: 1080, height: 2400 })], aspect: "original" })),
+    ).toBe(9 / 16);
     expect(stageRatio(draft({ media: [wide], aspect: "original" }))).toBeCloseTo(4 / 3);
   });
 
@@ -228,26 +232,28 @@ describe("the stage is the feed render (S5 item 3)", () => {
 
 describe("words that follow the draft", () => {
   it("titles the composer by kind, count and booking (S5 item 1)", () => {
-    expect(titleText(draft({ kind: "Reel", media: [video()] }))).toBe("New reel");
-    expect(titleText(draft({ kind: "Video", media: [video()] }))).toBe("New video");
+    // Owner, 1 Nov 2026: stored Reel (Home) is a "Video", stored Video (Reels tab) a "Reel".
+    expect(titleText(draft({ kind: "Reel", media: [video()] }))).toBe("New video");
+    expect(titleText(draft({ kind: "Video", media: [video()] }))).toBe("New reel");
     expect(titleText(draft({ media: [photo()] }))).toBe("New photo");
     expect(titleText(draft({ media: [photo(), photo(), photo(), photo()] }))).toBe("4 photos");
     const long = collab({ brandName: "Safaricom Kenya PLC Marketing" });
     expect(titleText(draft({ kind: "Reel", media: [video()], collab: long }))).toBe(
-      "Reel for Safaricom Kenya PL…",
+      "Video for Safaricom Kenya PL…",
     );
-    expect(titleA11y("Reel")).toBe("Post type: Reel. Change");
+    expect(titleA11y("Reel")).toBe("Post type: Video. Change");
+    expect(titleA11y("Video")).toBe("Post type: Reel. Change");
   });
 
   it("guesses the title while the pick is read", () => {
-    expect(readingTitle([{ type: "video/mp4" }], null)).toBe("New reel");
+    expect(readingTitle([{ type: "video/mp4" }], null)).toBe("New video");
     expect(readingTitle([{ type: "image/jpeg" }], null)).toBe("New photo");
     expect(readingTitle(Array(12).fill({ type: "image/jpeg" }), null)).toBe("10 photos");
-    expect(readingTitle([{ type: "video/mp4" }], collab())).toBe("Reel for Safaricom");
+    expect(readingTitle([{ type: "video/mp4" }], collab())).toBe("Video for Safaricom");
   });
 
   it("the Post label agrees with that title while the pick is read", () => {
-    expect(readingPostLabel([{ type: "video/mp4" }], null)).toBe("Post reel");
+    expect(readingPostLabel([{ type: "video/mp4" }], null)).toBe("Post video");
     expect(readingPostLabel([{ type: "image/jpeg" }], null)).toBe("Post photo");
     expect(readingPostLabel(Array(4).fill({ type: "image/jpeg" }), null)).toBe("Post 4 photos");
     expect(readingPostLabel(Array(12).fill({ type: "image/jpeg" }), null)).toBe("Post 10 photos");
@@ -255,8 +261,8 @@ describe("words that follow the draft", () => {
   });
 
   it("puts the type in the Post button, and the brand for a booking (S5 item 9)", () => {
-    expect(postLabel(draft({ kind: "Reel", media: [video()] }))).toBe("Post reel");
-    expect(postLabel(draft({ kind: "Video", media: [video()] }))).toBe("Post video");
+    expect(postLabel(draft({ kind: "Reel", media: [video()] }))).toBe("Post video");
+    expect(postLabel(draft({ kind: "Video", media: [video()] }))).toBe("Post reel");
     expect(postLabel(draft({ media: [photo()] }))).toBe("Post photo");
     expect(postLabel(draft({ media: [photo(), photo()] }))).toBe("Post 2 photos");
     expect(postLabel(draft({ kind: "Reel", media: [video()], collab: collab() }))).toBe(
@@ -265,7 +271,8 @@ describe("words that follow the draft", () => {
   });
 
   it("names the post in sentences", () => {
-    expect(draftNoun(draft({ kind: "Reel", media: [video()] }))).toBe("reel");
+    expect(draftNoun(draft({ kind: "Reel", media: [video()] }))).toBe("video");
+    expect(draftNoun(draft({ kind: "Video", media: [video()] }))).toBe("reel");
     expect(draftNoun(draft({ media: [photo(), photo(), photo()] }))).toBe("3 photos");
   });
 });

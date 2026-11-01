@@ -2,7 +2,7 @@ import { Check, ChevronRight, Tag } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { currencyName, formatRate } from "@/lib/collab/format";
 import type { DType, RateRow } from "@/lib/collab/model";
-import { RATE_FIELDS, pricedCount, rateOf } from "@/lib/collab/rates";
+import { RATE_FIELDS, pricedCount, ratePlace, rateOf } from "@/lib/collab/rates";
 import { FOCUS, ICON_TILE, LINK_QUIET, PRESS, SECTION, SKELETON } from "./ui";
 
 /** "in US dollars (USD)", or "in XOF" when the code has no name. */
@@ -98,9 +98,12 @@ export function RatesCard({
                   className={cn(tile, wide && "col-span-2")}
                   disabled={state !== "ready"}
                   onClick={() => onEdit(t)}
-                  aria-label={`${label}: ${state === "ready" ? text : "loading"}. Edit`}
+                  aria-label={`${label}, ${ratePlace(t)}: ${state === "ready" ? text : "loading"}. Edit`}
                 >
-                  <span className="text-[13px] font-semibold text-muted-foreground">{label}</span>
+                  <span className="block max-w-full truncate text-[13px] font-semibold text-muted-foreground">
+                    {label}
+                    <span className="font-normal"> · {ratePlace(t)}</span>
+                  </span>
                   {state === "loading" ? (
                     <span aria-hidden className={cn(SKELETON, "mt-1.5 block h-[18px] w-[60px]")} />
                   ) : (

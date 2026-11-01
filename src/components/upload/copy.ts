@@ -4,6 +4,7 @@
 // against this file, placeholders included.
 import type { PostKind } from "@/components/create/types";
 import { fill, type CopyVars } from "@/components/create/copy";
+import { kindNouns } from "@/lib/vocabulary";
 
 const en = {
   // S13. Posting row
@@ -75,18 +76,15 @@ const en = {
   "live.row": "Your {kind} is live",
   "live.row.photos": "Your {n} photos are live",
   "just.eyebrow": "JUST POSTED",
-  "just.video": "Your video is live in Videos",
+  "just.video": "Your reel is live in Reels",
   "just.view": "View",
   "nudge.text": "Brands can book you for {kinds}. Set your {kind} rate.",
   "nudge.cta": "Set rate",
-  "nouns.reel": "reels",
-  "nouns.video": "videos",
-  "nouns.photo": "photos",
   "live.view": "View",
   "live.title": "You're live",
   "live.sub.feed": "Your {kind} is on the home feed",
   "live.sub.feed.photos": "Your {n} photos are on the home feed",
-  "live.sub.video": "Your video is in Videos",
+  "live.sub.video": "Your reel is in Reels",
   "live.title.collab": "Delivered to {brand}",
   "live.sub.collab": "{code} · Waiting for {brand} to approve",
   "live.title.unsent": "Posted, but not sent to {brand}",
@@ -172,19 +170,26 @@ const en = {
 
 export type UploadCopyKey = keyof typeof en;
 
+/**
+ * Swahili drafts for the lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.2), for the P1.5
+ * translator pass; the app shows English until then. Kind words are in src/lib/vocabulary.ts.
+ */
+const sw: Partial<Record<UploadCopyKey, string>> = {
+  "just.video": "Reel yako iko hewani kwenye Reels",
+  "live.sub.video": "Reel yako iko kwenye Reels",
+};
+
 export const uploadCopy: {
   en: Record<UploadCopyKey, string>;
   sw?: Partial<Record<UploadCopyKey, string>>;
-} = { en };
+} = { en, sw };
 
 /** The English string for `key`, with its placeholders filled. */
 export function t(key: UploadCopyKey, vars?: CopyVars): string {
   return fill(uploadCopy.en[key], vars);
 }
 
-/** A kind in the plural, for the rate nudge: "reels", "videos", "photos". */
+/** A kind in the plural, for the rate nudge: "videos" (stored Reel), "reels" (stored Video), "photos". */
 export function kindPlural(kind: PostKind): string {
-  if (kind === "Reel") return t("nouns.reel");
-  if (kind === "Video") return t("nouns.video");
-  return t("nouns.photo");
+  return kindNouns(kind);
 }

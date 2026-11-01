@@ -10,7 +10,7 @@
 // reads the same.
 //
 // create-v3 3.4 extends it for the Delete sheet (DeletePostSheet) on every post, not only booked
-// ones: deleteSheetCopy names the case, the title by kind ("Delete this reel?"), a plain post's
+// ones: deleteSheetCopy names the case, the title by kind ("Delete this video?"), a plain post's
 // body by where it shows (src/components/posts/copy.ts), the Brand deal line, and "You can't undo
 // this." A booked post's body is deleteDialogCopy's, word for word (licence v2's for an approved,
 // sent-back or unchecked post). The snackbar after the delete is deletedToast, by kind, with the case
@@ -18,6 +18,7 @@
 import { t } from "@/components/posts/copy";
 import type { BookingState, DeleteOutcome, OwnerBooking } from "@/lib/booked-posts.server";
 import { brandMention, partnershipLine, type PaidBrand, type PaidLabel } from "@/lib/paidLabel";
+import { FORMAT_KIND, kindLabel, kindNoun, postKindOf } from "@/lib/vocabulary";
 
 /**
  * The brand in the creator's own copy (as the create flow names it, collabLabels brandOf):
@@ -28,12 +29,8 @@ export function brandWord(brand: PaidBrand): string {
   return brandMention(brand)?.text ?? "the brand";
 }
 
-const NOUN: Record<OwnerBooking["contentType"], string> = {
-  reel: "reel",
-  video: "video",
-  photo: "photo",
-  post: "post",
-};
+/** A booked format as a noun (src/lib/vocabulary.ts): key `reel` is a "video", key `video` a "reel". */
+const NOUN = (key: OwnerBooking["contentType"]): string => kindNoun(FORMAT_KIND[key]);
 
 export type DeleteDialogCopy = { title: string; body: string; confirm: string; cancel: string };
 
@@ -129,7 +126,7 @@ export function deleteDialogCopy(
   }
   const brand = brandWord(booking.brand);
   const pair = quotedPair(booking.brand, you);
-  const kind = NOUN[booking.contentType];
+  const kind = NOUN(booking.contentType);
   const base = { title: "Delete this post?", confirm: "Delete", cancel: "Keep" };
   const delivered = booking.deliveryStatus === "delivered" || booking.reviewStatus !== "none";
   if (!fresh && ["none", "pending_review", "revision_requested"].includes(booking.reviewStatus)) {
@@ -239,18 +236,17 @@ export type DeleteSheetCopy = {
   adLicence: boolean;
 };
 
-/** "photo", "post" (a carousel or Write), "reel" or "video". */
+/**
+ * "photo", "post" (a carousel or Write), "video" (stored Reel, on Home) or "reel" (stored Video, in
+ * the Reels tab), from src/lib/vocabulary.ts.
+ */
 export function postNoun(post: { type: string; slideCount?: number }): string {
-  if (post.type === "Reel") return "reel";
-  if (post.type === "Video") return "video";
-  if (post.type === "Write" || (post.slideCount ?? 0) > 1) return "post";
-  return "photo";
+  return kindNoun(postKindOf(post));
 }
 
-/** "Photo", "Post", "Reel" or "Video". */
+/** "Photo", "Post", "Video" (stored Reel) or "Reel" (stored Video). */
 export function postKind(post: { type: string; slideCount?: number }): string {
-  const noun = postNoun(post);
-  return noun.charAt(0).toUpperCase() + noun.slice(1);
+  return kindLabel(postKindOf(post));
 }
 
 /** A live booking: one that still shows the label (not refunded or cancelled). */
@@ -279,7 +275,7 @@ function bookedCase(booking: OwnerBooking, fresh: boolean): DeleteCase {
   }
 }
 
-/** Where a plain post showed, by kind: "…your profile, Home and search…" */
+/** Where a plain post showed, by kind: "…your profile, Home and search…" (a Reel: the Reels tab). */
 function plainBody(info: Pick<DeleteSheetInfo, "type" | "slideCount">): string {
   if (info.type === "Video") return t("delete.body.videos");
   if (info.slideCount > 1) return t("delete.body.carousel", { n: info.slideCount });

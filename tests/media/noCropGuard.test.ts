@@ -35,7 +35,7 @@ const ALLOW: Allow[] = [
     file: "components/ContentCard.tsx",
     match: /isFeed \? "object-cover object-center" : "object-contain"/,
     reason:
-      "Home: a Reel's 4:5 window with the Full chip, and a photo file within 1 % of its box (viewFit, nothing to cut); grid cards contain.",
+      "Home: a video's (stored Reel) 4:5 window with the Full chip, and a photo file within 1 % of its box (viewFit, nothing to cut); grid cards contain.",
   },
   {
     file: "lib/create/compressImage.ts",
@@ -43,33 +43,8 @@ const ALLOW: Allow[] = [
     reason:
       "The bake's frame: the creator's own crop, 4:5, 1:1 or the photo's shape within 1 % of R (photoFit); a whole photo passes its full bitmap.",
   },
-  // ---- fills: a copy behind the whole photo, never the photo ----
-  {
-    file: "components/posts/PhotoFill.tsx",
-    match: /object-cover blur-2xl/,
-    reason: "The viewer's soft fill: a blurred 64 px copy behind a photo shown whole.",
-  },
-  {
-    file: "components/ContentCard.tsx",
-    match: /scale-110 object-cover opacity-60 blur-xl/,
-    reason: "The grid card's blurred backdrop behind letterboxed media.",
-  },
-  {
-    file: "lib/create/softFill.ts",
-    match: /ctx\.drawImage\(source, s\.x, s\.y, s\.w, s\.h, 0, 0, t\.w, t\.h\)/,
-    reason:
-      "The bake's soft fill: the photo's middle at R drawn 12 px, scaled up and darkened behind the whole photo.",
-  },
-  {
-    file: "lib/create/compressImage.ts",
-    match: /ctx\.drawImage\(small\.ctx\.canvas, 0, 0, size\.w, size\.h, 0, 0, dw, dh\)/,
-    reason: "The fill scaled over the JPEG: the source rect is the whole small canvas.",
-  },
-  {
-    file: "components/create/MediaStage.tsx",
-    match: /ctx\.drawImage\(small, 0, 0, size\.w, size\.h, 0, 0, canvas\.width, canvas\.height\)/,
-    reason: "SoftFill: the composer's fill scaled up as the bake's is; the whole small canvas.",
-  },
+  // (The blurred fills behind a whole photo, PhotoFill, LocalPhotoFill, SoftFill, the bake's
+  // softFill.ts and the grid card's backdrop, went on 1 Nov 2026: the matte is plain black.)
   // ---- frames.ts decides; these only apply its answer ----
   {
     file: "components/create/MediaStage.tsx",

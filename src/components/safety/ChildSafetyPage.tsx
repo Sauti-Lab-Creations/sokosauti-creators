@@ -149,8 +149,8 @@ export default function ChildSafetyPage() {
                 from strangers.
               </li>
               <li>
-                Every post, video, comment, profile, chat and story has a Report option, and child
-                safety reports go straight to our safety team.
+                Every post, video, reel, comment, profile, chat and story has a Report option, and
+                child safety reports go straight to our safety team.
               </li>
             </ul>
           </Section>
@@ -163,7 +163,8 @@ export default function ChildSafetyPage() {
                 <span className={label}>flag</span> icon.
               </li>
               <li>
-                On a video, tap <span className={label}>Report</span> in the buttons on the left.
+                On a reel, tap <span className={label}>Report</span> in its buttons: on the left of
+                the screen, or under a wide reel.
               </li>
               <li>
                 On a comment, tap <span className={label}>Report</span> under it.

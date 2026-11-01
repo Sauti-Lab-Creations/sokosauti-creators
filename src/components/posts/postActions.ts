@@ -1,6 +1,6 @@
 // Which post sheet is open (create-v3 3.2, 3.3): Post options, or the Delete sheet, for one post,
 // from one surface. Any surface opens them with `openPostOptions`; PostActionsHost, mounted once by
-// AppShell and by /videos, draws them. A post that was deleted is announced with `postDeleted`, so
+// AppShell and by /reels, draws them. A post that was deleted is announced with `postDeleted`, so
 // an open post sheet closes and a grid lets its tile go.
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { PostSurface, PostTarget } from "./postOptions";

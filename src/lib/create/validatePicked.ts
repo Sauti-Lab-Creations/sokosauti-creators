@@ -19,14 +19,7 @@ import { FEED_FRAMES } from "@/components/create/flags";
 import { MAX_RATIO, MIN_RATIO } from "@/lib/media/feedRatio";
 import { differs, draftPhotoRatio, homeFrame, photoFit, ratioName } from "@/lib/media/frames";
 import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
-import {
-  MAX_PHOTOS,
-  REEL_MAX_SECONDS,
-  collabAccepts,
-  fitCollab,
-  videoKind,
-  wantedKind,
-} from "./inferType";
+import { MAX_PHOTOS, collabAccepts, fitCollab, videoKind, wantedKind } from "./inferType";
 import type { Inspected } from "./inspect";
 
 /** The result of a pick, for the flow machine's INSPECTED event. */
@@ -71,7 +64,7 @@ function fitted(
   return { status: "ok", kind: fit.kind, media, notes: out, contentType: fit.contentType };
 }
 
-/** Fits a video pick: the first video, its kind by duration, then the booking (4.2 rule 3, 4.3). */
+/** Fits a video pick: the first video, as a Video on Home (stored Reel), then the booking (4.2, 4.3). */
 function fromVideos(videos: PickedVideo[], notes: PickNote[], ctx: PickContext): PickOutcome {
   const video = videos[0];
   const out = [...notes];
@@ -212,8 +205,8 @@ function outsideFeed(p: PickedPhoto): boolean {
 
 /**
  * Every note under the stage, in order (S5 item 4; create-v3 1.4 item 11): the pick's notes, then
- * the ones the draft implies. A video: over 90 s posts as a Video, Home shows a tall Reel's middle
- * at 4:5, a landscape Video fills the Videos screen's width. Photos: the shown photo looks black,
+ * the ones the draft implies. A video: Home shows a tall Video's (stored Reel) middle at 4:5, and the
+ * Reels tab shows a wide Reel (stored Video) across its width. Photos: the shown photo looks black,
  * a carousel at Original shows photos of another shape whole in photo 1's, a single photo at
  * Original past Home's limits shows whole (owner, 30 Oct 2026: nothing is cut unless the creator
  * crops), a photo the creator's own crop cuts at Original says so, and a GIF posts as it is (whole
@@ -223,9 +216,6 @@ export function stageNotes(draft: Draft, slide = 0): string[] {
   const out = draft.notes.map(pickNoteText);
   const first = draft.media[0];
   if (first?.type === "video") {
-    if (draft.kind === "Video" && first.duration !== null && first.duration > REEL_MAX_SECONDS) {
-      out.push(t("note.overReel"));
-    }
     if (draft.kind === "Reel" && first.width > 0 && first.height > 0) {
       const tall = first.width / first.height < MIN_RATIO;
       if (FEED_FRAMES ? tall && homeFrame("Reel", first.width, first.height).cropped : tall) {
@@ -249,7 +239,7 @@ export function stageNotes(draft: Draft, slide = 0): string[] {
   const R = draftPhotoRatio(draft);
   const shown = photos[Math.min(slide, photos.length - 1)];
   if (shown?.black) out.push(t("note.photoBlack"));
-  // Shown whole over the soft fill (photoFit): a photo of another shape nobody cropped.
+  // Shown whole on the black matte (photoFit): a photo of another shape nobody cropped.
   const whole = (p: PickedPhoto) =>
     !p.gif && photoFit(draft.aspect, p, R, draft.crops[p.key]) === "contain";
   if (photos.length > 1) {
