@@ -20,7 +20,7 @@ import {
   viewFit,
   type FrameKind,
 } from "@/lib/media/frames";
-import { pollImageSize } from "@/lib/media/headerPoll";
+import { pollImageSize, probeImageSize } from "@/lib/media/headerPoll";
 import { thumb } from "@/lib/media/thumb";
 import { useUploadBusy } from "@/components/create/createStore";
 import { FEED_FRAMES } from "@/components/create/flags";
@@ -233,16 +233,14 @@ export function ContentCard({
     return pollImageSize(img, (w, h) => setHeaderSize({ w, h }));
   }, [isFeed, inView, mediaRatio, headerSize]);
   // A Home video has no <img> of its own: its poster is read the same way, from a detached image of
-  // the same URL (one request), so a square or wide video takes its shape before its metadata.
+  // the same URL (one request), so a square or wide video takes its shape before its metadata. Its
+  // load answers too, after the header poll has given up (a poster slower than 5 s).
   const posterUrl =
     isFeed && isReel && post.cover_url && !coverIsVideo ? thumb(post.cover_url, W) : null;
   useEffect(() => {
     if (!FEED_FRAMES || !inView || !posterUrl || mediaRatio !== null || headerSize) return;
     if (typeof Image === "undefined") return;
-    const probe = new Image();
-    probe.decoding = "async";
-    probe.src = posterUrl;
-    return pollImageSize(probe, (w, h) => setHeaderSize({ w, h }));
+    return probeImageSize(posterUrl, (w, h) => setHeaderSize({ w, h }));
   }, [inView, posterUrl, mediaRatio, headerSize]);
   // A carousel slide has no opacity gate: Chromium paints it while it streams in, before its load
   // event. So each slide is fitted against the box drawn now (the loaded box, else the first-paint

@@ -9,7 +9,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { FeedPost } from "../../src/lib/posts.functions";
-import { HEADER_POLL_MS, pollImageSize } from "../../src/lib/media/headerPoll";
+import { HEADER_POLL_MS, pollImageSize, probeImageSize } from "../../src/lib/media/headerPoll";
 import { postsCopy } from "../../src/components/posts/copy";
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => () => {} }));
@@ -287,6 +287,83 @@ describe("first paint: the image header, polled once per frame (reels-rename 5.3
     expect(seen).toEqual([]);
   });
 
+  /** A detached image: its header arrives (`header`), then it loads (`load`), or breaks. */
+  function fakeProbe() {
+    const img = {
+      src: "",
+      decoding: "auto" as HTMLImageElement["decoding"],
+      onload: null as (() => void) | null,
+      naturalWidth: 0,
+      naturalHeight: 0,
+      complete: false,
+    };
+    return {
+      img,
+      make: () => img,
+      header(w: number, h: number) {
+        Object.assign(img, { naturalWidth: w, naturalHeight: h });
+      },
+      load(w: number, h: number) {
+        Object.assign(img, { naturalWidth: w, naturalHeight: h, complete: true });
+        img.onload?.();
+      },
+    };
+  }
+
+  it("a video's poster: read from its header like a photo's, once", () => {
+    const f = fakeEnv();
+    const p = fakeProbe();
+    const seen: Array<[number, number]> = [];
+    probeImageSize("https://cdn.test/p.jpg", (w, h) => seen.push([w, h]), p.make, f.env);
+    expect(p.img.src).toBe("https://cdn.test/p.jpg");
+    expect(p.img.decoding).toBe("async");
+    f.frame();
+    p.header(1920, 1080);
+    f.frame();
+    expect(seen).toEqual([[1920, 1080]]);
+    // Its load afterwards changes nothing: one answer, the handler gone.
+    expect(p.img.onload).toBeNull();
+    p.load(1920, 1080);
+    expect(seen).toEqual([[1920, 1080]]);
+    expect(f.pending()).toBe(0);
+  });
+
+  it("a poster slower than the poll's 5 s still gives the card its shape when it loads", () => {
+    const f = fakeEnv();
+    const p = fakeProbe();
+    const seen: Array<[number, number]> = [];
+    probeImageSize("https://cdn.test/p.jpg", (w, h) => seen.push([w, h]), p.make, f.env);
+    for (let i = 0; i < 400 && f.pending(); i++) f.frame(16);
+    expect(f.pending()).toBe(0);
+    expect(seen).toEqual([]);
+    // 7 s in (the review's held poster): the load answers though the poll gave up.
+    p.load(1080, 1080);
+    expect(seen).toEqual([[1080, 1080]]);
+  });
+
+  it("a cancelled probe (the metadata came first, the card went away) never answers", () => {
+    const f = fakeEnv();
+    const p = fakeProbe();
+    const seen: unknown[] = [];
+    const stop = probeImageSize("https://cdn.test/p.jpg", () => seen.push(1), p.make, f.env);
+    stop();
+    expect(p.img.onload).toBeNull();
+    p.load(1920, 1080);
+    f.frame();
+    expect(seen).toEqual([]);
+  });
+
+  it("a broken poster never answers (the card keeps its first box until the metadata)", () => {
+    const f = fakeEnv();
+    const p = fakeProbe();
+    const seen: unknown[] = [];
+    probeImageSize("https://cdn.test/p.jpg", () => seen.push(1), p.make, f.env);
+    p.img.complete = true;
+    f.frame();
+    expect(f.pending()).toBe(0);
+    expect(seen).toEqual([]);
+  });
+
   it("the card polls its first photo, and nothing in the Home feed turns scroll anchoring off", () => {
     const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
     const src = read("src/components/ContentCard.tsx");
@@ -295,8 +372,7 @@ describe("first paint: the image header, polled once per frame (reels-rename 5.3
       "firstPaintRatio(frameKind, { initial: initialRatio, header: headerSize })",
     );
     // A Home video's poster is read the same way, so a square or wide video starts at its shape.
-    expect(src).toContain("probe.src = posterUrl;");
-    expect(src).toContain("return pollImageSize(probe, (w, h) => setHeaderSize({ w, h }));");
+    expect(src).toContain("return probeImageSize(posterUrl, (w, h) => setHeaderSize({ w, h }));");
     for (const f of [
       "src/components/ContentCard.tsx",
       "src/components/FeedPost.tsx",

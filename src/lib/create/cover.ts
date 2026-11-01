@@ -178,18 +178,51 @@ export async function filmstripFrame(
   }
 }
 
+/** The placeholder's long edge, and its size when the clip's size isn't known (9:16). */
+const PLACEHOLDER_LONG = 1280;
+const PLACEHOLDER_DEFAULT = { width: 720, height: 1280 } as const;
+/** Its shortest edge, so the circle and initials always fit (a clip wider than 8:1). */
+const PLACEHOLDER_SHORT_MIN = 160;
+
 /**
- * The branded placeholder cover (720 × 1280): `#14110E`, a 96 px orange gradient circle with a play
- * glyph, and the creator's initials in Sora 64.
+ * The placeholder's pixel size: the clip's own shape with its long edge 1280, so a Home card, the
+ * post sheet and the Reels tab take their first box from the poster's header at the clip's shape
+ * (home-fit: a 16:9 clip with the 9:16 placeholder started as a 4:5 card and shrank when its
+ * metadata came). 720 × 1280 when the clip's size isn't known.
  */
-export async function placeholderCover(name: string): Promise<Blob> {
-  const c = canvasOf(720, 1280);
+export function placeholderSize(clip?: { width: number; height: number } | null): {
+  width: number;
+  height: number;
+} {
+  const w = clip?.width ?? 0;
+  const h = clip?.height ?? 0;
+  if (!(w > 0 && h > 0 && Number.isFinite(w / h))) return { ...PLACEHOLDER_DEFAULT };
+  const short = (a: number, b: number) =>
+    Math.max(PLACEHOLDER_SHORT_MIN, Math.round((PLACEHOLDER_LONG * a) / b));
+  return w >= h
+    ? { width: PLACEHOLDER_LONG, height: short(h, w) }
+    : { width: short(w, h), height: PLACEHOLDER_LONG };
+}
+
+/**
+ * The branded placeholder cover, at the clip's shape (`placeholderSize`; 720 × 1280 unknown):
+ * `#14110E`, a 96 px orange gradient circle with a play glyph, and the creator's initials in Sora 64
+ * under it, or beside it on a canvas too short for both (a wide clip).
+ */
+export async function placeholderCover(
+  name: string,
+  clip?: { width: number; height: number } | null,
+): Promise<Blob> {
+  const { width: W, height: H } = placeholderSize(clip);
+  const c = canvasOf(W, H);
   const ctx = c.getContext("2d");
   if (!ctx) throw new Error("No 2D context");
   ctx.fillStyle = "#14110E";
-  ctx.fillRect(0, 0, 720, 1280);
-  const cx = 360;
-  const cy = 560;
+  ctx.fillRect(0, 0, W, H);
+  // Stacked (720 × 1280: the circle at 560, the initials at 720) when there's room, else side by side.
+  const stacked = H >= 480;
+  const cx = stacked ? W / 2 : W / 2 - 80;
+  const cy = stacked ? H / 2 - 80 : H / 2;
   const g = ctx.createLinearGradient(cx - 48, cy - 48, cx + 48, cy + 48);
   g.addColorStop(0, "#FF8C2D");
   g.addColorStop(1, "#E94024");
@@ -210,7 +243,7 @@ export async function placeholderCover(name: string): Promise<Blob> {
     ctx.font = "700 64px Sora, system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(initials, cx, cy + 160);
+    ctx.fillText(initials, stacked ? cx : W / 2 + 80, stacked ? cy + 160 : cy);
   }
   return await toJpeg(c, COVER_QUALITY);
 }

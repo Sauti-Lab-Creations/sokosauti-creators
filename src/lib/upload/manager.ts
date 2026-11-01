@@ -119,7 +119,8 @@ export type UploadDeps = {
       fit?: "cover" | "contain";
     },
   ): Promise<{ blob: Blob; width?: number; height?: number; filter?: "ctx" | "cpu" }>;
-  placeholderCover(name: string): Promise<Blob>;
+  /** The branded cover when none was captured, drawn at the clip's shape when it is known. */
+  placeholderCover(name: string, clip?: { width: number; height: number } | null): Promise<Blob>;
   net: NetEnv;
   clock: {
     now(): number;
@@ -712,8 +713,14 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       let size = { width: 0, height: 0 };
       const first = draft.media[0];
       if (first?.type === "video") {
-        // The cover is the one the composer captured, or the branded placeholder: never the .mp4.
-        const cover = draft.coverBlob ?? (await deps.placeholderCover(job.creatorName));
+        // The cover is the one the composer captured, or the branded placeholder at the clip's shape
+        // (a Home card's first box comes from the poster's header): never the .mp4.
+        const cover =
+          draft.coverBlob ??
+          (await deps.placeholderCover(job.creatorName, {
+            width: first.width,
+            height: first.height,
+          }));
         out.push({ role: "cover", blob: cover, mime: "image/jpeg", ext: "jpg" });
         out.push({
           role: "media",
