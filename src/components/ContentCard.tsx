@@ -11,7 +11,13 @@ import { noteAttention, SIGNAL } from "@/lib/feed-taste";
 import { publishPostMetricsRefresh } from "@/hooks/use-notifications";
 import { Skeleton } from "@/components/ui/skeleton";
 import { clampGridRatio } from "@/lib/media/feedRatio";
-import { firstPaintRatio, homeFrame, viewFit, type FrameKind } from "@/lib/media/frames";
+import {
+  firstPaintRatio,
+  homeFrame,
+  homeFullChip,
+  viewFit,
+  type FrameKind,
+} from "@/lib/media/frames";
 import { pollImageSize } from "@/lib/media/headerPoll";
 import { thumb } from "@/lib/media/thumb";
 import { useUploadBusy } from "@/components/create/createStore";
@@ -72,6 +78,8 @@ export function ContentCard({
   // The media's own width over height, once loaded (a Reel's "Full" chip).
   const [rawRatio, setRawRatio] = useState<number | null>(null);
   const [rawOutOfRange, setRawOutOfRange] = useState(false);
+  // A Home video's length once its metadata loads (the Full chip for long-form).
+  const [seconds, setSeconds] = useState<number | null>(null);
   const [slideRatios, setSlideRatios] = useState<Record<number, number>>({});
   const [onScreen, setOnScreen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -104,6 +112,7 @@ export function ContentCard({
   const handleVideoRatio = () => {
     const v = videoRef.current;
     if (v && v.videoWidth && v.videoHeight) reportRatio(v.videoWidth / v.videoHeight);
+    if (v && Number.isFinite(v.duration) && v.duration > 0) setSeconds(v.duration);
   };
   // A carousel keeps the first photo's shape so the card doesn't resize while
   // swiping; a photo of another shape (an older carousel, a GIF) shows whole on
@@ -195,11 +204,11 @@ export function ContentCard({
   const photoPost = isFeed && (post.type === "Photo" || post.type === "Write");
   const coverWhole = photoPost && viewFit(rawRatio, mediaRatio) === "contain";
   const slideWhole = (i: number) => photoPost && viewFit(slideRatios[i], mediaRatio) === "contain";
-  // Home cuts a tall (or very wide) Reel to its frame: the "Full" chip opens it whole in the post
-  // sheet (create-v3 1.5). Bottom-left, where Home's floating + button can't cover it (it sat
-  // under the button on JustPosted's card at 390 px).
-  const fullChip =
-    FEED_FRAMES && isFeed && isReel && rawRatio !== null && homeFrame("Reel", rawRatio, 1).cropped;
+  // Home cuts a tall (or very wide) video to its frame, and long-form plays best whole: the "Full"
+  // chip opens it in the post sheet, with controls (create-v3 1.5; reels-rename 4: also for a video
+  // over a minute). Bottom-left, where Home's floating + button can't cover it (it sat under the
+  // button on JustPosted's card at 390 px).
+  const fullChip = FEED_FRAMES && isFeed && isReel && homeFullChip(rawRatio, seconds);
   // The box before the media is known (reels-rename 5.3): the caller's ratio, else the photo's
   // header size read while it loads, else 4:5, each through the kind's frame (3:4 before
   // FEED_FRAMES). Cards mount their media 500 px early, so a change of shape is normally off screen,
@@ -295,7 +304,9 @@ export function ContentCard({
                 muted
                 loop
                 playsInline
-                preload="auto"
+                // Long-form is on Home now (reels-rename 4): only the metadata until at least half
+                // of the card is on screen, then the video itself.
+                preload={onScreen ? "auto" : "metadata"}
                 disablePictureInPicture
                 disableRemotePlayback
                 className={`pointer-events-none absolute inset-0 h-full w-full ${singleMediaFit}`}

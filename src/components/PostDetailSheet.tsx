@@ -7,8 +7,6 @@ import {
   Flag,
   MoreHorizontal,
   Send,
-  Volume2,
-  VolumeX,
   Reply,
 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
@@ -57,7 +55,6 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const [following, setFollowing] = useState(false);
   const [saved, setSaved] = useState(false);
   const [expandCaption, setExpandCaption] = useState(false);
-  const [muted, setMuted] = useState(true);
   const [slideIdx, setSlideIdx] = useState(0);
   const [commentText, setCommentText] = useState("");
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -77,7 +74,6 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   useEffect(() => { setLiked(likedPostIds.has(post.id)); }, [likedPostIds, post.id]);
   useEffect(() => { setFollowing(followingIds.has(post.creator.id)); }, [followingIds, post.creator.id]);
   useEffect(() => { setSaved(savedPostIds.has(post.id)); }, [savedPostIds, post.id]);
-  useEffect(() => { if (videoRef.current) videoRef.current.muted = muted; }, [muted]);
 
   const likeFn = useServerFn(toggleLike);
   const followFn = useServerFn(toggleFollow);
@@ -348,6 +344,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 muted
                 loop
                 playsInline
+                // Native controls (reels-rename 4): Home videos can be long-form now, so the sheet is
+                // where a viewer seeks, pauses and turns the sound on. No download, speed or cast.
+                controls
                 preload="metadata"
                 disablePictureInPicture
                 disableRemotePlayback
@@ -405,16 +404,6 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
               </>
             )}
 
-            {/* Mute toggle for reel/video */}
-            {isMotion && (
-              <button
-                onClick={() => setMuted((m) => !m)}
-                aria-label={muted ? "Unmute" : "Mute"}
-                className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-black/55 text-white backdrop-blur-md"
-              >
-                {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-              </button>
-            )}
           </div>
         </div>
         {hasSlides && <CarouselDots index={slideIdx} count={slides.length} />}

@@ -18,6 +18,8 @@ import {
   differs,
   draftPhotoRatio,
   firstPaintRatio,
+  HOME_FULL_AFTER_SECONDS,
+  homeFullChip,
   gifSetsShape,
   homeCardSize,
   homeFrame,
@@ -134,6 +136,23 @@ describe("homeFrame: the Home card", () => {
       expect(homeFrame("Photo", w, h)).toEqual({ ratio: 0.8, fit: "cover", cropped: false });
       expect(homeFrame("Reel", w, h)).toEqual({ ratio: 0.8, fit: "cover", cropped: false });
     }
+  });
+});
+
+describe("the Full chip on a Home video (reels-rename 4)", () => {
+  it("shows when Home cuts the video, or when it is longer than a minute", () => {
+    expect(HOME_FULL_AFTER_SECONDS).toBe(60);
+    // Cut: a 9:16 video in the 4:5 window, at any length.
+    expect(homeFullChip(9 / 16, 12)).toBe(true);
+    // Whole on Home and short: no chip.
+    expect(homeFullChip(16 / 9, 40)).toBe(false);
+    expect(homeFullChip(16 / 9, 60)).toBe(false);
+    // Whole on Home but long-form (2:14): the chip, so it is watched with controls.
+    expect(homeFullChip(16 / 9, 134)).toBe(true);
+    expect(homeFullChip(null, 134)).toBe(true);
+    // Nothing known yet: no chip.
+    expect(homeFullChip(null, null)).toBe(false);
+    expect(homeFullChip(16 / 9, Number.NaN)).toBe(false);
   });
 });
 

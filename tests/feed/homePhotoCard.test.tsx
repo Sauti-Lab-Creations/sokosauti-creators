@@ -192,3 +192,22 @@ describe("first paint: the image header, polled once per frame (reels-rename 5.3
     }
   });
 });
+
+describe("a Home video (stored Reel) with long-form on Home (reels-rename 4)", () => {
+  const video = post({ type: "Reel", trailer_url: "https://cdn.test/v.mp4" });
+
+  it("loads only its metadata until half of it is on screen", () => {
+    const html = card(video, 16 / 9);
+    expect(html).toMatch(/<video[^>]*preload="metadata"/);
+    const src = readFileSync(new URL("../../src/components/ContentCard.tsx", import.meta.url), "utf8");
+    expect(src).toContain('preload={onScreen ? "auto" : "metadata"}');
+    // onScreen is "at least half of the card is on screen".
+    expect(src).toMatch(/e\.isIntersecting && e\.intersectionRatio >= 0\.5/);
+  });
+
+  it("shows Full when Home cuts it or it is over a minute (frames.ts homeFullChip)", () => {
+    const src = readFileSync(new URL("../../src/components/ContentCard.tsx", import.meta.url), "utf8");
+    expect(src).toContain("homeFullChip(rawRatio, seconds)");
+    expect(src).toContain('aria-label={t("card.full.a11y")}');
+  });
+});

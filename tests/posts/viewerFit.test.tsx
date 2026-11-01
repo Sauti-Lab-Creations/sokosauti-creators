@@ -120,3 +120,17 @@ describe("the post sheet's carousel (reels-rename 5.2)", () => {
     expect(html).not.toContain("Photo 1 of");
   });
 });
+
+describe("the post sheet's video player (reels-rename 4)", () => {
+  it("has native controls, no download, speed or cast, and no mute button of its own", async () => {
+    const html = await sheet(
+      post({ type: "Reel", slides: [], trailer_url: "https://cdn.test/u/1-trailer.mp4" }),
+    );
+    const video = /<video[^>]*>/.exec(html)?.[0] ?? "";
+    expect(video).toContain("controls");
+    expect(video).toContain('controlsList="nodownload noplaybackrate noremoteplayback"');
+    expect(video).toContain("disablePictureInPicture");
+    expect(html).not.toContain('aria-label="Unmute"');
+    expect(html).not.toContain('aria-label="Mute"');
+  });
+});

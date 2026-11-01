@@ -62,6 +62,20 @@ export function clampPhoto(r: number): number {
   return clamp(r, photoTallest(), HOME_MAX);
 }
 
+/** A Home video longer than this (seconds) gets the Full chip too: long-form plays whole in the sheet. */
+export const HOME_FULL_AFTER_SECONDS = 60;
+
+/**
+ * Whether a Home video (stored Reel) shows the "Full" chip (reels-rename 4): when Home cuts it to
+ * its 4:5 to 1.91:1 window, or when it is longer than a minute (long-form is watched in the post
+ * sheet, with controls). Unknown shape and length: no chip yet.
+ */
+export function homeFullChip(raw: number | null, seconds: number | null): boolean {
+  const cut = raw !== null && raw > 0 && homeFrame("Reel", raw, 1).cropped;
+  const long = seconds !== null && Number.isFinite(seconds) && seconds > HOME_FULL_AFTER_SECONDS;
+  return cut || long;
+}
+
 /** Width over height, kept inside the grid cards' range. */
 export function clampGrid(r: number): number {
   return clamp(r, GRID_MIN, GRID_MAX);
