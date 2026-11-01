@@ -852,8 +852,17 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     if (!deps.editVideo) throw new UploadError("edit_failed", "This phone has no copy path");
     const started = deps.clock.now();
     update(job.id, { type: "EDIT_PROGRESS", fraction: 0 });
+    // A stop that reached the worker too late (the copy was already being finished) still leaves
+    // a whole copy in OPFS; the stopped job's own drop ran while it was open and missed it. Once the
+    // job has left the store nothing else claims the copy, so it goes now, not at the 24 h sweep.
+    // A job still in the store keeps it: its next prepare writes it again, or its exit drops it.
+    const stopped = () => {
+      if (!jobs.has(job.id)) void deps.dropEdit?.(job.id).catch(() => {});
+      return abortError();
+    };
+    let blob: Blob;
     try {
-      const blob = await deps.editVideo({
+      blob = await deps.editVideo({
         jobId: job.id,
         file: clip.file,
         trim: draft.trim ?? null,
@@ -863,20 +872,21 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
           if (!signal.aborted) update(job.id, { type: "EDIT_PROGRESS", fraction });
         },
       });
-      if (signal.aborted) throw abortError();
-      track("bake_done", {
-        kind: job.kind === "Reel" ? "reel" : "video",
-        ms: Math.round(deps.clock.now() - started),
-        path: "copy",
-      });
-      return blob;
     } catch (e) {
-      if (signal.aborted || isAbort(e)) throw abortError();
+      if (signal.aborted) throw stopped();
+      if (isAbort(e)) throw abortError();
       const code = e instanceof VideoEditError ? e.code : editErrorCode(e);
       track("bake_fail", { code });
       const need = e instanceof VideoEditError ? e.need : undefined;
       throw new UploadError(code, "Couldn't prepare the video", undefined, undefined, need);
     }
+    if (signal.aborted) throw stopped();
+    track("bake_done", {
+      kind: job.kind === "Reel" ? "reel" : "video",
+      ms: Math.round(deps.clock.now() - started),
+      path: "copy",
+    });
+    return blob;
   }
 
   /**

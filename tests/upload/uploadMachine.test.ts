@@ -2003,7 +2003,59 @@ describe("the copy path", () => {
     await h.manager.idle();
     expect(h.manager.getJob(id)).toBeUndefined();
     expect(h.puts).toEqual([]);
-    expect(ed.dropped).toEqual([id]);
+    // Dropped when stopped (the copy may still be open then), and again once the step has ended.
+    expect(ed.dropped).toEqual([id, id]);
+  });
+
+  it("a copy the worker finished after Stop posting is dropped then, not left for the 24 h sweep", async () => {
+    const h = harness();
+    const drops: Array<{ id: string; when: string }> = [];
+    let finish: (() => void) | null = null;
+    let phase = "copying";
+    h.deps.editVideo = (input) => {
+      input.onProgress(0.99);
+      // The cancel reached the worker while it was finishing the file: it still answers with it.
+      return new Promise((resolve) => {
+        finish = () => {
+          phase = "committed";
+          resolve(new File([new Uint8Array(1500)], "x.mp4", { type: "video/mp4" }));
+        };
+      });
+    };
+    h.deps.dropEdit = async (jobId) => {
+      drops.push({ id: jobId, when: phase });
+    };
+    const id = h.manager.enqueue({ draft: trimmedReel(), wasFirstPost: false, creatorName: "A" });
+    await until(() => finish !== null, "copy started");
+    expect(h.manager.cancel(id)).toBe(true);
+    expect(drops).toEqual([{ id, when: "copying" }]);
+    finish!();
+    await until(() => drops.length === 2, "dropped again");
+    expect(drops[1]).toEqual({ id, when: "committed" });
+    await h.manager.idle();
+    expect(h.puts).toEqual([]);
+  });
+
+  it("a stop that keeps the job (signed out mid-copy) keeps its copy for the job's own exit", async () => {
+    const h = harness();
+    const drops: string[] = [];
+    let finish: (() => void) | null = null;
+    h.deps.editVideo = () =>
+      new Promise((resolve) => {
+        finish = () => resolve(new File([new Uint8Array(1500)], "x.mp4", { type: "video/mp4" }));
+      });
+    h.deps.dropEdit = async (jobId) => {
+      drops.push(jobId);
+    };
+    const id = h.manager.enqueue({ draft: trimmedReel(), wasFirstPost: false, creatorName: "A" });
+    await until(() => finish !== null, "copy started");
+    h.signOut();
+    finish!();
+    await h.manager.idle();
+    expect(h.manager.getJob(id)?.error?.code).toBe("auth");
+    expect(drops).toEqual([]);
+    h.manager.dismiss(id);
+    expect(drops).toEqual([id]);
   });
 
   it("a failed post's copy is dropped when it is discarded or dismissed", async () => {
