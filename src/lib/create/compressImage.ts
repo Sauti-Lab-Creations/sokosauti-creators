@@ -9,13 +9,14 @@
 // when BAKE_CTX_FILTER is on and a probe shows the canvas honours it, else (as it ships) through
 // the same functions on the CPU (filterCpu.ts).
 //
-// Nothing is cut unless the creator chooses to crop (owner, 30 Oct 2026): a photo the composer
-// shows whole (`fit: "contain"`, frames.ts `photoFit`) is baked whole inside an R-shaped JPEG on a
-// plain black matte (PHOTO_MATTE; owner, 1 Nov 2026: no blurred sides), on the worker and the main
-// thread alike. A photo baked earlier with the old soft fill keeps it: nothing is re-processed.
+// Nothing is cut unless the creator chooses to crop (owner, 30 Oct 2026): a photo that posts whole
+// (`fit: "contain"`, frames.ts `photoFit`) is baked whole at its own shape, with no matte inside the
+// file (owner, 1 Nov 2026, "B Instagram 4:5": Home's card fills with it and trims what doesn't fit,
+// so black baked into the pixels would show there), on the worker and the main thread alike. A
+// photo baked earlier with the old soft fill or a matte keeps it: nothing is re-processed.
 import type { Aspect, CropRect, Rotation } from "@/components/create/types";
 import { track } from "@/lib/analytics/track";
-import { PHOTO_MATTE, centerCrop, clampCrop, postRatio, wholeBox } from "@/lib/media/frames";
+import { centerCrop, clampCrop, postRatio } from "@/lib/media/frames";
 import { PhotoBlackError, looksBlack } from "./blackGuard";
 import { applyChain, type FilterOp } from "./filterCpu";
 import { blobHeader } from "./imageHeader";
@@ -66,8 +67,8 @@ export type ImageJob =
       crop: CropRect | null;
       ratio: number;
       /**
-       * "contain": the whole photo inside a `ratio` box on the black matte, `crop` unused (owner,
-       * 30 Oct 2026); "cover" (or none): the crop fills the box, as before.
+       * "contain": the whole photo at its own shape, `crop` and `ratio` unused, no matte (owner,
+       * 30 Oct and 1 Nov 2026); "cover" (or none): the crop fills the `ratio` box, as before.
        */
       fit?: "cover" | "contain";
       maxEdge: number;
@@ -225,14 +226,11 @@ function drawVignette(
   ctx.restore();
 }
 
-/** A whole photo's place in the JPEG (`at`, output pixels); the matte is the rest. */
-type Whole = { at: CropRect };
-
 /**
  * Draws part of `source` into a `dw` × `dh` JPEG, turned by `rotation` and through the look, on
  * an OffscreenCanvas when there is one, or on a software (CPU) canvas on the main thread when
- * `software` (the black guard's redo, 2.6). `s` is in the source's own (unturned) pixels. With
- * `whole`, the photo goes into `whole.at` and the rest of the JPEG is the black matte.
+ * `software` (the black guard's redo, 2.6). `s` is in the source's own (unturned) pixels and fills
+ * the whole JPEG: there is never a matte inside a file.
  */
 async function drawJpeg(
   source: CanvasImageSource,
@@ -241,7 +239,7 @@ async function drawJpeg(
   dh: number,
   quality: number,
   software = false,
-  edit: { rotation?: Rotation; look?: BakeLook | null; lossless?: boolean; whole?: Whole } = {},
+  edit: { rotation?: Rotation; look?: BakeLook | null; lossless?: boolean } = {},
 ): Promise<{ blob: Blob; filter?: FilterPath }> {
   const ops = edit.look?.ops ?? [];
   const viaCtx = ops.length > 0 && lookPath(software) === "ctx";
@@ -256,32 +254,17 @@ async function drawJpeg(
   const [r, g, b] = viaCtx ? whiteUnder(ops) : [255, 255, 255];
   ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
   ctx.fillRect(0, 0, dw, dh);
-  const whole = edit.whole;
-  const at = whole?.at ?? { x: 0, y: 0, w: dw, h: dh };
-  if (whole) {
-    // The matte: plain black over the whole JPEG, never through the look, then white again under
-    // the photo itself, as a transparent PNG gets.
-    const under = ctx.fillStyle;
-    ctx.fillStyle = PHOTO_MATTE;
-    ctx.fillRect(0, 0, dw, dh);
-    ctx.fillStyle = under;
-    ctx.fillRect(at.x, at.y, at.w, at.h);
-  }
   if (viaCtx) ctx.filter = cssFilter(ops);
-  const t = drawTransform(edit.rotation, at.w, at.h);
-  ctx.setTransform(t.m[0], t.m[1], t.m[2], t.m[3], t.m[4] + at.x, t.m[5] + at.y);
+  const t = drawTransform(edit.rotation, dw, dh);
+  ctx.setTransform(t.m[0], t.m[1], t.m[2], t.m[3], t.m[4], t.m[5]);
   ctx.drawImage(source, s.x, s.y, s.w, s.h, 0, 0, t.w, t.h);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.filter = "none";
   if (viaCpu) {
-    // The look on the CPU: the photo's pixels only, so the matte stays black.
-    const x = whole ? Math.max(0, Math.floor(at.x)) : 0;
-    const y = whole ? Math.max(0, Math.floor(at.y)) : 0;
-    const w = whole ? Math.min(dw - x, Math.ceil(at.x + at.w) - x) : dw;
-    const h = whole ? Math.min(dh - y, Math.ceil(at.y + at.h) - y) : dh;
-    const img = ctx.getImageData(x, y, w, h);
+    // The look on the CPU: every pixel of the JPEG is the photo's.
+    const img = ctx.getImageData(0, 0, dw, dh);
     applyChain(img.data, ops);
-    ctx.putImageData(img, x, y);
+    ctx.putImageData(img, 0, 0);
   }
   const vignette = edit.look?.vignette ?? 0;
   if (vignette > 0) drawVignette(ctx, dw, dh, vignette);
@@ -392,12 +375,9 @@ export async function runImageJob(
     const th = turnedSrc.height;
     const k = bw / sw;
     if (job.fit === "contain") {
-      // The whole photo, centred in a box of R's shape, on the black matte: nothing is cut.
-      const box = wholeBox(tw, th, job.ratio);
-      const out = fitLongEdge(box.w, box.h, job.maxEdge);
-      const pw = (tw * out.width) / box.w;
-      const ph = (th * out.height) / box.h;
-      const at = { x: (out.width - pw) / 2, y: (out.height - ph) / 2, w: pw, h: ph };
+      // The whole photo at its own shape (after the turn), long edge at most 1440: nothing is cut
+      // and nothing is added, so Home's card fills with the photo itself (owner, 1 Nov 2026).
+      const out = fitLongEdge(tw, th, job.maxEdge);
       const { blob, filter } = await drawJpeg(
         bitmap,
         { x: 0, y: 0, w: bw, h: bh },
@@ -405,12 +385,7 @@ export async function runImageJob(
         out.height,
         job.quality,
         opts.software,
-        {
-          rotation,
-          look: job.look,
-          lossless: job.lossless,
-          whole: { at },
-        },
+        { rotation, look: job.look, lossless: job.lossless },
       );
       return {
         blob,
@@ -652,8 +627,8 @@ export async function decodePreview(
 
 /**
  * The photo as posted: cropped to the creator's frame (or centred at `ratio`), or with `fit:
- * "contain"` whole inside a `ratio` box on the black matte; turned, with its look and light, 1440
- * max, JPEG 0.85. A black output is made again on the software canvas; still black where the stage
+ * "contain"` whole at its own shape, no matte; turned, with its look and light, 1440 max, JPEG
+ * 0.85. A black output is made again on the software canvas; still black where the stage
  * showed the frame with light in it, it fails (PhotoBlackError), so a black photo is never posted
  * by mistake.
  */
