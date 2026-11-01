@@ -1,6 +1,6 @@
 // Trim and Sound (create-v3 5.7 and 5.11): the support check's decisions, the range rules, the
 // filmstrip's handles, the size that posts, and the OPFS sweep. Pure, so in node; the copy itself
-// is checked on real MP4s in Chromium (scratchpad create-v3/v3b/trim) and by trimNode.test.ts.
+// is checked on real MP4s in Chromium (scratchpad create-v3/v3b/trim) and in videoCopy.test.ts.
 import { describe, expect, it } from "vitest";
 import {
   EDIT_CHUNK_BYTES,
