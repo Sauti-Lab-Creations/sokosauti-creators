@@ -12,6 +12,7 @@ import { publishPostMetricsRefresh } from "@/hooks/use-notifications";
 import { Skeleton } from "@/components/ui/skeleton";
 import { clampFeedRatio, clampGridRatio } from "@/lib/media/feedRatio";
 import { homeFrame, viewFit } from "@/lib/media/frames";
+import { storedRatio } from "@/lib/media/storedShape";
 import { thumb } from "@/lib/media/thumb";
 import { useUploadBusy } from "@/components/create/createStore";
 import { FEED_FRAMES } from "@/components/create/flags";
@@ -191,8 +192,9 @@ export function ContentCard({
   // under the button on JustPosted's card at 390 px).
   const fullChip =
     FEED_FRAMES && isFeed && isReel && rawRatio !== null && homeFrame("Reel", rawRatio, 1).cropped;
-  // The box before the media is known: 4:5, the shape most posts have (3:4 before FEED_FRAMES).
-  const placeholderRatio = initialRatio ?? (FEED_FRAMES ? 0.8 : 0.75);
+  // The box before the media is known: the stored size when migration 0025 gave one
+  // (MEDIA_SHAPE_ENABLED), else 4:5, the shape most posts have (3:4 before FEED_FRAMES).
+  const placeholderRatio = initialRatio ?? storedRatio(post) ?? (FEED_FRAMES ? 0.8 : 0.75);
   // Blurred fill behind letterboxed media, so capped shapes still look full.
   const backdropSrc = hasSlides ? thumb(allSlides[slideIdx], 120) : post.cover_url && !coverIsVideo ? thumb(post.cover_url, 120) : undefined;
   const showBackdrop = !isFeed && (hasSlides

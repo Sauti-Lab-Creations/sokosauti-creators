@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { DeletePostSheet } from "../../src/components/posts/DeletePostSheet";
+import { EditCaptionSheet } from "../../src/components/posts/EditCaptionSheet";
 import { PostOptionsSheet } from "../../src/components/posts/PostOptionsSheet";
 import type { PostTarget } from "../../src/components/posts/postOptions";
 import type { OwnerBooking } from "../../src/lib/booked-posts.server";
@@ -63,7 +64,10 @@ describe("Post options", () => {
       <PostOptionsSheet open target={target()} lowTier={false} onClose={noop} onAction={noop} />,
     );
     expect(html).toContain('role="dialog"');
-    expect(text(html)).toBe("Photo · Posted 3 Nov Fresh from the farm Share Copy link Delete");
+    // Edit caption (v3b, CAPTION_EDIT) sits between Copy link and Delete.
+    expect(text(html)).toBe(
+      "Photo · Posted 3 Nov Fresh from the farm Share Copy link Edit caption Delete",
+    );
     expect(html).toContain('aria-label="Close"');
     // The cover as a small Storage thumbnail.
     expect(html).toContain("/storage/v1/render/image/public/creator-media/u/1-cover.jpg?width=120");
@@ -81,7 +85,7 @@ describe("Post options", () => {
       />,
     );
     expect(text(html)).toBe(
-      "Reel · Posted 3 Nov Waiting for @kilimofresh to approve Share Copy link Open in Collabs Delete Also withdraws it from @kilimofresh's booking",
+      "Reel · Posted 3 Nov Waiting for @kilimofresh to approve Share Copy link Edit caption Locked while @kilimofresh's booking is open Open in Collabs Delete Also withdraws it from @kilimofresh's booking",
     );
   });
 });
@@ -135,5 +139,39 @@ describe("the Delete sheet", () => {
     expect(text(html)).toContain(
       "Delete this video? It'll be removed from your profile, the Videos tab and search, with its likes and comments.",
     );
+  });
+});
+
+describe("Edit caption (3.7)", () => {
+  it("opens on the stored caption: Back, the title, Save (off until the words change), the post, @ and #", () => {
+    const html = render(
+      <EditCaptionSheet
+        open
+        target={target({ captionExact: true })}
+        lowTier={false}
+        onClose={noop}
+      />,
+    );
+    expect(html).toContain('role="dialog"');
+    expect(text(html)).toContain("Edit caption Save Photo · Posted 3 Nov");
+    expect(html).toContain('aria-label="Back"');
+    expect(html).toMatch(/aria-disabled="true"[^>]*>(<[^>]+>)*Save/);
+    expect(html).toContain(">Fresh from the farm</textarea>");
+    expect(html).toContain('aria-label="Insert @ mention"');
+    expect(html).toContain('aria-label="Insert hashtag"');
+    expect(html).not.toMatch(/boost|promot|upgrade/i);
+  });
+
+  it("a public profile's tile (its title only) waits for the stored caption", () => {
+    const html = render(
+      <EditCaptionSheet
+        open
+        target={target({ captionExact: false })}
+        lowTier={false}
+        onClose={noop}
+      />,
+    );
+    expect(html).not.toContain("<textarea");
+    expect(html).toContain('aria-busy="true"');
   });
 });

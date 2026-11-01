@@ -10,7 +10,7 @@ import { formatCount } from "@/lib/creator-data";
 import { feedCaption } from "@/lib/feed-caption";
 import { LOCATION_ENABLED, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
-import { openPostOptions } from "@/components/posts/postActions";
+import { openPostOptions, usePatched } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
@@ -20,21 +20,10 @@ import { ContentCard } from "./ContentCard";
 import { CommentsPanel } from "./CommentsPanel";
 import { KiteShareIcon } from "./KiteShareIcon";
 import { labelOf } from "@/lib/paidLabel";
+import { captionEdited } from "@/lib/media/storedShape";
+import { timeAgo } from "@/lib/timeAgo";
 import { FeedPaidHeader } from "./PaidLabel";
 import { ReportSheet } from "./report/ReportSheet";
-
-function timeAgo(iso: string) {
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 60) return "just now";
-  const m = s / 60;
-  if (m < 60) return `${Math.floor(m)}m ago`;
-  const h = m / 60;
-  if (h < 24) return `${Math.floor(h)} ${Math.floor(h) === 1 ? "hour" : "hours"} ago`;
-  const d = h / 24;
-  if (d < 7) return `${Math.floor(d)} ${Math.floor(d) === 1 ? "day" : "days"} ago`;
-  if (d < 30) return `${Math.floor(d / 7)}w ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
 
 /**
  * A full-bleed home feed post: creator header, edge-to-edge media, action
@@ -42,13 +31,15 @@ function timeAgo(iso: string) {
  * age. Everything happens inline — nothing opens a detail sheet.
  */
 export function FeedPost({
-  post,
+  post: given,
   initialRatio,
 }: {
   post: FeedPostData;
   /** The media box before it loads, when the caller knows its shape (JustPosted). */
   initialRatio?: number;
 }) {
+  // The caption as last edited here (Edit caption, 3.7).
+  const post = usePatched(given);
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -289,7 +280,10 @@ export function FeedPost({
             {captionOpen ? "less" : "more"}
           </button>
         )}
-        <p className="mt-1 text-xs text-muted-foreground">{timeAgo(post.created_at)}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {timeAgo(post.created_at)}
+          {captionEdited(post) && ` · ${tp("caption.edited")}`}
+        </p>
       </div>
 
       {reportOpen && (

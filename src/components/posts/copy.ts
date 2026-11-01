@@ -1,9 +1,10 @@
 // Every string the post surfaces show around a published post (create-v3 spec 8.3): the profile
 // grid's tiles, Home's "Full" chip and deep link, the Videos page, Post options and the Delete
-// sheet. Keys follow the spec; `{name}` marks a variable, filled by `t(key, vars)`. English first;
-// Swahili follows the P1.5 translator pass (tests/create/copy.test.ts checks every `t("...")`
-// against this file). A booked post's delete words and the snackbars after a delete are phase 1b's,
-// in src/lib/bookedPostCopy.ts.
+// sheet, and Edit caption (v3b). Keys follow the spec; `{name}` marks a variable, filled by
+// `t(key, vars)`. English first; Swahili follows the P1.5 translator pass, with v3b's drafts below
+// (tests/create/copy.test.ts checks every `t("...")` against this file, and the drafts' keys and
+// placeholders against the English). A booked post's delete words and the snackbars after a delete
+// are phase 1b's, in src/lib/bookedPostCopy.ts.
 import { fill, type CopyVars } from "@/components/create/copy";
 
 const en = {
@@ -55,6 +56,25 @@ const en = {
   "delete.err.notYours": "This {noun} isn't yours to delete.",
   "delete.gone": "This {noun} was already deleted.",
 
+  // Edit caption (3.7, v3b). The link refusal is the composer's own "caption.linkError".
+  "caption.title": "Edit caption",
+  "caption.back.a11y": "Back",
+  "caption.save": "Save",
+  "caption.saving": "Saving…",
+  "caption.saved": "Caption updated",
+  "caption.discard.title": "Discard your changes?",
+  "caption.discard.body": "Your post keeps its caption as it was.",
+  "caption.discard": "Discard",
+  "caption.keep": "Keep editing",
+  "caption.locked":
+    "Captions of paid partnership posts can't change while {brand}'s booking is open.",
+  "caption.err.offline": "You're offline. Connect to save your caption.",
+  "caption.err.generic": "Couldn't save your caption. Check your connection and try again.",
+  "caption.err.suspended": "Your account is restricted, so captions can't be changed right now.",
+  "caption.err.notYours": "This post isn't yours to edit.",
+  // After the post's age in the post sheet and on Home, once migration 0025 is live.
+  "caption.edited": "Edited",
+
   // Profile grid (1.5)
   "tile.a11y": "{kind}, {date}{paid}. Open",
   "tile.paid": ", paid partnership",
@@ -76,10 +96,38 @@ const en = {
 
 export type PostsCopyKey = keyof typeof en;
 
+/**
+ * Swahili drafts for v3b's Edit caption lines (spec 8.3 marks them [sw]), for the P1.5 translator
+ * pass to check before they are shown: the app shows English only until then (`t` reads `en`).
+ * Lines about a brand's booking are [sw-review].
+ */
+const sw: Partial<Record<PostsCopyKey, string>> = {
+  "options.editCaption": "Hariri maelezo",
+  "options.editCaption.locked": "Imefungwa wakati oda ya {brand} bado iko wazi",
+  "caption.title": "Hariri maelezo",
+  "caption.back.a11y": "Rudi",
+  "caption.save": "Hifadhi",
+  "caption.saving": "Inahifadhi…",
+  "caption.saved": "Maelezo yamesasishwa",
+  "caption.discard.title": "Ondoa mabadiliko yako?",
+  "caption.discard.body": "Chapisho lako litabaki na maelezo yake ya awali.",
+  "caption.discard": "Ondoa",
+  "caption.keep": "Endelea kuhariri",
+  "caption.locked":
+    "Maelezo ya machapisho ya ushirikiano wa kulipwa hayawezi kubadilishwa wakati oda ya {brand} bado iko wazi.",
+  "caption.err.offline": "Huna mtandao. Unganisha ili kuhifadhi maelezo yako.",
+  "caption.err.generic":
+    "Imeshindikana kuhifadhi maelezo yako. Angalia mtandao wako kisha ujaribu tena.",
+  "caption.err.suspended":
+    "Akaunti yako imezuiliwa, kwa hivyo maelezo hayawezi kubadilishwa kwa sasa.",
+  "caption.err.notYours": "Chapisho hili si lako kuhariri.",
+  "caption.edited": "Imehaririwa",
+};
+
 export const postsCopy: {
   en: Record<PostsCopyKey, string>;
   sw?: Partial<Record<PostsCopyKey, string>>;
-} = { en };
+} = { en, sw };
 
 /** The English string for `key`, with its placeholders filled. */
 export function t(key: PostsCopyKey, vars?: CopyVars): string {

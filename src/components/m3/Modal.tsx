@@ -13,11 +13,13 @@ import { cn } from "@/lib/utils";
 
 /**
  * The stacking order: the composer's sheets sit over the composer (85/86); the post sheets sit over
- * the post sheet (z-70) and the composer (90/91).
+ * the post sheet (z-70) and the composer (90/91); a question asked over a post sheet (Edit
+ * caption's "Discard your changes?") sits over that (92/93).
  */
 const LAYERS = {
   composer: { scrim: "z-[85]", surface: "z-[86]" },
   post: { scrim: "z-[90]", surface: "z-[91]" },
+  postOver: { scrim: "z-[92]", surface: "z-[93]" },
 } as const;
 
 /**

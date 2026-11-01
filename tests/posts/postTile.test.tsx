@@ -1,6 +1,6 @@
 // The profile grid's tile (create-v3 1.5): what it is called to TalkBack, its kind's badge, its
 // 4:5 box and the 2x thumbnail, and phase 1b's paid chip on it.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PostTile } from "../../src/components/posts/PostTile";
@@ -68,5 +68,41 @@ describe("the tile", () => {
     const booked = render({ ...base, paid: BOOKED });
     expect(booked).toContain("Paid");
     expect(render(base)).not.toMatch(/lucide-trash/);
+  });
+});
+
+describe("a Video's length (migration 0025)", () => {
+  afterEach(() => {
+    vi.doUnmock("@/components/create/flags");
+    vi.resetModules();
+  });
+  const video: TilePost = { ...base, type: "Video", duration_ms: 724_000 };
+
+  it("isn't drawn while MEDIA_SHAPE_ENABLED is off", () => {
+    expect(render(video)).not.toContain("12:04");
+  });
+
+  it("is drawn bottom-right, beside the play badge, once it is on; never for a Reel", async () => {
+    vi.resetModules();
+    vi.doMock("@/components/create/flags", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      MEDIA_SHAPE_ENABLED: true,
+    }));
+    const { PostTile: Tile } = await import("../../src/components/posts/PostTile");
+    const { QueryClient: QC, QueryClientProvider: QCP } = await import("@tanstack/react-query");
+    const draw = (post: TilePost) =>
+      renderToStaticMarkup(
+        <QCP client={new QC()}>
+          <Tile post={post} />
+        </QCP>,
+      );
+    const html = draw(video);
+    expect(html).toMatch(
+      /<span aria-hidden="true" class="[^"]*bottom-1\.5[^"]*right-1\.5[^"]*">12:04<\/span>/,
+    );
+    // The tile's spoken name is unchanged; the badge is decoration, as the spec's badges are.
+    expect(html).toContain('aria-label="Video, 3 Nov. Open"');
+    expect(draw({ ...video, type: "Reel" })).not.toContain("12:04");
+    expect(draw({ ...video, duration_ms: null })).not.toContain(">0:00<");
   });
 });

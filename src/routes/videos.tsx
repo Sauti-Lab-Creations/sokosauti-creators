@@ -20,7 +20,8 @@ import { POST_MENU } from "@/components/create/flags";
 import { RootSnackbar } from "@/components/create/RootSnackbar";
 import { useLowTier } from "@/components/create/shellUi";
 import { t } from "@/components/posts/copy";
-import { openPostOptions } from "@/components/posts/postActions";
+import { openPostOptions, usePatched } from "@/components/posts/postActions";
+import { storedRatio } from "@/lib/media/storedShape";
 import { PostActionsHost } from "@/components/posts/PostActionsHost";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { RailMore, VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
@@ -188,7 +189,7 @@ function pauseAllExcept(active: HTMLVideoElement) {
 }
 
 function VideoSlide({
-  post,
+  post: given,
   muted,
   priority,
   nextSrc,
@@ -200,6 +201,8 @@ function VideoSlide({
   nextSrc?: string;
   onActive: () => void;
 }) {
+  // The caption as last edited here (Edit caption, 3.7).
+  const post = usePatched(given);
   const recordView = useServerFn(recordPostView);
   const ref = useRef<HTMLDivElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
@@ -219,7 +222,8 @@ function VideoSlide({
   const [canWarmNext, setCanWarmNext] = useState(false);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   // The media's shape, once known: where the bottom gradient starts (VideoSlideChrome).
-  const [ratio, setRatio] = useState<number | null>(null);
+  // With migration 0025 the stored size places it before the video loads.
+  const [ratio, setRatio] = useState<number | null>(() => storedRatio(given));
   const src = post.trailer_url ?? undefined;
   const poster = post.cover_url || undefined;
   const posterIsVideo = !!poster && /\.(mp4|m4v|mov|webm)(\?|$)/i.test(poster);

@@ -25,12 +25,14 @@ import { formatCount } from "@/lib/creator-data";
 import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, toggleCommentLike, listPosts, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
-import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
+import { FEED_FRAMES, MEDIA_SHAPE_ENABLED, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
 import { PhotoFill } from "@/components/posts/PhotoFill";
-import { openPostOptions, useWhenDeleted } from "@/components/posts/postActions";
+import { openPostOptions, usePatched, useWhenDeleted } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { DETAIL_MAX_HEIGHT_DVH, detailFrame, viewFit, type FrameKind } from "@/lib/media/frames";
+import { captionEdited, storedSize } from "@/lib/media/storedShape";
+import { timeAgo } from "@/lib/timeAgo";
 import { ReportSheet, type ReportSubject } from "./report/ReportSheet";
 import { DetailPaidRow } from "./PaidLabel";
 import { labelOf } from "@/lib/paidLabel";
@@ -43,7 +45,9 @@ const exploreQuery = queryOptions({
   queryFn: () => listPosts({ data: { scope: "home", taste: tastePayload(getAnonViewerKey()) } }),
 });
 
-export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
+export function PostDetailSheet({ post: given, onClose }: { post: FeedPost; onClose: () => void }) {
+  // The caption and title as last edited here (Edit caption, 3.7).
+  const post = usePatched(given);
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -135,7 +139,10 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   // The media's box (create-v3 1.5): its own shape within the kind's limits, contained, at most
   // 72dvh tall, so this is where a viewer sees a tall Reel whole. Measured on load (a carousel by
   // slide 1); 4:5, or 16:9 for a Video, until then.
-  const [mediaSize, setMediaSize] = useState<{ w: number; h: number } | null>(null);
+  // With migration 0025 the stored size gives the box its shape before the media loads.
+  const [mediaSize, setMediaSize] = useState<{ w: number; h: number } | null>(() =>
+    storedSize(given),
+  );
   const noteSize = (w: number, h: number) => {
     if (w > 0 && h > 0) setMediaSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
   };
@@ -481,6 +488,13 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
         {/* Title + one-line description w/ dropdown expand */}
         <div className="mt-3 space-y-2 px-4">
           <h2 className="font-display text-lg font-bold leading-tight">{post.title}</h2>
+          {/* The post's age, and "Edited" after an Edit caption (migration 0025). */}
+          {MEDIA_SHAPE_ENABLED && (
+            <p className="text-xs text-muted-foreground">
+              {timeAgo(post.created_at)}
+              {captionEdited(post) && ` · ${tp("caption.edited")}`}
+            </p>
+          )}
           {post.caption && (
             <div>
               <div className="flex items-start gap-1">

@@ -1,7 +1,8 @@
 // One profile grid tile (create-v3 1.5), for /account and /c/$handle: the post's cover at 4:5 (the
 // same centred crop Home shows; square without GRID_45), a 2× thumbnail rather than the full-size
-// cover, the kind's badge top-right, the paid chip top-left, and one button that opens the post
-// sheet. For the owner a 500 ms press opens Post options when the page gives it (`onOptions`).
+// cover, the kind's badge top-right (and a Video's length bottom-right once migration 0025 stores
+// it), the paid chip top-left, and one button that opens the post sheet. For the owner a 500 ms
+// press opens Post options when the page gives it (`onOptions`).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Clapperboard, Layers, Loader2, Play } from "lucide-react";
@@ -17,7 +18,7 @@ import { getPostById, type FeedPost } from "@/lib/posts.functions";
 import { cn } from "@/lib/utils";
 import { t } from "./copy";
 import { swallowRelease } from "./holdRelease";
-import { tileA11y, type TilePost } from "./tileLabels";
+import { tileA11y, tileLength, type TilePost } from "./tileLabels";
 
 export type { TilePost };
 
@@ -75,6 +76,8 @@ export function PostTile({
     return tileSize(vw).w * (saveData() ? 1 : 2);
   });
   const src = useMemo(() => thumb(post.cover_url, tileW), [post.cover_url, tileW]);
+  // A Video's length, bottom-right, once migration 0025 stores it (MEDIA_SHAPE_ENABLED).
+  const length = tileLength(post);
 
   const open = async () => {
     if (opening) return;
@@ -150,6 +153,18 @@ export function PostTile({
         )}
         <TilePaidChip label={labelOf(post)} />
         <KindBadge post={post} />
+        {length && (
+          <span
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute bottom-1.5 text-[12px] font-semibold leading-4 tabular-nums text-white drop-shadow-[0_1px_2px_rgb(0_0_0/0.8)]",
+              // The POST_MENU-off rollback draws its delete button bottom-right.
+              action ? "left-1.5" : "right-1.5",
+            )}
+          >
+            {length}
+          </span>
+        )}
         {opening && (
           <span className="absolute inset-0 grid place-items-center bg-background/60">
             <Loader2 className="h-4 w-4 animate-spin text-foreground" />

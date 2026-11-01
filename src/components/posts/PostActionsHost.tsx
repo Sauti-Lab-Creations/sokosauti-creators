@@ -1,15 +1,22 @@
-// Draws Post options and the Delete sheet for whichever post a surface opened them for
-// (postActions.ts). Mounted once by AppShell and by /videos, which has no AppShell. Delete closes
-// Post options (200 ms, a 120 ms fade on the low tier) and then opens the Delete sheet, so each
-// sheet has its own history entry and Back from the Delete sheet returns to the page.
+// Draws Post options, the Delete sheet and Edit caption for whichever post a surface opened them
+// for (postActions.ts). Mounted once by AppShell and by /videos, which has no AppShell. Delete and
+// Edit caption close Post options (200 ms, a 120 ms fade on the low tier) and then open their own
+// sheet, so each sheet has its own history entry and Back from it returns to the page.
 import { useEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { POST_MENU } from "@/components/create/flags";
 import { useLowTier } from "@/components/create/shellUi";
 import { track } from "@/lib/analytics/track";
 import { DeletePostSheet } from "./DeletePostSheet";
+import { EditCaptionSheet } from "./EditCaptionSheet";
 import { PostOptionsSheet } from "./PostOptionsSheet";
-import { closePostSheet, openDeleteSheet, usePostSheet, type PostSheet } from "./postActions";
+import {
+  closePostSheet,
+  openDeleteSheet,
+  openEditCaption,
+  usePostSheet,
+  type PostSheet,
+} from "./postActions";
 import { LEAVE_LOW_MS, LEAVE_MS, copyPostLink, sharePost } from "./usePostActions";
 
 export function PostActionsHost() {
@@ -19,8 +26,15 @@ export function PostActionsHost() {
   // Each sheet keeps its post while it animates out.
   const lastOptions = useRef<PostSheet | null>(null);
   const lastDelete = useRef<PostSheet | null>(null);
+  const lastCaption = useRef<PostSheet | null>(null);
+  // Edit caption starts afresh each time it opens.
+  const captionSeq = useRef(0);
   if (open?.sheet === "options") lastOptions.current = open;
   if (open?.sheet === "delete") lastDelete.current = open;
+  if (open?.sheet === "caption" && lastCaption.current !== open) {
+    lastCaption.current = open;
+    captionSeq.current += 1;
+  }
 
   const surface = open?.sheet === "options" ? open.surface : null;
   const targetId = open?.target.id;
@@ -58,7 +72,7 @@ export function PostActionsHost() {
             } else if (row === "copy") {
               void copyPostLink(target, from);
               closePostSheet();
-            } else if (row === "collabs" || row === "delete") {
+            } else if (row === "collabs" || row === "delete" || row === "editCaption") {
               // After the sheet has left and its history entry is off, so the next page or sheet
               // pushes its own on top of the page.
               closePostSheet();
@@ -67,14 +81,25 @@ export function PostActionsHost() {
                 () =>
                   row === "delete"
                     ? openDeleteSheet(target, from)
-                    : void navigate({
-                        to: "/collaborations",
-                        search: bookingId ? { booking: bookingId } : {},
-                      }),
+                    : row === "editCaption"
+                      ? openEditCaption(target, from)
+                      : void navigate({
+                          to: "/collaborations",
+                          search: bookingId ? { booking: bookingId } : {},
+                        }),
                 lowTier ? LEAVE_LOW_MS : LEAVE_MS,
               );
             }
           }}
+        />
+      )}
+      {lastCaption.current && (
+        <EditCaptionSheet
+          key={captionSeq.current}
+          open={open?.sheet === "caption"}
+          target={lastCaption.current.target}
+          lowTier={lowTier}
+          onClose={closePostSheet}
         />
       )}
       {del && (

@@ -34,6 +34,10 @@ export type TrackEvents = {
   delete_fail: { code: string };
   /** Share or Copy link from Post options. */
   share: { surface: string };
+  /** Edit caption saved (create-v3 3.7). */
+  caption_edit: Record<string, never>;
+  /** Edit caption refused: offline, links, account_suspended, not_authorized, booked_post_locked or failed. */
+  caption_edit_fail: { code: string };
   /** The Edit layer opened (create-v3 5.3) on a tab. */
   edit_open: { tab: string; kind: string };
   /** A look chosen, or its strength let go of. */

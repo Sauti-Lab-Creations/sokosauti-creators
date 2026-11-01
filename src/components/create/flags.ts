@@ -48,7 +48,7 @@ export const POST_MENU: boolean = true;
  * title follows it, and only newly mentioned creators are told. Off: the row is hidden. The
  * "Edited" mark needs migration 0025 and waits for MEDIA_SHAPE_ENABLED.
  */
-export const CAPTION_EDIT: boolean = false;
+export const CAPTION_EDIT: boolean = true;
 
 /**
  * Migration 0025 (create-v3 v3b, 7): createPost writes posts.media_width, media_height and

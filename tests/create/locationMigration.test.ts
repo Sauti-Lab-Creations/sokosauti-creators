@@ -44,8 +44,8 @@ describe("flags (owner decisions, 29 and 30 Oct 2026)", () => {
       FEED_FRAMES: true,
       GRID_45: true,
       POST_MENU: true,
-      // Edit caption (v3b, 3.7): its sheet comes next; its "Edited" mark waits for MEDIA_SHAPE_ENABLED.
-      CAPTION_EDIT: false,
+      // Edit caption (v3b, 3.7); its "Edited" mark waits for MEDIA_SHAPE_ENABLED.
+      CAPTION_EDIT: true,
       // Migration 0025 is applied in production by the operator first.
       MEDIA_SHAPE_ENABLED: false,
       EDIT_TOOLS: true,

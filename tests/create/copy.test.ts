@@ -217,10 +217,26 @@ describe("the strings", () => {
     expect(odd).toEqual([]);
   });
 
-  it("are shaped { en } for P1, Swahili to come", () => {
+  it("are shaped { en } for P1, Swahili to come (the posts module holds v3b's drafts)", () => {
     expect(Object.keys(createCopy)).toEqual(["en"]);
     expect(Object.keys(uploadCopy)).toEqual(["en"]);
-    expect(Object.keys(postsCopy)).toEqual(["en"]);
+    expect(Object.keys(postsCopy)).toEqual(["en", "sw"]);
+  });
+
+  it("Swahili drafts name English keys, with the same placeholders, and cover Edit caption", () => {
+    const sw = postsCopy.sw ?? {};
+    const en = MODULES.posts;
+    const wrong = Object.entries(sw).flatMap(([key, text]) => {
+      if (!(key in en)) return [`${key}: no English line`];
+      const want = [...new Set(placeholders(en[key]!))].sort().join(",");
+      const got = [...new Set(placeholders(text ?? ""))].sort().join(",");
+      return want === got ? [] : [`${key}: {${got}} for {${want}}`];
+    });
+    expect(wrong).toEqual([]);
+    const captionKeys = Object.keys(en).filter((k) => k.startsWith("caption."));
+    expect(captionKeys.length).toBeGreaterThan(10);
+    expect(captionKeys.filter((k) => !(k in sw))).toEqual([]);
+    expect(Object.values(sw).filter((text) => !text?.trim() || text.includes("—"))).toEqual([]);
   });
 
   it("fill formats numbers for en-KE and leaves unknown placeholders", () => {
