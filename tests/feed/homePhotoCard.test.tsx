@@ -215,10 +215,14 @@ describe('the whole post is one tap away (owner, 1 Nov 2026: "Tapping Full or th
     expect(src).toMatch(
       /if \(tapTimer\.current\) clearTimeout\(tapTimer\.current\);\s+\},\s+\[\],/,
     );
-    // The sheet it opens is the post sheet, which shows every photo whole (detailFrame, contain).
-    expect(src).toContain(
-      "{open && <PostDetailSheet post={post} onClose={() => setOpen(false)} />}",
+    // The sheet it opens is the post sheet, which shows every photo whole (detailFrame, contain),
+    // at the carousel photo the card shows: a tap on slide 3 opens photo 3, not photo 1.
+    expect(src).toMatch(
+      /\{open && \(\s+<PostDetailSheet post=\{post\} initialSlide=\{slideIdx\} onClose=\{\(\) => setOpen\(false\)\} \/>\s+\)\}/,
     );
+    expect(src.match(/<PostDetailSheet\b/g)).toHaveLength(1);
+    // The tap and the keyboard button both open that one sheet.
+    expect(src.match(/setOpen\(true\)/g)!.length).toBeGreaterThanOrEqual(3);
   });
 
   it("from the keyboard too: a Home photo, carousel or Write cover has a button to the sheet", () => {

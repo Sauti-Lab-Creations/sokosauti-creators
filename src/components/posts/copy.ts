@@ -79,6 +79,10 @@ const en = {
   // Home carousels: the position counter over the photo (reels-rename 5.2)
   "carousel.counter": "{i}/{n}",
   "carousel.counter.a11y": "Photo {i} of {n}",
+  // The post sheet's carousel buttons (the keyboard, a mouse, TalkBack); the counter then reads
+  // "Photo 2 of 3".
+  "carousel.prev.a11y": "Previous photo",
+  "carousel.next.a11y": "Next photo",
 
   // The Reels tab (1.5, 3.1; reels-rename 7). `videos.h1` keeps its key: the page was /videos.
   "videos.h1": "Reels",
@@ -123,6 +127,8 @@ const sw: Partial<Record<PostsCopyKey, string>> = {
   "card.open": "Ona chapisho hili lote",
   "carousel.counter": "{i}/{n}",
   "carousel.counter.a11y": "Picha {i} kati ya {n}",
+  "carousel.prev.a11y": "Picha iliyotangulia",
+  "carousel.next.a11y": "Picha inayofuata",
   "videos.h1": "Reels",
   "reels.empty.title": "Bado hakuna reel hapa",
   "reels.empty.following": "Fuata watayarishi ili uone reel zao.",

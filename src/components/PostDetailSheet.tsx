@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   Bookmark,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Flag,
   MoreHorizontal,
   Send,
@@ -43,7 +45,28 @@ const exploreQuery = queryOptions({
   queryFn: () => listPosts({ data: { scope: "home", taste: tastePayload(getAnonViewerKey()) } }),
 });
 
-export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
+/**
+ * A carousel's previous / next buttons in the sheet: in the accessibility tree always (the keyboard
+ * and TalkBack, which takes swipes for itself), drawn over the photo for a mouse or once focused,
+ * never over a touch screen's photo (a swipe moves it there).
+ */
+const SLIDE_NAV =
+  "sr-only focus-visible:not-sr-only pointer-fine:not-sr-only focus-visible:absolute pointer-fine:absolute focus-visible:top-1/2 pointer-fine:top-1/2 focus-visible:z-20 pointer-fine:z-20 focus-visible:grid pointer-fine:grid focus-visible:h-8 pointer-fine:h-8 focus-visible:w-8 pointer-fine:w-8 focus-visible:-translate-y-1/2 pointer-fine:-translate-y-1/2 focus-visible:place-items-center pointer-fine:place-items-center focus-visible:rounded-full pointer-fine:rounded-full focus-visible:bg-black/55 pointer-fine:bg-black/55 focus-visible:text-white pointer-fine:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white aria-disabled:opacity-40";
+
+export function PostDetailSheet({
+  post,
+  onClose,
+  initialSlide = 0,
+}: {
+  post: FeedPost;
+  onClose: () => void;
+  /**
+   * A carousel's photo to open at: the one Home's card showed when it was tapped, so the photo whose
+   * part the card trimmed is the one shown whole (owner, 1 Nov 2026: "Tapping ... the post shows all
+   * of it").
+   */
+  initialSlide?: number;
+}) {
   // The title as people read it: an old automatic "Reel by …" on a Home video reads "Video by …".
   const title = displayTitle(post);
   const { user } = useSession();
@@ -55,7 +78,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const [following, setFollowing] = useState(false);
   const [saved, setSaved] = useState(false);
   const [expandCaption, setExpandCaption] = useState(false);
-  const [slideIdx, setSlideIdx] = useState(0);
+  const [slideIdx, setSlideIdx] = useState(() =>
+    Math.max(0, Math.min(Math.trunc(initialSlide) || 0, (post.slides?.length ?? 1) - 1)),
+  );
   const [commentText, setCommentText] = useState("");
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
@@ -131,6 +156,13 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const isMotion = isReel || isVideo;
   const hasSlides = post.type === "Photo" && post.slides && post.slides.length > 1;
   const slides = hasSlides ? post.slides : [];
+  // Another photo of the carousel by a swipe, the buttons or the Left / Right keys.
+  const goSlide = (i: number) => setSlideIdx(Math.max(0, Math.min(slides.length - 1, i)));
+  const onSlideKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    goSlide(slideIdx + (e.key === "ArrowRight" ? 1 : -1));
+  };
 
   // The media's box (create-v3 1.5): its own shape within the kind's limits, contained, at most
   // 72dvh tall, so this is where a viewer sees a tall Reel whole. Measured on load (a carousel by
@@ -336,6 +368,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                   }
                 : undefined
             }
+            onKeyDown={hasSlides ? onSlideKey : undefined}
           >
             {isMotion && trailer ? (
               <video
@@ -368,8 +401,8 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                   onTouchEnd={(e) => {
                     const start = (e.currentTarget as any)._x ?? 0;
                     const dx = e.changedTouches[0].clientX - start;
-                    if (dx < -30 && slideIdx < slides.length - 1) setSlideIdx((i) => i + 1);
-                    else if (dx > 30 && slideIdx > 0) setSlideIdx((i) => i - 1);
+                    if (dx < -30) goSlide(slideIdx + 1);
+                    else if (dx > 30) goSlide(slideIdx - 1);
                   }}
                 >
                   {slides.map((src, i) => (
@@ -388,6 +421,26 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                   ))}
                 </div>
                 <CarouselCounter index={slideIdx} count={slides.length} />
+                <button
+                  type="button"
+                  data-slide-nav="prev"
+                  aria-label={tp("carousel.prev.a11y")}
+                  aria-disabled={slideIdx === 0 || undefined}
+                  onClick={() => goSlide(slideIdx - 1)}
+                  className={`${SLIDE_NAV} focus-visible:left-2 pointer-fine:left-2`}
+                >
+                  <ChevronLeft className="h-5 w-5" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  data-slide-nav="next"
+                  aria-label={tp("carousel.next.a11y")}
+                  aria-disabled={slideIdx === slides.length - 1 || undefined}
+                  onClick={() => goSlide(slideIdx + 1)}
+                  className={`${SLIDE_NAV} focus-visible:right-2 pointer-fine:right-2`}
+                >
+                  <ChevronRight className="h-5 w-5" aria-hidden />
+                </button>
               </>
             ) : (
               <>

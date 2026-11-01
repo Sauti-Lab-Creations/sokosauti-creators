@@ -486,7 +486,10 @@ export function ContentCard({
         </div>
       </article>
 
-      {open && <PostDetailSheet post={post} onClose={() => setOpen(false)} />}
+      {/* A carousel opens at the photo the card shows: the one whose part was trimmed here. */}
+      {open && (
+        <PostDetailSheet post={post} initialSlide={slideIdx} onClose={() => setOpen(false)} />
+      )}
     </>
   );
 }
