@@ -1,7 +1,7 @@
 // The notes under the stage (spec S5 item 4; create-v3 1.4 item 11): each shows exactly when the
 // draft calls for it, in the frame each kind gets.
 import { describe, expect, it } from "vitest";
-import { t } from "../../src/components/create/copy";
+import { createCopy, t } from "../../src/components/create/copy";
 import { stageNotes } from "../../src/lib/create/validatePicked";
 import { draft, photo, video } from "./fixtures";
 
@@ -43,12 +43,18 @@ describe("video notes", () => {
     ).toEqual([]);
   });
 
-  it("a long Video keeps the over-90 s note first", () => {
-    const long = draft({
+  it("no length note: a long video is a Video or a Reel like any other (no 90 s cap)", () => {
+    const longReel = draft({
       kind: "Video",
       media: [video({ width: 1920, height: 1080, duration: 134 })],
     });
-    expect(stageNotes(long)).toEqual([t("note.overReel"), t("note.videoLandscape")]);
+    expect(stageNotes(longReel)).toEqual([t("note.videoLandscape")]);
+    const longHome = draft({
+      kind: "Reel",
+      media: [video({ width: 1920, height: 1080, duration: 3600 })],
+    });
+    expect(stageNotes(longHome)).toEqual([]);
+    expect("note.overReel" in createCopy.en).toBe(false);
   });
 });
 

@@ -41,6 +41,7 @@ const KIND_KEYS: Array<[keyof typeof MODULES, string, "Reel" | "Video"]> = [
 /** Keys that name a place: Home, or the Reels tab (never the old "Videos" tab). */
 const PLACE_KEYS: Array<[keyof typeof MODULES, string, "home" | "reels"]> = [
   ["create", "stage.dest.home", "home"],
+  ["create", "type.reel.sub", "home"],
   ["create", "stage.dest.videos", "reels"],
   ["create", "type.video.sub", "reels"],
   ["create", "preview.videosView", "reels"],
@@ -71,6 +72,18 @@ describe("copy keys that name a kind", () => {
       ([mod, key]) => `${mod} ${key}`,
     );
     expect(missing).toEqual([]);
+  });
+});
+
+describe("the 90-second cap's lines are gone (owner, 1 Nov 2026)", () => {
+  it("no over-90 note, no disabled Reel row, no length in the mismatch card", () => {
+    expect("note.overReel" in createCopy.en).toBe(false);
+    expect("type.reel.disabled" in createCopy.en).toBe(false);
+    expect(createCopy.en["type.reel.sub"]).toBe("Home feed · any length");
+    expect(createCopy.en["mismatch.body.reel"]).toBe("Choose a video.");
+    expect(createCopy.en["mismatch.body.video"]).toBe("Choose a video.");
+    const all = Object.values(MODULES).flatMap((m) => Object.values(m.en));
+    expect(all.filter((text) => /\b90 ?(s|seconds)\b|1:30/.test(text))).toEqual([]);
   });
 });
 

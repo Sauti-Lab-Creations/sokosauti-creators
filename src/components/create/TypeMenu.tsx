@@ -4,7 +4,7 @@ import { haptic } from "@/lib/android/haptics";
 import { typeOptions } from "@/lib/create/inferType";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
-import { formatDuration, t } from "./copy";
+import { t } from "./copy";
 import { LOW_TIER_MS, STATE_LAYER, usePresence } from "./composerHooks";
 import { menuPlacement, type MenuAnchor } from "./menuPlacement";
 import type { Draft, PostKind } from "./types";
@@ -169,9 +169,10 @@ export function M3Menu({
 }
 
 /**
- * The type menu (spec S6), under the title: Reel and Video for a video (Reel greyed out past 90 s),
- * Photo for photos, only the kinds a booking allows, then "Choose different media". `tick` on a
- * choice; the title crossfades.
+ * The type menu (spec S6), under the title: "Video · Home feed · any length" (stored Reel) and
+ * "Reel · Reels tab · full screen" (stored Video) for a video, never disabled for length (owner,
+ * 1 Nov 2026), Photo for photos, only the kinds a booking allows, then "Choose different media".
+ * `tick` on a choice; the title crossfades.
  */
 export function TypeMenu({
   open,
@@ -192,19 +193,17 @@ export function TypeMenu({
   onClose: () => void;
 }) {
   const first = draft.media[0];
-  const duration = first?.type === "video" ? first.duration : null;
   const options = typeOptions({
     media: first?.type === "video" ? "video" : "photos",
-    duration,
+    duration: first?.type === "video" ? first.duration : null,
     collab: draft.collab,
   });
   const items: MenuItem[] = options.map((o) => ({
     key: o.kind,
     title:
       o.kind === "Reel" ? t("type.reel") : o.kind === "Video" ? t("type.video") : t("type.photo"),
-    sub: !o.enabled
-      ? t("type.reel.disabled", { duration: formatDuration(duration ?? 0) })
-      : o.kind === "Reel"
+    sub:
+      o.kind === "Reel"
         ? t("type.reel.sub")
         : o.kind === "Video"
           ? t("type.video.sub")

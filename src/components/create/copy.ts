@@ -106,7 +106,6 @@ const en = {
   // The one cut at Original: the creator's own crop, made in Crop after choosing Original.
   "note.photoCut":
     "You cropped this photo, so Home shows part of it. Tap Reset in Crop to post all of it.",
-  "note.overReel": "Over 90 seconds, so this posts as a Reel in the Reels tab.",
   "note.partial": "{n} files couldn't be used ({reason}).",
   "note.partial.one": "One file couldn't be used ({reason}).",
   "note.max10": "Up to 10 photos per post. We kept the first 10.",
@@ -183,8 +182,7 @@ const en = {
   // S6. Type menu
   "type.menu.a11y": "Post type",
   "type.reel": "Video",
-  "type.reel.sub": "Home feed · loops · up to 90 s",
-  "type.reel.disabled": "Videos are 90 seconds or less. This is {duration}.",
+  "type.reel.sub": "Home feed · any length",
   "type.video": "Reel",
   "type.video.sub": "Reels tab · full screen",
   "type.photo": "Photo",
@@ -331,7 +329,7 @@ const en = {
 
   // 4.3. A pick that doesn't fit the booking
   "mismatch.title": "{brand} booked a {kind}",
-  "mismatch.body.reel": "Choose a video of 90 seconds or less, or trim it in your editor app.",
+  "mismatch.body.reel": "Choose a video.",
   "mismatch.body.video": "Choose a video.",
   "mismatch.body.photo": "Choose up to 10 photos.",
 
@@ -386,11 +384,13 @@ const sw: Partial<Record<CreateCopyKey, string>> = {
   "post.reel": "Chapisha video",
   "post.video": "Chapisha reel",
   "type.reel": "Video",
+  "type.reel.sub": "Home · urefu wowote",
   "type.video": "Reel",
   "type.video.sub": "Kichupo cha Reels · skrini nzima",
   "aspect.45.sub": "Wima · hukata kila picha kuwa 4:5",
   "preview.videosView": "Mwonekano wa Reels",
   "preview.videosView.a11y": "Onyesha jinsi kichupo cha Reels kinavyoicheza",
+  "mismatch.body.reel": "Chagua video.",
   "mismatch.body.video": "Chagua video.",
 };
 

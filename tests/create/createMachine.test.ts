@@ -417,11 +417,22 @@ describe("editing", () => {
       event: "type_overridden",
       props: { from: "Reel", to: "Video" },
     });
+    // No length cap (owner, 1 Nov 2026): a 2:14 reel switches back to a Home video.
     const long = composingFrom({
       draft: draft({ kind: "Video", media: [video({ duration: 134 })] }),
     });
     const toReel = run(long, [{ type: "EDIT", patch: { kind: "Reel" } }]);
-    expect((toReel.flow as ComposingFlow).draft.kind).toBe("Video");
+    expect((toReel.flow as ComposingFlow).draft.kind).toBe("Reel");
+    // A kind the booking doesn't take is still ignored.
+    const booked = composingFrom({
+      draft: draft({
+        kind: "Video",
+        media: [video({ duration: 30 })],
+        collab: collab({ contentType: "video", allowedTypes: ["Video"] }),
+      }),
+    });
+    const refused = run(booked, [{ type: "EDIT", patch: { kind: "Reel" } }]);
+    expect((refused.flow as ComposingFlow).draft.kind).toBe("Video");
   });
 
   describe("one shape per carousel (create-v3 1.4 item 3)", () => {

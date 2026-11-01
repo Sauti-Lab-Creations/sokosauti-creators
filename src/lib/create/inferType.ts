@@ -1,9 +1,11 @@
 // What a pick becomes (spec 4.2) and how a brand booking narrows it (4.3). Pure: the composer, the
 // type menu, the flow machine and the upload manager all ask these the same questions.
 //
-// Reel or Video is decided by duration alone: 90.0 s or less is a Reel, whatever the orientation,
-// because + lives on home and home shows Reels but not Videos. An unknown duration is a Video with
-// Reel still offered.
+// Kinds are the stored ones (src/lib/vocabulary.ts has the words): stored Reel is a Video on Home,
+// stored Video a Reel in the Reels tab. Owner, 1 Nov 2026: every picked, recorded or dropped video
+// opens as a Video (stored Reel) on Home, whatever its length or shape, and the type menu switches
+// it to a Reel. There is no length limit for either kind (the 90-second Reel is gone); the 1-second
+// minimum and the 500 MB file limit stay.
 import type {
   AllowedType,
   CollabContext,
@@ -11,25 +13,21 @@ import type {
   PostKind,
 } from "@/components/create/types";
 
-/** The longest Reel, in seconds, everywhere. */
-export const REEL_MAX_SECONDS = 90;
 /** The shortest video we post, in seconds. */
 export const MIN_VIDEO_SECONDS = 1;
 /** The most photos in one post. */
 export const MAX_PHOTOS = 10;
 
-/** A Reel is allowed when the clip is 90.0 s or less, or when its length is unknown. */
-export function reelAllowed(duration: number | null): boolean {
-  return duration === null || duration <= REEL_MAX_SECONDS;
-}
-
-/** The kind of a video by its duration (rule 3): Reel up to 90.0 s, else Video; unknown is Video. */
-export function videoKind(duration: number | null): PostKind {
-  return duration !== null && duration <= REEL_MAX_SECONDS ? "Reel" : "Video";
+/**
+ * The kind a picked video opens as (rule 3, owner 1 Nov 2026): always stored Reel, a Video on Home,
+ * whatever its length (unknown included). The type menu switches it to a Reel (stored Video).
+ */
+export function videoKind(_duration: number | null): PostKind {
+  return "Reel";
 }
 
 /**
- * The kind a pick is inferred as (rules 3 to 6): the first video's duration decides Reel or Video,
+ * The kind a pick is inferred as (rules 3 to 6): a video opens as a Video on Home (stored Reel),
  * and photos are a Photo (2 or more is a carousel). Record follows the video rule and Take photo
  * the photo rule. A pick with both goes to the mixed dialog first (rule 2) and is asked again once
  * one side is chosen.
@@ -42,12 +40,10 @@ export function inferKind(input: {
   return input.videos > 0 ? videoKind(input.duration) : "Photo";
 }
 
-/** One row of the type menu (S6). */
+/** One row of the type menu (S6). No row is ever disabled for length (the 90 s cap is gone). */
 export type TypeOption = {
   kind: PostKind;
   enabled: boolean;
-  /** Why a Reel is greyed out: the clip is over 90 s. */
-  disabledReason?: "overReel";
 };
 
 function allowedSet(collab: CollabContext | null | undefined): Set<AllowedType> | null {
@@ -72,16 +68,15 @@ export type MediaShape = {
 };
 
 /**
- * The type menu's kinds for this media (S6): Reel and Video for a video, Photo for photos. Kinds
- * outside a booking's `allowedTypes` are left out (4.3 rule 1).
+ * The type menu's kinds for this media (S6), in drawn order: for a video, "Video · Home feed · any
+ * length" (stored Reel) then "Reel · Reels tab · full screen" (stored Video); Photo for photos.
+ * Kinds outside a booking's `allowedTypes` are left out (4.3 rule 1).
  */
 export function typeOptions(input: MediaShape): TypeOption[] {
   const all: TypeOption[] =
     input.media === "video"
       ? [
-          reelAllowed(input.duration)
-            ? { kind: "Reel", enabled: true }
-            : { kind: "Reel", enabled: false, disabledReason: "overReel" },
+          { kind: "Reel", enabled: true },
           { kind: "Video", enabled: true },
         ]
       : [{ kind: "Photo", enabled: true }];
@@ -122,8 +117,8 @@ export type CollabFit =
 /**
  * Fits the inferred kind to a booking's `allowedTypes` (4.3):
  * 1. an allowed kind stays;
- * 2. a sibling is switched to automatically: Reel to Video always, Video to Reel only at 90 s or
- *    less (or unknown); Photo stands for a Post deliverable with `content_type: "post"`;
+ * 2. a sibling is switched to automatically, both ways at any length (stored Reel ↔ Video: a Home
+ *    video and a Reels-tab reel); Photo stands for a Post deliverable with `content_type: "post"`;
  * 3. otherwise there is no legal kind, and `want` says what the booking needs (the mismatch card).
  * With no booking, or one without a breakdown, everything is allowed.
  */
@@ -140,13 +135,11 @@ export function fitCollab(
   });
   if (collabAccepts(collab, kind)) return fits(kind, false);
   if (kind === "Reel" && collabAccepts(collab, "Video")) return fits("Video", true);
-  if (kind === "Video" && collabAccepts(collab, "Reel") && reelAllowed(duration)) {
-    return fits("Reel", true);
-  }
+  if (kind === "Video" && collabAccepts(collab, "Reel")) return fits("Reel", true);
   return { ok: false, want: wantedKind(collab) };
 }
 
-/** What a booking asks for, for the mismatch card: a video of any length, else a reel, else photos. */
+/** What a booking asks for, for the mismatch card: a reel (stored Video), else a video, else photos. */
 export function wantedKind(collab: CollabContext | null): "reel" | "video" | "photo" {
   if (collabAccepts(collab, "Video")) return "video";
   if (collabAccepts(collab, "Reel")) return "reel";
