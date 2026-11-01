@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { FeedPost } from "../../src/lib/posts.functions";
 import { HEADER_POLL_MS, pollImageSize } from "../../src/lib/media/headerPoll";
+import { postsCopy } from "../../src/components/posts/copy";
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => () => {} }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
@@ -332,5 +333,18 @@ describe("a Home video (stored Reel) with long-form on Home (reels-rename 4)", (
     );
     expect(src).toContain("homeFullChip(rawRatio, seconds)");
     expect(src).toContain('aria-label={t("card.full.a11y")}');
+  });
+
+  it("names Full for what it does now: the video bigger, never a part the card hides", () => {
+    const { en } = postsCopy;
+    const sw = postsCopy.sw!;
+    // Its spoken name starts with the word on the chip, so "tap Full" works by voice (WCAG 2.5.3).
+    expect(en["card.full"]).toBe("Full");
+    expect(sw["card.full"]).toBeUndefined();
+    for (const name of [en["card.full.a11y"], sw["card.full.a11y"]!]) {
+      expect(name.startsWith(`${en["card.full"]}:`), name).toBe(true);
+      expect(name, name).not.toMatch(/full video|whole|yote|the rest|part/i);
+    }
+    expect(en["card.full.a11y"]).toBe("Full: watch the video bigger, with controls");
   });
 });
