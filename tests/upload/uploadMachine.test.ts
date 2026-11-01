@@ -1402,7 +1402,7 @@ describe("closed while creating, and the answer never came", () => {
       cellular: false,
       sent: job.createSent,
     });
-    expect(copy.title).toBe("Checking whether your reel posted…");
+    expect(copy.title).toBe("Checking whether your video posted…");
     expect(copy.actions).toEqual(["discard"]);
     // The phone is back: asked again, and the post is live.
     h.setFound({ title: "Reel by A", caption: "Sunday market" });

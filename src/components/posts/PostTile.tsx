@@ -28,12 +28,15 @@ const SLOP_PX = 8;
 
 const BADGE = "h-4 w-4 text-white drop-shadow-[0_1px_2px_rgb(0_0_0/0.6)]";
 
-/** The kind's badge, top-right: a carousel's layers, a Reel's clapperboard, a Video's play. */
+/**
+ * The kind's badge, top-right (src/lib/vocabulary.ts KIND_ICON): a carousel's layers, a video's
+ * filled play (stored Reel, on Home), a reel's clapperboard (stored Video, in the Reels tab).
+ */
 function KindBadge({ post }: { post: TilePost }) {
   const icon =
-    post.type === "Video" ? (
+    post.type === "Reel" ? (
       <Play className={cn(BADGE, "fill-white")} />
-    ) : post.type === "Reel" ? (
+    ) : post.type === "Video" ? (
       <Clapperboard className={BADGE} />
     ) : (post.slideCount ?? 0) > 1 ? (
       <Layers className={BADGE} />

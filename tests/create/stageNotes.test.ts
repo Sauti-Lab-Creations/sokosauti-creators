@@ -10,7 +10,7 @@ describe("video notes", () => {
     const tall = draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] });
     expect(stageNotes(tall)).toEqual([t("note.reelCrop")]);
     expect(t("note.reelCrop")).toBe(
-      "Home shows the middle of your reel at 4:5. People can tap Full to see all of it.",
+      "Home shows the middle of your video at 4:5. People can tap Full to see all of it.",
     );
   });
 
@@ -27,7 +27,7 @@ describe("video notes", () => {
     }
   });
 
-  it("a Video of 1:1 or wider says Videos fills the width with the caption below", () => {
+  it("a Reel (stored Video) of 1:1 or wider says Reels shows it across the width, caption under it", () => {
     for (const [w, h] of [
       [1080, 1080],
       [1920, 1080],

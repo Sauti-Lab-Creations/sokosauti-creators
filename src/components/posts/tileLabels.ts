@@ -1,6 +1,7 @@
 // What a profile grid tile is called (create-v3 1.5): its kind word, its date and its spoken name.
 // Kept apart from PostTile.tsx so that file exports components only.
 import { labelOf, type PaidLabel } from "@/lib/paidLabel";
+import { kindLabel, postKindOf } from "@/lib/vocabulary";
 import { t } from "./copy";
 
 /** What a tile needs of a post (MyPost, or a public profile's posts_list row). */
@@ -16,11 +17,12 @@ export type TilePost = {
   slideCount?: number;
 };
 
-/** The tile's kind word: Photo, Post (a carousel or Write), Reel or Video. */
+/**
+ * The tile's kind word (src/lib/vocabulary.ts): Photo, Post (a carousel or Write), Video (stored
+ * Reel, on Home) or Reel (stored Video, in the Reels tab).
+ */
 export function tileKind(post: Pick<TilePost, "type" | "slideCount">): string {
-  if (post.type === "Reel" || post.type === "Video") return post.type;
-  if (post.type === "Write" || (post.slideCount ?? 0) > 1) return "Post";
-  return "Photo";
+  return kindLabel(postKindOf(post));
 }
 
 /** "3 Nov", the tile's date. */
@@ -31,7 +33,7 @@ export function tileDate(iso: string): string {
     : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
-/** The tile's spoken name: "Reel, 3 Nov, paid partnership. Open". */
+/** The tile's spoken name: "Video, 3 Nov, paid partnership. Open". */
 export function tileA11y(post: TilePost): string {
   const label = labelOf(post);
   return t("tile.a11y", {

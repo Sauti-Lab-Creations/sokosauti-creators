@@ -53,7 +53,7 @@ export type AcceptSheetView = {
 
 /** What the bullets are written from. */
 type BulletCtx = {
-  /** "You'll make 1 reel for $1,000." */
+  /** "You'll make 1 video for $1,000." (key `reel`: a Home video) */
   make: string;
   /** "@support", else the business name, else "the brand". */
   them: string;

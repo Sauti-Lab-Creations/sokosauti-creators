@@ -172,7 +172,7 @@ describe("names and titles", () => {
     const i = itemFor(relayBooking({ status: "pending", brief: "\n  Glow serum launch\nMore" }));
     expect(collabTitle(i.b, null)).toBe("Glow serum launch");
     const blank = itemFor(relayBooking({ status: "pending", brief: "   " }));
-    expect(collabTitle(blank.b, null)).toBe("1 Reel");
+    expect(collabTitle(blank.b, null)).toBe("1 Video");
   });
 });
 

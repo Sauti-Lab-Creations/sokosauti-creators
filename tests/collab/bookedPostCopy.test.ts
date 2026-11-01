@@ -113,10 +113,10 @@ describe("the delete dialog", () => {
 
   it("changes asked: they don't have to delete it, the changes are a new post, and deleting withdraws it", () => {
     expect(body({ reviewStatus: "revision_requested" })).toBe(
-      "@kilimofresh asked for changes. You don't have to delete this reel: you can post your changes as a new post. Deleting it withdraws it from the booking. You can deliver a new one by 30 Nov. If you don't, @kilimofresh gets back the whole payment for this booking.",
+      "@kilimofresh asked for changes. You don't have to delete this video: you can post your changes as a new post. Deleting it withdraws it from the booking. You can deliver a new one by 30 Nov. If you don't, @kilimofresh gets back the whole payment for this booking.",
     );
     expect(body({ reviewStatus: "revision_requested", endsAt: null })).toBe(
-      "@kilimofresh asked for changes. You don't have to delete this reel: you can post your changes as a new post. Deleting it withdraws it from the booking. You can deliver a new one for this booking. If you don't before it ends, @kilimofresh gets back the whole payment for this booking.",
+      "@kilimofresh asked for changes. You don't have to delete this video: you can post your changes as a new post. Deleting it withdraws it from the booking. You can deliver a new one for this booking. If you don't before it ends, @kilimofresh gets back the whole payment for this booking.",
     );
     expect(
       body({ reviewStatus: "revision_requested", contentType: "photo", endsAt: null }),
@@ -291,14 +291,18 @@ describe("the Delete sheet (create-v3 3.4): every post, by kind, with the booked
   const sheet = (over: Partial<DeleteSheetInfo> = {}, fresh = true) =>
     deleteSheetCopy(info(over), "amina", NOW, fresh);
 
-  it("names the post by kind: photo, post (a carousel or Write), reel, video", () => {
+  it("names the post by kind: photo, post (a carousel or Write), video (stored Reel), reel (stored Video)", () => {
     expect(postNoun({ type: "Photo", slideCount: 0 })).toBe("photo");
     expect(postNoun({ type: "Photo", slideCount: 1 })).toBe("photo");
     expect(postNoun({ type: "Photo", slideCount: 4 })).toBe("post");
     expect(postNoun({ type: "Write" })).toBe("post");
-    expect(postNoun({ type: "Reel" })).toBe("reel");
-    expect(postKind({ type: "Video" })).toBe("Video");
-    expect(sheet({ type: "Reel" }).title).toBe("Delete this reel?");
+    // Owner, 1 Nov 2026: stored Reel is a Home video, stored Video a Reels-tab reel.
+    expect(postNoun({ type: "Reel" })).toBe("video");
+    expect(postNoun({ type: "Video" })).toBe("reel");
+    expect(postKind({ type: "Video" })).toBe("Reel");
+    expect(postKind({ type: "Reel" })).toBe("Video");
+    expect(sheet({ type: "Reel" }).title).toBe("Delete this video?");
+    expect(sheet({ type: "Video" }).title).toBe("Delete this reel?");
     expect(sheet({ slideCount: 3 }).title).toBe("Delete this post?");
   });
 
@@ -311,7 +315,7 @@ describe("the Delete sheet (create-v3 3.4): every post, by kind, with the booked
       adLicence: false,
     });
     expect(sheet({ type: "Video" }).body).toBe(
-      "It'll be removed from your profile, the Videos tab and search, with its likes and comments.",
+      "It'll be removed from your profile, the Reels tab and search, with its likes and comments.",
     );
     expect(sheet({ slideCount: 4 }).body).toBe(
       "All 4 photos will be removed from your profile, Home and search, with their likes and comments.",
@@ -328,7 +332,7 @@ describe("the Delete sheet (create-v3 3.4): every post, by kind, with the booked
           sheet({ type: "Reel", paid: BOOKED, booking: booking({ bookingState }) }, fresh),
         ).toEqual({
           case: "plain",
-          title: "Delete this reel?",
+          title: "Delete this video?",
           body: "It'll be removed from your profile, Home and search, with its likes and comments.",
           final: "You can't undo this.",
           adLicence: false,
@@ -363,7 +367,7 @@ describe("the Delete sheet (create-v3 3.4): every post, by kind, with the booked
       const out = sheet({ type: "Reel", paid: BOOKED, booking: booking(over) });
       expect(out.case).toBe(which);
       expect(out.body).toBe(body(over));
-      expect(out.title).toBe("Delete this reel?");
+      expect(out.title).toBe("Delete this video?");
       // Nothing about the booking changes for one never sent, so no "can't undo" line.
       expect(out.final).toBe(which === "notSent" ? null : "You can't undo this.");
     }
@@ -384,15 +388,15 @@ describe("the Delete sheet (create-v3 3.4): every post, by kind, with the booked
       );
     expect(ian({ reviewStatus: "approved" })).toEqual({
       case: "approved",
-      title: "Delete this reel?",
+      title: "Delete this video?",
       body: "Your post and its “@support × @iam_ian” label come down. @support already approved it, so its photo or video is kept for them, and they can still run it as their own ad on SokoSauti Creators for 12 months from your payout or their approval, whichever is later, without adding your username.",
       final: "You can't undo this.",
       adLicence: true,
     });
     expect(ian({ reviewStatus: "revision_requested" })).toEqual({
       case: "changes",
-      title: "Delete this reel?",
-      body: "@support asked for changes. You don't have to delete this reel: you can post your changes as a new post. Deleting it withdraws it from the booking. You can deliver a new one by 30 Nov. If you don't, @support gets back the whole payment for this booking.",
+      title: "Delete this video?",
+      body: "@support asked for changes. You don't have to delete this video: you can post your changes as a new post. Deleting it withdraws it from the booking. You can deliver a new one by 30 Nov. If you don't, @support gets back the whole payment for this booking.",
       final: "You can't undo this.",
       adLicence: true,
     });

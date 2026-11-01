@@ -210,7 +210,7 @@ describe("the sheet's words (AD-SPEC 2.4)", () => {
     const v = sheet(booking(), "amina_creates");
     expect(v.title).toBe("Accept @kilimofresh's booking?");
     expect(v.bullets.map((x) => x.text)).toEqual([
-      "You'll make 1 photo and 2 reels for KSh\u00a012,000.",
+      "You'll make 1 photo and 2 videos for KSh\u00a012,000.",
       "Each post shows “Paid partnership” with @kilimofresh × @amina_creates.",
       "If @kilimofresh approves a post, SokoSauti keeps a copy for them. After you're paid they can run it as an ad on SokoSauti Creators for 12 months, credited to you, even if you delete the post. You still own your work.",
       "You can work with any other brand, including @kilimofresh's competitors.",
@@ -256,24 +256,25 @@ describe("the sheet's words (AD-SPEC 2.4)", () => {
   });
 
   it("joins the deliverables for a sentence", () => {
-    expect(deliverablesSentence({ reel: { count: 2, unit_rate: 1 } })).toBe("2 reels");
+    // Key `reel` is a Home video, key `video` a Reels-tab reel (owner, 1 Nov 2026).
+    expect(deliverablesSentence({ reel: { count: 2, unit_rate: 1 } })).toBe("2 videos");
     expect(
       deliverablesSentence({
         photo: { count: 1, unit_rate: 1 },
         reel: { count: 2, unit_rate: 1 },
         video: { count: 1, unit_rate: 1 },
       }),
-    ).toBe("1 photo, 2 reels and 1 video");
+    ).toBe("1 photo, 2 videos and 1 reel");
     expect(deliverablesSentence(null)).toBeNull();
   });
 });
 
 describe("licence v2's bullets (LICENCE-V2.md C1)", () => {
-  it("the five bullets for @support × @iam_ian: 1 reel, $1,000, 12 months", () => {
+  it("the five bullets for @support × @iam_ian: 1 video (key reel), $1,000, 12 months", () => {
     const v = sheet(supportBooking({ version: "v2", summary: V2 }));
     expect(v.title).toBe("Accept @support's booking?");
     expect(v.bullets).toEqual([
-      { key: "make", text: "You'll make 1 reel for $1,000." },
+      { key: "make", text: "You'll make 1 video for $1,000." },
       {
         key: "label",
         text: "Each post is yours, labelled “Paid partnership” with @support × @iam_ian. Only you decide if it stays up.",
@@ -288,7 +289,8 @@ describe("licence v2's bullets (LICENCE-V2.md C1)", () => {
       },
       { key: "free", text: "You still own your work and can work with any brand." },
     ]);
-    expect(v.bullets.map((x) => x.text).join("").length).toBe(575);
+    // 576: "1 video" (key `reel`, a Home video since 1 Nov 2026) is one letter longer than "1 reel".
+    expect(v.bullets.map((x) => x.text).join("").length).toBe(576);
     // The licence panel is the booking's own v2 text.
     expect(v.licence).toEqual({ version: "v2", text: V2 });
     // Nothing on the v2 sheet credits the creator on the brand's ad or says SokoSauti keeps a copy.

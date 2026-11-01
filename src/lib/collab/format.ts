@@ -3,6 +3,13 @@
 // rather than inventing a value the data does not hold: an amount of 0 or less
 // is never shown, and currencies are never converted.
 
+import {
+  FORMAT_KIND,
+  displayTitle,
+  formatLabel,
+  formatPlural,
+  type FormatKey,
+} from "@/lib/vocabulary";
 import type { PayoutAccount } from "@/lib/payout.functions";
 import type { Breakdown } from "./model";
 
@@ -244,30 +251,25 @@ export function relativeUpdated(
   return rtf(locale).format(-Math.floor(diff / DAY_MS), "day");
 }
 
-const TYPE_NAMES = {
-  photo: ["Photo", "Photos"],
-  reel: ["Reel", "Reels"],
-  video: ["Video", "Videos"],
-  post: ["Post", "Posts"],
-} as const;
+/** The formats in the order lines list them (stored keys; the words come from src/lib/vocabulary.ts). */
 const TYPE_ORDER = ["photo", "reel", "video", "post"] as const;
 
-/** "1 Reel · 2 Photos"; null when the booking lists nothing. */
+/** "2 Photos · 1 Video" (key `reel` is a Video, key `video` a Reel); null when the booking lists nothing. */
 export function deliverablesLine(bd: Breakdown | null | undefined): string | null {
   const parts: string[] = [];
   for (const t of TYPE_ORDER) {
     const c = bd?.[t]?.count ?? 0;
-    if (c > 0) parts.push(`${c} ${TYPE_NAMES[t][c === 1 ? 0 : 1]}`);
+    if (c > 0) parts.push(`${c} ${c === 1 ? formatLabel(t) : formatPlural(t)}`);
   }
   return parts.length ? parts.join(" · ") : null;
 }
 
-/** "2 reels and 1 photo", for a sentence; null when the booking lists nothing. */
+/** "2 photos and 1 video", for a sentence; null when the booking lists nothing. */
 export function deliverablesSentence(bd: Breakdown | null | undefined): string | null {
   const parts: string[] = [];
   for (const t of TYPE_ORDER) {
     const c = bd?.[t]?.count ?? 0;
-    if (c > 0) parts.push(`${c} ${TYPE_NAMES[t][c === 1 ? 0 : 1].toLowerCase()}`);
+    if (c > 0) parts.push(`${c} ${(c === 1 ? formatLabel(t) : formatPlural(t)).toLowerCase()}`);
   }
   if (!parts.length) return null;
   return parts.length === 1
@@ -275,9 +277,50 @@ export function deliverablesSentence(bd: Breakdown | null | undefined): string |
     : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
-/** The singular display name of a deliverable type ("Reel"). */
+/** The singular display name of a deliverable type: "Video" for key `reel`, "Reel" for `video`. */
 export function typeName(t: (typeof TYPE_ORDER)[number]): string {
-  return TYPE_NAMES[t][0];
+  return formatLabel(t);
+}
+
+/** SokoSauti's machine line ("2 × photo, 1 × reel"): the first line of `deliverables_description`. */
+const MACHINE_LINE = /^\d+ × (photo|reel|video|post)(, \d+ × (photo|reel|video|post))*$/;
+
+/**
+ * "What to deliver" as people read it (reels-rename 8): SokoSauti stores the booking's machine line
+ * in stored keys first ("1 × reel"); it is shown as the breakdown's words ("1 Video") and the rest,
+ * the brand's direction, as written. A description that doesn't start with that line is shown as is.
+ */
+export function whatToDeliverText(
+  description: string | null | undefined,
+  bd: Breakdown | null | undefined,
+): string | null {
+  const text = typeof description === "string" ? description.trim() : "";
+  if (!text) return null;
+  const [first, ...rest] = text.split("\n");
+  if (!MACHINE_LINE.test(first!.trim())) return text;
+  const line = deliverablesLine(bd);
+  const direction = rest.join("\n").trim();
+  return [line, direction].filter(Boolean).join("\n") || null;
+}
+
+/**
+ * A delivered item's name (reels-rename 8): its title as people read it (an automatic title made
+ * with the old word, "Reel by Amina" on a key `reel` item, shows today's word), else its format's
+ * label ("Video" for key `reel`), else "Deliverable". Never the raw key.
+ */
+export function deliverableName(
+  item: { title?: string | null; content_type?: string | null },
+  creatorName?: string | null,
+): string {
+  const key = (item.content_type ?? "") as FormatKey;
+  const known = key in FORMAT_KIND;
+  const title = item.title?.trim();
+  if (title) {
+    return known
+      ? displayTitle({ type: FORMAT_KIND[key], title, creator: { display_name: creatorName } })
+      : title;
+  }
+  return known ? formatLabel(key) : "Deliverable";
 }
 
 /** "M-PESA •••• 4821", "Bank account". Only a real 4-digit tail is shown. */

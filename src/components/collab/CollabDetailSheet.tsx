@@ -143,7 +143,7 @@ export function CollabDetailSheet({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-[15px] font-semibold">
-                    {item.title || item.content_type || "Upload"}
+                    {item.name}
                   </span>
                   <span className="shrink-0 text-[13px] text-muted-foreground">
                     {ITEM_STATUS[item.status] ?? "With the brand"}

@@ -17,6 +17,7 @@ import { useUploadBusy } from "@/components/create/createStore";
 import { FEED_FRAMES } from "@/components/create/flags";
 import { t } from "@/components/posts/copy";
 import { PhotoFill } from "@/components/posts/PhotoFill";
+import { displayTitle } from "@/lib/vocabulary";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
 
@@ -53,6 +54,8 @@ export function ContentCard({
   initialRatio?: number;
 }) {
   const isFeed = variant === "feed";
+  // The title as people read it: an old automatic "Reel by …" on a Home video reads "Video by …".
+  const title = displayTitle(post);
   const navigate = useNavigate();
   const lastTap = useRef(0);
   const recordView = useServerFn(recordPostView);
@@ -294,7 +297,7 @@ export function ContentCard({
                   src={thumb(post.cover_url, W)}
                   srcSet={coverSrcSet}
                   sizes={coverSizes}
-                  alt={post.title}
+                  alt={title}
                   loading="lazy"
                   decoding="async"
                   fetchPriority="low"
@@ -304,7 +307,7 @@ export function ContentCard({
                 />
               ) : (
                 <div className="grid h-full w-full place-items-center p-4 text-center">
-                  <p className="font-display text-base font-semibold leading-snug">{post.title}</p>
+                  <p className="font-display text-base font-semibold leading-snug">{title}</p>
                 </div>
               )}
             </>
@@ -331,7 +334,7 @@ export function ContentCard({
                       src={thumb(src, W)}
                       srcSet={srcSet}
                       sizes={coverSizes}
-                      alt={`${post.title} ${i + 1}`}
+                      alt={`${title} ${i + 1}`}
                       loading={i === 0 ? "eager" : "lazy"}
                       decoding="async"
                       fetchPriority={i === 0 ? "high" : "auto"}
@@ -350,7 +353,7 @@ export function ContentCard({
                 src={coverThumb}
                 srcSet={coverSrcSet}
                 sizes={coverSizes}
-                alt={post.title}
+                alt={title}
                 loading="lazy"
                 decoding="async"
                 onLoad={(e) => { setCoverLoaded(true); handleImgRatio(e); }}
@@ -361,7 +364,7 @@ export function ContentCard({
             </>
           ) : (
             <div className="grid h-full w-full place-items-center p-4 text-center">
-              <p className="font-display text-base font-semibold leading-snug">{post.title}</p>
+              <p className="font-display text-base font-semibold leading-snug">{title}</p>
             </div>
           ))}
 

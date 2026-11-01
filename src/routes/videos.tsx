@@ -150,8 +150,10 @@ function VideosPage() {
               </div>
             ) : (
               <div>
-                <p className="font-semibold">No videos here yet</p>
-                <p className="mt-1 text-xs">{tab === "following" ? "Follow creators to see their work." : "Check back soon."}</p>
+                <p className="font-semibold">{t("reels.empty.title")}</p>
+                <p className="mt-1 text-xs">
+                  {tab === "following" ? t("reels.empty.following") : t("reels.empty.body")}
+                </p>
               </div>
             )}
           </div>
@@ -339,7 +341,9 @@ function VideoSlide({
             }}
           />
         ) : (
-          <div className="absolute inset-0 grid place-items-center text-xs text-white/60">Loading video…</div>
+          <div className="absolute inset-0 grid place-items-center text-xs text-white/60">
+            {t("reels.loading")}
+          </div>
         )}
 
         {active && canWarmNext && nextSrc && /\.m3u8(\?|$)/i.test(nextSrc) && (

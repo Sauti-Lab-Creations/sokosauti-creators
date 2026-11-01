@@ -28,6 +28,7 @@ import { ContentCard } from "./ContentCard";
 import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
 import { PhotoFill } from "@/components/posts/PhotoFill";
+import { displayTitle } from "@/lib/vocabulary";
 import { openPostOptions, useWhenDeleted } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { DETAIL_MAX_HEIGHT_DVH, detailFrame, viewFit, type FrameKind } from "@/lib/media/frames";
@@ -44,6 +45,8 @@ const exploreQuery = queryOptions({
 });
 
 export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
+  // The title as people read it: an old automatic "Reel by …" on a Home video reads "Video by …".
+  const title = displayTitle(post);
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -121,7 +124,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
     const path = post.type === "Video" ? "/videos?p=" : "/?p=";
     const url = typeof window !== "undefined" ? window.location.origin + path + post.id : "";
     try {
-      if (typeof navigator !== "undefined" && navigator.share) await navigator.share({ title: post.title, text: `View ${post.title} on SokoSauti`, url });
+      if (typeof navigator !== "undefined" && navigator.share) await navigator.share({ title, text: `View ${title} on SokoSauti`, url });
       else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
     } catch {}
   };
@@ -294,7 +297,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                     type: "post",
                     id: post.id,
                     label: "This post",
-                    name: post.title || `Post by @${post.creator.handle}`,
+                    name: title || `Post by @${post.creator.handle}`,
                   },
                   {
                     type: "profile",
@@ -372,7 +375,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                       {filled(slideRatios[i]) && <PhotoFill src={src} />}
                       <img
                         src={src}
-                        alt={`${post.title} ${i + 1}`}
+                        alt={`${title} ${i + 1}`}
                         draggable={false}
                         onLoad={(e) =>
                           noteSlide(i, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
@@ -396,7 +399,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 )}
                 <img
                   src={post.cover_url}
-                  alt={post.title}
+                  alt={title}
                   draggable={false}
                   onLoad={(e) =>
                     noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
@@ -480,7 +483,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
 
         {/* Title + one-line description w/ dropdown expand */}
         <div className="mt-3 space-y-2 px-4">
-          <h2 className="font-display text-lg font-bold leading-tight">{post.title}</h2>
+          <h2 className="font-display text-lg font-bold leading-tight">{title}</h2>
           {post.caption && (
             <div>
               <div className="flex items-start gap-1">
@@ -532,7 +535,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
             label={labelOf(post)}
             creatorHandle={post.creator.handle}
             postId={post.id}
-            postName={post.title || `Post by @${post.creator.handle}`}
+            postName={title || `Post by @${post.creator.handle}`}
           />
         </div>
 

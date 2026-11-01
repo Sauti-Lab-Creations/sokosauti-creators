@@ -81,7 +81,7 @@ describe("Post options", () => {
       />,
     );
     expect(text(html)).toBe(
-      "Reel · Posted 3 Nov Waiting for @kilimofresh to approve Share Copy link Open in Collabs Delete Also withdraws it from @kilimofresh's booking",
+      "Video · Posted 3 Nov Waiting for @kilimofresh to approve Share Copy link Open in Collabs Delete Also withdraws it from @kilimofresh's booking",
     );
   });
 });
@@ -122,7 +122,7 @@ describe("the Delete sheet", () => {
       target({ type: "Reel", paid: BOOKED }),
     ]) {
       const html = render(<DeletePostSheet open target={t} lowTier={false} onClose={noop} />);
-      expect(text(html)).toContain("Delete this reel? Checking this post with @kilimofresh…");
+      expect(text(html)).toContain("Delete this video? Checking this post with @kilimofresh…");
       expect(html).toContain('aria-busy="true"');
       expect(html).toMatch(/<button type="button" disabled=""[^>]*>Delete<\/button>/);
     }
@@ -157,19 +157,19 @@ describe("the Delete sheet", () => {
       ).replace(/&#x27;/g, "'");
     };
     expect(ian({ reviewStatus: "approved" })).toBe(
-      "Delete this reel? Your post and its “@support × @iam_ian” label come down. @support already approved it, so its photo or video is kept for them, and they can still run it as their own ad on SokoSauti Creators for 12 months from your payout or their approval, whichever is later, without adding your username. You can't undo this. Delete Keep",
+      "Delete this video? Your post and its “@support × @iam_ian” label come down. @support already approved it, so its photo or video is kept for them, and they can still run it as their own ad on SokoSauti Creators for 12 months from your payout or their approval, whichever is later, without adding your username. You can't undo this. Delete Keep",
     );
     expect(ian({ reviewStatus: "revision_requested" })).toBe(
-      "Delete this reel? @support asked for changes. You don't have to delete this reel: you can post your changes as a new post. Deleting it withdraws it from the booking. You can deliver a new one by 30 Nov. If you don't, @support gets back the whole payment for this booking. You can't undo this. Delete Keep",
+      "Delete this video? @support asked for changes. You don't have to delete this video: you can post your changes as a new post. Deleting it withdraws it from the booking. You can deliver a new one by 30 Nov. If you don't, @support gets back the whole payment for this booking. You can't undo this. Delete Keep",
     );
   });
 
-  it("a Video says the Videos tab", () => {
+  it("a Reel (stored Video) says the Reels tab", () => {
     const html = render(
       <DeletePostSheet open target={target({ type: "Video" })} lowTier={false} onClose={noop} />,
     );
     expect(text(html)).toContain(
-      "Delete this video? It'll be removed from your profile, the Videos tab and search, with its likes and comments.",
+      "Delete this reel? It'll be removed from your profile, the Reels tab and search, with its likes and comments.",
     );
   });
 });

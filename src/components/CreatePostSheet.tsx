@@ -16,6 +16,7 @@ import { captureVideoPoster } from "@/lib/capture-video-poster";
 import { moderateText } from "@/lib/moderation";
 import { publishDeliverable } from "@/lib/collab.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
+import { kindLabel, kindNoun, kindPlural } from "@/lib/vocabulary";
 import type { CollabContext } from "./create/types";
 
 const MEDIA_EXT_ALLOW = new Set([
@@ -34,11 +35,13 @@ export type { CollabContext } from "./create/types";
 type PostType = "Video" | "Reel" | "Photo" | "Post";
 type Visibility = "Public" | "Subscribers" | "Private";
 
+// The rollback sheet (CREATE_V2 off) names kinds with src/lib/vocabulary.ts too: stored Reel is a
+// "Video" on Home, stored Video a "Reel" in the Reels tab. Storage is unchanged.
 const TABS: { v: PostType; label: string }[] = [
-  { v: "Video", label: "Video" },
-  { v: "Reel", label: "Reel" },
-  { v: "Photo", label: "Photo" },
-  { v: "Post", label: "Post" },
+  { v: "Reel", label: kindLabel("Reel") },
+  { v: "Video", label: kindLabel("Video") },
+  { v: "Photo", label: kindLabel("Photo") },
+  { v: "Post", label: kindLabel("Post") },
 ];
 
 const ACCEPT: Record<PostType, string> = {
@@ -65,7 +68,7 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
       : collab.contentType === "video" ? "Video"
       : collab.contentType === "post" ? "Post"
       : "Photo")
-    : "Video";
+    : "Reel";
 
   const [step, setStep] = useState<"pick" | "details">("pick");
   const [type, setType] = useState<PostType>(collabDefaultType);
@@ -297,7 +300,7 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
             <X className="h-4 w-4" />
           </button>
           <div className="flex items-center gap-1.5 text-sm font-semibold">
-            <span>{type === "Post" ? "Posts" : type === "Photo" ? "Photos" : type === "Reel" ? "Reels" : "Videos"}</span>
+            <span>{kindPlural(type)}</span>
             <ChevronDown className="h-4 w-4 text-muted-foreground" />
           </div>
           <span className="h-9 w-9" />
@@ -316,8 +319,8 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
                 Allow SokoSauti to access your gallery
               </span>
               <span className="text-xs text-muted-foreground">
-                {type === "Video" && "Pick a video from your device to upload."}
-                {type === "Reel" && "Pick a short vertical video for your reel."}
+                {type === "Reel" && `Pick a video from your device for your ${kindNoun("Reel")}.`}
+                {type === "Video" && `Pick a video from your device for your ${kindNoun("Video")}.`}
                 {type === "Photo" && "Pick up to 10 photos for a slide post."}
                 {type === "Post" && "Pick a photo to start a caption contest."}
               </span>

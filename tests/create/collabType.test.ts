@@ -54,17 +54,18 @@ describe("no legal type: the mismatch card", () => {
     const out = validatePicked([okVideo({ duration: 134 })], { intent: "brand", collab: c });
     if (out.status !== "rejected") throw new Error(out.status);
     expect(rejectionCopy(out.card)).toEqual({
-      title: "Safaricom booked a reel",
+      // Stored Reel is a Home "video" since 1 Nov 2026.
+      title: "Safaricom booked a video",
       body: "Choose a video of 90 seconds or less, or trim it in your editor app.",
     });
   });
 
-  it("photos for a Video-only booking ask for a video", () => {
+  it("photos for a Video-only booking (a Reels-tab reel) ask for a video file", () => {
     const c = collab({ contentType: "video", allowedTypes: ["Video"] });
     const out = validatePicked([okPhoto()], { intent: "brand", collab: c });
     if (out.status !== "rejected") throw new Error(out.status);
     expect(rejectionCopy(out.card)).toEqual({
-      title: "Safaricom booked a video",
+      title: "Safaricom booked a reel",
       body: "Choose a video.",
     });
   });

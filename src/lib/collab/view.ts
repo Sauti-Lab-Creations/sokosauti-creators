@@ -6,6 +6,7 @@ import type { PayoutAccount } from "@/lib/payout.functions";
 import {
   accountLabel,
   daysSince,
+  deliverableName,
   deliverablesLine,
   dueInfo,
   formatDay,
@@ -14,6 +15,7 @@ import {
   initials,
   sentAgo,
   typeName,
+  whatToDeliverText,
 } from "./format";
 import { body, dealOf, eventOf, shareOf, transferOf, type Amount } from "./money";
 import { DELIVERABLE_TYPES, type Booking } from "./model";
@@ -35,6 +37,8 @@ export type ViewCtx = {
   now: number;
   acct: AcctState;
   account: PayoutAccount | null;
+  /** The creator's display name, so a delivered item's automatic title reads in today's words. */
+  creatorName?: string | null;
 };
 
 export type CardView = {
@@ -354,7 +358,8 @@ export type DetailView = {
     notesLabel: string;
   };
   deliver: DetailRow[];
-  uploads: DeliverableItem[];
+  /** The delivered items, each with its `name` as people read it (`deliverableName`). */
+  uploads: Array<DeliverableItem & { name: string }>;
   notes: string[];
   brandMid: string;
   brandStart: string;
@@ -489,12 +494,12 @@ export function detailView(item: CollabItem, ctx: ViewCtx): DetailView {
     brief: {
       // A one-line brief is already the sheet's subtitle.
       text: text(b.brief) === card.title ? null : text(b.brief),
-      whatToDeliver: text(b.deliverables_description),
+      whatToDeliver: whatToDeliverText(b.deliverables_description, b.deliverables_breakdown),
       notes: text(b.notes),
       notesLabel: `Notes from ${n.mid}`,
     },
     deliver,
-    uploads: b.escrow?.items ?? [],
+    uploads: (b.escrow?.items ?? []).map((i) => ({ ...i, name: deliverableName(i, ctx.creatorName) })),
     notes,
     brandMid: n.mid,
     brandStart: n.start,

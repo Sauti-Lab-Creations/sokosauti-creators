@@ -118,7 +118,9 @@ describe("the header", () => {
   };
 
   it("names the kind and the day, then the booking's status (AD-SPEC 2.4 wording)", () => {
-    expect(optionsHeader(target, null).line1).toBe("Reel · Posted 3 Nov");
+    // Stored Reel is a Home "Video" since 1 Nov 2026.
+    expect(optionsHeader(target, null).line1).toBe("Video · Posted 3 Nov");
+    expect(optionsHeader({ ...target, type: "Video" }, null).line1).toBe("Reel · Posted 3 Nov");
     expect(optionsHeader({ ...target, type: "Photo", slideCount: 4 }, null).line1).toBe(
       "Post · Posted 3 Nov",
     );

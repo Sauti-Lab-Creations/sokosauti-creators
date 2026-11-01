@@ -22,6 +22,7 @@ import type { PaidLabel } from "@/lib/paidLabel";
 import { toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
 import { cn } from "@/lib/utils";
 import { t } from "@/components/posts/copy";
+import { displayTitle, kindLabel, postKindOf } from "@/lib/vocabulary";
 
 /** Over media, white icons and the handle keep a soft shadow so they read on a bright frame. */
 const ON_MEDIA = "drop-shadow-[0_1px_2px_rgb(0_0_0/0.8)]";
@@ -30,6 +31,11 @@ type Metrics = { likes: number; comments: number; views: number };
 
 /** The post as the chrome needs it: a published post, or the composer's draft. */
 export type ChromePost = Pick<FeedPost, "id" | "type" | "title" | "creator">;
+
+/** The post's name in Report and the paid label: its title as people read it, else "Reel by @handle". */
+function reportName(post: ChromePost): string {
+  return displayTitle(post) || `${kindLabel(postKindOf(post))} by @${post.creator.handle}`;
+}
 
 type Common = {
   /** The caption shown (feedCaption for a post, the draft's caption in preview). */
@@ -118,7 +124,7 @@ export function VideoSlideChrome(props: LiveProps | PreviewProps) {
             label={label}
             creator={post.creator}
             postId={post.id}
-            postName={post.title || `Video by @${post.creator.handle}`}
+            postName={reportName(post)}
             still={props.preview}
           />
         </div>
@@ -233,7 +239,7 @@ function SlideRail({
     const url = window.location.origin + "/videos?p=" + post.id;
     try {
       if (navigator.share)
-        await navigator.share({ title: post.title, text: `Watch ${post.title} on SokoSauti`, url });
+        await navigator.share({ title: displayTitle(post), text: `Watch ${displayTitle(post)} on SokoSauti`, url });
       else {
         await navigator.clipboard.writeText(url);
         toast.success("Link copied");
@@ -305,8 +311,8 @@ function SlideRail({
             {
               type: "post",
               id: post.id,
-              label: "This video",
-              name: post.title || `Video by @${post.creator.handle}`,
+              label: t("report.thisReel"),
+              name: reportName(post),
             },
             {
               type: "profile",
