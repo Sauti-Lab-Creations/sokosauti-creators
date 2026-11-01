@@ -153,7 +153,8 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
       const requiresMedia = type !== "Post";
       if (requiresMedia && picked.length === 0) throw new Error("Pick a file");
       if (!caption.trim() && type === "Post" && picked.length === 0) throw new Error("Write something");
-      const title = caption.trim().split("\n")[0]?.slice(0, 140) || (type + " by you");
+      // No caption: the kind's word as people read it (stored Reel is a "Video"), never the stored value.
+      const title = caption.trim().split("\n")[0]?.slice(0, 140) || `${kindLabel(type)} by you`;
       // Sexual/adult words are scrubbed silently on the server — no user prompt.
       // We still fail fast on links here so the user sees the reason instantly.
       const mod = moderateText(title, caption, paidBrand);

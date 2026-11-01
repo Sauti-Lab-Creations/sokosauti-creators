@@ -77,6 +77,35 @@ function hits(): Hit[] {
 const HITS = hits();
 const allowed = (h: Hit) => ALLOW.some((a) => a.file === h.file && a.match.test(h.text));
 
+/**
+ * A stored kind (`type`, `post.type`) joined to words: `type + " by you"`, `"New " + type`,
+ * `` `${post.type} on SokoSauti` ``. The stored value is the other kind's word since 1 Nov 2026
+ * (stored Reel reads "Video"), so text built from it says the wrong name. Keys and paths whose
+ * literal parts have no letters (`${s.type}:${s.id}`) are not text.
+ */
+function spelledKinds(source: string): string[] {
+  const out: string[] = [];
+  const KIND = String.raw`(?:\w+\.)?type\b`;
+  const LIT = String.raw`(["'])[^"'\n]*[A-Za-z][^"'\n]*\1`;
+  for (const m of source.matchAll(new RegExp(`(?<![\\w.])${KIND}\\s*\\+\\s*${LIT}`, "g")))
+    out.push(m[0]);
+  for (const m of source.matchAll(new RegExp(`${LIT}\\s*\\+\\s*${KIND}`, "g"))) out.push(m[0]);
+  for (const m of source.matchAll(/`[^`]*`/g)) {
+    if (!new RegExp(String.raw`\$\{\s*${KIND}\s*\}`).test(m[0])) continue;
+    if (/[A-Za-z]/.test(m[0].replace(/\$\{[^}]*\}/g, "").slice(1, -1))) out.push(m[0]);
+  }
+  return out;
+}
+
+/** Spelled kinds that are not a post's kind. */
+const SPELLED_ALLOW: Allow[] = [
+  {
+    file: "routes/lovable/email/auth/preview.ts",
+    match: /Unknown email type/,
+    reason: "an auth email template's type in an error for the preview tool, not a post kind",
+  },
+];
+
 describe("no kind or place name is written into a screen", () => {
   it("finds the literals it reads (the scanner works)", () => {
     // Sanity: the scanner sees aria-labels and JSX text across the tree.
@@ -94,6 +123,41 @@ describe("no kind or place name is written into a screen", () => {
     for (const a of ALLOW) expect(a.reason.length, a.file).toBeGreaterThan(20);
     const stale = ALLOW.filter((a) => !HITS.some((h) => h.file === a.file && a.match.test(h.text)));
     expect(stale.map((a) => `${a.file} ${a.match}`)).toEqual([]);
+  });
+
+  it("no screen spells a stored kind into words (`type + \" by you\"` stored 'Reel by you' on a Video)", () => {
+    const found: Array<{ file: string; text: string }> = [];
+    for (const dir of DIRS) {
+      for (const path of files(join(SRC, dir))) {
+        const file = relative(SRC, path).replaceAll("\\", "/");
+        if (SKIP.some((s) => file.startsWith(s) || file === s)) continue;
+        for (const text of spelledKinds(readFileSync(path, "utf8"))) found.push({ file, text });
+      }
+    }
+    const ok = (a: Allow, f: { file: string; text: string }) =>
+      a.file === f.file && a.match.test(f.text);
+    expect(
+      found.filter((f) => !SPELLED_ALLOW.some((a) => ok(a, f))).map((f) => `${f.file}: ${f.text}`),
+    ).toEqual([]);
+    for (const a of SPELLED_ALLOW) expect(a.reason.length, a.file).toBeGreaterThan(20);
+    const stale = SPELLED_ALLOW.filter((a) => !found.some((f) => ok(a, f)));
+    expect(stale.map((a) => `${a.file} ${a.match}`)).toEqual([]);
+  });
+
+  it("finds a stored kind spelled into words, and not a key or a path", () => {
+    const sample = [
+      'const title = caption || (type + " by you");',
+      'const t2 = "New " + post.type;',
+      "const t3 = `${post.type} on SokoSauti`;",
+      "const key = `${s.type}:${s.id}`;",
+      'if (post.type === "Video") return null;',
+      "const t4 = `${kindLabel(type)} by you`;",
+    ].join("\n");
+    expect(spelledKinds(sample)).toEqual([
+      'type + " by you"',
+      '"New " + post.type',
+      "`${post.type} on SokoSauti`",
+    ]);
   });
 
   it("catches the literals it is meant to, and not code or media words", () => {
