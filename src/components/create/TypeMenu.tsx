@@ -94,7 +94,11 @@ export function M3Menu({
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    const live = rows.current.filter((r): r is HTMLButtonElement => !!r);
+    // In the order they are drawn: a row's trailing action ("Trim to 1:30") comes right after its
+    // row, not after the last row (WCAG 2.4.3). `rows` only finds the checked row to start on.
+    const live = [
+      ...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? []),
+    ];
     const at = live.indexOf(document.activeElement as HTMLButtonElement);
     live[(at + step + live.length) % live.length]?.focus();
   };
