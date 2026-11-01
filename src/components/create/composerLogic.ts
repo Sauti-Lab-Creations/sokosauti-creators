@@ -14,7 +14,6 @@ import {
   draftPhotoRatio,
   photoFit,
   stageFrame,
-  wholeIn,
 } from "@/lib/media/frames";
 import { FEED_FRAMES } from "./flags";
 import type { PaidLabel } from "@/lib/paidLabel";
@@ -116,17 +115,6 @@ export function slideFit(
   ratio: number,
 ): "cover" | "contain" {
   return photoFit(draft.aspect, photo, ratio, draft.crops[photo.key]);
-}
-
-/** Where a whole photo of `width` × `height` sits in a box of `ratio` (contain), in percent. */
-export function wholeBoxStyle(
-  width: number,
-  height: number,
-  ratio: number,
-): { left: string; top: string; width: string; height: string } {
-  const pct = (n: number) => `${Number((n * 100).toFixed(4))}%`;
-  const at = wholeIn(width > 0 && height > 0 ? width / height : ratio, ratio);
-  return { left: pct(at.x), top: pct(at.y), width: pct(at.w), height: pct(at.h) };
 }
 
 /**
