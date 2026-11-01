@@ -163,7 +163,8 @@ export default function ChildSafetyPage() {
                 <span className={label}>flag</span> icon.
               </li>
               <li>
-                On a reel, tap <span className={label}>Report</span> in the buttons on the left.
+                On a reel, tap <span className={label}>Report</span> in its buttons: on the left of
+                the screen, or under a wide reel.
               </li>
               <li>
                 On a comment, tap <span className={label}>Report</span> under it.

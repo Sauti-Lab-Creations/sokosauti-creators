@@ -117,13 +117,23 @@ describe("the in-app paths the page names exist", () => {
     expect(detail).toContain('aria-label="Report"');
   });
 
-  it("reels have Report in the left-hand buttons", () => {
-    // The Reels page draws its overlays with VideoSlideChrome (create-v3 1.5), rail included.
-    expect(source("src/components/reels/ReelsPage.tsx")).toContain("<VideoSlideChrome");
+  it("reels have Report in their buttons: on the left of the screen, or under a wide reel", () => {
+    // The page says where (reels-rename 7.5).
+    expect(text(page())).toContain(
+      "On a reel, tap Report in its buttons: on the left of the screen, or under a wide reel.",
+    );
+    // The Reels page draws its chrome with VideoSlideChrome (create-v3 1.5) in both layouts.
+    const reels = source("src/components/reels/ReelsPage.tsx");
+    expect(reels).toContain("<VideoSlideChrome");
+    expect(reels).toContain('layout="stacked"');
     const chrome = source("src/components/videos/VideoSlideChrome.tsx");
+    // Overlay: the rail down the left has Report.
     expect(chrome).toContain('label="Report"');
     expect(chrome).toContain("function SlideRail");
     expect(chrome).toMatch(/const RAIL\s*=\s*\n?\s*"absolute left-1/);
+    // Stacked: the row of actions under the reel has Report (rendered in tests/reels/reelsPage.test.tsx).
+    const row = chrome.slice(chrome.indexOf("function ActionsRow"));
+    expect(row).toContain('aria-label={t("reels.report.a11y")}');
   });
 
   it("comments have Report under them", () => {
