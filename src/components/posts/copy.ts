@@ -2,8 +2,8 @@
 // grid's tiles, Home's "Full" chip and deep link, the Videos page, Post options and the Delete
 // sheet. Keys follow the spec; `{name}` marks a variable, filled by `t(key, vars)`. English first;
 // Swahili follows the P1.5 translator pass (tests/create/copy.test.ts checks every `t("...")`
-// against this file). A booked post's delete words and the snackbars after a delete are phase 1b's,
-// in src/lib/bookedPostCopy.ts.
+// against this file). A booked post's delete words and the snackbars after a delete are licence
+// v2's, in src/lib/bookedPostCopy.ts.
 import { fill, type CopyVars } from "@/components/create/copy";
 
 const en = {
@@ -28,7 +28,9 @@ const en = {
   "options.collabs": "Open in Collabs",
   "options.delete": "Delete",
   "options.delete.withdraw": "Also withdraws it from {brand}'s booking",
-  "options.delete.kept": "{brand} keeps the copy they approved",
+  // An approved post (licence v2, C3): with a licence the creator agreed to, and without one.
+  "options.delete.keptAd": "{brand} can still run the version they approved as their own ad",
+  "options.delete.kept": "{brand} approved it, so it still counts for the booking",
 
   // The Delete sheet (3.3, 3.4)
   "delete.title": "Delete this {noun}?",

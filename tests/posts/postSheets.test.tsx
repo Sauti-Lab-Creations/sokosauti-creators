@@ -128,6 +128,42 @@ describe("the Delete sheet", () => {
     }
   });
 
+  it("a booked post once SokoSauti answered: licence v2's words (C3), approved and sent back", () => {
+    const support = { username: "support", name: "SokoSauti Support", handle: "support" };
+    const ian = (over: Partial<OwnerBooking>) => {
+      const b: OwnerBooking = {
+        ...booking,
+        brand: support,
+        adLicence: { months: 12, paid: false },
+        ...over,
+      };
+      const t = target({
+        type: "Reel",
+        paid: { kind: "booked", brand: support, since: "2026-10-30T16:35:00Z" },
+        booking: b,
+        handle: "iam_ian",
+        likes: 0,
+        comments: 0,
+      });
+      // The check with SokoSauti as the sheet opens (myPostBooking) has answered.
+      const qc = new QueryClient();
+      qc.setQueryData(["my-post-booking", t.id], { booking: b, fresh: true });
+      return text(
+        renderToStaticMarkup(
+          <QueryClientProvider client={qc}>
+            <DeletePostSheet open target={t} lowTier={false} onClose={noop} />
+          </QueryClientProvider>,
+        ),
+      ).replace(/&#x27;/g, "'");
+    };
+    expect(ian({ reviewStatus: "approved" })).toBe(
+      "Delete this reel? Your post and its “@support × @iam_ian” label come down. @support already approved it, so its photo or video is kept for them, and they can still run it as their own ad on SokoSauti Creators for 12 months from your payout or their approval, whichever is later, without adding your username. You can't undo this. Delete Keep",
+    );
+    expect(ian({ reviewStatus: "revision_requested" })).toBe(
+      "Delete this reel? @support asked for changes. You don't have to delete this reel: you can post your changes as a new post. Deleting it withdraws it from the booking. You can deliver a new one by 30 Nov. If you don't, @support gets back the whole payment for this booking. You can't undo this. Delete Keep",
+    );
+  });
+
   it("a Video says the Videos tab", () => {
     const html = render(
       <DeletePostSheet open target={target({ type: "Video" })} lowTier={false} onClose={noop} />,

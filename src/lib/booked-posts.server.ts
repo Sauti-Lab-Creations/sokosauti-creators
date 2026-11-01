@@ -566,7 +566,8 @@ export type DeleteOutcome =
   | { booked: false; gone?: true }
   /**
    * Before approval: withdrawn from the booking. The slot reopens while the booking is open and not
-   * past its end (bookingState and endsAt; null when this app doesn't know the booking).
+   * past its end (bookingState and endsAt; null when this app doesn't know the booking). `sentBack`:
+   * the brand had asked for changes, so the slot was open already and deleting reopened nothing.
    */
   | {
       booked: true;
@@ -574,8 +575,9 @@ export type DeleteOutcome =
       brand: PaidBrand;
       bookingState: BookingState | null;
       endsAt: string | null;
+      sentBack: boolean;
     }
-  /** After approval: the post goes, the brand keeps what it approved. */
+  /** After approval: the post goes; the brand can still save and run the version it approved. */
   | { booked: true; outcome: "kept"; brand: PaidBrand }
   /** Never reached the brand, or the booking was refunded: nothing to tell. */
   | { booked: true; outcome: "none"; brand: PaidBrand }
@@ -584,13 +586,27 @@ export type DeleteOutcome =
 
 const WITHDRAW_TIMEOUT_MS = 4000;
 
-/** Marks a confirmed withdraw: notice sent, and the review status SokoSauti answered. */
+/** The review states SokoSauti keeps no delivery of once it answers not_found (licence v2). */
+const UNAPPROVED_REVIEW = new Set<ReviewStatus>(["pending_review", "revision_requested"]);
+
+/**
+ * Marks a confirmed withdraw: notice sent, and the review status SokoSauti answered. A not_found for
+ * a post that was in review or sent back (`before`) means SokoSauti holds no delivery of it any
+ * more: it is recorded withdrawn, so release_booked_files lets its files go at once instead of 30
+ * days after the payout (licence v2: nothing of a version the brand didn't approve is kept).
+ */
 async function recordWithdrawn(
   admin: SupabaseClient,
   postId: string,
   result: WithdrawResult,
+  before: ReviewStatus | null,
 ): Promise<void> {
-  const review = result.status === "ok" ? result.deliverableStatus : null;
+  const review =
+    result.status === "ok"
+      ? result.deliverableStatus
+      : before && UNAPPROVED_REVIEW.has(before)
+        ? "withdrawn"
+        : null;
   await admin
     .from("post_bookings")
     .update({
@@ -673,8 +689,9 @@ async function withdrawSoon(
  * The creator deletes their own post (deletePost). Never refused (O3): a booked post is deleted with
  * the service role after recording why (the delete trigger refuses the creator's own session for a
  * live booked post), then SokoSauti is told at once; if it doesn't answer, the outbox tells it
- * within 10 minutes. Before approval the delivery is withdrawn and the slot reopens; after it, the
- * post goes and the brand keeps what it approved. Any other post is deleted as before, with the
+ * within 10 minutes. Before approval the delivery is withdrawn and the slot reopens (a sent-back
+ * post's slot was open already); after it, the post goes and the brand can still save and run the
+ * version it approved. Any other post is deleted as before, with the
  * creator's own session; when it names a brand, SokoSauti is still asked to withdraw it, since it
  * may hold a delivery of a post with no row here (made before 0021, or delivered by an older build
  * and not bound yet). A suspended account is refused before anything else (ACCOUNT_SUSPENDED); a
@@ -730,7 +747,7 @@ export async function deleteOwnPost(
     return { booked: true, outcome: settled ? "none" : "pending", brand };
   }
   try {
-    await recordWithdrawn(admin, postId, result);
+    await recordWithdrawn(admin, postId, result, row.review_status);
   } catch (e) {
     console.error("[booked-posts] withdraw not recorded", postId, errorText(e));
   }
@@ -745,6 +762,7 @@ export async function deleteOwnPost(
       brand,
       bookingState: row.booking_state,
       endsAt: row.ends_at,
+      sentBack: row.review_status === "revision_requested",
     };
   }
   return { booked: true, outcome: "none", brand };
@@ -779,7 +797,14 @@ async function withdrawUnbound(
     return { booked: true, outcome: "kept", brand };
   }
   if (status === "withdrawn") {
-    return { booked: true, outcome: "withdrawn", brand, bookingState: null, endsAt: null };
+    return {
+      booked: true,
+      outcome: "withdrawn",
+      brand,
+      bookingState: null,
+      endsAt: null,
+      sentBack: false,
+    };
   }
   return { booked: true, outcome: "none", brand };
 }
@@ -807,7 +832,7 @@ export async function runWithdrawOutbox(
   const slowSince = new Date(Date.now() - OUTBOX_SLOW_MS).toISOString();
   const { data, error } = await admin
     .from("post_bookings")
-    .select("post_id,creator_id,removed_reason,notice_attempts")
+    .select("post_id,creator_id,removed_reason,notice_attempts,review_status")
     .not("removed_at", "is", null)
     .is("notice_sent_at", null)
     .or(`notice_attempts.lt.${OUTBOX_MAX_ATTEMPTS},updated_at.lt.${slowSince}`)
@@ -819,7 +844,10 @@ export async function runWithdrawOutbox(
   }
   const result: OutboxResult = { sent: 0, failed: 0 };
   for (const r of (data ?? []) as Array<
-    Pick<PostBookingRow, "post_id" | "creator_id" | "removed_reason" | "notice_attempts">
+    Pick<
+      PostBookingRow,
+      "post_id" | "creator_id" | "removed_reason" | "notice_attempts" | "review_status"
+    >
   >) {
     const moderated = r.removed_reason === "moderation" || r.removed_reason === "child_safety";
     try {
@@ -829,7 +857,7 @@ export async function runWithdrawOutbox(
         moderated ? "moderation" : "creator",
         r.removed_reason === "child_safety",
       );
-      await recordWithdrawn(admin, r.post_id, answer);
+      await recordWithdrawn(admin, r.post_id, answer, r.review_status ?? null);
       result.sent += 1;
     } catch (e) {
       if ((r.notice_attempts ?? 0) + 1 >= OUTBOX_MAX_ATTEMPTS) {

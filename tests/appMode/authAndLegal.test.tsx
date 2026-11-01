@@ -252,6 +252,33 @@ describe("legal pages", () => {
     expect(t).toContain("the full list of what we keep");
   });
 
+  it("terms §5 and §6: the brand ad licence the creator agrees to per booking (licence v2, C5)", () => {
+    const t = text(renderRoute(TermsRoute.options.component));
+    // §5's general licence is scoped: only a brand runs the creator's work as an ad.
+    expect(t).toContain(
+      "license to display, distribute, and promote your content on the Platform. This doesn't let SokoSauti or anyone else run your work as an ad; only a brand can, under the brand ad licence below.",
+    );
+    expect(t).toContain(
+      "Brand ad licence. When you accept a booking from a brand on SokoSauti with “Accept and agree”, you agree to the brand ad licence shown in that booking (“Read the collaboration terms”); that text is what applies to the booking.",
+    );
+    expect(t).toContain(
+      "each post you deliver stays your own post with the “Paid partnership” label and only you decide whether it stays up; a version the brand sent back is never saved for it;",
+    );
+    expect(t).toContain(
+      "with “Ad”, its own text and a “Visit advertiser” button, and SokoSauti never adds your username or caption to it. SokoSauti keeps the brand's copy, reviews every ad and enforces these limits. You keep ownership of your work.",
+    );
+    // §6: SokoSauti runs bookings made through it; it is no party to deals made outside it.
+    expect(t).toContain(
+      "The Platform facilitates brand collaborations and fan subscriptions. For collaborations booked through SokoSauti, SokoSauti runs the booking, the payment and the brand ad licence in §5: it adds the “Paid partnership” label, with the brand's name and your username, to the posts you make for those bookings, and the “Ad” label to a brand's ads. SokoSauti is not a party to deals made outside it; for those, use the Brand deal label. Creators are responsible for delivering agreed-upon content and complying with applicable advertising disclosure laws.",
+    );
+    expect(t).not.toContain("We are not a party to any agreement between creators and brands");
+    expect(t).not.toMatch(/credited to you/);
+    // §5 and §6 changed for licence v2 and publish in step 1, which can't be before November 2026:
+    // a creator who read the Terms in October sees they changed (LICENCE-V2 C5). Privacy is unchanged.
+    expect(t).toContain("Last updated: November 2026");
+    expect(t).not.toContain("Last updated: October 2026");
+  });
+
   it("terms and privacy both point to the account deletion page, in every mode", () => {
     for (const [appMode, purchases] of [
       [false, "web_checkout"],

@@ -49,6 +49,37 @@ describe("card copy", () => {
     expect(v.rail).toEqual({ step: 1, paid: false });
   });
 
+  it("changes requested: the brand's words, and that the changes go up as a new post (licence v2)", () => {
+    const changes = (feedback: string | null) =>
+      cardView(
+        itemFor(
+          relayBooking(
+            {
+              status: "in_progress",
+              end_date: day(4),
+              deliverables: [
+                { id: "d1", content_type: "reel", status: "revision_requested", feedback },
+              ],
+            },
+            { status: "funded" },
+          ),
+        ),
+        ctx,
+      );
+    const v = changes("Show the label on the jar");
+    expect(v.stage).toBe("changes");
+    expect(v.status).toMatch(/^Changes requested · (4|5) days left$/);
+    expect(v.quote).toBe("Show the label on the jar");
+    expect(v.details).toEqual([
+      "You can post your changes as a new post. Your first post stays up unless you delete it.",
+    ]);
+    expect(v.primary).toBe("upload_changes");
+    expect(changes(null).details).toEqual([
+      "Safari Sips asked for changes.",
+      "You can post your changes as a new post. Your first post stays up unless you delete it.",
+    ]);
+  });
+
   it("a fresh invite does not nag", () => {
     const v = cardView(itemFor(relayBooking({ status: "pending", created_at: hoursAgo(5) })), ctx);
     expect(v.details).toEqual(["Safari Sips is waiting for your reply."]);

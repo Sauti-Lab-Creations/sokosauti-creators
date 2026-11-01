@@ -14,7 +14,7 @@ import { useLowTier } from "@/components/create/shellUi";
 import { useSession } from "@/hooks/use-session";
 import { track } from "@/lib/analytics/track";
 import type { DeleteOutcome } from "@/lib/booked-posts.server";
-import { deletedToast, postKind, postNoun, type DeleteCase } from "@/lib/bookedPostCopy";
+import { deletedToast, postKind, postNoun, type DeleteSheetCopy } from "@/lib/bookedPostCopy";
 import { getPostManageInfo, type PostManageInfo } from "@/lib/posts.functions";
 import { uploadActions } from "@/lib/upload/manager";
 import { t } from "./copy";
@@ -99,20 +99,23 @@ export function usePostActions() {
   return useMemo(
     () => ({
       /**
-       * A delete went through (or the post was already gone). `shown` is the case the sheet
-       * showed; `startedAt` when Delete was tapped.
+       * A delete went through (or the post was already gone). `shown` is what the sheet showed:
+       * its case, and whether its booking carries a licence the creator agreed to (licence v2);
+       * `startedAt` when Delete was tapped.
        */
       afterDelete(
         target: PostTarget,
         outcome: DeleteOutcome,
-        shown: DeleteCase,
+        shown: Pick<DeleteSheetCopy, "case" | "adLicence">,
         startedAt: number,
       ) {
         postDeleted(target.id);
         showSnack(
           !outcome.booked && outcome.gone
             ? t("delete.gone", { noun: postNoun(target) })
-            : deletedToast(outcome, new Date(), postKind(target), shown),
+            : deletedToast(outcome, new Date(), postKind(target), shown.case, {
+                adLicence: shown.adLicence,
+              }),
         );
         for (const job of uploadActions.getJobs()) {
           if (job.postId === target.id) uploadActions.dismiss(job.id);
@@ -130,7 +133,7 @@ export function usePostActions() {
           lowTier ? LEAVE_LOW_MS : LEAVE_MS,
         );
         track("delete_done", {
-          case: shown,
+          case: shown.case,
           outcome: outcome.booked ? outcome.outcome : outcome.gone ? "gone" : "deleted",
           ms: Date.now() - startedAt,
         });

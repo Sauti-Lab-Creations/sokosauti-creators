@@ -163,6 +163,10 @@ export function brandApproved(item: CollabItem): boolean {
   return eventOf(item.s) === "escrow.released" && body(item.s)?.auto === false;
 }
 
+/** The "Changes requested" card (licence v2): what uploading the changes does to the first post. */
+export const CHANGES_NEW_POST =
+  "You can post your changes as a new post. Your first post stays up unless you delete it.";
+
 export function cardView(item: CollabItem, ctx: ViewCtx): CardView {
   const { b, stage } = item;
   const info = STAGES[stage];
@@ -201,6 +205,8 @@ export function cardView(item: CollabItem, ctx: ViewCtx): CardView {
       status = due && !due.overdue ? `Changes requested · ${due.text}` : "Changes requested";
       quote = firstFeedback(b.escrow?.items);
       if (!quote) details.push(`${n.start} asked for changes.`);
+      // Licence v2: the changes are a new post; the first stays the creator's to keep or delete.
+      details.push(CHANGES_NEW_POST);
       primary = "upload_changes";
       break;
     case "ready":
