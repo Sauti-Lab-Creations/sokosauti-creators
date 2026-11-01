@@ -18,7 +18,12 @@ import {
   writeJustPosted,
   writeLastLive,
 } from "@/lib/create/persist";
-import { newPostInput, saveLastTopic, type NewPostInput } from "@/lib/create/postFields";
+import {
+  newPostInput,
+  postedShape,
+  saveLastTopic,
+  type NewPostInput,
+} from "@/lib/create/postFields";
 import { extForMime } from "@/lib/media/sniff";
 import { browserUploadDeps } from "./browserDeps";
 import {
@@ -237,6 +242,12 @@ function abortError(): Error {
 export function createUploadManager(deps: UploadDeps): UploadManager {
   const jobs = new Map<string, Job>();
   const prepared = new Map<string, PreparedFile[]>();
+  /** The posted cover's (or video's) pixel size for each prepared job: createPost's media shape. */
+  const preparedSize = new Map<string, { width: number; height: number }>();
+  const forgetPrepared = (id: string) => {
+    prepared.delete(id);
+    preparedSize.delete(id);
+  };
   /** Object URLs each job owns (its media previews and thumbnail), revoked when it is let go. */
   const owned = new Map<string, string[]>();
   const urlTimers = new Map<string, () => void>();
@@ -386,7 +397,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       ms_since_tap: Math.max(0, deps.clock.now() - job.createdAt),
       network,
     });
-    prepared.delete(job.id);
+    forgetPrepared(job.id);
     if (job.orphans.length) void deps.remove(job.orphans).catch(() => {});
     urlTimers.get(job.id)?.();
     urlTimers.set(
@@ -511,7 +522,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     if (!jobs.has(id)) return;
     wake(id);
     stopAsking(id);
-    prepared.delete(id);
+    forgetPrepared(id);
     releaseUrls(id);
     jobs.delete(id);
     persist();
@@ -774,6 +785,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       if (!out.length) throw new UploadError("bad_file", "Nothing to post");
       files = out;
       prepared.set(job.id, files);
+      preparedSize.set(job.id, size);
       local = localMedia(job.id, files, size);
     }
     if (signal.aborted) return;
@@ -926,10 +938,13 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     if (!cover) throw new UploadError("unknown", "No cover path");
     await signedInOwner(job);
     if (signal.aborted) return;
+    // The posted file's size and length (migration 0025, sent only while MEDIA_SHAPE_ENABLED); a
+    // job resumed without its prepared files sends none, and viewers measure the post on load.
     const input = newPostInput(
       draft,
       { cover, media: job.paths.media ?? null, slides: job.paths.slides },
       job.creatorName,
+      postedShape(draft, preparedSize.get(job.id) ?? null),
     );
     // Same id on every try: a lost answer followed by a retry is still one post.
     const created = await deps.createPost(input);
@@ -1038,7 +1053,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     update(id, { type: "CANCEL" });
     wake(id);
     stopAsking(id);
-    prepared.delete(id);
+    forgetPrepared(id);
     releaseUrls(id);
     jobs.delete(id);
     persist();
@@ -1075,7 +1090,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     const job = jobs.get(id);
     if (!job || isActive(job.status)) return;
     stopAsking(id);
-    prepared.delete(id);
+    forgetPrepared(id);
     releaseUrls(id);
     jobs.delete(id);
     persist();
@@ -1087,7 +1102,7 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     if (!job || job.status !== "failed") return null;
     void cleanUp(job, false);
     stopAsking(id);
-    prepared.delete(id);
+    forgetPrepared(id);
     // The draft's media URLs go back to the composer; only a thumbnail made here is let go.
     const keep = new Set(
       job.draft?.media.flatMap((m) =>

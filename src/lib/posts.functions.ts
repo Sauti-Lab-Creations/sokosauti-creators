@@ -6,11 +6,14 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { moderateText, sanitizeText, containsLink } from "@/lib/moderation";
 import { rankFeed, type WatchStats } from "@/lib/feed-rank";
 import { cookieTops, TOPS_COOKIE } from "@/lib/feed-taste";
-import { LOCATION_ENABLED } from "@/components/create/flags";
+import { LOCATION_ENABLED, MEDIA_SHAPE_ENABLED } from "@/components/create/flags";
 import {
+  captionEditCode,
   deleteErrorCode,
   MAX_CAPTION_LENGTH,
+  MAX_DURATION_MS,
   MAX_LOCATION_LENGTH,
+  MAX_MEDIA_SIDE,
   MAX_TITLE_LENGTH,
 } from "@/lib/posts.shared";
 import type { PaidLabel } from "@/lib/paidLabel";
@@ -38,6 +41,15 @@ export type FeedPost = {
   paid?: PaidLabel;
   /** Where the post was made ("Nairobi"); null until LOCATION_ENABLED (migration 0020). */
   location?: string | null;
+  /**
+   * The posted file's pixel size and a Reel's or Video's length (migration 0025): null for older
+   * posts, and absent until MEDIA_SHAPE_ENABLED. Surfaces measure the media on load without them.
+   */
+  media_width?: number | null;
+  media_height?: number | null;
+  duration_ms?: number | null;
+  /** When the caption was last edited (Edit caption, 3.7); null or absent: never, or unknown. */
+  caption_edited_at?: string | null;
   video_normalized: boolean;
   created_at: string;
   creator: {
@@ -70,10 +82,14 @@ const HomeFeedSchema = z.object({
   taste: TasteSchema.optional(),
 });
 
+/** Migration 0025's columns, named in reads only while MEDIA_SHAPE_ENABLED. */
+export const MEDIA_SHAPE_COLUMNS = "media_width,media_height,duration_ms,caption_edited_at";
+
 /**
  * The posts columns a feed card reads, with its creator: listPosts (with the watch stats the ranker
  * reads), getPostById and searchAll. posts.location exists only once migration 0020 is applied, so
- * it is named only while LOCATION_ENABLED is on.
+ * it is named only while LOCATION_ENABLED is on; 0025's columns likewise only while
+ * MEDIA_SHAPE_ENABLED.
  */
 export function feedPostColumns(opts: { watchStats?: boolean } = {}): string {
   return [
@@ -81,8 +97,25 @@ export function feedPostColumns(opts: { watchStats?: boolean } = {}): string {
     ...(opts.watchStats ? ["watch_sessions,watch_ms,watch_completions,watch_skips"] : []),
     "cover_url,trailer_url,slides,collab_brand",
     ...(LOCATION_ENABLED ? ["location"] : []),
+    ...(MEDIA_SHAPE_ENABLED ? [MEDIA_SHAPE_COLUMNS] : []),
     "video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
   ].join(",");
+}
+
+/** A row's 0025 values as a FeedPost carries them: present only while MEDIA_SHAPE_ENABLED. */
+export function mediaShapeOf(row: {
+  media_width?: number | null;
+  media_height?: number | null;
+  duration_ms?: number | null;
+  caption_edited_at?: string | null;
+}): Pick<FeedPost, "media_width" | "media_height" | "duration_ms" | "caption_edited_at"> {
+  if (!MEDIA_SHAPE_ENABLED) return {};
+  return {
+    media_width: row.media_width ?? null,
+    media_height: row.media_height ?? null,
+    duration_ms: row.duration_ms ?? null,
+    caption_edited_at: row.caption_edited_at ?? null,
+  };
 }
 
 /**
@@ -103,6 +136,10 @@ type FeedPostRow = {
   slides: string[] | null;
   collab_brand: string | null;
   location?: string | null;
+  media_width?: number | null;
+  media_height?: number | null;
+  duration_ms?: number | null;
+  caption_edited_at?: string | null;
   video_normalized: boolean;
   created_at: string;
   creator: FeedPost["creator"] | null;
@@ -194,6 +231,7 @@ export const listPosts = createServerFn({ method: "GET" })
     collab_brand: p.collab_brand,
     paid: labels.get(p.id) ?? null,
     location: p.location ?? null,
+    ...mediaShapeOf(p),
     video_normalized: !!p.video_normalized,
     created_at: p.created_at,
     creator: p.creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
@@ -273,6 +311,7 @@ export const getPostById = createServerFn({ method: "GET" })
       collab_brand: (p as any).collab_brand,
       paid: labels.get(p.id) ?? null,
       location: p.location ?? null,
+      ...mediaShapeOf(p),
       video_normalized: !!(p as any).video_normalized,
       created_at: (p as any).created_at,
       creator: (p as any).creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
@@ -347,6 +386,12 @@ const CreateFields = z.object({
   // Where the post was made ("Westlands"). Saved only while LOCATION_ENABLED (migration 0020);
   // accepted and dropped before that.
   location: z.string().trim().min(1).max(MAX_LOCATION_LENGTH).nullable().optional(),
+  // The posted file's pixel size (sent together) and a Reel's or Video's length after any trim
+  // (create-v3 7). Saved and checked only while MEDIA_SHAPE_ENABLED (migration 0025); accepted and
+  // dropped before that. Older clients send none.
+  media_width: z.number().int().min(1).max(MAX_MEDIA_SIDE).nullable().optional(),
+  media_height: z.number().int().min(1).max(MAX_MEDIA_SIDE).nullable().optional(),
+  duration_ms: z.number().int().min(0).max(MAX_DURATION_MS).nullable().optional(),
   // A post for a brand booking (the create flow's brand work): SokoSauti confirms the booking and
   // names the brand, and the post carries the verified label (src/lib/posts.server.ts).
   booking_id: z.string().uuid().optional(),
@@ -356,6 +401,9 @@ const CreateFields = z.object({
 export const CreateSchema = CreateFields.refine((d) => !d.booking_id || !!d.content_type, {
   message: "A booked post needs its content type",
   path: ["content_type"],
+}).refine((d) => (d.media_width == null) === (d.media_height == null), {
+  message: "A post's width and height are sent together",
+  path: ["media_height"],
 });
 
 /** createPost's input after parsing. */
@@ -749,6 +797,8 @@ export type PostManageInfo = {
   /** Photo, Reel, Video or Write; a carousel is a Photo with slideCount above 1. */
   kind: FeedPost["type"];
   slideCount: number;
+  /** The caption as stored (Edit caption starts from it). */
+  caption: string;
   likes: number;
   comments: number;
   createdAt: string;
@@ -776,7 +826,7 @@ export const getPostManageInfo = createServerFn({ method: "GET" })
     const { thumb } = await import("@/lib/media/thumb");
     const { data: p, error } = await supabaseAdmin
       .from("posts")
-      .select("id,creator_id,type,cover_url,slides,collab_brand,created_at")
+      .select("id,creator_id,type,caption,cover_url,slides,collab_brand,created_at")
       .eq("id", data.post_id)
       .maybeSingle();
     if (error) {
@@ -802,6 +852,7 @@ export const getPostManageInfo = createServerFn({ method: "GET" })
     return {
       kind: p.type as FeedPost["type"],
       slideCount: Array.isArray(slides) ? slides.length : 0,
+      caption: (p as { caption?: string | null }).caption ?? "",
       likes: likes ?? 0,
       comments: comments ?? 0,
       createdAt: p.created_at,
@@ -810,6 +861,32 @@ export const getPostManageInfo = createServerFn({ method: "GET" })
       booking: bookings.get(p.id) ?? null,
       adTerms: null,
     };
+  });
+
+// Edit caption (create-v3 3.7, CAPTION_EDIT): the owner's caption and the title made from it,
+// through their own session (src/lib/posts.server.ts updateCaptionForUser). A failure is thrown as
+// its code only (CaptionEditCode: links, account_suspended, not_authorized, gone,
+// booked_post_locked, failed).
+export const updatePostCaption = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({ post_id: z.string().uuid(), caption: z.string().max(MAX_CAPTION_LENGTH) })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { updateCaptionForUser } = await import("@/lib/posts.server");
+    try {
+      return await updateCaptionForUser(
+        context.supabase as unknown as SupabaseClient,
+        context.userId,
+        data,
+      );
+    } catch (e) {
+      const code = captionEditCode(e);
+      if (code === "failed") console.error("updatePostCaption failed", data.post_id, e);
+      throw new Error(code);
+    }
   });
 
 export const toggleLike = createServerFn({ method: "POST" })
@@ -1076,9 +1153,13 @@ export type MyPost = {
   id: string;
   type: string;
   title: string;
+  /** The caption as stored, for Post options' header and Edit caption. */
+  caption: string;
   cover_url: string;
   collab_brand: string | null;
   created_at: string;
+  /** A Reel's or Video's length (migration 0025): the Video tile's badge. Only while MEDIA_SHAPE_ENABLED. */
+  duration_ms?: number | null;
   /** How many photos a carousel has (the tile's badge); 0 or 1 for anything else. */
   slideCount: number;
   paid: PaidLabel;
@@ -1086,14 +1167,23 @@ export type MyPost = {
   booking: OwnerBooking | null;
 };
 
+/** A posts row as myPosts reads it (its column list is built at runtime). */
+type MyPostRow = Omit<MyPost, "paid" | "booking" | "slideCount" | "caption"> & {
+  caption: string | null;
+  slides?: string[] | null;
+};
+
 export const myPosts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<MyPost[]> => {
     const { supabase, userId } = context;
     const { signMany, resolveMedia } = await import("@/lib/sign-media.server");
+    // duration_ms is migration 0025's, named only while MEDIA_SHAPE_ENABLED.
     const { data, error } = await supabase
       .from("posts")
-      .select("id,type,title,cover_url,collab_brand,created_at,slides")
+      .select<string, MyPostRow>(
+        `id,type,title,caption,cover_url,collab_brand,created_at,slides${MEDIA_SHAPE_ENABLED ? ",duration_ms" : ""}`,
+      )
       .eq("creator_id", userId)
       .order("created_at", { ascending: false });
     if (error) {
@@ -1101,11 +1191,12 @@ export const myPosts = createServerFn({ method: "GET" })
       throw new Error("Failed to load posts");
     }
     // The slides are only counted (never signed): the grid shows covers.
-    const rows = (
-      (data ?? []) as Array<
-        Omit<MyPost, "paid" | "booking" | "slideCount"> & { slides?: string[] | null }
-      >
-    ).map(({ slides, ...p }) => ({ ...p, slideCount: Array.isArray(slides) ? slides.length : 0 }));
+    const rows = (data ?? []).map(({ slides, caption, duration_ms, ...p }) => ({
+      ...p,
+      caption: caption ?? "",
+      ...(MEDIA_SHAPE_ENABLED ? { duration_ms: duration_ms ?? null } : {}),
+      slideCount: Array.isArray(slides) ? slides.length : 0,
+    }));
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { ownerBookings } = await import("@/lib/booked-posts.server");
     const [signed, labels, bookings] = await Promise.all([
@@ -1231,6 +1322,7 @@ export const searchAll = createServerFn({ method: "POST" })
       collab_brand: p.collab_brand,
       paid: labels.get(p.id) ?? null,
       location: p.location ?? null,
+      ...mediaShapeOf(p),
       video_normalized: !!p.video_normalized,
       created_at: p.created_at,
       creator: p.creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },

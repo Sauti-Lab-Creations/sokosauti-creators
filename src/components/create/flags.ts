@@ -43,8 +43,21 @@ export const GRID_45: boolean = true;
  */
 export const POST_MENU: boolean = true;
 
-/** "Edit caption" in Post options (v3b, 3.7). Off: the row is hidden. */
+/**
+ * "Edit caption" in Post options (v3b, 3.7): the creator edits their own post's caption, the hidden
+ * title follows it, and only newly mentioned creators are told. Off: the row is hidden. The
+ * "Edited" mark needs migration 0025 and waits for MEDIA_SHAPE_ENABLED.
+ */
 export const CAPTION_EDIT: boolean = false;
+
+/**
+ * Migration 0025 (create-v3 v3b, 7): createPost writes posts.media_width, media_height and
+ * duration_ms, updatePostCaption stamps caption_edited_at, and the reads return them, so Home, the
+ * post sheet and the masonry size a box before its media loads, Video tiles show their length and
+ * the post sheet says "Edited". Turned on only after 0025 is applied in production: while it is off
+ * the server never selects or writes the columns and every surface measures media on load.
+ */
+export const MEDIA_SHAPE_ENABLED: boolean = false;
 
 /**
  * The tools row under the stage and the Edit layer (create-v3 5.2 and 5.3): Looks, Light, Crop and

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { MEDIA_SHAPE_ENABLED } from "@/components/create/flags";
 import type { PaidLabel } from "@/lib/paidLabel";
 
 export type PublicCreator = {
@@ -31,6 +32,8 @@ export type PublicCreator = {
     created_at: string;
     /** How many photos a carousel has (the tile's badge). */
     slideCount: number;
+    /** A Reel's or Video's length (migration 0025, only while MEDIA_SHAPE_ENABLED). */
+    duration_ms?: number | null;
   }[];
 };
 
@@ -65,7 +68,11 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
     const [{ data: posts }, { count: followers }, { count: following }, { count: subscribers }] = await Promise.all([
       supabaseAdmin
         .from("posts")
-        .select("id,type,title,cover_url,collab_brand,created_at,views,slides")
+        // duration_ms is migration 0025's: the Video tile's length, named only while
+        // MEDIA_SHAPE_ENABLED.
+        .select<string, Record<string, any>>(
+          `id,type,title,cover_url,collab_brand,created_at,views,slides${MEDIA_SHAPE_ENABLED ? ",duration_ms" : ""}`,
+        )
         .eq("creator_id", p.id)
         .order("created_at", { ascending: false }),
       supabaseAdmin.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", p.id),
@@ -116,6 +123,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
         paid: labels.get(x.id) ?? null,
         created_at: x.created_at,
         slideCount: Array.isArray(x.slides) ? x.slides.length : 0,
+        ...(MEDIA_SHAPE_ENABLED ? { duration_ms: x.duration_ms ?? null } : {}),
       })),
     };
   });

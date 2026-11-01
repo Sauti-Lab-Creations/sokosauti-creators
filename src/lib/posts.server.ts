@@ -16,10 +16,20 @@
 // Paid partnership" from the start. The client's collab_brand is never used for it. A refusal posts
 // nothing (unfunded, booking_closed, type_full, check_unreachable, bad_file: the create flow's
 // codes). Before 0021 is applied the post is made the plain way, with SokoSauti's brand name.
+//
+// While MEDIA_SHAPE_ENABLED (migration 0025) the row also names media_width, media_height and
+// duration_ms: the posted file's size and length, checked against the post's type first (a non-GIF
+// photo is Home's 4:5 to 1.91:1, a Reel is 90.5 s at most; SHAPE_DOES_NOT_FIT otherwise). Older
+// clients send none and aren't checked. create_booked_post doesn't copy them, so a booked post gets
+// them in a second update with the service role.
+//
+// updateCaptionForUser is Edit caption (create-v3 3.7): the owner's own session writes the scrubbed
+// caption and the title made from it, so RLS, and 0021's booked_post_locked for a paid partnership
+// whose booking is open or paid, still decide; only creators newly mentioned are told.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { LOCATION_ENABLED } from "@/components/create/flags";
+import { LOCATION_ENABLED, MEDIA_SHAPE_ENABLED } from "@/components/create/flags";
 import type {
   CheckedBooking,
   DeleteOutcome,
@@ -28,7 +38,14 @@ import type {
 } from "@/lib/booked-posts.server";
 import { containsLink, sanitizeText } from "@/lib/moderation";
 import type { CreatePostInput } from "@/lib/posts.functions";
-import { MAX_LOCATION_LENGTH } from "@/lib/posts.shared";
+import {
+  MAX_LOCATION_LENGTH,
+  MAX_TITLE_LENGTH,
+  PHOTO_RATIO_MAX,
+  PHOTO_RATIO_MIN,
+  REEL_MAX_MS,
+  SHAPE_DOES_NOT_FIT,
+} from "@/lib/posts.shared";
 
 /** What createPost answers. `duplicate` is set when the id had already been posted. */
 export interface CreatedPost {
@@ -56,7 +73,7 @@ export const LINKS_NOT_ALLOWED =
   "Links aren't allowed in captions. Please remove URLs and try again.";
 
 /** posts.location's CHECK (migration 0020) and CreateSchema's limit (src/lib/posts.shared.ts). */
-export { MAX_LOCATION_LENGTH };
+export { MAX_LOCATION_LENGTH, SHAPE_DOES_NOT_FIT };
 
 /** Postgres unique_violation. */
 const UNIQUE_VIOLATION = "23505";
@@ -92,6 +109,7 @@ export async function createPostForUser(
   deps: CreatePostDeps = {},
 ): Promise<CreatedPost> {
   const location = data.location ?? null;
+  if (MEDIA_SHAPE_ENABLED && !shapeFits(data)) throw new Error(SHAPE_DOES_NOT_FIT);
   // Spam gate: no links in the title, caption, brand or location. This IS surfaced.
   if (
     containsLink(data.title) ||
@@ -122,6 +140,7 @@ export async function createPostForUser(
     ...(LOCATION_ENABLED
       ? { location: location ? sanitizeText(location).slice(0, MAX_LOCATION_LENGTH) : null }
       : {}),
+    ...(MEDIA_SHAPE_ENABLED ? shapeColumns(data) : {}),
   };
 
   let created: CreatedPost;
@@ -132,6 +151,52 @@ export async function createPostForUser(
   }
   if (!created.duplicate) await notifyMentions(supabase, userId, created.id, data, deps);
   return created;
+}
+
+/** The 0025 columns createPost writes: the posted file's size, and a Reel's or Video's length. */
+export type ShapeColumns = {
+  media_width: number | null;
+  media_height: number | null;
+  duration_ms: number | null;
+};
+
+/** The 0025 columns for a post: a size only as a pair, a length only for a Reel or a Video. */
+export function shapeColumns(
+  data: Pick<CreatePostInput, "type" | "media_width" | "media_height" | "duration_ms">,
+): ShapeColumns {
+  const paired = data.media_width != null && data.media_height != null;
+  const motion = data.type === "Reel" || data.type === "Video";
+  return {
+    media_width: paired ? data.media_width! : null,
+    media_height: paired ? data.media_height! : null,
+    duration_ms: motion && data.duration_ms != null ? data.duration_ms : null,
+  };
+}
+
+/** A cover file that is a GIF (posted as it is, in its own shape). */
+const GIF_PATH = /\.gif(\?|$)/i;
+
+/**
+ * Whether a post's stated shape and length fit its type (create-v3 7): a photo or carousel that
+ * isn't a GIF is Home's 4:5 to 1.91:1 (PHOTO_RATIO_MIN..MAX, room for rounding), and a Reel is at
+ * most REEL_MAX_MS. Nothing stated, nothing checked (older clients).
+ */
+export function shapeFits(
+  data: Pick<CreatePostInput, "type" | "cover_url" | "media_width" | "media_height" | "duration_ms">,
+): boolean {
+  if (
+    data.type === "Photo" &&
+    data.media_width != null &&
+    data.media_height != null &&
+    !GIF_PATH.test(data.cover_url)
+  ) {
+    const r = data.media_width / data.media_height;
+    if (r < PHOTO_RATIO_MIN || r > PHOTO_RATIO_MAX) return false;
+  }
+  if (data.type === "Reel" && data.duration_ms != null && data.duration_ms > REEL_MAX_MS) {
+    return false;
+  }
+  return true;
 }
 
 /** The plain insert, with the creator's own client. A retry of the same id is a duplicate. */
@@ -193,7 +258,12 @@ async function createBooked(
     brandName: booking.brand.business_name,
     brandUsername: booking.brand.username,
   };
-  if (made) return { id: made.id, duplicate: made.duplicate || undefined, booked };
+  if (made) {
+    if (!made.duplicate && MEDIA_SHAPE_ENABLED) {
+      await setBookedShape(await adminOf(deps), userId, made.id, shapeColumns(data));
+    }
+    return { id: made.id, duplicate: made.duplicate || undefined, booked };
+  }
   // Migration 0021 isn't applied: the plain post, with SokoSauti's name for the brand rather than
   // the creator's text.
   const brandName =
@@ -205,6 +275,37 @@ async function createBooked(
   });
 }
 
+/**
+ * A booked post's 0025 columns, set with the service role after create_booked_post (which names
+ * its columns and doesn't copy these). 0021's guard lets the service role through, and the columns
+ * describe the files rather than change them. A failure never fails the post: viewers measure it.
+ */
+async function setBookedShape(
+  admin: SupabaseClient,
+  userId: string,
+  postId: string,
+  shape: ShapeColumns,
+): Promise<void> {
+  if (shape.media_width == null && shape.duration_ms == null) return;
+  try {
+    const { error } = await admin
+      .from("posts")
+      .update(shape)
+      .eq("id", postId)
+      .eq("creator_id", userId);
+    if (error) throw error;
+  } catch (e) {
+    console.warn("[posts] booked post's shape not stored", postId, errorMessage(e));
+  }
+}
+
+/** The @handles a text mentions, lowercased, once each. */
+export function mentionedHandles(text: string): string[] {
+  return Array.from(
+    new Set(Array.from(text.matchAll(/@([A-Za-z0-9_.]{2,32})/g)).map((m) => m[1]!.toLowerCase())),
+  );
+}
+
 /** Notifies the creators a post's caption or title mentions (@handle). Never fails the post. */
 async function notifyMentions(
   supabase: SupabaseClient,
@@ -213,11 +314,21 @@ async function notifyMentions(
   data: CreatePostInput,
   deps: CreatePostDeps,
 ): Promise<void> {
+  const handles = mentionedHandles(`${data.caption ?? ""}\n${data.title ?? ""}`);
+  const preview = (data.caption || data.title || "").slice(0, 140);
+  await notifyHandles(supabase, userId, id, handles, preview, deps);
+}
+
+/** Sends a "mention" notification to each creator in `handles` but the author. Never throws. */
+async function notifyHandles(
+  supabase: SupabaseClient,
+  userId: string,
+  id: string,
+  handles: string[],
+  preview: string,
+  deps: CreatePostDeps,
+): Promise<void> {
   try {
-    const text = `${data.caption ?? ""}\n${data.title ?? ""}`;
-    const handles = Array.from(
-      new Set(Array.from(text.matchAll(/@([A-Za-z0-9_.]{2,32})/g)).map((m) => m[1]!.toLowerCase())),
-    );
     if (handles.length > 0) {
       const { data: mentioned } = await supabase
         .from("profiles")
@@ -225,7 +336,6 @@ async function notifyMentions(
         .in("handle", handles);
       const targets = ((mentioned ?? []) as Array<{ id: string }>).filter((p) => p.id !== userId);
       if (targets.length > 0) {
-        const preview = (data.caption || data.title || "").slice(0, 140);
         const admin = await adminOf(deps);
         await admin.from("notifications").insert(
           targets.map((p) => ({
@@ -241,6 +351,95 @@ async function notifyMentions(
   } catch (e) {
     console.error("mention notify failed", e);
   }
+}
+
+// ---------------------------------------------------------------- editing a caption
+
+/** What updatePostCaption answers: the caption and title as stored, and when it was edited. */
+export interface CaptionEdited {
+  ok: true;
+  caption: string;
+  title: string;
+  /** Set only while MEDIA_SHAPE_ENABLED (migration 0025); null otherwise. */
+  caption_edited_at: string | null;
+}
+
+export interface CaptionEditDeps extends CreatePostDeps {
+  /** The suspended ids among `ids`; throws when it can't tell (reports.server suspendedIdsStrict). */
+  suspended?: (admin: SupabaseClient, ids: string[]) => Promise<Set<string>>;
+  now?: () => Date;
+}
+
+/**
+ * Edit caption (create-v3 3.7). Refuses a link (LINKS_NOT_ALLOWED), someone else's post
+ * (not_authorized), a post that is gone (gone) and a suspended account (account_suspended: 0018's
+ * trigger guards only inserts). The caption is scrubbed like createPost's; the hidden title is
+ * made again from it when it was made from the old one (deriveTitle), and a title typed by hand in
+ * the old create sheet is kept. The update goes through the creator's own session, so RLS and
+ * 0021's booked_post_locked (a paid partnership while its booking is open or paid) still decide.
+ * caption_edited_at is stamped while MEDIA_SHAPE_ENABLED. Only creators the old caption didn't
+ * mention are told. An unchanged caption writes nothing.
+ */
+export async function updateCaptionForUser(
+  supabase: SupabaseClient,
+  userId: string,
+  input: { post_id: string; caption: string },
+  deps: CaptionEditDeps = {},
+): Promise<CaptionEdited> {
+  if (containsLink(input.caption)) throw new Error(LINKS_NOT_ALLOWED);
+  const admin = await adminOf(deps);
+  const { data: post, error: readError } = await admin
+    .from("posts")
+    .select("id,creator_id,type,caption,title")
+    .eq("id", input.post_id)
+    .maybeSingle();
+  if (readError) throw readError;
+  const old = post as {
+    id: string;
+    creator_id: string;
+    type: string;
+    caption: string | null;
+    title: string;
+  } | null;
+  if (!old) throw new Error("gone");
+  if (old.creator_id !== userId) throw new Error("not_authorized");
+  const suspended =
+    deps.suspended ?? (await import("@/lib/reports.server")).suspendedIdsStrict;
+  if ((await suspended(admin, [userId])).has(userId)) throw new Error("account_suspended");
+
+  const oldCaption = old.caption ?? "";
+  const oldTitle = old.title;
+  const caption = sanitizeText(input.caption);
+  if (caption === oldCaption) {
+    return { ok: true, caption, title: oldTitle, caption_edited_at: null };
+  }
+  const { deriveTitle, titleFollowsCaption, titleKind } = await import("@/lib/create/postFields");
+  const kind = titleKind(old.type);
+  let title = oldTitle;
+  if (titleFollowsCaption(oldTitle, oldCaption, kind, sanitizeText)) {
+    const { data: profile } = await admin
+      .from("profiles")
+      .select("display_name")
+      .eq("id", userId)
+      .maybeSingle();
+    const name = (profile as { display_name?: string | null } | null)?.display_name ?? null;
+    title = sanitizeText(deriveTitle(caption, kind, name)).slice(0, MAX_TITLE_LENGTH);
+  }
+  const editedAt = MEDIA_SHAPE_ENABLED ? (deps.now?.() ?? new Date()).toISOString() : null;
+  const { data: updated, error } = await supabase
+    .from("posts")
+    .update({ caption, title, ...(editedAt ? { caption_edited_at: editedAt } : {}) })
+    .eq("id", input.post_id)
+    .eq("creator_id", userId)
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  if (!updated) throw new Error("gone");
+
+  const before = new Set(mentionedHandles(`${oldCaption}\n${oldTitle}`));
+  const fresh = mentionedHandles(caption).filter((h) => !before.has(h));
+  await notifyHandles(supabase, userId, input.post_id, fresh, caption.slice(0, 140), deps);
+  return { ok: true, caption, title, caption_edited_at: editedAt };
 }
 
 // ---------------------------------------------------------------- deleting a post
