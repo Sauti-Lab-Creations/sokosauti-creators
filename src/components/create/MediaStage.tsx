@@ -31,9 +31,8 @@ import {
   wholeBoxStyle,
 } from "./composerLogic";
 import { cssFilter, opsFor, vignetteBackground } from "@/lib/create/looks";
-import { paintFill } from "@/lib/create/softFill";
-import { LocalPhotoFill } from "@/components/posts/PhotoFill";
-import { fillSize, gifSetsShape, homeWindow, ratioName } from "@/lib/media/frames";
+import { PhotoMatte } from "@/components/posts/PhotoMatte";
+import { gifSetsShape, homeWindow, ratioName } from "@/lib/media/frames";
 import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
 import type { Draft, LookEdit, PickedPhoto, Rejection } from "./types";
 
@@ -388,62 +387,6 @@ function HomeWindow({ at }: { at: { x: number; y: number; w: number; h: number }
   );
 }
 
-/** The composer's fill canvas is the small fill scaled up this much, as the bake scales it. */
-const FILL_UP = 8;
-
-/**
- * The soft fill behind a whole photo, as the bake draws it (softFill.ts): the preview drawn very
- * small, scaled back up on a canvas the same way the bake does (the page then stretches it the
- * rest of the way), darkened, through the post's look.
- */
-export function SoftFill({
-  src,
-  ratio,
-  filter,
-  className,
-}: {
-  src: string;
-  ratio: number;
-  filter?: string;
-  className?: string;
-}) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const size = fillSize(ratio);
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    let live = true;
-    const img = new Image();
-    img.onload = () => {
-      const ctx = live ? canvas.getContext("2d") : null;
-      const small = document.createElement("canvas");
-      small.width = size.w;
-      small.height = size.h;
-      const sctx = small.getContext("2d");
-      if (!ctx || !sctx || !img.naturalWidth || !img.naturalHeight) return;
-      paintFill(sctx, img, img.naturalWidth, img.naturalHeight, ratio);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(small, 0, 0, size.w, size.h, 0, 0, canvas.width, canvas.height);
-    };
-    img.src = src;
-    return () => {
-      live = false;
-    };
-  }, [src, ratio, size.w, size.h]);
-  return (
-    <canvas
-      ref={ref}
-      aria-hidden
-      width={size.w * FILL_UP}
-      height={size.h * FILL_UP}
-      className={cn("pointer-events-none absolute inset-0 h-full w-full", className)}
-      style={filter ? { filter } : undefined}
-    />
-  );
-}
-
 /** The shared video in the stage: muted, looping, playing while half of it is on screen. */
 function StageVideo({
   video,
@@ -684,11 +627,11 @@ export function SlideImage({
   const sized = photo.width > 0 && photo.height > 0;
   const whole = sized && FEED_FRAMES && slideFit(draft, photo, ratio) === "contain";
   if (photo.gif) {
-    // A GIF posts as it is, never cut nor baked: whole over the viewers' own fill (PhotoFill, not
-    // the bake's) when its shape isn't the box's, so the stage shows what Home and the sheet show.
+    // A GIF posts as it is, never cut nor baked: whole on the black matte when its shape isn't the
+    // box's, so the stage shows what Home and the sheet show.
     return (
       <>
-        {whole && <LocalPhotoFill src={photo.previewUrl} className={className} />}
+        {whole && <PhotoMatte className={className} />}
         <img
           src={photo.previewUrl}
           alt=""
@@ -720,7 +663,7 @@ export function SlideImage({
   const filter = shown && shown.ops.length ? cssFilter(shown.ops) : undefined;
   const vignette = shown ? vignetteBackground(shown.vignette) : null;
   // Every slide is framed at R, the box's own ratio (FEED_FRAMES); before, each kept its aspect and
-  // the box cut the middle. A whole photo sits in R over its fill instead (owner, 30 Oct 2026).
+  // the box cut the middle. A whole photo sits in R on the black matte, as the bake posts it.
   const place = whole
     ? wholeBoxStyle(photo.width, photo.height, ratio)
     : imageBox(
@@ -730,17 +673,7 @@ export function SlideImage({
       );
   return (
     <>
-      {whole && (
-        <SoftFill
-          src={photo.previewUrl}
-          ratio={ratio}
-          filter={filter}
-          className={cn(
-            animate && "transition-[filter] duration-150 motion-reduce:transition-none",
-            className,
-          )}
-        />
-      )}
+      {whole && <PhotoMatte className={className} />}
       <img
         src={photo.previewUrl}
         alt=""

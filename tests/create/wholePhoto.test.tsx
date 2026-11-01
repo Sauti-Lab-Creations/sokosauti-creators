@@ -1,8 +1,8 @@
 // The composer shows what will be posted (owner, 30 Oct 2026: nothing is cut unless the creator
-// chooses to crop): at Original a photo of another shape is drawn whole in the R box over its soft
-// fill (a <canvas>) on the stage, the strip and the full preview, a GIF of another shape too, and a
-// Reel's stage shows all of it with the part Home shows outlined. 4:5, 1:1 and a creator's crop
-// still fill R.
+// chooses to crop): at Original a photo of another shape is drawn whole in the R box on the black
+// matte (owner, 1 Nov 2026: no soft fill, no canvas) on the stage, the strip and the full preview, a
+// GIF of another shape too, and a Reel's stage shows all of it with the part Home shows outlined.
+// 4:5, 1:1 and a creator's crop still fill R; R is photo 1's shape within 9:16 to 1.91:1.
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -14,6 +14,8 @@ import type { Draft, PickedPhoto } from "../../src/components/create/types";
 import { ME, draft, photo, video } from "./fixtures";
 
 const noop = () => {};
+/** The black mattes drawn (PhotoMatte); no soft-fill canvas is drawn any more. */
+const mattes = (html: string) => (html.match(/data-photo-matte=""/g) ?? []).length;
 const canvases = (html: string) => (html.match(/<canvas /g) ?? []).length;
 
 const car32 = photo({ key: "car", width: 3000, height: 2000 });
@@ -25,46 +27,53 @@ const slide = (p: PickedPhoto, d: Draft, ratio: number) =>
   renderToStaticMarkup(createElement(SlideImage, { photo: p, draft: d, ratio }));
 
 describe("SlideImage: the stage's, the strip's and the preview's photo", () => {
-  it("draws a photo of another shape whole in R over the fill at Original", () => {
+  it("draws a photo of another shape whole in R on the black matte at Original", () => {
     // The owner's case: photo 2 (16:9) in photo 1's 3:2, photo 3 (9:16) in it too.
     const wide = slide(car169, carousel, 1.5);
-    expect(canvases(wide)).toBe(1);
+    expect(mattes(wide)).toBe(1);
+    expect(canvases(wide)).toBe(0);
+    expect(wide).toContain("background-color:#000000");
     expect(wide).toContain("left:0%;top:7.8125%;width:100%;height:84.375%");
     const tall = slide(phone, carousel, 1.5);
-    expect(canvases(tall)).toBe(1);
+    expect(mattes(tall)).toBe(1);
     expect(tall).toContain("left:31.25%;top:0%;width:37.5%;height:100%");
   });
 
-  it("a single 9:16 phone photo and a panorama are whole inside their clamped R", () => {
-    const single = slide(phone, draft({ media: [phone], aspect: "original" }), 0.8);
-    expect(canvases(single)).toBe(1);
-    expect(single).toContain("left:14.8438%;top:0%;width:70.3125%;height:100%");
+  it("a single 9:16 photo fills its 9:16 R; a taller one and a panorama are whole on the matte", () => {
+    // A 9:16 photo at Original posts as a 9:16 file with nothing added.
+    const single = slide(phone, draft({ media: [phone], aspect: "original" }), 9 / 16);
+    expect(mattes(single)).toBe(0);
+    expect(single).toContain("left:0%;top:0%;width:100%;height:100%");
+    const tallPhone = photo({ key: "t19", width: 1080, height: 2340 });
+    const t19 = slide(tallPhone, draft({ media: [tallPhone], aspect: "original" }), 9 / 16);
+    expect(mattes(t19)).toBe(1);
+    expect(t19).toContain("left:8.9744%;top:0%;width:82.0513%;height:100%");
     const pano = photo({ key: "pano", width: 6000, height: 1500 });
     const p = slide(pano, draft({ media: [pano], aspect: "original" }), 1.91);
-    expect(canvases(p)).toBe(1);
+    expect(mattes(p)).toBe(1);
     expect(p).toContain("left:0%;top:26.125%;width:100%;height:47.75%");
   });
 
-  it("photo 1 at its own shape fills R with no fill", () => {
+  it("photo 1 at its own shape fills R with no matte", () => {
     const html = slide(car32, carousel, 1.5);
-    expect(canvases(html)).toBe(0);
+    expect(mattes(html)).toBe(0);
     expect(html).toContain("left:0%;top:0%;width:100%;height:100%");
   });
 
   it("4:5, 1:1 and a creator's own crop fill R, as chosen", () => {
-    expect(canvases(slide(phone, { ...carousel, aspect: "4:5" }, 0.8))).toBe(0);
-    expect(canvases(slide(phone, { ...carousel, aspect: "1:1" }, 1))).toBe(0);
+    expect(mattes(slide(phone, { ...carousel, aspect: "4:5" }, 0.8))).toBe(0);
+    expect(mattes(slide(phone, { ...carousel, aspect: "1:1" }, 1))).toBe(0);
     const cropped = { ...carousel, crops: { phone: { x: 0, y: 660, w: 1080, h: 720 } } };
-    expect(canvases(slide(phone, cropped, 1.5))).toBe(0);
+    expect(mattes(slide(phone, cropped, 1.5))).toBe(0);
   });
 
-  it("a GIF of another shape is whole at any aspect, over the viewers' fill: it posts as it is", () => {
+  it("a GIF of another shape is whole at any aspect, on the matte: it posts as it is", () => {
     const gif = photo({ key: "gif", gif: true, mime: "image/gif", width: 500, height: 500 });
     const html = slide(gif, draft({ media: [car32, gif], aspect: "4:5" }), 0.8);
-    // The GIF is never baked, so its fill is PhotoFill's (a blurred small copy), not the bake's,
-    // and the stage shows what Home and the post sheet show.
-    expect(canvases(html)).toBe(1);
-    expect(html).toMatch(/<canvas [^>]*blur-2xl brightness-\[0\.7\]/);
+    // The GIF is never baked; the stage shows it on the same black Home and the post sheet use.
+    expect(mattes(html)).toBe(1);
+    expect(canvases(html)).toBe(0);
+    expect(html).not.toMatch(/blur-/);
     expect(html).toMatch(/<img [^>]*style="left:0%;top:10%;width:100%;height:80%/);
     expect(html.match(/<img [^>]*object-cover/)).toBeNull();
   });
@@ -86,8 +95,9 @@ describe("the surfaces that draw it", () => {
         onAdd: noop,
       }),
     );
-    // Photos 2 and 3 whole over their fill; photo 1 fills its thumbnail.
-    expect(canvases(html)).toBe(2);
+    // Photos 2 and 3 whole on the matte; photo 1 fills its thumbnail.
+    expect(mattes(html)).toBe(2);
+    expect(canvases(html)).toBe(0);
   });
 
   it("the full preview shows each photo whole in the R box", () => {
@@ -102,7 +112,8 @@ describe("the surfaces that draw it", () => {
         onClose: noop,
       }),
     );
-    expect(canvases(html)).toBe(2);
+    expect(mattes(html)).toBe(2);
+    expect(canvases(html)).toBe(0);
   });
 
   it("the stage shows a tall Reel whole, with the part Home shows outlined", () => {

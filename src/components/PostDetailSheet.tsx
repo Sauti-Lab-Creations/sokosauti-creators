@@ -27,7 +27,8 @@ import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
 import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
-import { PhotoFill } from "@/components/posts/PhotoFill";
+import { PhotoMatte } from "@/components/posts/PhotoMatte";
+import { CarouselCounter, CarouselDots } from "@/components/posts/CarouselIndicator";
 import { displayTitle, postPath } from "@/lib/vocabulary";
 import { openPostOptions, useWhenDeleted } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
@@ -149,8 +150,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
         ? "Write"
         : "Photo";
   const frame = detailFrame(frameKind, mediaSize?.w ?? 0, mediaSize?.h ?? 0);
-  // Every photo is shown whole (contain), GIF slides too; one whose file isn't the box's shape (an
-  // older post, a GIF) gets the soft fill behind it rather than bare bars (owner, 30 Oct 2026).
+  // Every photo is shown whole (contain), GIF slides too, in the photo range (9:16 to 1.91:1); one
+  // whose file isn't the box's shape (an older post, a GIF, a photo taller than 9:16) sits on the
+  // plain black matte (owner, 1 Nov 2026).
   const [slideRatios, setSlideRatios] = useState<Record<number, number>>({});
   const noteSlide = (i: number, w: number, h: number) => {
     if (i === 0) noteSize(w, h);
@@ -371,7 +373,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 >
                   {slides.map((src, i) => (
                     <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
-                      {filled(slideRatios[i]) && <PhotoFill src={src} />}
+                      {filled(slideRatios[i]) && <PhotoMatte />}
                       <img
                         src={src}
                         alt={`${title} ${i + 1}`}
@@ -384,17 +386,12 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                     </div>
                   ))}
                 </div>
-                <div className="pointer-events-none absolute left-0 right-0 top-2 flex items-center justify-center gap-1">
-                  {slides.map((_, i) => (
-                    <span key={i}
-                      className={`h-1.5 rounded-full transition-all ${i === slideIdx ? "w-5 bg-white" : "w-1.5 bg-white/55"}`} />
-                  ))}
-                </div>
+                <CarouselCounter index={slideIdx} count={slides.length} />
               </>
             ) : (
               <>
                 {post.cover_url && filled(mediaSize ? mediaSize.w / mediaSize.h : undefined) && (
-                  <PhotoFill src={post.cover_url} />
+                  <PhotoMatte />
                 )}
                 <img
                   src={post.cover_url}
@@ -420,6 +417,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
             )}
           </div>
         </div>
+        {hasSlides && <CarouselDots index={slideIdx} count={slides.length} />}
 
         {/* Action row: like/comment/share bottom-left, save bottom-right */}
         <div className="mt-3 flex items-center justify-between px-4">

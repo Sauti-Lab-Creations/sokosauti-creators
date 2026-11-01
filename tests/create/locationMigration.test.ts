@@ -43,6 +43,8 @@ describe("flags (owner decisions, 29 and 30 Oct 2026)", () => {
       COMMUNITY_GATE: true,
       FEED_FRAMES: true,
       GRID_45: true,
+      // Tall photos on Home, 9:16 to 1.91:1 on a black matte (owner, 1 Nov 2026).
+      TALL_PHOTOS: true,
       POST_MENU: true,
       // Edit caption arrives in v3b.
       CAPTION_EDIT: false,

@@ -33,6 +33,13 @@ export const COMMUNITY_GATE: boolean = true;
  */
 export const FEED_FRAMES: boolean = true;
 
+/**
+ * Tall photos (owner, 1 Nov 2026; reels-rename 5): a photo's Home card, post sheet box and R take
+ * its own shape from 9:16 to 1.91:1, and anything that doesn't fill its box sits on plain black.
+ * Off: the photo range is 4:5 to 1.91:1 again (the black matte stays). Only with FEED_FRAMES on.
+ */
+export const TALL_PHOTOS: boolean = true;
+
 /** Profile grid tiles at 4:5, the crop Home shows (owner decision OD-1). Off: square tiles. */
 export const GRID_45: boolean = true;
 

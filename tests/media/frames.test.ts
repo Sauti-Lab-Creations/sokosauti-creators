@@ -1,7 +1,9 @@
 // One frame rule per kind (create-v3 spec section 1): the boxes every surface takes from
 // src/lib/media/frames.ts, for every kind against the shapes phones make, and the sizes in 1.3.
 // Since the owner's report of 30 Oct 2026, nothing is cut unless the creator chooses to crop: the
-// whole-photo rules (photoFit, wholeBox, wholeIn, viewFit, the soft fill) and a Reel's whole stage.
+// whole-photo rules (photoFit, wholeBox, wholeIn, viewFit) and a Reel's whole stage. Since 1 Nov
+// 2026 photos use the photo range, 9:16 to 1.91:1, on a plain black matte; Home videos (stored
+// Reel) keep the 4:5 to 1.91:1 window.
 import { describe, expect, it } from "vitest";
 import {
   DETAIL_MIN,
@@ -15,14 +17,15 @@ import {
   detailSize,
   differs,
   draftPhotoRatio,
-  FILL_DIM,
-  FILL_EDGE,
-  fillSize,
+  firstPaintRatio,
   gifSetsShape,
   homeCardSize,
   homeFrame,
   homeWindow,
   photoFit,
+  PHOTO_MATTE,
+  PHOTO_TALLEST,
+  clampPhoto,
   postRatio,
   ratioName,
   refitCrop,
@@ -35,7 +38,7 @@ import {
   wholeBox,
   wholeIn,
 } from "../../src/lib/media/frames";
-import { clampFeedRatio, MAX_RATIO, MIN_RATIO } from "../../src/lib/media/feedRatio";
+import { clampFeedRatio, clampPhotoRatio, MAX_RATIO, MIN_RATIO } from "../../src/lib/media/feedRatio";
 import { draft, photo, video } from "../create/fixtures";
 
 /** The shapes the table is checked against: [name, width, height]. */
@@ -54,17 +57,55 @@ const SHAPES: Array<[string, number, number]> = [
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const size = (s: { w: number; h: number }) => [r1(s.w), r1(s.h)];
 
+describe("the photo range (reels-rename 5.1)", () => {
+  it("is 9:16 to 1.91:1, with a plain black matte", () => {
+    expect(PHOTO_TALLEST).toBe(9 / 16);
+    expect(PHOTO_TALLEST).toBeCloseTo(0.5625);
+    expect(PHOTO_MATTE).toBe("#000000");
+    expect(clampPhoto(0.3)).toBe(9 / 16);
+    expect(clampPhoto(0.467)).toBe(9 / 16);
+    expect(clampPhoto(9 / 16)).toBe(9 / 16);
+    expect(clampPhoto(0.8)).toBe(0.8);
+    expect(clampPhoto(1.5)).toBe(1.5);
+    expect(clampPhoto(4)).toBe(1.91);
+    expect(clampPhotoRatio(0.5)).toBe(9 / 16);
+  });
+});
+
 describe("homeFrame: the Home card", () => {
-  it("fills 4:5 to 1.91:1 for photos, GIFs and Reels, and cuts what is outside", () => {
-    for (const kind of ["Photo", "Gif", "Reel", "Write"] as const) {
+  it("takes a photo's, GIF's or Write cover's own shape from 9:16 to 1.91:1", () => {
+    for (const kind of ["Photo", "Gif", "Write"] as const) {
       for (const [name, w, h] of SHAPES) {
         const f = homeFrame(kind, w, h);
         const raw = w / h;
         expect(f.fit, `${kind} ${name}`).toBe("cover");
-        expect(f.ratio, `${kind} ${name}`).toBeCloseTo(Math.min(HOME_MAX, Math.max(HOME_MIN, raw)));
-        expect(f.cropped, `${kind} ${name}`).toBe(raw < HOME_MIN * 0.99 || raw > HOME_MAX * 1.01);
+        expect(f.ratio, `${kind} ${name}`).toBeCloseTo(
+          Math.min(HOME_MAX, Math.max(PHOTO_TALLEST, raw)),
+        );
+        expect(f.cropped, `${kind} ${name}`).toBe(
+          raw < PHOTO_TALLEST * 0.99 || raw > HOME_MAX * 1.01,
+        );
       }
     }
+  });
+
+  it("the owner's 9:19.3 photo shows whole at 9:16; a 9:16 photo exactly; a panorama at 1.91", () => {
+    expect(homeFrame("Photo", 467, 1000)).toEqual({ ratio: 9 / 16, fit: "cover", cropped: true });
+    expect(viewFit(0.467, homeFrame("Photo", 467, 1000).ratio)).toBe("contain");
+    expect(homeFrame("Photo", 1080, 1920)).toEqual({ ratio: 9 / 16, fit: "cover", cropped: false });
+    expect(viewFit(9 / 16, 9 / 16)).toBe("cover");
+    expect(homeFrame("Photo", 4000, 1000).ratio).toBe(1.91);
+    expect(viewFit(4, 1.91)).toBe("contain");
+  });
+
+  it("keeps a Home video's (stored Reel) window: 4:5 to 1.91:1", () => {
+    for (const [name, w, h] of SHAPES) {
+      const f = homeFrame("Reel", w, h);
+      const raw = w / h;
+      expect(f.ratio, name).toBeCloseTo(Math.min(HOME_MAX, Math.max(HOME_MIN, raw)));
+      expect(f.cropped, name).toBe(raw < HOME_MIN * 0.99 || raw > HOME_MAX * 1.01);
+    }
+    expect(homeFrame("Reel", 9, 16)).toEqual({ ratio: 0.8, fit: "cover", cropped: true });
   });
 
   it("shows 70.3 % of a 9:16 Reel's height and a 16:9 Reel whole", () => {
@@ -97,12 +138,12 @@ describe("homeFrame: the Home card", () => {
 });
 
 describe("detailFrame: the post sheet", () => {
-  it("contains everything: photos clamped to Home, a Reel 9:16 to 1.91, a Video 9:16 to 16:9", () => {
+  it("contains everything: photos in the photo range, a Reel 9:16 to 1.91, a Video 9:16 to 16:9", () => {
     for (const [name, w, h] of SHAPES) {
       const raw = w / h;
       const c = (lo: number, hi: number) => Math.min(hi, Math.max(lo, raw));
-      expect(detailFrame("Photo", w, h).ratio, name).toBeCloseTo(c(HOME_MIN, HOME_MAX));
-      expect(detailFrame("Gif", w, h).ratio, name).toBeCloseTo(c(HOME_MIN, HOME_MAX));
+      expect(detailFrame("Photo", w, h).ratio, name).toBeCloseTo(c(PHOTO_TALLEST, HOME_MAX));
+      expect(detailFrame("Gif", w, h).ratio, name).toBeCloseTo(c(PHOTO_TALLEST, HOME_MAX));
       expect(detailFrame("Reel", w, h).ratio, name).toBeCloseTo(c(DETAIL_MIN, HOME_MAX));
       expect(detailFrame("Video", w, h).ratio, name).toBeCloseTo(c(DETAIL_MIN, 16 / 9));
       for (const k of ["Photo", "Reel", "Video"] as const) {
@@ -167,19 +208,21 @@ describe("stageFrame: the composer's stage", () => {
     const wide = photo({ width: 3000, height: 2000 });
     const tall = photo({ width: 1080, height: 1920 });
     expect(stageFrame(draft({ media: [wide, tall], aspect: "original" })).ratio).toBeCloseTo(1.5);
-    expect(stageFrame(draft({ media: [tall, wide], aspect: "original" })).ratio).toBe(0.8);
+    expect(stageFrame(draft({ media: [tall, wide], aspect: "original" })).ratio).toBe(9 / 16);
     expect(stageFrame(draft({ media: [wide, tall], aspect: "1:1" })).ratio).toBe(1);
     expect(stageFrame(draft({ media: [] })).ratio).toBe(0.8);
   });
 });
 
 describe("postRatio: one shape for every photo", () => {
-  it("is 4:5, 1:1, or photo 1's clamped shape at Original", () => {
+  it("is 4:5, 1:1, or photo 1's shape in the photo range at Original", () => {
     expect(postRatio("4:5", { width: 3000, height: 2000 })).toBe(0.8);
     expect(postRatio("1:1", { width: 3000, height: 2000 })).toBe(1);
     expect(postRatio("original", { width: 3000, height: 2000 })).toBeCloseTo(1.5);
-    expect(postRatio("original", { width: 3024, height: 4032 })).toBe(0.8);
-    expect(postRatio("original", { width: 1000, height: 3000 })).toBe(0.8);
+    expect(postRatio("original", { width: 3024, height: 4032 })).toBe(0.75);
+    // A 9:16 photo at Original posts as a 9:16 file with nothing added.
+    expect(postRatio("original", { width: 1080, height: 1920 })).toBe(9 / 16);
+    expect(postRatio("original", { width: 1000, height: 3000 })).toBe(9 / 16);
     expect(postRatio("original", { width: 3000, height: 1000 })).toBe(1.91);
     expect(postRatio("original", { width: 0, height: 0 })).toBe(0.8);
     expect(postRatio("original", null)).toBe(0.8);
@@ -187,7 +230,7 @@ describe("postRatio: one shape for every photo", () => {
 
   it("follows photo 1 after rotation (its size is after rotation)", () => {
     expect(postRatio("original", { width: 3000, height: 2000 })).toBeCloseTo(1.5);
-    expect(postRatio("original", { width: 2000, height: 3000 })).toBe(0.8);
+    expect(postRatio("original", { width: 2000, height: 3000 })).toBeCloseTo(2 / 3);
   });
 
   it("keeps a GIF's own shape: it posts uncut", () => {
@@ -304,14 +347,22 @@ describe("viewFit: viewers never cut a photo (owner, 30 Oct)", () => {
   });
 });
 
-describe("the soft fill's size", () => {
-  it("is FILL_EDGE on the long edge at the box's shape, darkened by FILL_DIM", () => {
-    expect(fillSize(0.8)).toEqual({ w: Math.round(FILL_EDGE * 0.8), h: FILL_EDGE });
-    expect(fillSize(1.5)).toEqual({ w: FILL_EDGE, h: Math.round(FILL_EDGE / 1.5) });
-    expect(fillSize(1.91).h).toBeGreaterThanOrEqual(1);
-    expect(FILL_EDGE).toBeLessThanOrEqual(16);
-    expect(FILL_DIM).toBeGreaterThan(0);
-    expect(FILL_DIM).toBeLessThan(0.5);
+describe("first paint: a Home card's box before its media loads (reels-rename 5.3)", () => {
+  it("takes the caller's ratio, then the stored size, then the header's, then 4:5", () => {
+    const tall = { w: 1080, h: 2310 };
+    const square = { w: 1000, h: 1000 };
+    expect(firstPaintRatio("Photo", { initial: 1.5, stored: tall, header: square })).toBe(1.5);
+    expect(firstPaintRatio("Photo", { stored: tall, header: square })).toBe(9 / 16);
+    expect(firstPaintRatio("Photo", { stored: null, header: square })).toBe(1);
+    expect(firstPaintRatio("Photo", { header: { w: 0, h: 0 } })).toBe(0.8);
+    expect(firstPaintRatio("Photo", {})).toBe(0.8);
+  });
+
+  it("puts each source through the kind's frame", () => {
+    expect(firstPaintRatio("Photo", { header: { w: 900, h: 1950 } })).toBe(9 / 16);
+    expect(firstPaintRatio("Reel", { header: { w: 1080, h: 1920 } })).toBe(0.8);
+    expect(firstPaintRatio("Photo", { initial: 0.3 })).toBe(9 / 16);
+    expect(firstPaintRatio("Photo", { initial: 5 })).toBe(1.91);
   });
 });
 
@@ -375,6 +426,25 @@ describe("sizes (section 1.3)", () => {
       [212.7, 472.6],
       [230.6, 512.4],
     ]);
+  });
+
+  it("a Home photo card at the spec's sizes (reels-rename 5.1): full width, no other height cap", () => {
+    const card = (r: number, w: number) => size(homeCardSize(homeFrame("Photo", r * 1000, 1000).ratio, w));
+    expect(card(9 / 16, 360)).toEqual([360, 640]);
+    expect(card(9 / 16, 412)).toEqual([412, 732.4]);
+    expect(card(0.8, 360)).toEqual([360, 450]);
+    expect(card(0.8, 412)).toEqual([412, 515]);
+    expect(card(16 / 9, 360)).toEqual([360, 202.5]);
+    expect(card(16 / 9, 412)).toEqual([412, 231.8]);
+    // Taller than 9:16 (the owner's 0.467): the card is 9:16 and the photo whole inside it.
+    expect(card(0.467, 360)).toEqual([360, 640]);
+    const inBox = wholeIn(0.467, 9 / 16);
+    expect(r1(inBox.w * 360)).toBe(298.9);
+    expect(r1(((1 - inBox.w) / 2) * 360)).toBe(30.6);
+    expect(r1(inBox.w * 412)).toBe(342.1);
+    // A 4:1 panorama: 1.91, black above and below.
+    expect(card(4, 360)).toEqual([360, 188.5]);
+    expect(r1(wholeIn(4, 1.91).h * 188.5)).toBe(90);
   });
 
   it("Home card, profile tile, post sheet", () => {
@@ -467,8 +537,10 @@ describe("cropped at 1 %, and ratio names", () => {
   it("counts shapes within 1 % as the same", () => {
     expect(differs(0.8 * 1.009, 0.8)).toBe(false);
     expect(differs(0.8 * 1.011, 0.8)).toBe(true);
-    expect(homeFrame("Photo", 1000, 1255).cropped).toBe(false);
-    expect(homeFrame("Photo", 1000, 1270).cropped).toBe(true);
+    expect(homeFrame("Reel", 1000, 1255).cropped).toBe(false);
+    expect(homeFrame("Reel", 1000, 1270).cropped).toBe(true);
+    expect(homeFrame("Photo", 1000, 1786).cropped).toBe(false);
+    expect(homeFrame("Photo", 1000, 1800).cropped).toBe(true);
   });
 
   it("names the usual shapes, and the rest with two decimals", () => {

@@ -239,7 +239,7 @@ export function stageNotes(draft: Draft, slide = 0): string[] {
   const R = draftPhotoRatio(draft);
   const shown = photos[Math.min(slide, photos.length - 1)];
   if (shown?.black) out.push(t("note.photoBlack"));
-  // Shown whole over the soft fill (photoFit): a photo of another shape nobody cropped.
+  // Shown whole on the black matte (photoFit): a photo of another shape nobody cropped.
   const whole = (p: PickedPhoto) =>
     !p.gif && photoFit(draft.aspect, p, R, draft.crops[p.key]) === "contain";
   if (photos.length > 1) {

@@ -91,18 +91,25 @@ describe("photo notes", () => {
     expect(stageNotes(draft({ media: [p45, p32], aspect: "1:1" }))).toEqual([]);
   });
 
-  it("a 9:16 photo at Original says Home shows all of it; the cut note once the creator crops", () => {
-    expect(stageNotes(draft({ media: [p916], aspect: "original" }))).toEqual([
+  it("a 9:16 photo at Original fills Home's card: no note (owner, 1 Nov 2026)", () => {
+    expect(stageNotes(draft({ media: [p916], aspect: "original" }))).toEqual([]);
+    expect(stageNotes(draft({ media: [p916], aspect: "4:5" }))).toEqual([]);
+  });
+
+  it("a photo taller than 9:16 at Original says Home shows all of it, with black bars; cut once cropped", () => {
+    const phone = photo({ width: 1080, height: 2340 });
+    expect(stageNotes(draft({ media: [phone], aspect: "original" }))).toEqual([
       t("note.photoWhole"),
     ]);
-    expect(t("note.photoWhole")).toContain("all of this photo");
+    expect(t("note.photoWhole")).toBe(
+      "Home shows all of this photo, with black bars beside it. Tap Crop to fill the frame.",
+    );
     const cropped = draft({
-      media: [p916],
+      media: [phone],
       aspect: "original",
-      crops: { [p916.key]: { x: 0, y: 285, w: 1080, h: 1350 } },
+      crops: { [phone.key]: { x: 0, y: 210, w: 1080, h: 1920 } },
     });
     expect(stageNotes(cropped)).toEqual([t("note.photoCut")]);
-    expect(stageNotes(draft({ media: [p916], aspect: "4:5" }))).toEqual([]);
   });
 
   it("a crop of the creator's that cuts a photo at Original says so and names Reset", () => {
