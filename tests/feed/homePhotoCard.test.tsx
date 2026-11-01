@@ -147,7 +147,7 @@ describe("every Home card: its media's shape within 4:5 to 1.91:1, drawn whole",
 
 const five = [1, 2, 3, 4, 5].map((i) => `https://cdn.test/u/1-slide-${i}.jpg`);
 
-describe("a Home carousel: the counter over the photo, the dots under it", () => {
+describe("a Home carousel: the counter over the photo, the dots in FeedPost's action row", () => {
   it("shows 1/5 top-right, read as Photo 1 of 5", () => {
     const html = card(post({ slides: five }), 0.467);
     expect(html).toContain('aria-live="polite"');
@@ -157,23 +157,22 @@ describe("a Home carousel: the counter over the photo, the dots under it", () =>
     expect(html).not.toContain("lucide-layers");
   });
 
-  it("puts the dots in their own row under the media, not over the photo", () => {
+  it("draws no dots of its own: the card is no taller than a photo's (tests/feed/carouselDots)", () => {
     const html = card(post({ slides: five }), 0.467);
-    const box = html.indexOf('class="relative w-full overflow-hidden');
-    const dots = html.indexOf("data-carousel-dots");
-    expect(box).toBeGreaterThan(-1);
-    expect(dots).toBeGreaterThan(box);
-    // The box closes before the dots row opens: it is the article's next child.
-    expect(html).toMatch(/<\/div><\/div><div aria-hidden="true" data-carousel-dots=""/);
-    const row = /<div aria-hidden="true" data-carousel-dots="" class="([^"]*)">(.*?)<\/div>/.exec(
-      html,
-    )!;
-    expect(row[1]).toContain("h-5");
-    expect(row[2].match(/<span/g)).toHaveLength(5);
-    expect(row[2]).toContain("w-4 bg-primary");
-    expect(row[2].match(/w-1\.5 bg-muted-foreground\/40/g)).toHaveLength(4);
-    // No white pill over the photo any more.
+    expect(html).not.toContain("data-carousel-dots");
+    // The article holds only the media box: nothing under it adds height.
+    expect(html).toMatch(/<\/div><\/article>$/);
+    // No white pill over the photo either.
     expect(html).not.toMatch(/w-4 bg-white|bg-white\/50/);
+    // The photo on screen goes to the caller, which draws the dots in its action row.
+    const src = readFileSync(
+      new URL("../../src/components/ContentCard.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(src).toMatch(
+      /const showSlide = \(idx: number\) => \{\s+setSlideIdx\(idx\);\s+onSlide\?\.\(idx\);/,
+    );
+    expect(src).not.toContain("<CarouselDots");
   });
 });
 

@@ -10,6 +10,7 @@ import { formatCount } from "@/lib/creator-data";
 import { feedCaption } from "@/lib/feed-caption";
 import { LOCATION_ENABLED, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
+import { CarouselDots } from "@/components/posts/CarouselIndicator";
 import { openPostOptions } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { useSession } from "@/hooks/use-session";
@@ -72,6 +73,10 @@ export function FeedPost({
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [burst, setBurst] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  // A carousel's photo on screen (ContentCard's onSlide), for the dots in the action row.
+  const [slide, setSlide] = useState(0);
+  const slideCount =
+    post.type === "Photo" && post.slides && post.slides.length > 1 ? post.slides.length : 0;
 
   useEffect(() => { setLiked(likedPostIds.has(post.id)); setLikeDelta(0); }, [likedPostIds, post.id]);
   useEffect(() => { setSaved(savedPostIds.has(post.id)); }, [savedPostIds, post.id]);
@@ -239,6 +244,7 @@ export function FeedPost({
           variant="feed"
           onDoubleTap={likeFromDoubleTap}
           initialRatio={initialRatio}
+          onSlide={setSlide}
         />
         {burst && (
           <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
@@ -266,7 +272,15 @@ export function FeedPost({
         {(post.type === "Reel" || post.type === "Video") && (
           <ActionButton icon={<Eye className="h-6 w-6" />} label={formatCount(metrics.views)} onClick={() => {}} aria="Views" />
         )}
-        <div className="flex-1" />
+        {/* A carousel's dots sit here, between Share and Save, as Instagram's do: a row of their own
+            under the card made a 4:5 carousel 20 px taller than a photo's card (home-fit). */}
+        {slideCount ? (
+          <div className="flex min-w-0 flex-1 justify-center overflow-hidden">
+            <CarouselDots index={slide} count={slideCount} inActions />
+          </div>
+        ) : (
+          <div className="flex-1" />
+        )}
         <button
           type="button"
           onClick={() => requireAuth(() => { if (!saved) noteAttention(post, SIGNAL.save); saveMut.mutate(); })}

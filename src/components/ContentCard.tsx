@@ -26,7 +26,7 @@ import { useUploadBusy } from "@/components/create/createStore";
 import { FEED_FRAMES } from "@/components/create/flags";
 import { t } from "@/components/posts/copy";
 import { PhotoMatte } from "@/components/posts/PhotoMatte";
-import { CarouselCounter, CarouselDots } from "@/components/posts/CarouselIndicator";
+import { CarouselCounter } from "@/components/posts/CarouselIndicator";
 import { displayTitle } from "@/lib/vocabulary";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
@@ -52,6 +52,7 @@ export function ContentCard({
   variant = "grid",
   onDoubleTap,
   initialRatio,
+  onSlide,
 }: {
   post: FeedPost;
   onRatio?: (postId: string, ratio: number) => void;
@@ -62,6 +63,11 @@ export function ContentCard({
    * prepared files), so the card has its final shape at first paint.
    */
   initialRatio?: number;
+  /**
+   * A carousel's photo on screen changed (Home: FeedPost draws the dots in its action row, so the
+   * card is no taller than a photo's).
+   */
+  onSlide?: (index: number) => void;
 }) {
   const isFeed = variant === "feed";
   // The title as people read it: an old automatic "Reel by …" on a Home video reads "Video by …".
@@ -126,7 +132,10 @@ export function ContentCard({
     if (idx === 0) reportRatio(raw);
   };
 
-  const showSlide = (idx: number) => setSlideIdx(idx);
+  const showSlide = (idx: number) => {
+    setSlideIdx(idx);
+    onSlide?.(idx);
+  };
 
   const isReel = post.type === "Reel";
   const isVideo = post.type === "Video";
@@ -328,7 +337,8 @@ export function ContentCard({
               <Layers className="h-3 w-3" /> {allSlides.length}
             </span>
           )}
-          {/* Home's carousel (reels-rename 5.2): where you are, "1/5", top-right; dots under it. */}
+          {/* Home's carousel (reels-rename 5.2): where you are, "1/5", top-right; its dots are in
+              FeedPost's action row (onSlide), not in a row of their own under the card. */}
           {hasSlides && isFeed && <CarouselCounter index={slideIdx} count={allSlides.length} />}
 
           {/* Visual — only mount once near viewport */}
@@ -471,7 +481,6 @@ export function ContentCard({
 
           <div className="pointer-events-none absolute inset-0 z-[1] select-none" />
         </div>
-        {hasSlides && isFeed && <CarouselDots index={slideIdx} count={allSlides.length} />}
       </article>
 
       {open && <PostDetailSheet post={post} onClose={() => setOpen(false)} />}
