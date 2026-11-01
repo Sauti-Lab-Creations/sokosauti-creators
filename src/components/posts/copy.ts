@@ -83,6 +83,25 @@ const en = {
   "report.thisReel": "This reel",
   "rail.more": "More",
   "rail.more.a11y": "Post options",
+  // A wide reel's Full screen (reels-rename 7.3) and the controls in full screen.
+  "reels.fullscreen": "Full screen",
+  "reels.fullscreen.a11y": "Watch this reel full screen",
+  "reels.exitFullscreen.a11y": "Exit full screen",
+  // The top bar (7.4).
+  "reels.back.a11y": "Back",
+  "reels.tab.explore": "Explore",
+  "reels.tab.foryou": "For You",
+  "reels.tab.following": "Following",
+  "reels.soundOn.a11y": "Unmute",
+  "reels.soundOff.a11y": "Mute",
+  // The stacked reel's row of actions (7.3): each button's spoken name, with its count.
+  "reels.like.a11y": "Like, {count}",
+  "reels.unlike.a11y": "Unlike, {count}",
+  "reels.comments.a11y": "Comments, {count}",
+  "reels.views.a11y": "{count} views",
+  "reels.share.a11y": "Share",
+  "reels.report.a11y": "Report",
+  "reels.follow.a11y": "Follow {handle}",
 } as const;
 
 export type PostsCopyKey = keyof typeof en;
@@ -103,6 +122,9 @@ const sw: Partial<Record<PostsCopyKey, string>> = {
   "reels.empty.body": "Rudi baadaye.",
   "reels.loading": "Inapakia reel…",
   "report.thisReel": "Reel hii",
+  "reels.fullscreen": "Skrini nzima",
+  "reels.fullscreen.a11y": "Tazama reel hii kwenye skrini nzima",
+  "reels.exitFullscreen.a11y": "Toka kwenye skrini nzima",
 };
 
 export const postsCopy: {

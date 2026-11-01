@@ -331,10 +331,12 @@ function useDockHeight(navRef: { current: HTMLElement | null }) {
 }
 
 /**
- * Standalone bottom nav for fullscreen pages (e.g. the video reel) that don't use AppShell. It
- * writes `--dock-h` too, so the page's own RootSnackbar sits above it.
+ * Standalone bottom nav for fullscreen pages (the Reels tab) that don't use AppShell. It writes
+ * `--dock-h` too, so the page's own RootSnackbar sits above it, and the Reels pager ends at its top.
+ * `solid` (the Reels tab's layout, reels-rename 7.4): plain black with its top hairline, so nothing
+ * plays under it; without it the dark dock is translucent over the page.
  */
-export function BottomNav({ dark = false }: { dark?: boolean }) {
+export function BottomNav({ dark = false, solid = false }: { dark?: boolean; solid?: boolean }) {
   const { pathname } = useLocation();
   const chatUnread = useChatUnread();
   const navRef = useRef<HTMLElement>(null);
@@ -353,9 +355,15 @@ export function BottomNav({ dark = false }: { dark?: boolean }) {
       className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2"
     >
       <div
-        className={`flex items-stretch px-3 py-2 backdrop-blur-xl ${
-          dark ? "border-t border-white/10 bg-black/70" : "border-t border-border/40 bg-popover/95"
-        }`}
+        data-dock={dark && solid ? "solid" : undefined}
+        className={cn(
+          "flex items-stretch px-3 py-2",
+          dark && solid
+            ? "border-t border-white/10 bg-black"
+            : dark
+              ? "border-t border-white/10 bg-black/70 backdrop-blur-xl"
+              : "border-t border-border/40 bg-popover/95 backdrop-blur-xl",
+        )}
       >
         {items.map((item) => (
           <NavItem
