@@ -162,6 +162,13 @@
       "when": 1792417082287,
       "tag": "0023_brand_ad_copies",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1792417085287,
+      "tag": "0026_booked_rights_release",
+      "breakpoints": true
     }
   ]
 }
