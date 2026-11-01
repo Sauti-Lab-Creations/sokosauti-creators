@@ -110,8 +110,8 @@ export function LiveCard({ job, lowTier, onDone }: LiveCardProps) {
 
   const go = (to: LiveTarget) => {
     setPhase("out");
-    if (to.to === "/videos") {
-      void navigate({ to: "/videos", search: { p: to.postId } });
+    if (to.to === "/reels") {
+      void navigate({ to: "/reels", search: { p: to.postId } });
     } else if (to.to === "/collaborations") {
       void navigate({ to: "/collaborations" });
     } else if (pathname === "/") {

@@ -224,7 +224,7 @@ export function ContentCard({
           lastTap.current = now;
           if (isVideo) {
             noteAttention(post, SIGNAL.open);
-            navigate({ to: "/videos", search: { p: post.id } });
+            navigate({ to: "/reels", search: { p: post.id } });
           } else if (isReel) {
             setMuted((m) => !m);
           }

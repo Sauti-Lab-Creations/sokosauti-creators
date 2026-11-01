@@ -6,6 +6,7 @@ import type { OwnerBooking } from "@/lib/booked-posts.server";
 import { brandWord, liveBooking, postKind } from "@/lib/bookedPostCopy";
 import type { PaidLabel } from "@/lib/paidLabel";
 import type { FeedPost } from "@/lib/posts.functions";
+import { postPath } from "@/lib/vocabulary";
 import { t } from "./copy";
 
 /** Where Post options were opened from (analytics `post_menu_open`). */
@@ -89,9 +90,9 @@ export function postDate(iso: string | null | undefined): string {
     : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
-/** The post's link: a Video opens on Videos, anything else over Home (1.5 `?p=`). */
+/** The post's link: a reel (stored Video) opens on /reels, anything else over Home (1.5 `?p=`). */
 export function postLink(origin: string, post: { id: string; type: string }): string {
-  return `${origin}${post.type === "Video" ? "/videos" : "/"}?p=${post.id}`;
+  return `${origin}${postPath(post)}`;
 }
 
 /** "Approved by @kilimofresh · 5 Nov" without a date it doesn't know. */

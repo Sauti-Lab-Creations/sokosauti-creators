@@ -15,6 +15,7 @@ const DIRS = [
   "src/components/upload",
   "src/components/posts",
   "src/components/videos",
+  "src/components/reels",
   "src/lib/create",
   "src/lib/upload",
   "src/routes",

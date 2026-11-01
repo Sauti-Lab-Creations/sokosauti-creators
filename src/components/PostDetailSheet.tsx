@@ -28,7 +28,7 @@ import { ContentCard } from "./ContentCard";
 import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
 import { PhotoFill } from "@/components/posts/PhotoFill";
-import { displayTitle } from "@/lib/vocabulary";
+import { displayTitle, postPath } from "@/lib/vocabulary";
 import { openPostOptions, useWhenDeleted } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { DETAIL_MAX_HEIGHT_DVH, detailFrame, viewFit, type FrameKind } from "@/lib/media/frames";
@@ -121,8 +121,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
 
   const onShare = async () => {
     noteAttention(post, SIGNAL.share);
-    const path = post.type === "Video" ? "/videos?p=" : "/?p=";
-    const url = typeof window !== "undefined" ? window.location.origin + path + post.id : "";
+    const url = typeof window !== "undefined" ? window.location.origin + postPath(post) : "";
     try {
       if (typeof navigator !== "undefined" && navigator.share) await navigator.share({ title, text: `View ${title} on SokoSauti`, url });
       else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }

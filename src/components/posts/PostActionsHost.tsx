@@ -1,5 +1,5 @@
 // Draws Post options and the Delete sheet for whichever post a surface opened them for
-// (postActions.ts). Mounted once by AppShell and by /videos, which has no AppShell. Delete closes
+// (postActions.ts). Mounted once by AppShell and by /reels, which has no AppShell. Delete closes
 // Post options (200 ms, a 120 ms fade on the low tier) and then opens the Delete sheet, so each
 // sheet has its own history entry and Back from the Delete sheet returns to the page.
 import { useEffect, useRef } from "react";

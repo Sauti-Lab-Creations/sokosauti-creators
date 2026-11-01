@@ -117,9 +117,9 @@ describe("the in-app paths the page names exist", () => {
     expect(detail).toContain('aria-label="Report"');
   });
 
-  it("videos have Report in the left-hand buttons", () => {
-    // The Videos page draws its overlays with VideoSlideChrome (create-v3 1.5), rail included.
-    expect(source("src/routes/videos.tsx")).toContain("<VideoSlideChrome");
+  it("reels have Report in the left-hand buttons", () => {
+    // The Reels page draws its overlays with VideoSlideChrome (create-v3 1.5), rail included.
+    expect(source("src/components/reels/ReelsPage.tsx")).toContain("<VideoSlideChrome");
     const chrome = source("src/components/videos/VideoSlideChrome.tsx");
     expect(chrome).toContain('label="Report"');
     expect(chrome).toContain("function SlideRail");

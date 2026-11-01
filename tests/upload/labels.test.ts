@@ -169,7 +169,7 @@ describe("the Live card (S16-b)", () => {
     const vid = job({ status: "live", kind: "Video", postId: "p1" });
     expect(liveCard(vid)).toMatchObject({
       sub: "Your reel is in Reels",
-      view: { to: "/videos", postId: "p1" },
+      view: { to: "/reels", postId: "p1" },
     });
     expect(liveCard(job({ status: "live", collab: collab() }))).toEqual({
       title: "Delivered to Safaricom",

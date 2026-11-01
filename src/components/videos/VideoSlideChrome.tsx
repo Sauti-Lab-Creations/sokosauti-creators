@@ -22,7 +22,7 @@ import type { PaidLabel } from "@/lib/paidLabel";
 import { toggleLike, toggleSubscribe, type FeedPost } from "@/lib/posts.functions";
 import { cn } from "@/lib/utils";
 import { t } from "@/components/posts/copy";
-import { displayTitle, kindLabel, postKindOf } from "@/lib/vocabulary";
+import { displayTitle, kindLabel, postKindOf, postPath } from "@/lib/vocabulary";
 
 /** Over media, white icons and the handle keep a soft shadow so they read on a bright frame. */
 const ON_MEDIA = "drop-shadow-[0_1px_2px_rgb(0_0_0/0.8)]";
@@ -43,7 +43,7 @@ type Common = {
   label: PaidLabel;
   /** The media's width over height, or null while unknown: where the gradient starts. */
   ratio: number | null;
-  /** The screen's width as CSS (100vw on /videos; the preview's own box in the composer). */
+  /** The screen's width as CSS (100vw on /reels; the preview's own box in the composer). */
   width?: string;
 };
 
@@ -236,7 +236,7 @@ function SlideRail({
 
   const onShare = async () => {
     noteAttention(post, SIGNAL.share);
-    const url = window.location.origin + "/videos?p=" + post.id;
+    const url = window.location.origin + postPath(post);
     try {
       if (navigator.share)
         await navigator.share({ title: displayTitle(post), text: `Watch ${displayTitle(post)} on SokoSauti`, url });

@@ -156,9 +156,9 @@ describe("the header", () => {
 });
 
 describe("the post's link and the grid's posts", () => {
-  it("a Video opens on Videos, anything else over Home", () => {
+  it("a reel (stored Video) opens on Reels, anything else over Home", () => {
     expect(postLink("https://creators.sokosauti.com", { id: "p1", type: "Video" })).toBe(
-      "https://creators.sokosauti.com/videos?p=p1",
+      "https://creators.sokosauti.com/reels?p=p1",
     );
     expect(postLink("https://creators.sokosauti.com", { id: "p1", type: "Reel" })).toBe(
       "https://creators.sokosauti.com/?p=p1",

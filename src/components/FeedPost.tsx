@@ -20,7 +20,7 @@ import { ContentCard } from "./ContentCard";
 import { CommentsPanel } from "./CommentsPanel";
 import { KiteShareIcon } from "./KiteShareIcon";
 import { labelOf } from "@/lib/paidLabel";
-import { displayTitle } from "@/lib/vocabulary";
+import { displayTitle, postPath } from "@/lib/vocabulary";
 import { FeedPaidHeader } from "./PaidLabel";
 import { ReportSheet } from "./report/ReportSheet";
 
@@ -145,8 +145,7 @@ export function FeedPost({
 
   const onShare = async () => {
     noteAttention(post, SIGNAL.share);
-    const path = post.type === "Video" ? "/videos?p=" : "/?p=";
-    const url = window.location.origin + path + post.id;
+    const url = window.location.origin + postPath(post);
     try {
       if (navigator.share) await navigator.share({ title, text: `View ${title} on SokoSauti`, url });
       else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
