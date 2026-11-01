@@ -2,6 +2,7 @@
 // draft calls for it, in the frame each kind gets. Since 1 Nov 2026 ("B Instagram 4:5") Home's card
 // trims what is past 4:5 or 1.91:1 and the stage frames the part it shows: the note says so, and
 // points to Crop for photos.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createCopy, t } from "../../src/components/create/copy";
 import { stageNotes } from "../../src/lib/create/validatePicked";
@@ -206,6 +207,49 @@ describe("photo notes", () => {
     const d = draft({ media: [p45, gif], aspect: "4:5" });
     expect(stageNotes(d, 1)).toEqual([t("note.gifShape", { i: 2 })]);
     expect(stageNotes(draft({ media: [gif], aspect: "4:5" }))).toEqual([t("note.gif")]);
+  });
+
+  it("a GIF alone past 4:5 to 1.91:1 says Home shows this part (no Crop: it posts as it is)", () => {
+    for (const [w, h] of [
+      [480, 960],
+      [270, 600],
+      [1200, 300],
+    ]) {
+      const gif = photo({ gif: true, mime: "image/gif", width: w, height: h });
+      for (const aspect of ["original", "4:5", "1:1"] as const) {
+        expect(stageNotes(draft({ media: [gif], aspect })), `${w}x${h} ${aspect}`).toEqual([
+          t("note.gifPart"),
+        ]);
+      }
+    }
+    // Inside the range it fills its card exactly: no part to name.
+    for (const [w, h] of [
+      [400, 500],
+      [640, 360],
+    ]) {
+      const gif = photo({ gif: true, mime: "image/gif", width: w, height: h });
+      expect(stageNotes(draft({ media: [gif], aspect: "original" })), `${w}x${h}`).toEqual([
+        t("note.gif"),
+      ]);
+    }
+    expect(t("note.gifPart")).toBe(
+      "GIFs post as they are. Home shows this part. Tap the post to see all of it.",
+    );
+    expect(t("note.gifPart")).not.toContain("Crop");
+    expect(createCopy.sw!["note.gifPart"]).toBe(
+      "GIF huchapishwa kama zilivyo. Home inaonyesha sehemu hii. Gusa chapisho kuiona yote.",
+    );
+  });
+
+  it("shows a note in full up to three lines: the carousel note's Crop line isn't cut at 360 px", () => {
+    const src = readFileSync(
+      new URL("../../src/components/create/Composer.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(src).toContain('<span className="line-clamp-3">{note}</span>');
+    expect(src).not.toContain('<span className="line-clamp-2">{note}</span>');
+    // The longest of Home's notes, about three lines of 48 characters at 360 px.
+    expect(t("note.carouselShape", { ratio: "1.91:1" }).length).toBeLessThanOrEqual(3 * 48);
   });
 
   it("a photo that still looks black says so", () => {

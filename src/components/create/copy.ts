@@ -99,6 +99,8 @@ const en = {
     "Home shows each photo in photo 1's shape ({ratio}), the part in the frame. Tap the post to see all of it. Tap Crop to choose the part.",
   "note.gifShape":
     "GIFs post as they are, so Home shows the middle of photo {i} in photo 1's shape.",
+  // A GIF alone taller than 4:5 or wider than 1.91:1: Home trims it too, and it can't be cropped.
+  "note.gifPart": "GIFs post as they are. Home shows this part. Tap the post to see all of it.",
   "note.videoLandscape":
     "Reels shows a wide reel across the full width, with your caption under it.",
   "note.photoBlack":
@@ -366,8 +368,8 @@ export type CopyVars = Record<string, string | number>;
 
 /**
  * Swahili drafts for the lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.1) and for the
- * notes of Home's 4:5 rule of the same day (`note.videoPart`, `note.photoPart`, `frame.home`, the
- * carousel, GIF and Crop lines), for the P1.5 translator pass to check before they are shown: the
+ * notes of Home's 4:5 rule of the same day (`note.videoPart`, `note.photoPart`, `note.gifPart`,
+ * `frame.home`, the carousel, GIF and Crop lines), for the P1.5 translator pass to check before they are shown: the
  * app shows English only until then (`t` reads `en`). The kind and place words themselves are in
  * src/lib/vocabulary.ts.
  */
@@ -391,6 +393,8 @@ const sw: Partial<Record<CreateCopyKey, string>> = {
   "note.reelCrop.legacy": "Home inaonyesha sehemu ya 4:5 ya video yako. Gusa kuona fremu nzima.",
   "note.gifShape":
     "GIF huchapishwa kama zilivyo, kwa hivyo Home inaonyesha katikati ya picha {i} kwa umbo la picha ya 1.",
+  "note.gifPart":
+    "GIF huchapishwa kama zilivyo. Home inaonyesha sehemu hii. Gusa chapisho kuiona yote.",
   "note.videoLandscape":
     "Reels inaonyesha reel pana kwa upana wote wa skrini, na maelezo yako chini yake.",
   "post.reel": "Chapisha video",

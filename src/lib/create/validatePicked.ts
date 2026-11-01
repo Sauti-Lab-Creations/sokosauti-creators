@@ -212,7 +212,7 @@ function outsideFeed(p: PickedPhoto): boolean {
  * Home's 4:5 to 1.91:1, or a carousel's photo of another shape) gets the part Home shows framed and
  * points to Crop to choose it (owner, 30 Oct 2026: nothing is cut unless the creator crops); a
  * photo the creator's own crop cuts at Original says so; a GIF posts as it is (Home shows its
- * middle in a carousel of another shape).
+ * middle in a carousel of another shape, or its part when, alone, it is past 4:5 to 1.91:1).
  */
 export function stageNotes(draft: Draft, slide = 0): string[] {
   const out = draft.notes.map(pickNoteText);
@@ -265,7 +265,14 @@ export function stageNotes(draft: Draft, slide = 0): string[] {
   if (shown?.gif) {
     const own = shown.width > 0 && shown.height > 0 ? shown.width / shown.height : R;
     const i = photos.indexOf(shown) + 1;
-    out.push(photos.length > 1 && differs(own, R) ? t("note.gifShape", { i }) : t("note.gif"));
+    // A GIF alone takes Home's card at its own shape clamped (R), so Home trims it past 4:5..1.91.
+    out.push(
+      !differs(own, R)
+        ? t("note.gif")
+        : photos.length > 1
+          ? t("note.gifShape", { i })
+          : t("note.gifPart"),
+    );
   }
   return out;
 }

@@ -892,7 +892,9 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
                 className="flex gap-1.5 text-[13px] leading-[18px] text-muted-foreground"
               >
                 <Info className="mt-px h-4 w-4 shrink-0" aria-hidden />
-                <span className="line-clamp-2">{note}</span>
+                {/* Three lines: Home's carousel note (where Home's frame is, the post, Crop) needs
+                    them at 360 px; two cut its "Tap Crop to choose the part." */}
+                <span className="line-clamp-3">{note}</span>
               </li>
             ))}
           </ul>
