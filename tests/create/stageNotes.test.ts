@@ -6,19 +6,37 @@ import { stageNotes } from "../../src/lib/create/validatePicked";
 import { draft, photo, video } from "./fixtures";
 
 describe("video notes", () => {
-  it("a tall Reel says Home shows its middle at 4:5", () => {
-    const tall = draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] });
-    expect(stageNotes(tall)).toEqual([t("note.reelCrop")]);
-    expect(t("note.reelCrop")).toBe(
-      "Home shows the middle of your video at 4:5. People can tap Full to see all of it.",
+  it("a Home video taller than 4:5 says Home shows all of it, with black bars beside it, and Full", () => {
+    for (const [w, h] of [
+      [1080, 1920],
+      [1080, 2400],
+      [3024, 4032],
+    ]) {
+      const tall = draft({ kind: "Reel", media: [video({ width: w, height: h })] });
+      expect(stageNotes(tall), `${w}x${h}`).toEqual([t("note.videoWhole")]);
+    }
+    expect(t("note.videoWhole")).toBe(
+      "Home shows all of your video, with black bars beside it. People can tap Full to watch it bigger.",
+    );
+    // No 4:5 window, no "middle" any more (owner, 1 Nov 2026: nothing is cut on Home).
+    expect("note.reelCrop" in createCopy.en).toBe(false);
+    expect(t("note.videoWhole")).not.toMatch(/middle|4:5|\bcut\b|crop/i);
+  });
+
+  it("a Home video wider than 1.91:1 says the bars are above and below it", () => {
+    const wide = draft({ kind: "Reel", media: [video({ width: 2390, height: 1000 })] });
+    expect(stageNotes(wide)).toEqual([t("note.videoWholeWide")]);
+    expect(t("note.videoWholeWide")).toBe(
+      "Home shows all of your video, with black bars above and below it. People can tap Full to watch it bigger.",
     );
   });
 
-  it("a Reel Home shows whole, or one it cuts at the sides, has no 4:5 note", () => {
+  it("a Home video whose shape is its card's (4:5 to 1.91:1), or of unknown size, has no note", () => {
     for (const [w, h] of [
       [1080, 1350],
+      [1080, 1080],
       [1920, 1080],
-      [2390, 1000],
+      [1910, 1000],
       [0, 0],
     ]) {
       expect(stageNotes(draft({ kind: "Reel", media: [video({ width: w, height: h })] }))).toEqual(
@@ -91,12 +109,27 @@ describe("photo notes", () => {
     expect(stageNotes(draft({ media: [p45, p32], aspect: "1:1" }))).toEqual([]);
   });
 
-  it("a 9:16 photo at Original fills Home's card: no note (owner, 1 Nov 2026)", () => {
-    expect(stageNotes(draft({ media: [p916], aspect: "original" }))).toEqual([]);
+  it("a 9:16 or 3:4 photo at Original shows whole in Home's 4:5 card, with bars; 4:5 fills it", () => {
+    expect(stageNotes(draft({ media: [p916], aspect: "original" }))).toEqual([
+      t("note.photoWhole"),
+    ]);
+    expect(
+      stageNotes(draft({ media: [photo({ width: 3024, height: 4032 })], aspect: "original" })),
+    ).toEqual([t("note.photoWhole")]);
     expect(stageNotes(draft({ media: [p916], aspect: "4:5" }))).toEqual([]);
+    expect(stageNotes(draft({ media: [p45], aspect: "original" }))).toEqual([]);
   });
 
-  it("a photo taller than 9:16 at Original says Home shows all of it, with black bars; cut once cropped", () => {
+  it("a panorama at Original says its bars are above and below it", () => {
+    expect(
+      stageNotes(draft({ media: [photo({ width: 6000, height: 1500 })], aspect: "original" })),
+    ).toEqual([t("note.photoWholeWide")]);
+    expect(t("note.photoWholeWide")).toBe(
+      "Home shows all of this photo, with black bars above and below it. Tap Crop to fill the frame.",
+    );
+  });
+
+  it("a photo taller than 4:5 at Original says Home shows all of it, with black bars; cut once cropped", () => {
     const phone = photo({ width: 1080, height: 2340 });
     expect(stageNotes(draft({ media: [phone], aspect: "original" }))).toEqual([
       t("note.photoWhole"),

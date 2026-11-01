@@ -87,8 +87,12 @@ const en = {
   "stage.slide.a11y": "Photo {i} of {n}",
 
   // S5. Stage notes
-  "note.reelCrop":
-    "Home shows the middle of your video at 4:5. People can tap Full to see all of it.",
+  // A Home video Home shows smaller than its own shape, whole on black (owner, 1 Nov 2026): taller
+  // than 4:5 (a 9:16 phone video), or wider than 1.91:1. Home cuts nothing, so nothing to crop.
+  "note.videoWhole":
+    "Home shows all of your video, with black bars beside it. People can tap Full to watch it bigger.",
+  "note.videoWholeWide":
+    "Home shows all of your video, with black bars above and below it. People can tap Full to watch it bigger.",
   // FEED_FRAMES off (the rollback): Home has no Full chip, so the old words.
   "note.reelCrop.legacy":
     "The home feed shows a 4:5 crop of your video. Tap to see the full frame.",
@@ -104,6 +108,8 @@ const en = {
     "Some of this photo is outside the feed frame. Tap Adjust to choose what shows.",
   "note.photoWhole":
     "Home shows all of this photo, with black bars beside it. Tap Crop to fill the frame.",
+  "note.photoWholeWide":
+    "Home shows all of this photo, with black bars above and below it. Tap Crop to fill the frame.",
   // The one cut at Original: the creator's own crop, made in Crop after choosing Original.
   "note.photoCut":
     "You cropped this photo, so Home shows part of it. Tap Reset in Crop to post all of it.",
@@ -295,13 +301,9 @@ const en = {
 
   // S9. Full preview
   "preview.a11y": "Full-screen preview",
-  "preview.homeView": "Home view",
-  "preview.homeView.a11y": "Show what Home shows",
-  "preview.fullFrame": "Full frame",
   // FEED_FRAMES off (the rollback): the one pill the preview had before.
   "preview.feedView": "Feed view",
   "preview.feedView.a11y": "Show what the home feed shows",
-  "preview.homeWindow": "Home shows this part",
   "preview.videosView": "Reels view",
   "preview.videosView.a11y": "Show how the Reels tab plays it",
   "preview.clean": "Clean",
@@ -361,7 +363,8 @@ export type CreateCopyKey = keyof typeof en;
 export type CopyVars = Record<string, string | number>;
 
 /**
- * Swahili drafts for the lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.1), for the P1.5
+ * Swahili drafts for the lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.1) and for Home's
+ * whole-media notes of the same day (`note.videoWhole*`, `note.photoWhole*`), for the P1.5
  * translator pass to check before they are shown: the app shows English only until then (`t` reads
  * `en`). The kind and place words themselves are in src/lib/vocabulary.ts.
  */
@@ -373,8 +376,10 @@ const sw: Partial<Record<CreateCopyKey, string>> = {
   "title.video": "Reel mpya",
   "stage.dest.home": "Home",
   "stage.dest.videos": "Kichupo cha Reels",
-  "note.reelCrop":
-    "Home inaonyesha katikati ya video yako kwa 4:5. Watu wanaweza kugusa Full kuiona yote.",
+  "note.videoWhole":
+    "Home inaonyesha video yako yote, ikiwa na mistari myeusi kando yake. Watu wanaweza kugusa Full kuiona kubwa zaidi.",
+  "note.videoWholeWide":
+    "Home inaonyesha video yako yote, ikiwa na mistari myeusi juu na chini yake. Watu wanaweza kugusa Full kuiona kubwa zaidi.",
   "note.reelCrop.legacy": "Home inaonyesha sehemu ya 4:5 ya video yako. Gusa kuona fremu nzima.",
   "note.gifShape":
     "GIF huchapishwa kama zilivyo, kwa hivyo picha {i} inaonyeshwa yote, ikiwa na mistari myeusi.",
@@ -382,6 +387,8 @@ const sw: Partial<Record<CreateCopyKey, string>> = {
     "Reels inaonyesha reel pana kwa upana wote wa skrini, na maelezo yako chini yake.",
   "note.photoWhole":
     "Home inaonyesha picha hii yote, ikiwa na mistari myeusi kando yake. Gusa Crop ili ijaze fremu.",
+  "note.photoWholeWide":
+    "Home inaonyesha picha hii yote, ikiwa na mistari myeusi juu na chini yake. Gusa Crop ili ijaze fremu.",
   "post.reel": "Chapisha video",
   "post.video": "Chapisha reel",
   "type.reel": "Video",

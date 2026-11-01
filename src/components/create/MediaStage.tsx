@@ -32,7 +32,7 @@ import {
 } from "./composerLogic";
 import { cssFilter, opsFor, vignetteBackground } from "@/lib/create/looks";
 import { PhotoMatte } from "@/components/posts/PhotoMatte";
-import { gifSetsShape, homeWindow, ratioName } from "@/lib/media/frames";
+import { gifSetsShape, ratioName } from "@/lib/media/frames";
 import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
 import type { Draft, LookEdit, PickedPhoto, Rejection } from "./types";
 
@@ -133,10 +133,10 @@ const PILL = cn(
 
 /**
  * The stage (spec S5 item 3): the media exactly as it will post. Photos take R (4:5 to 1.91:1),
- * each filling it or, at Original when its shape isn't R, shown whole over the soft fill it is
- * baked with (owner, 30 Oct 2026); with the post's look, swiped with embla. A Video, and with
- * FEED_FRAMES a Reel, shows whole between 9:20 and 16:9, a tall Reel with the part Home shows
- * outlined. Chips show the length and size, the slide count and the aspect; a tap elsewhere opens the
+ * each filling it or, at Original when its shape isn't R, shown whole on the black matte it is
+ * baked with (owner, 30 Oct 2026); with the post's look, swiped with embla. A reel (stored Video)
+ * shows whole between 9:20 and 16:9; with FEED_FRAMES a Home video (stored Reel) shows whole in its
+ * Home card, its own shape within 4:5 to 1.91:1 (owner, 1 Nov 2026). Chips show the length and size, the slide count and the aspect; a tap elsewhere opens the
  * full preview. With EDIT_TOOLS the Cover and Adjust pills move to the tools row (create-v3 5.2).
  * While the pick is read it is a pulsing skeleton (S3); with nothing usable it is the empty
  * booking placeholder (S5-h) or the card that says why (S1-d copy).
@@ -244,14 +244,11 @@ export function MediaStage({
   const a11y = t("stage.a11y", { kind: draftNoun(draft) });
 
   if (first.type === "video") {
-    // A Video shows whole on black, as Videos plays it; a Reel too (FEED_FRAMES), with the part
-    // Home's 4:5 to 1.91:1 card shows outlined when Home cuts it.
+    // A reel (stored Video) shows whole on black, as the Reels tab plays it; a Home video (stored
+    // Reel) too (FEED_FRAMES), in the Home card itself, its own shape within 4:5 to 1.91:1, the rest
+    // of the card black (owner, 1 Nov 2026: Home shows all of it, so there is no part to outline).
     const toVideos = draft.kind === "Video";
     const aside = asideWhen(!!menu);
-    const win =
-      FEED_FRAMES && !toVideos && first.width > 0 && first.height > 0
-        ? homeWindow(first.width / first.height, ratio)
-        : null;
     return (
       <div className="px-4">
         <div
@@ -274,7 +271,6 @@ export function MediaStage({
                 fit={stageFit(draft.kind)}
                 canPlay={canPlay && !preparing}
               />
-              {win && !preparing && <HomeWindow at={win} />}
               {preparing && <Skeleton lowTier={lowTier} solid className="absolute -inset-px" />}
               <button
                 type="button"
@@ -360,33 +356,6 @@ export function MediaStage({
       onOpen={onOpen}
       onGifShape={onGifShape}
     />
-  );
-}
-
-/**
- * The part of a Reel Home shows, over the Reel shown whole: outlined (1 px white/80), the rest
- * dimmed, with "Home shows this part" on its top edge, as the cover picker draws it.
- */
-function HomeWindow({ at }: { at: { x: number; y: number; w: number; h: number } }) {
-  const pct = (n: number) => `${Number((n * 100).toFixed(4))}%`;
-  return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
-      <div
-        className="absolute"
-        style={{
-          left: pct(at.x),
-          top: pct(at.y),
-          width: pct(at.w),
-          height: pct(at.h),
-          // The 1 px white/80 frame and the dimmed outside in one shadow list.
-          boxShadow: "0 0 0 1px rgb(255 255 255 / 0.8), 0 0 0 9999px rgb(0 0 0 / 0.5)",
-        }}
-      >
-        <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-black/70 px-2 py-0.5 text-[12px] font-semibold leading-4 text-white ring-1 ring-inset ring-white/30">
-          {t("preview.homeWindow")}
-        </span>
-      </div>
-    </div>
   );
 }
 

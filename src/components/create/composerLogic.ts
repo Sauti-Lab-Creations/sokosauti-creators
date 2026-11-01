@@ -93,8 +93,8 @@ export function aspectName(aspect: Aspect): string {
 
 /**
  * Whether the stage fills its box (the feed's object-cover) or shows the media whole: a Video, and
- * with FEED_FRAMES a Reel too (the owner, 30 Oct 2026: the creator sees all of what they picked; the
- * part Home shows is outlined on it).
+ * with FEED_FRAMES a Reel too (the owner, 30 Oct 2026: the creator sees all of what they picked; 1
+ * Nov 2026: Home shows all of it too, in its 4:5 to 1.91:1 card).
  */
 export function stageFit(kind: PostKind): "cover" | "contain" {
   return kind === "Video" || (FEED_FRAMES && kind === "Reel") ? "contain" : "cover";

@@ -43,8 +43,8 @@ describe("with FEED_FRAMES off", () => {
     );
     expect(html).toContain(`aria-label="${t("preview.feedView.a11y")}"`);
     expect(html).toContain(">Feed view<");
-    expect(html).not.toContain(t("preview.homeView"));
-    expect(html).not.toContain(t("preview.fullFrame"));
+    expect(html).not.toContain("Home view");
+    expect(html).not.toContain("Full frame");
   });
 
   it("every photo fills its box and a Reel's stage is Home's card, as before the no-crop rule", () => {
