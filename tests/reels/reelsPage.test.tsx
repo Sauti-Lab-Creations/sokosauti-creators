@@ -372,6 +372,22 @@ describe("full screen", () => {
   });
 });
 
+describe("the server's render (/reels is not behind sign-in)", () => {
+  it("uses the overlay offsets from the dock's top before the column is measured", () => {
+    // On the server, and on a cold first paint, the column isn't measured yet (`place` is null):
+    // a tall reel's chrome must already sit where it will after hydration, not 64 px higher.
+    state.posts = [reel({ caption: "A 9:16 reel" })];
+    const html = renderToStaticMarkup(createElement(ReelsPage, {}));
+    const rail = /class="absolute left-1 z-20[^"]*"/.exec(html)?.[0] ?? "";
+    expect(rail).toContain("bottom-36");
+    expect(rail).not.toContain("bottom-52");
+    expect(html).toMatch(/class="absolute inset-x-0 z-20 px-3 pr-16[^"]*\bbottom-4\b/);
+    expect(html).not.toMatch(/\bbottom-20\b/);
+    // The media fills the slide until it is placed (contained, so nothing is cut).
+    expect(html).toContain('data-reel-media="fill"');
+  });
+});
+
 describe("motion", () => {
   it("settles a layout change in 120 ms, never with reduced motion or on the low tier", () => {
     const page = read("src/components/reels/ReelsPage.tsx");

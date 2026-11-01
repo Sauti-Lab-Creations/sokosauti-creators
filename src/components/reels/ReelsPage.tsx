@@ -621,7 +621,10 @@ function ReelSlide({
             </div>
           ) : (
             <VideoSlideChrome
-              layout={place ? "overlay" : undefined}
+              // Overlay offsets count from the slide's bottom, the dock's top, which holds before
+              // the column is measured too (the server's render, the first paint of a shared link),
+              // so the caption and rail don't jump 64 px when the page hydrates.
+              layout={LAYOUT_ON ? "overlay" : undefined}
               width={place ? `${place.stage.w}px` : undefined}
               post={post}
               caption={feedCaption(post)}
