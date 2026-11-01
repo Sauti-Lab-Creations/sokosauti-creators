@@ -57,17 +57,20 @@ import { draftSeed, saveDraftFields } from "../../src/lib/create/persist";
 const close = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 describe("the stage is the feed render (S5 item 3)", () => {
-  it("shows a reel whole at its own shape, 9:20 to 16:9, as a Video (owner, 30 Oct)", () => {
-    // The owner's tall Reel: all of it on the stage, not Home's 4:5 middle.
-    expect(
-      stageRatio(draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] })),
-    ).toBeCloseTo(9 / 16);
+  it("shows a Home video (stored Reel) whole in its Home card, 4:5 to 1.91:1 (owner, 1 Nov 2026)", () => {
+    // The owner's tall video: all of it, in the 4:5 card Home shows it in (no 4:5 middle any more).
+    expect(stageRatio(draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] }))).toBe(
+      0.8,
+    );
+    expect(stageRatio(draft({ kind: "Reel", media: [video({ width: 1080, height: 1080 })] }))).toBe(
+      1,
+    );
     expect(
       stageRatio(draft({ kind: "Reel", media: [video({ width: 1920, height: 1080 })] })),
     ).toBeCloseTo(16 / 9);
-    expect(
-      stageRatio(draft({ kind: "Reel", media: [video({ width: 2560, height: 1080 })] })),
-    ).toBeCloseTo(16 / 9);
+    expect(stageRatio(draft({ kind: "Reel", media: [video({ width: 2560, height: 1080 })] }))).toBe(
+      1.91,
+    );
     expect(stageFit("Reel")).toBe("contain");
   });
 
@@ -92,11 +95,11 @@ describe("the stage is the feed render (S5 item 3)", () => {
     const wide = photo({ width: 4032, height: 3024 });
     expect(stageRatio(draft({ media: [tall], aspect: "4:5" }))).toBe(0.8);
     expect(stageRatio(draft({ media: [tall], aspect: "1:1" }))).toBe(1);
-    // The photo range is 9:16 to 1.91:1 (owner, 1 Nov 2026): a 3:4 photo keeps its own shape.
-    expect(stageRatio(draft({ media: [tall], aspect: "original" }))).toBe(0.75);
+    // Home's card is 4:5 to 1.91:1 (owner, 1 Nov 2026): a 3:4 or 9:20 photo shows whole in 4:5.
+    expect(stageRatio(draft({ media: [tall], aspect: "original" }))).toBe(0.8);
     expect(
       stageRatio(draft({ media: [photo({ width: 1080, height: 2400 })], aspect: "original" })),
-    ).toBe(9 / 16);
+    ).toBe(0.8);
     expect(stageRatio(draft({ media: [wide], aspect: "original" }))).toBeCloseTo(4 / 3);
   });
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Volume2, VolumeX, X } from "lucide-react";
 import { THEME_COLORS, pushThemeColor } from "@/lib/android/themeColor";
 import { MIN_RATIO } from "@/lib/media/feedRatio";
-import { REEL_DOCK_H, REEL_INFO, REEL_TOP_BAR, homeFrame, reelPlace } from "@/lib/media/frames";
+import { REEL_DOCK_H, REEL_INFO, REEL_TOP_BAR, reelPlace } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
 import { VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
@@ -30,11 +30,12 @@ const VIEW_CHIP = cn(
 
 /**
  * The full preview (spec S9; create-v3 1.4 item 9): the media on black as its destination shows
- * it. Photos are swiped as they will post. A video (stored Reel) that Home crops opens in Home view
- * (the whole frame, the centred Home window outlined and the rest dimmed, until the creator
- * switches to Full frame); a reel (stored Video) opens in Reels view, laid out exactly as the Reels
- * tab lays it out (reels-rename 7: `reelPlace` in the preview's box above a dock-high strip, the
- * chrome over a tall reel or under a wide one), with Clean to see the frame alone in the same place.
+ * it. Photos are swiped as they will post, each in R. A video (stored Reel) shows as Home shows it
+ * (owner, 1 Nov 2026): whole, in its Home card's shape (its own within 4:5 to 1.91:1) at the full
+ * width, with nothing outlined or dimmed, since Home cuts nothing; a reel (stored Video) opens in
+ * Reels view, laid out exactly as the Reels tab lays it out (reels-rename 7: `reelPlace` in the
+ * preview's box above a dock-high strip, the chrome over a tall reel or under a wide one), with
+ * Clean to see the frame alone in the same place.
  * A video plays with sound (the creator tapped) with a sound button. Back, the X or a swipe down
  * (past 120 px or faster than 0.5 px/ms) closes it, sliding down as it fades.
  */
@@ -94,12 +95,14 @@ function PreviewScreen({
   const first = draft.media[0];
   const clip = first?.type === "video" ? first : null;
   const nativeRatio = clip && clip.width > 0 && clip.height > 0 ? clip.width / clip.height : null;
-  // The window Home shows of a Reel: its Home frame, when that cuts the clip.
-  const home = clip && draft.kind === "Reel" ? homeFrame("Reel", clip.width, clip.height) : null;
-  const feedView = FEED_FRAMES
-    ? !!home?.cropped && nativeRatio !== null
-    : !!clip && draft.kind === "Reel" && nativeRatio !== null && nativeRatio < MIN_RATIO;
-  const windowRatio = FEED_FRAMES && home ? home.ratio : MIN_RATIO;
+  // FEED_FRAMES off (the rollback) only: the feed's 4:5 window over a tall video, shown first.
+  const feedView =
+    !FEED_FRAMES &&
+    !!clip &&
+    draft.kind === "Reel" &&
+    nativeRatio !== null &&
+    nativeRatio < MIN_RATIO;
+  const windowRatio = MIN_RATIO;
   const videosView = FEED_FRAMES && !!clip && draft.kind === "Video";
   const [sound, setSound] = useState(true);
   const [windowOn, setWindowOn] = useState(feedView);
@@ -139,10 +142,9 @@ function PreviewScreen({
     return () => ro.disconnect();
   }, []);
 
-  // Before FEED_FRAMES the 4:5 window showed first, then faded on its own; Home view now stays
-  // until the creator switches to Full frame.
+  // Before FEED_FRAMES the 4:5 window showed first, then faded on its own.
   useEffect(() => {
-    if (!feedView || FEED_FRAMES) return;
+    if (!feedView) return;
     const timer = setTimeout(() => setWindowOn(false), FEED_VIEW_MS);
     return () => clearTimeout(timer);
   }, [feedView]);
@@ -188,8 +190,8 @@ function PreviewScreen({
     else setDy(0);
   };
 
-  // The video's box inside the area (contain), and Home's window centred in it: across its width
-  // for a tall Reel, across its height for one wider than 1.91:1.
+  // The rollback's window: the video's box inside the area (contain), and the feed's 4:5 window
+  // centred in it.
   let box: { w: number; h: number } | null = null;
   if (clip && nativeRatio && area.w > 0 && area.h > 0) {
     box =
@@ -233,6 +235,15 @@ function PreviewScreen({
 
   const photos = draft.media.filter((m): m is PickedPhoto => m.type === "photo");
   const ratio = stageRatio(draft);
+  // A Home video where Home puts it: the card's shape at the full width, centred, the clip whole.
+  const homeCard =
+    FEED_FRAMES && clip && draft.kind === "Reel" && area.w > 0 && area.h > 0
+      ? (() => {
+          const w = Math.min(area.w, area.h * ratio);
+          const h = w / ratio;
+          return { x: (area.w - w) / 2, y: (area.h - h) / 2, w, h };
+        })()
+      : null;
   const leaving = !open;
   const motion = lowTier
     ? "transition-opacity duration-[120ms]"
@@ -273,7 +284,7 @@ function PreviewScreen({
               video={video}
               active={open}
               fit="contain"
-              className={reel ? "absolute" : "h-full w-full"}
+              className={reel || homeCard ? "absolute" : "h-full w-full"}
               style={
                 reel
                   ? {
@@ -282,7 +293,9 @@ function PreviewScreen({
                       width: reel.media.w,
                       height: reel.media.h,
                     }
-                  : undefined
+                  : homeCard
+                    ? { left: homeCard.x, top: homeCard.y, width: homeCard.w, height: homeCard.h }
+                    : undefined
               }
             />
             {feedView && box && win && (
@@ -303,9 +316,7 @@ function PreviewScreen({
                     transform: "translate(-50%, -50%)",
                     // The 1 px frame and the dimmed outside in one shadow list, kept inside the
                     // video's own box so the black bars stay black.
-                    boxShadow: FEED_FRAMES
-                      ? "0 0 0 1px rgb(255 255 255 / 0.4), 0 0 0 9999px rgb(0 0 0 / 0.55)"
-                      : "0 0 0 1px rgb(255 255 255 / 0.6), 0 0 0 9999px rgb(0 0 0 / 0.45)",
+                    boxShadow: "0 0 0 1px rgb(255 255 255 / 0.6), 0 0 0 9999px rgb(0 0 0 / 0.45)",
                   }}
                 />
               </div>
@@ -392,7 +403,7 @@ function PreviewScreen({
         >
           <X className="h-6 w-6" aria-hidden />
         </button>
-        {feedView && !FEED_FRAMES && (
+        {feedView && (
           // The rollback's one pill: the 4:5 window shows first, then fades on its own.
           <button
             type="button"
@@ -406,21 +417,6 @@ function PreviewScreen({
           >
             {t("preview.feedView")}
           </button>
-        )}
-        {feedView && FEED_FRAMES && (
-          <ViewSwitch
-            first={{
-              label: t("preview.homeView"),
-              a11y: t("preview.homeView.a11y"),
-              on: windowOn,
-              pick: () => setWindowOn(true),
-            }}
-            second={{
-              label: t("preview.fullFrame"),
-              on: !windowOn,
-              pick: () => setWindowOn(false),
-            }}
-          />
         )}
         {videosView && (
           <ViewSwitch

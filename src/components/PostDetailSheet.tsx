@@ -147,9 +147,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
         ? "Write"
         : "Photo";
   const frame = detailFrame(frameKind, mediaSize?.w ?? 0, mediaSize?.h ?? 0);
-  // Every photo is shown whole (contain), GIF slides too, in the photo range (9:16 to 1.91:1); one
-  // whose file isn't the box's shape (an older post, a GIF, a photo taller than 9:16) sits on the
-  // plain black matte (owner, 1 Nov 2026).
+  // Every photo is shown whole (contain), GIF slides too, in a box of its own shape within 9:16 to
+  // 1.91:1, larger than Home's 4:5 card; one whose file isn't the box's shape (an older post, a GIF,
+  // a photo taller than 9:16) sits on the plain black matte (owner, 1 Nov 2026).
   const [slideRatios, setSlideRatios] = useState<Record<number, number>>({});
   const noteSlide = (i: number, w: number, h: number) => {
     if (i === 0) noteSize(w, h);

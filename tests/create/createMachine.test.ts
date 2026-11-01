@@ -465,8 +465,8 @@ describe("editing", () => {
       const { flow, effects } = run(at("original"), [
         { type: "EDIT", patch: { media: [tall, wide, square] } },
       ]);
-      // R is the 9:16 photo's own shape now (the photo range reaches 9:16).
-      expect(after(flow).crops.w.w / after(flow).crops.w.h).toBeCloseTo(9 / 16, 1);
+      // R is the 9:16 photo's shape kept within Home's 4:5 to 1.91:1 now: 4:5.
+      expect(after(flow).crops.w.w / after(flow).crops.w.h).toBeCloseTo(0.8, 1);
       expect(effects).toContainEqual({ type: "shapeSnack" });
     });
 
@@ -474,7 +474,7 @@ describe("editing", () => {
       const { flow, effects } = run(at("original"), [
         { type: "EDIT", patch: { media: [tall, square] } },
       ]);
-      expect(after(flow).crops.t.w / after(flow).crops.t.h).toBeCloseTo(9 / 16, 1);
+      expect(after(flow).crops.t.w / after(flow).crops.t.h).toBeCloseTo(0.8, 1);
       expect(after(flow).crops.w).toEqual(crops.w);
       expect(effects).toContainEqual({ type: "shapeSnack" });
     });
@@ -801,7 +801,7 @@ describe("the Edit layer (create-v3 5.3 to 5.6)", () => {
         crops: { b: { x: 0, y: 1000, w: 3000, h: 2000 } },
       }),
     });
-    // Photo 1 was 3:2 (R 1.5); turned it is 2:3, so R becomes 2:3 (inside the photo range).
+    // Photo 1 was 3:2 (R 1.5); turned it is 2:3, so R becomes 4:5 (2:3 kept within Home's 4:5).
     const { flow, effects } = run(start, [
       {
         type: "ROTATE",
@@ -813,7 +813,7 @@ describe("the Edit layer (create-v3 5.3 to 5.6)", () => {
       },
     ]);
     const d = (flow as ComposingFlow).draft;
-    expect(d.crops.b.w / d.crops.b.h).toBeCloseTo(2 / 3, 2);
+    expect(d.crops.b.w / d.crops.b.h).toBeCloseTo(0.8, 2);
     expect(types(effects)).toContain("shapeSnack");
   });
 

@@ -15,17 +15,18 @@ import {
   firstPaintRatio,
   homeFrame,
   homeFullChip,
+  homeMatte,
   loadingFit,
   viewFit,
   type FrameKind,
 } from "@/lib/media/frames";
-import { pollImageSize } from "@/lib/media/headerPoll";
+import { pollImageSize, probeImageSize } from "@/lib/media/headerPoll";
 import { thumb } from "@/lib/media/thumb";
 import { useUploadBusy } from "@/components/create/createStore";
 import { FEED_FRAMES } from "@/components/create/flags";
 import { t } from "@/components/posts/copy";
 import { PhotoMatte } from "@/components/posts/PhotoMatte";
-import { CarouselCounter, CarouselDots } from "@/components/posts/CarouselIndicator";
+import { CarouselCounter } from "@/components/posts/CarouselIndicator";
 import { displayTitle } from "@/lib/vocabulary";
 import { PostDetailSheet } from "./PostDetailSheet";
 import { AdaptiveVideo } from "./AdaptiveVideo";
@@ -51,6 +52,7 @@ export function ContentCard({
   variant = "grid",
   onDoubleTap,
   initialRatio,
+  onSlide,
 }: {
   post: FeedPost;
   onRatio?: (postId: string, ratio: number) => void;
@@ -61,6 +63,11 @@ export function ContentCard({
    * prepared files), so the card has its final shape at first paint.
    */
   initialRatio?: number;
+  /**
+   * A carousel's photo on screen changed (Home: FeedPost draws the dots in its action row, so the
+   * card is no taller than a photo's).
+   */
+  onSlide?: (index: number) => void;
 }) {
   const isFeed = variant === "feed";
   // The title as people read it: an old automatic "Reel by …" on a Home video reads "Video by …".
@@ -87,9 +94,9 @@ export function ContentCard({
   const viewedRef = useRef(false);
   const { ref: cardRef, inView } = useInView<HTMLElement>("500px");
   useWatchTracker(post.id, videoRef, { post, inGrid: true });
-  // The kind's frame (src/lib/media/frames.ts): a Home video (stored Reel) takes its shape within
-  // the video window, 4:5 to 1.91:1, with Full; a photo, carousel, GIF or Write cover within the
-  // photo range, 9:16 to 1.91:1 (owner, 1 Nov 2026), the full width; grid cards 1:2 to 2:1.
+  // Home's frame (src/lib/media/frames.ts; owner, 1 Nov 2026): a photo, carousel, GIF, Write cover
+  // or video (stored Reel) card is the full width at the media's own shape kept within 4:5 to
+  // 1.91:1, with the media drawn whole in it; grid cards 1:2 to 2:1.
   const EPS = 0.01;
   const frameKind: FrameKind =
     post.type === "Reel" ? "Reel" : post.type === "Write" ? "Write" : "Photo";
@@ -125,7 +132,10 @@ export function ContentCard({
     if (idx === 0) reportRatio(raw);
   };
 
-  const showSlide = (idx: number) => setSlideIdx(idx);
+  const showSlide = (idx: number) => {
+    setSlideIdx(idx);
+    onSlide?.(idx);
+  };
 
   const isReel = post.type === "Reel";
   const isVideo = post.type === "Video";
@@ -194,22 +204,22 @@ export function ContentCard({
 
   const trailer = post.trailer_url ?? undefined;
   const coverIsVideo = !!post.cover_url && /\.(mov|mp4|webm|m4v)(\?|$)/i.test(post.cover_url);
-  // In-range media matches the box exactly, so cover and contain look the
-  // same; they only differ for capped shapes (feed fills, centred; grid letterboxes).
-  const singleMediaFit = isFeed ? "object-cover object-center" : "object-contain";
-  // Home never cuts a photo (owner, 30 Oct 2026): a photo file not within 1 % of its box (an older
-  // post of an odd shape, a GIF, a photo taller than 9:16) shows whole on the black matte. Videos
-  // keep the 4:5 window and Full.
+  // Home cuts nothing (owner, 1 Nov 2026: "No content should be cropped out"): every photo, slide
+  // and video is drawn whole in its card; one taller than 4:5 or wider than 1.91:1 sits on the plain
+  // matte. A grid card letterboxes too. FEED_FRAMES off (the rollback) brings back Home's old cover.
+  const singleMediaFit = isFeed && !FEED_FRAMES ? "object-cover object-center" : "object-contain";
   const photoPost = isFeed && (post.type === "Photo" || post.type === "Write");
-  // Home cuts a tall (or very wide) video to its frame, and long-form plays best whole: the "Full"
-  // chip opens it in the post sheet, with controls (create-v3 1.5; reels-rename 4: also for a video
-  // over a minute). Bottom-left, where Home's floating + button can't cover it (it sat under the
-  // button on JustPosted's card at 390 px).
+  // A video Home shows smaller than its own shape (a 9:16 phone video in its 4:5 card) or a long one
+  // plays best larger, with controls: the "Full" chip opens it in the post sheet (create-v3 1.5;
+  // reels-rename 4: also for a video over a minute). Bottom-left, where Home's floating + button
+  // can't cover it (it sat under the button on JustPosted's card at 390 px).
   const fullChip = FEED_FRAMES && isFeed && isReel && homeFullChip(rawRatio, seconds);
-  // The box before the media is known (reels-rename 5.3): the caller's ratio, else the photo's
-  // header size read while it loads, else 4:5, each through the kind's frame (3:4 before
-  // FEED_FRAMES). Cards mount their media 500 px early, so a change of shape is normally off screen,
-  // and the browser's scroll anchoring keeps the post on screen still when a card above it grows.
+  // The box before the media is known (reels-rename 5.3): the caller's ratio, else the size read
+  // from the photo's header while it loads (a video's poster, the cover captured at the clip's
+  // shape, below), else 4:5, each through Home's frame (3:4 before FEED_FRAMES). Every card is at
+  // most 4:5, so only a square or wide one changes from the 4:5 first box; cards mount their media
+  // 500 px early, so that change is normally off screen, and the browser's scroll anchoring keeps
+  // the post on screen still when a card above it changes.
   const [headerSize, setHeaderSize] = useState<{ w: number; h: number } | null>(null);
   const headerImg = useRef<HTMLImageElement | null>(null);
   const placeholderRatio = isFeed
@@ -222,13 +232,23 @@ export function ContentCard({
     if (!isFeed || !FEED_FRAMES || !inView || mediaRatio !== null || headerSize || !img) return;
     return pollImageSize(img, (w, h) => setHeaderSize({ w, h }));
   }, [isFeed, inView, mediaRatio, headerSize]);
+  // A Home video has no <img> of its own: its poster is read the same way, from a detached image of
+  // the same URL (one request), so a square or wide video takes its shape before its metadata. Its
+  // load answers too, after the header poll has given up (a poster slower than 5 s).
+  const posterUrl =
+    isFeed && isReel && post.cover_url && !coverIsVideo ? thumb(post.cover_url, W) : null;
+  useEffect(() => {
+    if (!FEED_FRAMES || !inView || !posterUrl || mediaRatio !== null || headerSize) return;
+    if (typeof Image === "undefined") return;
+    return probeImageSize(posterUrl, (w, h) => setHeaderSize({ w, h }));
+  }, [inView, posterUrl, mediaRatio, headerSize]);
   // A carousel slide has no opacity gate: Chromium paints it while it streams in, before its load
   // event. So each slide is fitted against the box drawn now (the loaded box, else the first-paint
   // box) from the first thing that knows its own shape: its load, else its image header (photo 1's
   // is polled above; the slide on screen is polled below), else, for photo 1, the caller's prepared
   // file. Until then it is drawn whole (`loadingFit`), never zoomed and cut; the matte goes behind it
-  // once its shape is known not to fill the box. The owner's 0.467 carousel streams in whole at 9:16
-  // with its black bars, and nothing moves when it finishes loading.
+  // once its shape is known not to fill the box. The owner's 0.467 carousel streams in whole in its
+  // 4:5 card with its black bars, and nothing moves when it finishes loading.
   const box = mediaRatio ?? placeholderRatio;
   const firstRaw = headerSize
     ? headerSize.w / headerSize.h
@@ -237,6 +257,9 @@ export function ContentCard({
       : undefined;
   const slideRaw = (i: number) => slideRatios[i] ?? (i === 0 ? firstRaw : undefined);
   const coverWhole = photoPost && viewFit(rawRatio, box) === "contain";
+  // The matte beside a Home video drawn whole: its shape once its metadata is in, else its poster's.
+  const videoMatte =
+    FEED_FRAMES && isFeed && isReel && homeMatte(rawRatio ?? firstRaw ?? null, box);
   const slideWhole = (i: number) => photoPost && loadingFit(slideRaw(i), box) === "contain";
   const slideMatte = (i: number) => photoPost && viewFit(slideRaw(i), box) === "contain";
   const slideImgs = useRef<Array<HTMLImageElement | null>>([]);
@@ -312,12 +335,14 @@ export function ContentCard({
               <Layers className="h-3 w-3" /> {allSlides.length}
             </span>
           )}
-          {/* Home's carousel (reels-rename 5.2): where you are, "1/5", top-right; dots under it. */}
+          {/* Home's carousel (reels-rename 5.2): where you are, "1/5", top-right; its dots are in
+              FeedPost's action row (onSlide), not in a row of their own under the card. */}
           {hasSlides && isFeed && <CarouselCounter index={slideIdx} count={allSlides.length} />}
 
           {/* Visual — only mount once near viewport */}
           {inView && (isReel ? (
             <>
+              {videoMatte && <PhotoMatte />}
               <AdaptiveVideo
                 ref={videoRef}
                 src={trailer}
@@ -454,7 +479,6 @@ export function ContentCard({
 
           <div className="pointer-events-none absolute inset-0 z-[1] select-none" />
         </div>
-        {hasSlides && isFeed && <CarouselDots index={slideIdx} count={allSlides.length} />}
       </article>
 
       {open && <PostDetailSheet post={post} onClose={() => setOpen(false)} />}

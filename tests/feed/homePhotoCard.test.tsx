@@ -1,13 +1,16 @@
-// Home photo and carousel cards (reels-rename 5; owner, 1 Nov 2026: a tall photo's card takes its
-// own shape up to 9:16, the full width, nothing cut, no blurred sides). The card is rendered to
-// static markup with its data hooks faked; the shape a loaded file gets is frames.ts's (tested in
-// tests/media/frames.test.ts) and the harness shots measure it in Chromium (reels-rename/after).
+// Home photo, carousel and video cards (owner, 1 Nov 2026, after #39 in production: "an Instagram
+// like height for photos, but photos should fit well inside the height ... No content should be
+// cropped out"): every card is the full width at its media's own shape kept within 4:5 to 1.91:1,
+// the media drawn whole in it on a plain black matte, never a blur. The card is rendered to static
+// markup with its data hooks faked; the shape a loaded file gets is frames.ts's (tested in
+// tests/media/frames.test.ts) and the harness shots measure it in Chromium (home-fit/after).
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { FeedPost } from "../../src/lib/posts.functions";
-import { HEADER_POLL_MS, pollImageSize } from "../../src/lib/media/headerPoll";
+import { HEADER_POLL_MS, pollImageSize, probeImageSize } from "../../src/lib/media/headerPoll";
+import { postsCopy } from "../../src/components/posts/copy";
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => () => {} }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
@@ -58,20 +61,70 @@ const card = (p: FeedPost, initialRatio?: number) =>
 /** The media box's aspect-ratio. */
 const boxRatio = (html: string) => Number(/aspect-ratio:([\d.]+)/.exec(html)?.[1]);
 
-describe("a Home photo card takes the photo's own shape, up to 9:16", () => {
-  it("a 9:16 photo: a 0.5625 box the photo fills, no matte", () => {
-    const html = card(post(), 9 / 16);
-    expect(boxRatio(html)).toBeCloseTo(0.5625, 4);
-    expect(html).not.toContain("data-photo-matte");
-    expect(html).toMatch(/<img[^>]*class="[^"]*object-cover/);
+/** Every shape class of the owner's rule: [name, width over height, Home's card]. */
+const SHAPES: Array<[string, number, number]> = [
+  ["9:20", 9 / 20, 0.8],
+  ["9:19.5", 9 / 19.5, 0.8],
+  ["9:16", 9 / 16, 0.8],
+  ["3:4", 3 / 4, 0.8],
+  ["4:5", 4 / 5, 0.8],
+  ["1:1", 1, 1],
+  ["16:9", 16 / 9, 16 / 9],
+  ["1.91", 1.91, 1.91],
+  ["4:1", 4, 1.91],
+];
+const barred = (raw: number, box: number) => Math.abs(raw - box) / box > 0.01;
+/** Every <img> and <video> of a card's media box: none is ever drawn with a cover fit. */
+const fits = (html: string) =>
+  [...html.matchAll(/<(img|video)[^>]*class="([^"]*)"/g)].map((m) =>
+    /object-contain/.test(m[2]) ? "contain" : /object-cover/.test(m[2]) ? "cover" : "?",
+  );
+
+describe("every Home card: its media's shape within 4:5 to 1.91:1, drawn whole", () => {
+  it("a photo of every shape class: the box, and the photo contained in it", () => {
+    for (const [name, raw, box] of SHAPES) {
+      const html = card(post(), raw);
+      expect(boxRatio(html), name).toBeCloseTo(box, 4);
+      expect(fits(html), name).toEqual(["contain"]);
+      expect(html, name).not.toContain("object-cover");
+    }
   });
 
-  it("taller than 9:16 (the owner's 0.467) starts at 9:16, never 4:5", () => {
-    expect(boxRatio(card(post(), 0.467))).toBeCloseTo(0.5625, 4);
+  it("a carousel of every shape class: photo 1's box, every slide contained, the matte when it bars", () => {
+    for (const [name, raw, box] of SHAPES) {
+      const html = card(post({ slides: five }), raw);
+      expect(boxRatio(html), name).toBeCloseTo(box, 4);
+      expect(fits(html), name).toEqual(Array(5).fill("contain"));
+      const first = /<div class="relative h-full w-full shrink-0 overflow-hidden">(.*?)<img/.exec(
+        html,
+      )!;
+      expect(first[1].includes("data-photo-matte"), name).toBe(barred(raw, box));
+    }
   });
 
-  it("before anything is known: 4:5", () => {
+  it("a Home video (stored Reel) of every shape class: no 4:5 window, the whole frame, the matte when it bars", () => {
+    for (const [name, raw, box] of SHAPES) {
+      const html = card(post({ type: "Reel", trailer_url: "https://cdn.test/v.mp4" }), raw);
+      expect(boxRatio(html), name).toBeCloseTo(box, 4);
+      expect(fits(html), name).toEqual(["contain"]);
+      expect(html.includes("data-photo-matte"), name).toBe(barred(raw, box));
+    }
+  });
+
+  it("the owner's cases: a 9:19.5 carousel and a 9:16 video start at 4:5, never taller", () => {
+    expect(boxRatio(card(post({ slides: five }), 0.467))).toBeCloseTo(0.8, 4);
+    expect(boxRatio(card(post(), 0.467))).toBeCloseTo(0.8, 4);
+    expect(
+      boxRatio(card(post({ type: "Reel", trailer_url: "https://cdn.test/v.mp4" }), 9 / 16)),
+    ).toBeCloseTo(0.8, 4);
+  });
+
+  it("before anything is known: 4:5, nothing drawn cut", () => {
     expect(boxRatio(card(post()))).toBeCloseTo(0.8, 4);
+    const video = card(post({ type: "Reel", trailer_url: "https://cdn.test/v.mp4" }));
+    expect(boxRatio(video)).toBeCloseTo(0.8, 4);
+    expect(fits(video)).toEqual(["contain"]);
+    expect(video).not.toContain("data-photo-matte");
   });
 
   it("never draws a blurred copy of the photo", () => {
@@ -81,16 +134,21 @@ describe("a Home photo card takes the photo's own shape, up to 9:16", () => {
     }
   });
 
-  it("a Home video (stored Reel) keeps its 4:5 window", () => {
-    expect(
-      boxRatio(card(post({ type: "Reel", trailer_url: "https://cdn.test/v.mp4" }), 9 / 16)),
-    ).toBeCloseTo(0.8, 4);
+  it("the only cover fit left in the card is the rollback's (FEED_FRAMES off)", () => {
+    const src = readFileSync(
+      new URL("../../src/components/ContentCard.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(src).toContain(
+      'const singleMediaFit = isFeed && !FEED_FRAMES ? "object-cover object-center" : "object-contain";',
+    );
+    expect(src.match(/object-cover/g)).toHaveLength(1);
   });
 });
 
 const five = [1, 2, 3, 4, 5].map((i) => `https://cdn.test/u/1-slide-${i}.jpg`);
 
-describe("a Home carousel: the counter over the photo, the dots under it", () => {
+describe("a Home carousel: the counter over the photo, the dots in FeedPost's action row", () => {
   it("shows 1/5 top-right, read as Photo 1 of 5", () => {
     const html = card(post({ slides: five }), 0.467);
     expect(html).toContain('aria-live="polite"');
@@ -100,23 +158,22 @@ describe("a Home carousel: the counter over the photo, the dots under it", () =>
     expect(html).not.toContain("lucide-layers");
   });
 
-  it("puts the dots in their own row under the media, not over the photo", () => {
+  it("draws no dots of its own: the card is no taller than a photo's (tests/feed/carouselDots)", () => {
     const html = card(post({ slides: five }), 0.467);
-    const box = html.indexOf('class="relative w-full overflow-hidden');
-    const dots = html.indexOf("data-carousel-dots");
-    expect(box).toBeGreaterThan(-1);
-    expect(dots).toBeGreaterThan(box);
-    // The box closes before the dots row opens: it is the article's next child.
-    expect(html).toMatch(/<\/div><\/div><div aria-hidden="true" data-carousel-dots=""/);
-    const row = /<div aria-hidden="true" data-carousel-dots="" class="([^"]*)">(.*?)<\/div>/.exec(
-      html,
-    )!;
-    expect(row[1]).toContain("h-5");
-    expect(row[2].match(/<span/g)).toHaveLength(5);
-    expect(row[2]).toContain("w-4 bg-primary");
-    expect(row[2].match(/w-1\.5 bg-muted-foreground\/40/g)).toHaveLength(4);
-    // No white pill over the photo any more.
+    expect(html).not.toContain("data-carousel-dots");
+    // The article holds only the media box: nothing under it adds height.
+    expect(html).toMatch(/<\/div><\/article>$/);
+    // No white pill over the photo either.
     expect(html).not.toMatch(/w-4 bg-white|bg-white\/50/);
+    // The photo on screen goes to the caller, which draws the dots in its action row.
+    const src = readFileSync(
+      new URL("../../src/components/ContentCard.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(src).toMatch(
+      /const showSlide = \(idx: number\) => \{\s+setSlideIdx\(idx\);\s+onSlide\?\.\(idx\);/,
+    );
+    expect(src).not.toContain("<CarouselDots");
   });
 });
 
@@ -132,7 +189,7 @@ describe("a carousel streaming in before its load event is never drawn cut", () 
       fit: /object-contain/.test(m[2]) ? "contain" : /object-cover/.test(m[2]) ? "cover" : "?",
     }));
 
-  it("photo 1 known taller than 9:16 (the owner's 0.467): whole on the matte before it loads", () => {
+  it("photo 1 known taller than 4:5 (the owner's 0.467): whole on the matte before it loads", () => {
     // Known before the load event, from JustPosted's prepared file or the polled image header.
     const s = slides(card(post({ slides: five }), 0.467));
     expect(s).toHaveLength(5);
@@ -141,9 +198,9 @@ describe("a carousel streaming in before its load event is never drawn cut", () 
     for (const later of s.slice(1)) expect(later).toEqual({ matte: false, fit: "contain" });
   });
 
-  it("photo 1 at the box's own shape fills it, before and after it loads", () => {
-    const s = slides(card(post({ slides: five }), 9 / 16));
-    expect(s[0]).toEqual({ matte: false, fit: "cover" });
+  it("photo 1 at the box's own shape fills it, drawn whole, before and after it loads", () => {
+    const s = slides(card(post({ slides: five }), 4 / 5));
+    expect(s[0]).toEqual({ matte: false, fit: "contain" });
   });
 
   it("nothing known yet: every slide whole, no matte (the box is 4:5 until a size arrives)", () => {
@@ -230,6 +287,83 @@ describe("first paint: the image header, polled once per frame (reels-rename 5.3
     expect(seen).toEqual([]);
   });
 
+  /** A detached image: its header arrives (`header`), then it loads (`load`), or breaks. */
+  function fakeProbe() {
+    const img = {
+      src: "",
+      decoding: "auto" as HTMLImageElement["decoding"],
+      onload: null as (() => void) | null,
+      naturalWidth: 0,
+      naturalHeight: 0,
+      complete: false,
+    };
+    return {
+      img,
+      make: () => img,
+      header(w: number, h: number) {
+        Object.assign(img, { naturalWidth: w, naturalHeight: h });
+      },
+      load(w: number, h: number) {
+        Object.assign(img, { naturalWidth: w, naturalHeight: h, complete: true });
+        img.onload?.();
+      },
+    };
+  }
+
+  it("a video's poster: read from its header like a photo's, once", () => {
+    const f = fakeEnv();
+    const p = fakeProbe();
+    const seen: Array<[number, number]> = [];
+    probeImageSize("https://cdn.test/p.jpg", (w, h) => seen.push([w, h]), p.make, f.env);
+    expect(p.img.src).toBe("https://cdn.test/p.jpg");
+    expect(p.img.decoding).toBe("async");
+    f.frame();
+    p.header(1920, 1080);
+    f.frame();
+    expect(seen).toEqual([[1920, 1080]]);
+    // Its load afterwards changes nothing: one answer, the handler gone.
+    expect(p.img.onload).toBeNull();
+    p.load(1920, 1080);
+    expect(seen).toEqual([[1920, 1080]]);
+    expect(f.pending()).toBe(0);
+  });
+
+  it("a poster slower than the poll's 5 s still gives the card its shape when it loads", () => {
+    const f = fakeEnv();
+    const p = fakeProbe();
+    const seen: Array<[number, number]> = [];
+    probeImageSize("https://cdn.test/p.jpg", (w, h) => seen.push([w, h]), p.make, f.env);
+    for (let i = 0; i < 400 && f.pending(); i++) f.frame(16);
+    expect(f.pending()).toBe(0);
+    expect(seen).toEqual([]);
+    // 7 s in (the review's held poster): the load answers though the poll gave up.
+    p.load(1080, 1080);
+    expect(seen).toEqual([[1080, 1080]]);
+  });
+
+  it("a cancelled probe (the metadata came first, the card went away) never answers", () => {
+    const f = fakeEnv();
+    const p = fakeProbe();
+    const seen: unknown[] = [];
+    const stop = probeImageSize("https://cdn.test/p.jpg", () => seen.push(1), p.make, f.env);
+    stop();
+    expect(p.img.onload).toBeNull();
+    p.load(1920, 1080);
+    f.frame();
+    expect(seen).toEqual([]);
+  });
+
+  it("a broken poster never answers (the card keeps its first box until the metadata)", () => {
+    const f = fakeEnv();
+    const p = fakeProbe();
+    const seen: unknown[] = [];
+    probeImageSize("https://cdn.test/p.jpg", () => seen.push(1), p.make, f.env);
+    p.img.complete = true;
+    f.frame();
+    expect(f.pending()).toBe(0);
+    expect(seen).toEqual([]);
+  });
+
   it("the card polls its first photo, and nothing in the Home feed turns scroll anchoring off", () => {
     const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
     const src = read("src/components/ContentCard.tsx");
@@ -237,6 +371,8 @@ describe("first paint: the image header, polled once per frame (reels-rename 5.3
     expect(src).toContain(
       "firstPaintRatio(frameKind, { initial: initialRatio, header: headerSize })",
     );
+    // A Home video's poster is read the same way, so a square or wide video starts at its shape.
+    expect(src).toContain("return probeImageSize(posterUrl, (w, h) => setHeaderSize({ w, h }));");
     for (const f of [
       "src/components/ContentCard.tsx",
       "src/components/FeedPost.tsx",
@@ -266,12 +402,25 @@ describe("a Home video (stored Reel) with long-form on Home (reels-rename 4)", (
     expect(src).toMatch(/e\.isIntersecting && e\.intersectionRatio >= 0\.5/);
   });
 
-  it("shows Full when Home cuts it or it is over a minute (frames.ts homeFullChip)", () => {
+  it("shows Full when Home shows it smaller than its shape or it is over a minute (frames.ts homeFullChip)", () => {
     const src = readFileSync(
       new URL("../../src/components/ContentCard.tsx", import.meta.url),
       "utf8",
     );
     expect(src).toContain("homeFullChip(rawRatio, seconds)");
     expect(src).toContain('aria-label={t("card.full.a11y")}');
+  });
+
+  it("names Full for what it does now: the video bigger, never a part the card hides", () => {
+    const { en } = postsCopy;
+    const sw = postsCopy.sw!;
+    // Its spoken name starts with the word on the chip, so "tap Full" works by voice (WCAG 2.5.3).
+    expect(en["card.full"]).toBe("Full");
+    expect(sw["card.full"]).toBeUndefined();
+    for (const name of [en["card.full.a11y"], sw["card.full.a11y"]!]) {
+      expect(name.startsWith(`${en["card.full"]}:`), name).toBe(true);
+      expect(name, name).not.toMatch(/full video|whole|yote|the rest|part/i);
+    }
+    expect(en["card.full.a11y"]).toBe("Full: watch the video bigger, with controls");
   });
 });

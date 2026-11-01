@@ -14,7 +14,7 @@ import {
   filmstripFrame,
   filmstripTimes,
 } from "@/lib/create/cover";
-import { HOME_MIN, differs, tileFrame } from "@/lib/media/frames";
+import { tileFrame } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS, SEGMENT_ON } from "@/components/collab/ui";
 import { formatDuration, t } from "./copy";
@@ -272,10 +272,9 @@ function CoverScreen({
   };
 
   const ratio = coverBoxRatio(draft);
+  // The whole frame, as the cover is captured; Home shows a video whole too (owner, 1 Nov 2026), so
+  // there is no part of it to outline.
   const fit = FEED_FRAMES ? "contain" : stageFit(draft.kind);
-  // A Reel taller than Home's 4:5: the part Home shows is outlined, the rest dimmed.
-  const homeWindow =
-    FEED_FRAMES && draft.kind === "Reel" && ratio < HOME_MIN && differs(ratio, HOME_MIN);
   const pos = positionOf(time, stripW, duration);
   const selectorLeft = Math.max(0, Math.min(stripW - SELECTOR_W, pos - SELECTOR_W / 2));
   const fade = lowTier
@@ -365,21 +364,6 @@ function CoverScreen({
               !still && "invisible",
             )}
           />
-          {homeWindow && (
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2"
-              style={{
-                aspectRatio: `${HOME_MIN}`,
-                // The 1 px white/80 frame and the dimmed outside in one shadow list.
-                boxShadow: "0 0 0 1px rgb(255 255 255 / 0.8), 0 0 0 9999px rgb(0 0 0 / 0.5)",
-              }}
-            >
-              <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-black/70 px-2 py-0.5 text-[12px] font-semibold leading-4 text-white ring-1 ring-inset ring-white/30">
-                {t("preview.homeWindow")}
-              </span>
-            </div>
-          )}
         </div>
 
         {FEED_FRAMES && (

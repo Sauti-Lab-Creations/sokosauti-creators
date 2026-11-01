@@ -43,8 +43,8 @@ describe("flags (owner decisions, 29 and 30 Oct 2026)", () => {
       COMMUNITY_GATE: true,
       FEED_FRAMES: true,
       GRID_45: true,
-      // Tall photos on Home, 9:16 to 1.91:1 on a black matte (owner, 1 Nov 2026).
-      TALL_PHOTOS: true,
+      // No TALL_PHOTOS: Home's card is 4:5 to 1.91:1 for photos and videos, media whole (owner,
+      // 1 Nov 2026, after #39's 9:16 photos in production).
       // The Reels tab's layout: each reel at its shape above a solid dock (owner, 1 Nov 2026).
       REELS_LAYOUT: true,
       POST_MENU: true,

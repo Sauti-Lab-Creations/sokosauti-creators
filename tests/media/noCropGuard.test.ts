@@ -33,9 +33,9 @@ const ALLOW: Allow[] = [
   },
   {
     file: "components/ContentCard.tsx",
-    match: /isFeed \? "object-cover object-center" : "object-contain"/,
+    match: /isFeed && !FEED_FRAMES \? "object-cover object-center" : "object-contain"/,
     reason:
-      "Home: a video's (stored Reel) 4:5 window with the Full chip, and a photo file within 1 % of its box (viewFit, nothing to cut); grid cards contain.",
+      "Home before FEED_FRAMES (the rollback) only: with it every Home card draws its photo, slide or video whole (owner, 1 Nov 2026); grid cards contain.",
   },
   {
     file: "lib/create/compressImage.ts",

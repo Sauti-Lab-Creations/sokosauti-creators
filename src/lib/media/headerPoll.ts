@@ -54,3 +54,46 @@ export function pollImageSize(
     env.cancel(id);
   };
 }
+
+/** A detached image to read a size from: what `probeImageSize` sets and reads. */
+export type ProbeImg = Img & {
+  src: string;
+  decoding: HTMLImageElement["decoding"];
+  onload: ((ev: Event) => unknown) | null;
+};
+
+/**
+ * Reads the size of the image at `url` without drawing it (a Home video's poster, home-fit): its
+ * header, polled like a photo's, and its load, which still answers after the poll gives up at
+ * `HEADER_POLL_MS` (a poster that takes longer on a slow network arrives before the video's
+ * metadata, and the card takes its shape then rather than when the metadata comes). Calls `onSize`
+ * once. Returns the cancel.
+ */
+export function probeImageSize(
+  url: string,
+  onSize: (w: number, h: number) => void,
+  make: () => ProbeImg = () => new Image(),
+  env: PollEnv = browserEnv(),
+): () => void {
+  const probe = make();
+  let done = false;
+  let stopPoll = () => {};
+  const end = () => {
+    done = true;
+    stopPoll();
+    probe.onload = null;
+  };
+  const answer = (w: number, h: number) => {
+    if (done) return;
+    end();
+    onSize(w, h);
+  };
+  probe.decoding = "async";
+  probe.onload = () => {
+    if (probe.naturalWidth > 0 && probe.naturalHeight > 0)
+      answer(probe.naturalWidth, probe.naturalHeight);
+  };
+  probe.src = url;
+  stopPoll = pollImageSize(probe, answer, env);
+  return end;
+}

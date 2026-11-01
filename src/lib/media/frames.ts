@@ -5,24 +5,29 @@
 // Reels tab plays a reel (stored Video) whole on black. A carousel has one shape (R, from photo 1)
 // for every photo. Pure and tested in node (tests/media/frames.test.ts).
 //
-// Photos use the photo range, 9:16 to 1.91:1 (owner, 1 Nov 2026: a tall photo's Home card takes its
-// own shape up to 9:16, full width); Home videos keep the video window, 4:5 to 1.91:1 with Full.
-// Nothing is cut unless the creator chooses to crop (owner, 30 Oct 2026). At Original a photo whose
-// shape isn't R is shown and baked whole inside R on a plain black matte (`photoFit`, `wholeBox`,
-// PHOTO_MATTE); 4:5, 1:1 and a creator's own crop fill R. Viewers show a photo file whole when it
-// isn't within 1 % of their box (`viewFit`), on the same black; the only centred `object-fit: cover`
-// left is the profile tile's thumbnail and Home's 4:5 window on a tall video. Video files are never
-// cropped.
+// Home (owner, 1 Nov 2026, after #39 in production: "an Instagram like height for photos, but
+// photos should fit well inside the height ... No content should be cropped out"): every card,
+// photo, carousel or video, is the full width at the media's own shape kept between Instagram's
+// tallest portrait, 4:5, and its widest, 1.91:1 (`clampHome`, `homeFrame`), and the media is always
+// drawn whole inside it (contain). Taller than 4:5 or wider than 1.91:1, the rest of the card is a
+// plain black matte (PHOTO_MATTE), never a blur, so a card's header, media and actions fit on one
+// phone screen. Nothing is cut unless the creator chooses to crop (owner, 30 Oct 2026). At Original
+// a photo whose shape isn't R is shown and baked whole inside R on the matte (`photoFit`,
+// `wholeBox`); 4:5, 1:1 and a creator's own crop fill R. Viewers show a photo file whole when it
+// isn't within 1 % of their box (`viewFit`), on the same black; the post sheet and the Reels tab
+// show media whole up to 9:16 and 9:20. The only centred `object-fit: cover` left on a post is the
+// profile tile's thumbnail (OD-1). Video files are never cropped.
 import type { Aspect, CropRect, Draft, PickedMedia } from "@/components/create/types";
-import { FEED_FRAMES, GRID_45, TALL_PHOTOS } from "@/components/create/flags";
+import { FEED_FRAMES, GRID_45 } from "@/components/create/flags";
 
-/** The tallest Home video window: 4:5 (a taller video shows its 4:5 middle, with Full). */
+/**
+ * The tallest Home card, photo or video alike: 4:5, Instagram's tallest portrait (owner, 1 Nov
+ * 2026). A taller photo or video shows whole at 4:5 on the matte, never cut.
+ */
 export const HOME_MIN = 4 / 5;
-/** The widest Home card, photo or video: 1.91:1. */
+/** The widest Home card, photo or video: 1.91:1, Instagram's widest. */
 export const HOME_MAX = 1.91;
-/** The tallest photo (owner, 1 Nov 2026): 9:16. A taller photo shows whole at 9:16 on the matte. */
-export const PHOTO_TALLEST = 9 / 16;
-/** What shows around a photo that doesn't fill its box: plain black, never a blur. */
+/** What shows around media that doesn't fill its box: plain black, never a blur. */
 export const PHOTO_MATTE = "#000000";
 /** The search masonry and "More like this" cards: 1:2 to 2:1, letterboxed over a blur. */
 export const GRID_MIN = 1 / 2;
@@ -44,36 +49,27 @@ export type Frame = { ratio: number; fit: "cover" | "contain"; cropped: boolean 
 
 const clamp = (r: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, r));
 
-/** Width over height, kept inside Home's video window, 4:5 to 1.91:1 (the old `clampFeedRatio`). */
+/**
+ * Width over height, kept inside Home's card: 4:5 to 1.91:1, for a photo, carousel, GIF, Write
+ * cover and video alike (owner, 1 Nov 2026), and R, the shape a post's photos are baked at.
+ */
 export function clampHome(r: number): number {
   return clamp(r, HOME_MIN, HOME_MAX);
-}
-
-/** The tallest photo shape in force: 9:16 (TALL_PHOTOS with FEED_FRAMES), else Home's 4:5. */
-function photoTallest(): number {
-  return FEED_FRAMES && TALL_PHOTOS ? PHOTO_TALLEST : HOME_MIN;
-}
-
-/**
- * Width over height, kept inside the photo range: 9:16 to 1.91:1 (owner, 1 Nov 2026). With
- * TALL_PHOTOS or FEED_FRAMES off it is Home's 4:5 to 1.91:1 again.
- */
-export function clampPhoto(r: number): number {
-  return clamp(r, photoTallest(), HOME_MAX);
 }
 
 /** A Home video longer than this (seconds) gets the Full chip too: long-form plays whole in the sheet. */
 export const HOME_FULL_AFTER_SECONDS = 60;
 
 /**
- * Whether a Home video (stored Reel) shows the "Full" chip (reels-rename 4): when Home cuts it to
- * its 4:5 to 1.91:1 window, or when it is longer than a minute (long-form is watched in the post
- * sheet, with controls). Unknown shape and length: no chip yet.
+ * Whether a Home video (stored Reel) shows the "Full" chip, which opens it in the post sheet with
+ * controls: when Home shows it smaller than its own shape, on the matte (taller than 4:5, like a
+ * 9:16 phone video, or wider than 1.91:1), or when it is longer than a minute (long-form is watched
+ * in the sheet). Unknown shape and length: no chip yet.
  */
 export function homeFullChip(raw: number | null, seconds: number | null): boolean {
-  const cut = raw !== null && raw > 0 && homeFrame("Reel", raw, 1).cropped;
+  const smaller = raw !== null && raw > 0 && Number.isFinite(raw) && differs(raw, clampHome(raw));
   const long = seconds !== null && Number.isFinite(seconds) && seconds > HOME_FULL_AFTER_SECONDS;
-  return cut || long;
+  return smaller || long;
 }
 
 /** Width over height, kept inside the grid cards' range. */
@@ -101,15 +97,54 @@ function unknownRatio(kind: FrameKind): number {
 }
 
 /**
- * Home card box for a post of this kind and native size: the photo range for a photo, GIF or Write
- * cover (`clampPhoto`), the video window for a video (stored Reel, `clampHome`). Throws for "Video"
- * (a reel lives in the Reels tab, never on Home).
+ * The Home card for a post of this kind and native size (owner, 1 Nov 2026): the full width at the
+ * media's own shape kept within 4:5 to 1.91:1 (`clampHome`), the same for a photo, a carousel (photo
+ * 1's shape), a GIF, a Write cover and a video (stored Reel), with the media always drawn whole
+ * inside it ("contain"). So `cropped` is always false: Home cuts nothing. Whether the matte shows
+ * beside the media is `homeMatte`. Unknown size: 4:5. Throws for "Video" (a reel lives in the Reels
+ * tab, never on Home).
  */
 export function homeFrame(kind: FrameKind, w: number, h: number): Frame {
   if (kind === "Video") throw new Error("A reel (stored Video) is never on Home");
   const raw = rawRatio(w, h);
-  if (raw === null) return frame(raw, unknownRatio(kind), "cover");
-  return frame(raw, kind === "Reel" ? clampHome(raw) : clampPhoto(raw), "cover");
+  return {
+    ratio: raw === null ? unknownRatio(kind) : clampHome(raw),
+    fit: "contain",
+    cropped: false,
+  };
+}
+
+/**
+ * Whether a Home card of shape `box` shows the plain matte beside media of shape `raw`: the media
+ * is taller than 4:5 or wider than 1.91:1 (more than 1 % from its box), so it is drawn whole and
+ * smaller than the card one way. Unknown shape: no matte yet.
+ */
+export function homeMatte(raw: number | null | undefined, box: number | null | undefined): boolean {
+  if (!raw || !box || !(raw > 0) || !(box > 0) || !Number.isFinite(raw)) return false;
+  return differs(raw, box);
+}
+
+/**
+ * A Home card on a `vw` px wide screen for media of shape `raw` (owner, 1 Nov 2026): the card (full
+ * width up to 480, at most 4:5 tall), where the whole media is drawn in it, and whether the matte
+ * shows. Pure, for the tests and for surfaces that measure.
+ */
+export function homeCardLayout(
+  raw: number,
+  vw: number,
+): {
+  card: { w: number; h: number };
+  media: { x: number; y: number; w: number; h: number };
+  matte: boolean;
+} {
+  const ratio = homeFrame("Photo", raw, 1).ratio;
+  const card = homeCardSize(ratio, vw);
+  const at = wholeIn(raw > 0 ? raw : ratio, ratio);
+  return {
+    card,
+    media: { x: at.x * card.w, y: at.y * card.h, w: at.w * card.w, h: at.h * card.h },
+    matte: homeMatte(raw, ratio),
+  };
 }
 
 /** A size known before the media has loaded: width and height in pixels. */
@@ -119,9 +154,11 @@ export type KnownSize = { w: number; h: number } | null | undefined;
  * A Home card's box before its media has loaded (reels-rename 5.3), from the first source known:
  * 1. `initial`, a ratio the caller knows (JustPosted's own prepared files);
  * 2. `stored`, the size saved with the post (migration 0025, once v3b is merged and on);
- * 3. `header`, the size read from the image header while the photo loads (`pollImageSize`);
+ * 3. `header`, the size read from the image header while the photo loads, or a video's poster
+ *    while it loads (`pollImageSize`);
  * 4. 4:5.
- * Each goes through the kind's frame, so a 9:19.5 photo starts at 9:16 and a tall video at 4:5.
+ * Each goes through Home's frame, so a 9:19.5 photo and a 9:16 video start at 4:5 and a 16:9 video
+ * at 16:9.
  */
 export function firstPaintRatio(
   kind: FrameKind,
@@ -138,19 +175,20 @@ export function firstPaintRatio(
 }
 
 /**
- * The photo ratio R of a draft: 0.8, 1, or Original = clampPhoto(photo 1 after rotation), the photo
- * range 9:16 to 1.91:1. A GIF first posts uncut, so R is its own clamped shape (the Home card
- * follows slide 1).
+ * The photo ratio R of a draft: 0.8, 1, or Original = clampHome(photo 1 after rotation), Home's 4:5
+ * to 1.91:1 (owner, 1 Nov 2026), so the file is the Home card's shape and a taller photo is baked
+ * whole inside a 4:5 R on the matte. A GIF first posts uncut, so R is its own clamped shape (the
+ * Home card follows slide 1).
  */
 export function postRatio(
   aspect: Aspect,
   first: { width: number; height: number; gif?: boolean } | null | undefined,
 ): number {
   const raw = first ? rawRatio(first.width, first.height) : null;
-  if (first?.gif && raw !== null) return clampPhoto(raw);
+  if (first?.gif && raw !== null) return clampHome(raw);
   if (aspect === "4:5") return 4 / 5;
   if (aspect === "1:1") return 1;
-  return raw === null ? HOME_MIN : clampPhoto(raw);
+  return raw === null ? HOME_MIN : clampHome(raw);
 }
 
 /**
@@ -169,9 +207,10 @@ export function draftPhotoRatio(draft: Pick<Draft, "media" | "aspect">): number 
 }
 
 /**
- * The composer stage box (replaces composerLogic.stageRatio and stageFit). A Video and a Reel show
- * whole, from 9:20 to 16:9, contained (a Reel's `cropped` says Home cuts it, so the stage outlines
- * the part Home shows); photos take R, each slide fitted by `photoFit`.
+ * The composer stage box (replaces composerLogic.stageRatio and stageFit). A reel (stored Video)
+ * shows whole from 9:20 to 16:9, as the Reels tab plays it; a Home video (stored Reel) is the Home
+ * card itself, its own shape within 4:5 to 1.91:1 with the clip whole inside it (owner, 1 Nov 2026:
+ * nothing to outline, Home shows all of it); photos take R, each slide fitted by `photoFit`.
  */
 export function stageFrame(draft: Pick<Draft, "kind" | "media" | "aspect">): Frame {
   const first: PickedMedia | undefined = draft.media[0];
@@ -185,11 +224,7 @@ export function stageFrame(draft: Pick<Draft, "kind" | "media" | "aspect">): Fra
         "contain",
       );
     }
-    return {
-      ratio: raw === null ? HOME_MIN : clamp(raw, VIDEO_STAGE_MIN, VIDEO_STAGE_MAX),
-      fit: "contain",
-      cropped: homeFrame("Reel", first.width, first.height).cropped,
-    };
+    return homeFrame("Reel", first.width, first.height);
   }
   return frame(raw, draftPhotoRatio(draft), "cover");
 }
@@ -198,8 +233,8 @@ export function stageFrame(draft: Pick<Draft, "kind" | "media" | "aspect">): Fra
  * How a photo fills the post's box R (owner, 30 Oct 2026: nothing is cut unless the creator
  * chooses to). "contain": it is shown and baked whole inside R on the black matte, which happens at
  * Original to a photo the creator hasn't cropped whose shape is more than 1 % from R (another
- * carousel slide, or photo 1 past the photo range, 9:16 to 1.91:1). "cover": it fills R, at 4:5 or 1:1, with
- * the creator's own crop, or already R's shape. A GIF is never cut (it posts as it is), so it is
+ * carousel slide, or photo 1 past Home's 4:5 to 1.91:1, like a 3:4 or 9:16 phone photo). "cover":
+ * it fills R, at 4:5 or 1:1, with the creator's own crop, or already R's shape. A GIF is never cut (it posts as it is), so it is
  * contained whenever its shape isn't R. FEED_FRAMES off: every photo fills its box, as before.
  */
 export function photoFit(
@@ -239,24 +274,10 @@ export function wholeIn(raw: number, box: number): CropRect {
 }
 
 /**
- * The part of a Reel Home shows (its centred `clampHome` window), over the Reel shown whole in a
- * box of shape `box`, as fractions of the box; null when Home shows it all.
- */
-export function homeWindow(raw: number, box: number): CropRect | null {
-  if (!(raw > 0)) return null;
-  const home = clampHome(raw);
-  if (!differs(raw, home)) return null;
-  const media = wholeIn(raw, box);
-  const w = home > raw ? media.w : media.w * (home / raw);
-  const h = home > raw ? media.h * (raw / home) : media.h;
-  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
-}
-
-/**
- * How a viewer (the Home card, the post sheet) fits a photo file in its box: "cover" when the file
- * is within 1 % of the box (baked to it, so nothing is cut), else "contain" on the black matte, so
- * an older post of another shape is never cut either. Unknown until the file loads: "cover" (nothing
- * shows yet). FEED_FRAMES off: Home's old cover.
+ * How a viewer (the post sheet; the Home card draws everything whole and asks `homeMatte`) fits a
+ * photo file in its box: "cover" when the file is within 1 % of the box (baked to it, so nothing is
+ * cut), else "contain" on the black matte, so an older post of another shape is never cut either.
+ * Unknown until the file loads: "cover" (nothing shows yet). FEED_FRAMES off: Home's old cover.
  */
 export function viewFit(
   raw: number | null | undefined,
@@ -283,9 +304,10 @@ export function loadingFit(
 }
 
 /**
- * Post sheet box: Photo, Gif and Write the photo range (clampPhoto); a video (stored Reel)
- * clamp(r, 9/16, 1.91) and a reel (stored Video) clamp(r, 9/16, 16/9), all contain, so the sheet is
- * where a viewer sees a tall video whole.
+ * Post sheet box: Photo, Gif, Write and a video (stored Reel) clamp(r, 9/16, 1.91), a reel (stored
+ * Video) clamp(r, 9/16, 16/9), all contain: the sheet shows media whole and up to 9:16, taller than
+ * Home's 4:5 card, so it is where a viewer sees a tall photo or video larger (Home's Full chip opens
+ * it). New photo files are R-shaped (4:5 to 1.91:1); older ones keep their shapes.
  */
 export function detailFrame(kind: FrameKind, w: number, h: number): Frame {
   const raw = rawRatio(w, h);
@@ -295,11 +317,11 @@ export function detailFrame(kind: FrameKind, w: number, h: number): Frame {
       ? clamp(raw, DETAIL_MIN, HOME_MAX)
       : kind === "Video"
         ? clamp(raw, DETAIL_MIN, DETAIL_MAX_VIDEO)
-        : clampPhoto(raw);
+        : clamp(raw, DETAIL_MIN, HOME_MAX);
   return frame(raw, ratio, "contain");
 }
 
-/** Profile tile: 4:5 (GRID_45) or 1:1, cover, centred. */
+/** Profile tile: 4:5 (GRID_45) or 1:1, cover, centred: a thumbnail (OD-1); the post opens whole. */
 export function tileFrame(): Frame {
   return { ratio: GRID_45 ? 4 / 5 : 1, fit: "cover", cropped: false };
 }
@@ -483,7 +505,10 @@ export function detailSize(ratio: number, vw: number, vh: number): { w: number; 
   return { w, h: w / ratio };
 }
 
-/** A Home card at `ratio`: the full width, up to 480; no other height cap (a 9:16 photo is 640 px on 360). */
+/**
+ * A Home card at `ratio`: the full width, up to 480, and at most 5/4 of it tall since the ratio is
+ * Home's (4:5 to 1.91:1): 360 × 450 at most on a 360 px phone, 412 × 515 on a 412 px one.
+ */
 export function homeCardSize(ratio: number, vw: number): { w: number; h: number } {
   const w = Math.min(vw, 480);
   return { w, h: w / ratio };

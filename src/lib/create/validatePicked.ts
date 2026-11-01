@@ -17,7 +17,14 @@ import type {
 } from "@/components/create/types";
 import { FEED_FRAMES } from "@/components/create/flags";
 import { MAX_RATIO, MIN_RATIO } from "@/lib/media/feedRatio";
-import { differs, draftPhotoRatio, homeFrame, photoFit, ratioName } from "@/lib/media/frames";
+import {
+  differs,
+  draftPhotoRatio,
+  homeFrame,
+  homeMatte,
+  photoFit,
+  ratioName,
+} from "@/lib/media/frames";
 import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
 import { MAX_PHOTOS, collabAccepts, fitCollab, videoKind, wantedKind } from "./inferType";
 import type { Inspected } from "./inspect";
@@ -205,21 +212,24 @@ function outsideFeed(p: PickedPhoto): boolean {
 
 /**
  * Every note under the stage, in order (S5 item 4; create-v3 1.4 item 11): the pick's notes, then
- * the ones the draft implies. A video: Home shows a tall Video's (stored Reel) middle at 4:5, and the
- * Reels tab shows a wide Reel (stored Video) across its width. Photos: the shown photo looks black,
- * a carousel at Original shows photos of another shape whole in photo 1's, a single photo at
- * Original past Home's limits shows whole (owner, 30 Oct 2026: nothing is cut unless the creator
- * crops), a photo the creator's own crop cuts at Original says so, and a GIF posts as it is (whole
- * in a carousel of another shape).
+ * the ones the draft implies. A video: Home shows a video (stored Reel) taller than 4:5 or wider
+ * than 1.91:1 whole with black bars, and Full (owner, 1 Nov 2026: Home cuts nothing); the Reels tab
+ * shows a wide reel (stored Video) across its width. Photos: the shown photo looks black, a
+ * carousel at Original shows photos of another shape whole in photo 1's, a single photo at
+ * Original past Home's 4:5 to 1.91:1 shows whole with bars beside it or above and below it (owner,
+ * 30 Oct 2026: nothing is cut unless the creator crops), a photo the creator's own crop cuts at
+ * Original says so, and a GIF posts as it is (whole in a carousel of another shape).
  */
 export function stageNotes(draft: Draft, slide = 0): string[] {
   const out = draft.notes.map(pickNoteText);
   const first = draft.media[0];
   if (first?.type === "video") {
     if (draft.kind === "Reel" && first.width > 0 && first.height > 0) {
-      const tall = first.width / first.height < MIN_RATIO;
-      if (FEED_FRAMES ? tall && homeFrame("Reel", first.width, first.height).cropped : tall) {
-        out.push(t(FEED_FRAMES ? "note.reelCrop" : "note.reelCrop.legacy"));
+      const raw = first.width / first.height;
+      if (!FEED_FRAMES) {
+        if (raw < MIN_RATIO) out.push(t("note.reelCrop.legacy"));
+      } else if (homeMatte(raw, homeFrame("Reel", first.width, first.height).ratio)) {
+        out.push(t(raw > MAX_RATIO ? "note.videoWholeWide" : "note.videoWhole"));
       }
     }
     if (FEED_FRAMES && draft.kind === "Video" && first.width > 0 && first.width >= first.height) {
@@ -245,7 +255,7 @@ export function stageNotes(draft: Draft, slide = 0): string[] {
   if (photos.length > 1) {
     if (photos.some(whole)) out.push(t("note.carouselShape", { ratio: ratioName(R) }));
   } else if (shown && whole(shown)) {
-    out.push(t("note.photoWhole"));
+    out.push(t(shown.width / shown.height > R ? "note.photoWholeWide" : "note.photoWhole"));
   }
   // The one cut at Original is the creator's own crop (made in Crop after choosing Original, which
   // drops the others): a window smaller than the photo. Say so, and name Reset.
