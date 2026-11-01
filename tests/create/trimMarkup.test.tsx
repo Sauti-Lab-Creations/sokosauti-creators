@@ -4,6 +4,7 @@
 import { createElement, createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { ActionBar } from "../../src/components/create/ActionBar";
 import { ToolsRow } from "../../src/components/create/ToolsRow";
 import { SoundPanel } from "../../src/components/create/edit/SoundPanel";
 import { TrimPanel } from "../../src/components/create/edit/TrimPanel";
@@ -81,6 +82,31 @@ describe("the video tools row", () => {
     // The tab stop is the first button there is.
     expect(waiting).toMatch(/<button[^>]*tabindex="0"[^>]*aria-label="Cover"/);
     expect(row({ state: "ok", facts })).not.toContain("aria-busy");
+  });
+});
+
+describe("the data line", () => {
+  it('wraps instead of cutting "uses mobile data" off on a 360 px phone', () => {
+    const html = renderToStaticMarkup(
+      createElement(ActionBar, {
+        label: "Post reel",
+        disabled: false,
+        preparing: false,
+        keyboard: false,
+        dataLine: { size: "107 MB", about: true, waitForWifi: false, onWait: () => {} },
+        lowTier: false,
+        barRef: createRef<HTMLDivElement>(),
+        onPost: () => {},
+        onInsert: () => {},
+      }),
+    );
+    const line = html.match(/<span class="([^"]*)">About 107 MB · uses mobile data<\/span>/);
+    expect(line).not.toBeNull();
+    expect(line![1]).not.toContain("truncate");
+    expect(line![1]).toContain("line-clamp-2");
+    // Two lines of 18 px fit the row's 40: the bar keeps its height.
+    expect(html).toContain("mb-2 flex h-10 items-center");
+    expect(html).toContain("leading-[18px]");
   });
 });
 

@@ -139,7 +139,10 @@ export function ActionBar({
     >
       {dataLine && (
         <div className="mb-2 flex h-10 items-center justify-between gap-3 text-[13px] leading-[18px]">
-          <span className="min-w-0 truncate tabular-nums text-muted-foreground">
+          {/* Wraps rather than cuts: "uses mobile data" is the point of the line, and "About …"
+              fills a 360 px phone's width. Two lines of 18 px fit the row's 40, so the bar keeps
+              its height. */}
+          <span className="line-clamp-2 min-w-0 tabular-nums text-muted-foreground">
             {dataLine.about
               ? t("data.line.about", { size: dataLine.size })
               : t("data.line", { size: dataLine.size })}
