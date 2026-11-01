@@ -14,7 +14,7 @@ import {
   type DraftSeed,
 } from "@/lib/create/persist";
 import { linkMatch } from "@/lib/create/postFields";
-import { postRatio, ratioName } from "@/lib/media/frames";
+import { draftPhotoRatio, postRatio, ratioName } from "@/lib/media/frames";
 import {
   mediaUrls,
   pickNoteText,
@@ -47,7 +47,6 @@ import {
   readingPostLabel,
   readingTitle,
   slideFit,
-  stageRatio,
   titleA11y,
   titleText,
   type TypedWhileReading,
@@ -164,8 +163,9 @@ function flightSource(stage: HTMLElement | null, draft: Draft) {
   // The post's look flies with it (the bake makes the file after the handoff).
   const { ops } = first?.type === "photo" && !first.gif ? opsFor(draft.edit) : { ops: [] };
   if (ops.length) el.style.filter = cssFilter(ops);
-  // A photo 1 the stage shows whole (past Home's limits at Original) flies whole too.
-  const whole = first?.type === "photo" && slideFit(draft, first, stageRatio(draft)) === "contain";
+  // A photo 1 that posts whole (past Home's limits at Original) flies whole, as the stage shows it.
+  const whole =
+    first?.type === "photo" && slideFit(draft, first, draftPhotoRatio(draft)) === "contain";
   Object.assign(el.style, {
     position: "fixed",
     left: `${r.left}px`,
@@ -917,7 +917,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
             <SlideStrip
               photos={photos}
               draft={draft}
-              ratio={stageRatio(draft)}
+              ratio={draftPhotoRatio(draft)}
               selected={shownSlide}
               adding={reading?.intent === "append"}
               lowTier={lowTier}

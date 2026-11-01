@@ -1,10 +1,11 @@
 // One frame rule per kind (create-v3 spec section 1): the boxes every surface takes from
 // src/lib/media/frames.ts, for every kind against the shapes phones make, and the sizes in 1.3.
 // Since the owner's report of 30 Oct 2026, nothing is cut unless the creator chooses to crop: the
-// whole-photo rules (photoFit, wholeBox, wholeIn, viewFit) and a Reel's whole stage. Since 1 Nov
-// 2026 (the owner, after #39 in production: "an Instagram like height for photos ... No content
-// should be cropped out") every Home card, photo, carousel or video, is its media's own shape kept
-// within 4:5 to 1.91:1 with the media drawn whole in it on a plain black matte.
+// whole-photo rules (photoFit, postedRatio, wholeIn, viewFit) and a video's whole stage. Since 1 Nov
+// 2026 (the owner, after #40 reached production, choosing "B Instagram 4:5": "Every card fills the
+// width at Instagram's height, no black space") every Home card, photo, carousel or video, is its
+// media's own shape kept within 4:5 to 1.91:1, filled by the media (cover): a taller one trimmed top
+// and bottom, a wider one at the sides; the post sheet shows all of it.
 import { describe, expect, it } from "vitest";
 import {
   DETAIL_MIN,
@@ -25,11 +26,14 @@ import {
   homeCardLayout,
   homeCardSize,
   homeFrame,
-  homeMatte,
+  homePartIn,
+  homeShows,
+  homeTrimmed,
   clampHome,
   photoFit,
   PHOTO_MATTE,
   postRatio,
+  postedRatio,
   ratioName,
   REEL_DOCK_H,
   REEL_INFO,
@@ -44,8 +48,6 @@ import {
   tileSize,
   videosBand,
   viewFit,
-  loadingFit,
-  wholeBox,
   wholeIn,
 } from "../../src/lib/media/frames";
 import { clampFeedRatio, MAX_RATIO, MIN_RATIO } from "../../src/lib/media/feedRatio";
@@ -82,10 +84,14 @@ const HOME_SHAPES: Array<[string, number, number]> = [
   ["4:1", 4000, 1000],
 ];
 
-describe("Home's rule (owner, 1 Nov 2026, after #39 in production)", () => {
-  it("is Instagram's 4:5 to 1.91:1, the same for photos and videos, on a plain black matte", () => {
+/** The part of media of shape `raw` a filled box of shape `box` keeps, 0 to 1. */
+const kept = (raw: number, box: number) => Math.min(raw / box, box / raw);
+
+describe("Home's rule (owner, 1 Nov 2026, B Instagram 4:5, after #40 reached production)", () => {
+  it("is Instagram's 4:5 to 1.91:1, the same for photos and videos", () => {
     expect(HOME_MIN).toBe(4 / 5);
     expect(HOME_MAX).toBe(1.91);
+    // The matte stays for viewers that show everything (the post sheet, the composer), never Home.
     expect(PHOTO_MATTE).toBe("#000000");
     expect(clampHome(0.3)).toBe(0.8);
     expect(clampHome(0.467)).toBe(0.8);
@@ -98,74 +104,92 @@ describe("Home's rule (owner, 1 Nov 2026, after #39 in production)", () => {
 });
 
 describe("homeFrame: the Home card", () => {
-  it("takes every kind's own shape within 4:5 to 1.91:1 and always draws it whole", () => {
+  it("takes every kind's own shape within 4:5 to 1.91:1 and is filled by it, trimming the rest", () => {
     for (const kind of ["Photo", "Gif", "Write", "Reel"] as const) {
       for (const [name, w, h] of HOME_SHAPES) {
         const f = homeFrame(kind, w, h);
         const raw = w / h;
-        expect(f.fit, `${kind} ${name}`).toBe("contain");
-        expect(f.cropped, `${kind} ${name}`).toBe(false);
-        expect(f.ratio, `${kind} ${name}`).toBeCloseTo(Math.min(HOME_MAX, Math.max(HOME_MIN, raw)));
-        // The matte shows exactly when the media is taller than 4:5 or wider than 1.91:1.
-        expect(homeMatte(raw, f.ratio), `${kind} ${name}`).toBe(
-          raw < HOME_MIN * 0.99 || raw > HOME_MAX * 1.01,
-        );
+        const at = `${kind} ${name}`;
+        expect(f.fit, at).toBe("cover");
+        expect(f.ratio, at).toBeCloseTo(Math.min(HOME_MAX, Math.max(HOME_MIN, raw)));
+        // Trimmed exactly when the media is taller than 4:5 or wider than 1.91:1.
+        const trims = raw < HOME_MIN * 0.99 || raw > HOME_MAX * 1.01;
+        expect(f.cropped, at).toBe(trims);
+        // What it trims: none in the range, else the part past the card.
+        expect(homeTrimmed(raw, f.ratio), at).toBeCloseTo(1 - kept(raw, f.ratio), 9);
+        if (!trims) expect(homeTrimmed(raw, f.ratio), at).toBeLessThan(0.011);
       }
     }
   });
 
-  it("the owner's cases: a 9:19.5 carousel and a 9:16 video at 4:5, whole, with the matte", () => {
-    // Kisha Dali's carousel (photo 1 decides the card) and the tall image post.
-    expect(homeFrame("Photo", 900, 1950)).toEqual({ ratio: 0.8, fit: "contain", cropped: false });
-    expect(homeMatte(900 / 1950, 0.8)).toBe(true);
-    // Anita Safari's 9:16 Home video: no 4:5 window any more, the whole frame in the 4:5 card.
-    expect(homeFrame("Reel", 1080, 1920)).toEqual({ ratio: 0.8, fit: "contain", cropped: false });
-    expect(homeMatte(9 / 16, 0.8)).toBe(true);
-    // In range: the card is the media's own shape, no matte.
-    expect(homeFrame("Photo", 1080, 1350).ratio).toBe(0.8);
-    expect(homeFrame("Reel", 1920, 1080).ratio).toBeCloseTo(16 / 9);
-    expect(homeMatte(16 / 9, 16 / 9)).toBe(false);
-    // A panorama: 1.91, black above and below.
-    expect(homeFrame("Photo", 4000, 1000).ratio).toBe(1.91);
-    expect(homeMatte(4, 1.91)).toBe(true);
+  it("the owner's cases: the 9:19.5 carousel and the 9:16 videos fill 4:5, their middle shown", () => {
+    // Kisha Dali's carousel (photo 1 decides the card): 4:5, top and bottom trimmed, no black.
+    expect(homeFrame("Photo", 900, 1950)).toEqual({ ratio: 0.8, fit: "cover", cropped: true });
+    expect(homeShows(900 / 1950, 0.8)).toEqual({
+      x: 0,
+      y: (1 - 900 / 1950 / 0.8) / 2,
+      w: 1,
+      h: 900 / 1950 / 0.8,
+    });
+    expect(homeTrimmed(900 / 1950, 0.8)).toBeCloseTo(0.423, 3);
+    // Klks Luminary's and Ray Reginah's 9:16 Home videos: 4:5, about 30 % trimmed (the owner was
+    // told "a 9:16 video loses about 30%").
+    expect(homeFrame("Reel", 1080, 1920)).toEqual({ ratio: 0.8, fit: "cover", cropped: true });
+    expect(homeTrimmed(9 / 16, 0.8)).toBeCloseTo(0.297, 3);
+    // Ian Wambani's wide photo, "the direction I want": its own shape, filled, nothing trimmed.
+    expect(homeFrame("Photo", 1600, 1000)).toEqual({ ratio: 1.6, fit: "cover", cropped: false });
+    expect(homeTrimmed(1.6, 1.6)).toBe(0);
+    // A panorama: 1.91, its sides trimmed.
+    expect(homeFrame("Photo", 4000, 1000)).toEqual({ ratio: 1.91, fit: "cover", cropped: true });
+    expect(homeShows(4, 1.91).w).toBeCloseTo(1.91 / 4);
+    expect(homeShows(4, 1.91).x).toBeCloseTo((1 - 1.91 / 4) / 2);
   });
 
   it("never takes a Video", () => {
     expect(() => homeFrame("Video", 1920, 1080)).toThrow();
   });
 
-  it("uses 4:5 for an unknown size, with no matte yet", () => {
+  it("uses 4:5 for an unknown size, with nothing known to trim yet", () => {
     for (const [w, h] of [
       [0, 0],
       [Number.NaN, 100],
       [100, 0],
     ]) {
-      expect(homeFrame("Photo", w, h)).toEqual({ ratio: 0.8, fit: "contain", cropped: false });
-      expect(homeFrame("Reel", w, h)).toEqual({ ratio: 0.8, fit: "contain", cropped: false });
+      expect(homeFrame("Photo", w, h)).toEqual({ ratio: 0.8, fit: "cover", cropped: false });
+      expect(homeFrame("Reel", w, h)).toEqual({ ratio: 0.8, fit: "cover", cropped: false });
     }
-    expect(homeMatte(null, 0.8)).toBe(false);
-    expect(homeMatte(Number.NaN, 0.8)).toBe(false);
-    expect(homeMatte(0.5, null)).toBe(false);
+    expect(homeShows(null, 0.8)).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+    expect(homeShows(Number.NaN, 0.8)).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+    expect(homeShows(0.5, null)).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+    expect(homeTrimmed(undefined, 0.8)).toBe(0);
   });
 });
 
-describe("homeCardLayout: nothing on Home is ever cut", () => {
-  // [shape, raw, 360 px: card w×h, media w×h; 412 px: card, media], rounded to 0.1 px.
-  type Row = [string, number, [number, number, number, number], [number, number, number, number]];
+describe("homeCardLayout: every Home card is filled, nothing empty", () => {
+  // [shape, raw, 360 px: card w×h, media w×h, trimmed; 412 px: card w×h, media w×h], 0.1 px.
+  type Row = [
+    string,
+    number,
+    [number, number, number, number],
+    [number, number, number, number],
+    number,
+  ];
   const TABLE: Row[] = [
-    ["9:20", 9 / 20, [360, 450, 202.5, 450], [412, 515, 231.8, 515]],
-    ["9:19.5", 9 / 19.5, [360, 450, 207.7, 450], [412, 515, 237.7, 515]],
-    ["9:16", 9 / 16, [360, 450, 253.1, 450], [412, 515, 289.7, 515]],
-    ["3:4", 3 / 4, [360, 450, 337.5, 450], [412, 515, 386.3, 515]],
-    ["4:5", 4 / 5, [360, 450, 360, 450], [412, 515, 412, 515]],
-    ["1:1", 1, [360, 360, 360, 360], [412, 412, 412, 412]],
-    ["16:9", 16 / 9, [360, 202.5, 360, 202.5], [412, 231.8, 412, 231.8]],
-    ["1.91", 1.91, [360, 188.5, 360, 188.5], [412, 215.7, 412, 215.7]],
-    ["4:1", 4, [360, 188.5, 360, 90], [412, 215.7, 412, 103]],
+    ["9:20", 9 / 20, [360, 450, 360, 800], [412, 515, 412, 915.6], 0.438],
+    ["9:19.5", 9 / 19.5, [360, 450, 360, 780], [412, 515, 412, 892.7], 0.423],
+    ["9:16", 9 / 16, [360, 450, 360, 640], [412, 515, 412, 732.4], 0.297],
+    ["3:4", 3 / 4, [360, 450, 360, 480], [412, 515, 412, 549.3], 0.063],
+    ["4:5", 4 / 5, [360, 450, 360, 450], [412, 515, 412, 515], 0],
+    ["1:1", 1, [360, 360, 360, 360], [412, 412, 412, 412], 0],
+    ["3:2", 3 / 2, [360, 240, 360, 240], [412, 274.7, 412, 274.7], 0],
+    ["16:9", 16 / 9, [360, 202.5, 360, 202.5], [412, 231.8, 412, 231.8], 0],
+    ["1.91", 1.91, [360, 188.5, 360, 188.5], [412, 215.7, 412, 215.7], 0],
+    ["2.39", 2.39, [360, 188.5, 450.5, 188.5], [412, 215.7, 515.5, 215.7], 0.201],
+    ["4:1", 4, [360, 188.5, 753.9, 188.5], [412, 215.7, 862.8, 215.7], 0.523],
   ];
 
   it("lays out every shape class on both phones as the table says", () => {
-    for (const [name, raw, small, big] of TABLE) {
+    for (const [name, raw, small, big, trimmed] of TABLE) {
       for (const [vw, [cw, ch, mw, mh]] of [
         [360, small],
         [412, big],
@@ -174,11 +198,12 @@ describe("homeCardLayout: nothing on Home is ever cut", () => {
         expect([r1(l.card.w), r1(l.card.h), r1(l.media.w), r1(l.media.h)], `${name} ${vw}`).toEqual(
           [cw, ch, mw, mh],
         );
+        expect(Math.round(l.trimmed * 1000) / 1000, `${name} ${vw}`).toBe(trimmed);
       }
     }
   });
 
-  it("draws the whole media inside the card at its own shape, never taller than 4:5 of the width", () => {
+  it("fills the card with the media at its own shape, centred, never taller than 4:5 of the width", () => {
     for (const [name, w, h] of HOME_SHAPES) {
       const raw = w / h;
       for (const vw of [360, 390, 412, 480, 1280]) {
@@ -186,35 +211,78 @@ describe("homeCardLayout: nothing on Home is ever cut", () => {
         const at = `${name} ${vw}`;
         expect(l.card.w, at).toBe(Math.min(vw, 480));
         expect(l.card.h, at).toBeLessThanOrEqual(l.card.w * 1.25 + 1e-9);
-        // Whole: the media keeps its own shape and lies inside the card, centred.
+        // The media keeps its own shape (never stretched) and covers the whole card: nothing empty.
         expect(l.media.w / l.media.h, at).toBeCloseTo(raw, 6);
-        expect(l.media.x, at).toBeGreaterThanOrEqual(-1e-9);
-        expect(l.media.y, at).toBeGreaterThanOrEqual(-1e-9);
-        expect(l.media.x + l.media.w, at).toBeLessThanOrEqual(l.card.w + 1e-9);
-        expect(l.media.y + l.media.h, at).toBeLessThanOrEqual(l.card.h + 1e-9);
-        // And as large as the card lets it be: it fills the card one way.
+        expect(l.media.x, at).toBeLessThanOrEqual(1e-9);
+        expect(l.media.y, at).toBeLessThanOrEqual(1e-9);
+        expect(l.media.x + l.media.w, at).toBeGreaterThanOrEqual(l.card.w - 1e-9);
+        expect(l.media.y + l.media.h, at).toBeGreaterThanOrEqual(l.card.h - 1e-9);
+        // Centred, and exactly as large as covering needs: it meets the card one way.
+        expect(l.media.x + l.media.w / 2, at).toBeCloseTo(l.card.w / 2, 6);
+        expect(l.media.y + l.media.h / 2, at).toBeCloseTo(l.card.h / 2, 6);
         expect(
           Math.abs(l.media.w - l.card.w) < 1e-6 || Math.abs(l.media.h - l.card.h) < 1e-6,
           at,
         ).toBe(true);
-        expect(l.matte, at).toBe(differs(raw, l.card.w / l.card.h));
+        // What is trimmed is what lies outside the card.
+        const shown = (l.card.w * l.card.h) / (l.media.w * l.media.h);
+        expect(l.trimmed, at).toBeCloseTo(1 - shown, 9);
+        expect(l.trimmed > 0.011, at).toBe(differs(raw, l.card.w / l.card.h));
       }
     }
   });
 
   it("leaves room for the header and the actions on a 360 × 740 phone (owner's screenshots)", () => {
-    // The app bar (76 px), a card's header (56) and action row (48) and the dock (65) leave the
-    // media 495 px: every card fits, the tallest being 450.
+    // The app bar (76 px), a card's header (64) and action row (48) and the dock (65) leave the
+    // media 487 px: every card fits, the tallest being 450.
     for (const [, w, h] of HOME_SHAPES) {
-      expect(homeCardLayout(w / h, 360).card.h).toBeLessThanOrEqual(740 - 76 - 56 - 48 - 65);
+      expect(homeCardLayout(w / h, 360).card.h).toBeLessThanOrEqual(740 - 76 - 64 - 48 - 65);
     }
   });
 });
 
+describe("homePartIn: the part Home shows, framed over the whole media in the composer", () => {
+  it("is null when the card shows all of it, or a shape is unknown", () => {
+    expect(homePartIn(0.8, 0.8, 0.8)).toBeNull();
+    expect(homePartIn(1.5, 1.5, 1.5)).toBeNull();
+    expect(homePartIn(16 / 9, 16 / 9, 16 / 9)).toBeNull();
+    expect(homePartIn(1000 / 1255, 0.8, 0.8)).toBeNull();
+    expect(homePartIn(null, 0.8, 0.8)).toBeNull();
+    expect(homePartIn(0.5, Number.NaN, 0.5)).toBeNull();
+  });
+
+  it("frames a tall photo's or video's 4:5 middle over all of it, in the stage's box", () => {
+    // A 9:16 video on its own 9:16 stage: the frame is the full width and 0.703 of the height.
+    const tall = homePartIn(9 / 16, 0.8, 9 / 16)!;
+    expect(tall.x).toBe(0);
+    expect(tall.w).toBe(1);
+    expect(tall.h).toBeCloseTo(0.703, 3);
+    expect(tall.y).toBeCloseTo((1 - 0.703125) / 2, 6);
+    expect((tall.w / tall.h) * (9 / 16)).toBeCloseTo(0.8, 9);
+    // A 9:20 photo on a 9:20 stage; a 9:21 one contained in the 9:20 stage (its box's floor).
+    expect(homePartIn(9 / 20, 0.8, 9 / 20)!.h).toBeCloseTo(0.5625, 6);
+    const tallest = homePartIn(9 / 21, 0.8, 9 / 20)!;
+    expect(tallest.w).toBeCloseTo(9 / 21 / (9 / 20), 6);
+    expect((tallest.w / tallest.h) * (9 / 20)).toBeCloseTo(0.8, 9);
+  });
+
+  it("frames a wide one's 1.91 middle, and a carousel slide's part in photo 1's card", () => {
+    // A 2.39 video contained in its 16:9 cover box: the frame is the 1.91 middle of the strip.
+    const wide = homePartIn(2.39, 1.91, 16 / 9)!;
+    expect(wide.h).toBeCloseTo(16 / 9 / 2.39, 6);
+    expect((wide.w / wide.h) * (16 / 9)).toBeCloseTo(1.91, 9);
+    expect(wide.x + wide.w / 2).toBeCloseTo(0.5, 9);
+    // A 16:9 slide of a 4:5 carousel, shown whole in the 4:5 stage: Home shows its 4:5 middle.
+    const slide = homePartIn(16 / 9, 0.8, 0.8)!;
+    expect(slide.w).toBeCloseTo(0.8 / (16 / 9), 6);
+    expect((slide.w / slide.h) * 0.8).toBeCloseTo(0.8, 9);
+  });
+});
+
 describe("the Full chip on a Home video", () => {
-  it("shows when Home shows the video smaller than its shape, or when it is longer than a minute", () => {
+  it("shows when the card trims the video, or when it is longer than a minute", () => {
     expect(HOME_FULL_AFTER_SECONDS).toBe(60);
-    // Taller than 4:5 (a 9:16 phone video whole in its 4:5 card) or wider than 1.91: at any length.
+    // Taller than 4:5 (a 9:16 phone video's middle in its 4:5 card) or wider than 1.91: any length.
     expect(homeFullChip(9 / 16, 12)).toBe(true);
     expect(homeFullChip(9 / 20, 12)).toBe(true);
     expect(homeFullChip(2.39, 12)).toBe(true);
@@ -229,6 +297,10 @@ describe("the Full chip on a Home video", () => {
     // Nothing known yet: no chip.
     expect(homeFullChip(null, null)).toBe(false);
     expect(homeFullChip(16 / 9, Number.NaN)).toBe(false);
+    // Exactly the shapes the card trims.
+    for (const [name, w, h] of HOME_SHAPES) {
+      expect(homeFullChip(w / h, 12), name).toBe(homeFrame("Reel", w, h).cropped);
+    }
   });
 });
 
@@ -243,6 +315,21 @@ describe("detailFrame: the post sheet", () => {
       expect(detailFrame("Video", w, h).ratio, name).toBeCloseTo(c(DETAIL_MIN, 16 / 9));
       for (const k of ["Photo", "Reel", "Video"] as const) {
         expect(detailFrame(k, w, h).fit).toBe("contain");
+      }
+    }
+  });
+
+  it("shows every shape class Home trims whole, its whole frame inside the box", () => {
+    for (const kind of ["Photo", "Gif", "Write", "Reel"] as const) {
+      for (const [name, w, h] of HOME_SHAPES) {
+        const f = detailFrame(kind, w, h);
+        expect(f.fit, `${kind} ${name}`).toBe("contain");
+        // Contained: the whole media lies inside the box, nothing past its edges.
+        const at = wholeIn(w / h, f.ratio);
+        expect(at.x, `${kind} ${name}`).toBeGreaterThanOrEqual(0);
+        expect(at.y, `${kind} ${name}`).toBeGreaterThanOrEqual(0);
+        expect(at.x + at.w, `${kind} ${name}`).toBeLessThanOrEqual(1 + 1e-9);
+        expect(at.y + at.h, `${kind} ${name}`).toBeLessThanOrEqual(1 + 1e-9);
       }
     }
   });
@@ -263,17 +350,20 @@ describe("detailFrame: the post sheet", () => {
 });
 
 describe("stageFrame: the composer's stage", () => {
-  it("shows a Home video (stored Reel) whole in its Home card (owner, 1 Nov 2026)", () => {
+  it("shows a Home video (stored Reel) whole from 9:20 to 16:9, saying when Home trims it", () => {
     for (const [name, w, h] of HOME_SHAPES) {
       const f = stageFrame(draft({ kind: "Reel", media: [video({ width: w, height: h })] }));
-      expect(f, name).toEqual(homeFrame("Reel", w, h));
       expect(f.fit, name).toBe("contain");
-      expect(f.cropped, name).toBe(false);
+      expect(f.ratio, name).toBeCloseTo(
+        Math.min(VIDEO_STAGE_MAX, Math.max(VIDEO_STAGE_MIN, w / h)),
+      );
+      expect(f.cropped, name).toBe(homeFrame("Reel", w, h).cropped);
     }
-    // The owner's tall video: the stage is the 4:5 card with the whole 9:16 frame in it.
+    // The owner's tall video: the stage is 9:16, the whole clip, with its 4:5 middle framed.
     const tall = stageFrame(draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] }));
-    expect(tall.ratio).toBe(0.8);
-    expect(homeMatte(9 / 16, tall.ratio)).toBe(true);
+    expect(tall.ratio).toBeCloseTo(9 / 16);
+    expect(tall.cropped).toBe(true);
+    expect(homePartIn(9 / 16, clampHome(9 / 16), tall.ratio)!.h).toBeCloseTo(0.703, 3);
   });
 
   it("shows a Video whole from 9:20 to 16:9", () => {
@@ -293,16 +383,41 @@ describe("stageFrame: the composer's stage", () => {
   it("uses 4:5 for a Reel and 16:9 for a Video of unknown size", () => {
     const unknown = video({ width: 0, height: 0, previewable: false });
     expect(stageFrame(draft({ kind: "Reel", media: [unknown] })).ratio).toBe(0.8);
+    expect(stageFrame(draft({ kind: "Reel", media: [unknown] })).cropped).toBe(false);
     expect(stageFrame(draft({ kind: "Video", media: [unknown] })).ratio).toBeCloseTo(16 / 9);
     expect(stageFrame(draft({ kind: "Video", media: [unknown] })).cropped).toBe(false);
   });
 
-  it("frames photos at R, from photo 1", () => {
+  it("shows photo 1 whole as it posts: its own shape at Original (9:20 to 1.91:1), else R", () => {
     const wide = photo({ width: 3000, height: 2000 });
-    const tall = photo({ width: 1080, height: 1920 });
+    const tall = photo({ key: "t", width: 1080, height: 1920 });
     expect(stageFrame(draft({ media: [wide, tall], aspect: "original" })).ratio).toBeCloseTo(1.5);
-    expect(stageFrame(draft({ media: [tall, wide], aspect: "original" })).ratio).toBe(0.8);
+    expect(stageFrame(draft({ media: [wide, tall], aspect: "original" })).cropped).toBe(false);
+    // A 9:16 photo 1 posts whole: the stage is 9:16 and Home trims it to its 4:5 middle.
+    const t = stageFrame(draft({ media: [tall, wide], aspect: "original" }));
+    expect(t.ratio).toBeCloseTo(9 / 16);
+    expect(t.cropped).toBe(true);
+    // Cropped by the creator, or at 4:5 or 1:1, it posts at R: the stage is R and Home shows it all.
+    const cropped = stageFrame(
+      draft({
+        media: [tall, wide],
+        aspect: "original",
+        crops: { t: { x: 0, y: 200, w: 1080, h: 1350 } },
+      }),
+    );
+    expect(cropped.ratio).toBe(0.8);
+    expect(cropped.cropped).toBe(false);
+    expect(stageFrame(draft({ media: [tall, wide], aspect: "4:5" })).ratio).toBe(0.8);
     expect(stageFrame(draft({ media: [wide, tall], aspect: "1:1" })).ratio).toBe(1);
+    // Past 9:20 or 1.91:1 the stage stops there and shows the photo whole in it.
+    expect(
+      stageFrame(draft({ media: [photo({ width: 1000, height: 3000 })], aspect: "original" }))
+        .ratio,
+    ).toBeCloseTo(9 / 20);
+    expect(
+      stageFrame(draft({ media: [photo({ width: 4000, height: 1000 })], aspect: "original" }))
+        .ratio,
+    ).toBe(1.91);
     expect(stageFrame(draft({ media: [] })).ratio).toBe(0.8);
   });
 });
@@ -312,7 +427,8 @@ describe("postRatio: one shape for every photo", () => {
     expect(postRatio("4:5", { width: 3000, height: 2000 })).toBe(0.8);
     expect(postRatio("1:1", { width: 3000, height: 2000 })).toBe(1);
     expect(postRatio("original", { width: 3000, height: 2000 })).toBeCloseTo(1.5);
-    // A 3:4, 9:16 or taller phone photo at Original is baked whole into a 4:5 file, the card's shape.
+    // R for a 3:4, 9:16 or taller phone photo at Original is 4:5, the card's shape and the Crop
+    // window; the photo itself posts whole at its own shape (postedRatio, below).
     expect(postRatio("original", { width: 3024, height: 4032 })).toBe(0.8);
     expect(postRatio("original", { width: 1080, height: 1920 })).toBe(0.8);
     expect(postRatio("original", { width: 900, height: 1950 })).toBe(0.8);
@@ -359,12 +475,12 @@ describe("photoFit: nothing is cut unless the creator crops (owner, 30 Oct)", ()
   const square = { width: 2000, height: 2000 };
   const crop = { x: 0, y: 0, w: 1500, h: 1000 };
 
-  it("shows a photo of another shape whole at Original, with no crop of the creator's", () => {
-    // The owner's carousel: photo 1 is 3:2 (R 1.5); a 16:9, a 9:16 and a square sit inside it.
+  it("posts a photo of another shape whole at Original, with no crop of the creator's", () => {
+    // The owner's carousel: photo 1 is 3:2 (R 1.5); a 16:9, a 9:16 and a square post whole.
     expect(photoFit("original", wide169, 1.5)).toBe("contain");
     expect(photoFit("original", phone, 1.5)).toBe("contain");
     expect(photoFit("original", square, 1.5)).toBe("contain");
-    // A single 9:16 phone photo, or a panorama, past Home's limits: whole inside the clamped R.
+    // A single 9:16 phone photo, or a panorama, past Home's limits: whole, at its own shape.
     expect(photoFit("original", phone, 0.8)).toBe("contain");
     expect(photoFit("original", { width: 6000, height: 1500 }, 1.91)).toBe("contain");
   });
@@ -393,15 +509,32 @@ describe("photoFit: nothing is cut unless the creator crops (owner, 30 Oct)", ()
   });
 });
 
-describe("wholeBox and wholeIn", () => {
-  it("grows a photo on one side to R's shape, so it fills the box one way", () => {
-    expect(wholeBox(3000, 2000, 0.8)).toEqual({ w: 3000, h: 3750 });
-    expect(wholeBox(1080, 1920, 0.8)).toEqual({ w: 1536, h: 1920 });
-    expect(wholeBox(6000, 1500, 1.91).w).toBe(6000);
-    expect(wholeBox(6000, 1500, 1.91).h).toBeCloseTo(3141.36, 1);
-    expect(wholeBox(2000, 3000, 1.5)).toEqual({ w: 4500, h: 3000 });
+describe("postedRatio: a photo's file is the photo, or the creator's frame of it (1 Nov 2026)", () => {
+  it("is a whole photo's own shape, never R with a matte: 3:4, 9:16, 9:19.5, 9:20 and wider", () => {
+    for (const [name, w, h] of HOME_SHAPES) {
+      const p = { width: w, height: h };
+      const R = postRatio("original", p);
+      const posted = postedRatio("original", p, R);
+      // At Original, uncropped: the file is the photo's own shape, whatever it is.
+      expect(posted, name).toBeCloseTo(w / h, 9);
+      // Home's card is R, filled by that file: it shows exactly the part homeShows names.
+      expect(homeFrame("Photo", w, h).ratio, name).toBeCloseTo(R, 9);
+    }
   });
 
+  it("is R once the creator chooses a shape or crops, or for a slide of R's shape", () => {
+    const phone = { width: 1080, height: 1920 };
+    expect(postedRatio("4:5", phone, 0.8)).toBe(0.8);
+    expect(postedRatio("1:1", phone, 1)).toBe(1);
+    expect(postedRatio("original", phone, 0.8, { x: 0, y: 285, w: 1080, h: 1350 })).toBe(0.8);
+    expect(postedRatio("original", { width: 3000, height: 2010 }, 1.5)).toBe(1.5);
+    // A carousel's 16:9 slide in a 3:2 post posts whole at 16:9; a GIF always posts as it is.
+    expect(postedRatio("original", { width: 1920, height: 1080 }, 1.5)).toBeCloseTo(16 / 9);
+    expect(postedRatio("4:5", { width: 400, height: 400, gif: true }, 0.8)).toBe(1);
+  });
+});
+
+describe("wholeIn", () => {
   it("places media whole and centred in a box, as fractions", () => {
     expect(wholeIn(1.5, 0.8)).toEqual({ x: 0, y: (1 - 0.8 / 1.5) / 2, w: 1, h: 0.8 / 1.5 });
     const tall = wholeIn(9 / 16, 1.5);
@@ -410,52 +543,21 @@ describe("wholeBox and wholeIn", () => {
     expect(tall.x).toBeCloseTo(0.3125);
     expect(wholeIn(1.5, 1.5)).toEqual({ x: 0, y: 0, w: 1, h: 1 });
   });
-
-  it("bakes a 9:16 phone photo whole into a 4:5 file: its own pixels, black beside them", () => {
-    // Original at 4:5 R: 1080 × 1920 grows to 1536 × 1920; the long edge (1440) keeps every pixel
-    // of the photo's height, as a 9:16 file would.
-    const box = wholeBox(1080, 1920, postRatio("original", { width: 1080, height: 1920 }));
-    expect(box).toEqual({ w: 1536, h: 1920 });
-    const at = wholeIn(1080 / 1920, box.w / box.h);
-    expect(at.h).toBe(1);
-    expect(at.w * box.w).toBeCloseTo(1080);
-  });
 });
 
-describe("viewFit: viewers never cut a photo (owner, 30 Oct)", () => {
+describe("viewFit: the post sheet never cuts a photo (owner, 30 Oct)", () => {
   it("shows a file whole (contain) when it isn't within 1 % of its box", () => {
-    // An older post's 9:16 photo in a 4:5 Home card, a 1:1 GIF slide in a 3:2 carousel.
-    expect(viewFit(9 / 16, 0.8)).toBe("contain");
+    // A 9:19.5 photo in the sheet's 9:16 box, a 1:1 GIF slide in a 3:2 carousel.
+    expect(viewFit(9 / 19.5, 9 / 16)).toBe("contain");
     expect(viewFit(1, 1.5)).toBe("contain");
     expect(viewFit(3, 1.91)).toBe("contain");
   });
 
-  it("fills the box with a file baked to it, and before the file's size is known", () => {
+  it("fills the box with a file of its shape, and before the file's size is known", () => {
     expect(viewFit(0.8, 0.8)).toBe("cover");
     expect(viewFit(1.505, 1.5)).toBe("cover");
     expect(viewFit(null, 0.8)).toBe("cover");
     expect(viewFit(1.5, null)).toBe("cover");
-  });
-});
-
-describe("loadingFit: a Home photo that may still be streaming in is never drawn cut", () => {
-  it("draws a photo whose shape isn't known yet whole", () => {
-    // A carousel slide paints before its load event; until its header or load says its shape,
-    // contain (a photo that fills its box looks the same either way).
-    expect(loadingFit(undefined, 0.8)).toBe("contain");
-    expect(loadingFit(null, 9 / 16)).toBe("contain");
-    expect(loadingFit(0, 0.8)).toBe("contain");
-    expect(loadingFit(Number.NaN, 0.8)).toBe("contain");
-  });
-
-  it("once the shape is known, fits it against the box drawn now, as viewFit", () => {
-    // The owner's 0.467 photo in the 4:5 box its header gave the card: whole, black bars.
-    const box = homeFrame("Photo", 224, 480).ratio;
-    expect(box).toBe(0.8);
-    expect(loadingFit(224 / 480, box)).toBe("contain");
-    expect(loadingFit(0.8, 0.8)).toBe("cover");
-    expect(loadingFit(1.505, 1.5)).toBe("cover");
-    expect(loadingFit(4, 1.91)).toBe("contain");
   });
 });
 
@@ -643,7 +745,7 @@ describe("sizes (section 1.3)", () => {
     ]);
   });
 
-  it("a Home card at the owner's sizes (1 Nov 2026): full width, at most 4:5 tall", () => {
+  it("a Home card at the owner's sizes (1 Nov 2026): full width, at most 4:5 tall, filled", () => {
     const card = (r: number, w: number) =>
       size(homeCardSize(homeFrame("Photo", r * 1000, 1000).ratio, w));
     expect(card(9 / 16, 360)).toEqual([360, 450]);
@@ -652,15 +754,15 @@ describe("sizes (section 1.3)", () => {
     expect(card(0.8, 412)).toEqual([412, 515]);
     expect(card(16 / 9, 360)).toEqual([360, 202.5]);
     expect(card(16 / 9, 412)).toEqual([412, 231.8]);
-    // The owner's 0.467: the card is 4:5 and the photo whole inside it, 76 px of black each side.
+    // The owner's 0.467: the card is 4:5 and the photo fills it, its middle 450 of 771 px shown.
     expect(card(0.467, 360)).toEqual([360, 450]);
-    const inBox = wholeIn(0.467, 0.8);
-    expect(r1(inBox.w * 360)).toBe(210.2);
-    expect(r1(((1 - inBox.w) / 2) * 360)).toBe(74.9);
-    expect(r1(inBox.w * 412)).toBe(240.5);
-    // A 4:1 panorama: 1.91, black above and below.
+    const shows = homeShows(0.467, 0.8);
+    expect(shows.w).toBe(1);
+    expect(r1(360 / 0.467)).toBe(770.9);
+    expect(r1(shows.h * (360 / 0.467))).toBe(450);
+    // A 4:1 panorama: 1.91, its middle 360 of 754 px shown.
     expect(card(4, 360)).toEqual([360, 188.5]);
-    expect(r1(wholeIn(4, 1.91).h * 188.5)).toBe(90);
+    expect(r1(homeShows(4, 1.91).w * 188.5 * 4)).toBe(360);
   });
 
   it("Home card, profile tile, post sheet", () => {
@@ -753,10 +855,10 @@ describe("cropped at 1 %, and ratio names", () => {
   it("counts shapes within 1 % as the same", () => {
     expect(differs(0.8 * 1.009, 0.8)).toBe(false);
     expect(differs(0.8 * 1.011, 0.8)).toBe(true);
-    // Home never cuts; within 1 % of 4:5 the media fills the card and no matte is drawn.
-    expect(homeFrame("Reel", 1000, 1270).cropped).toBe(false);
-    expect(homeMatte(1000 / 1255, homeFrame("Reel", 1000, 1255).ratio)).toBe(false);
-    expect(homeMatte(1000 / 1270, homeFrame("Reel", 1000, 1270).ratio)).toBe(true);
+    // Within 1 % of 4:5 Home counts nothing as trimmed (and trims under 1 %); past it, it does.
+    expect(homeFrame("Reel", 1000, 1255).cropped).toBe(false);
+    expect(homeTrimmed(1000 / 1255, 0.8)).toBeLessThan(0.01);
+    expect(homeFrame("Reel", 1000, 1270).cropped).toBe(true);
   });
 
   it("names the usual shapes, and the rest with two decimals", () => {

@@ -1,6 +1,8 @@
 // Nothing is cut unless the creator chooses to crop (owner, 30 Oct 2026; AGENTS.md "Media frames:
-// never cut"): every surface that draws a post's photo, GIF, Reel or Video takes its box and fit
-// from src/lib/media/frames.ts. This guard reads the source tree and fails when media is drawn with
+// never cut"), with one exception the owner chose on 1 Nov 2026 ("B Instagram 4:5"): Home's feed
+// card fills with the media and trims what is past 4:5 or 1.91:1, the post sheet showing all of it
+// (HOME_COVER below). Every surface that draws a post's photo, GIF, Reel or Video takes its box and
+// fit from src/lib/media/frames.ts. This guard reads the source tree and fails when media is drawn with
 // a cover fit (`object-cover`, `objectFit`, `bg-cover`, `background-size: cover`, a Storage
 // `resize=cover`) or a source-rect `drawImage` (a crop on a canvas) anywhere but frames.ts and the
 // allow-list below, one reason per entry, so a later change can't bring cropping back quietly. The
@@ -24,6 +26,20 @@ type Allow = { file: string; match: RegExp; count?: number; reason: string };
  * small identifying thumbnail beside text (like the profile tile), a read that posts nothing, not
  * a post, or a rollback flag's old surface kept as it was.
  */
+/**
+ * Home's cover, the one cut on a viewer the owner chose (1 Nov 2026, after #40 reached production,
+ * "B Instagram 4:5": "Every card fills the width at Instagram's height, no black space. A tall photo
+ * or video shows its middle; the top and bottom are trimmed in the feed only ... Tapping Full or the
+ * post shows all of it"): ContentCard's one fit for every Home photo, carousel slide and video, in a
+ * card of frames.ts `homeFrame`'s 4:5 to 1.91:1. Grid cards keep contain. Allowed once, by name.
+ */
+const HOME_COVER: Allow = {
+  file: "components/ContentCard.tsx",
+  match: /^const singleMediaFit = isFeed \? "object-cover object-center" : "object-contain";$/,
+  reason:
+    "Home's feed card (owner, 1 Nov 2026, B Instagram 4:5): the media fills its 4:5 to 1.91:1 card, trimmed past it; the post sheet, a tap or Full away, shows all of it. Grid cards contain.",
+};
+
 const ALLOW: Allow[] = [
   // ---- the owner's choices ----
   {
@@ -31,12 +47,7 @@ const ALLOW: Allow[] = [
     match: /object-cover object-center/,
     reason: "The profile tile: a 4:5 thumbnail of the cover (OD-1); the post opens whole.",
   },
-  {
-    file: "components/ContentCard.tsx",
-    match: /isFeed && !FEED_FRAMES \? "object-cover object-center" : "object-contain"/,
-    reason:
-      "Home before FEED_FRAMES (the rollback) only: with it every Home card draws its photo, slide or video whole (owner, 1 Nov 2026); grid cards contain.",
-  },
+  HOME_COVER,
   {
     file: "lib/create/compressImage.ts",
     match: /ctx\.drawImage\(source, s\.x, s\.y, s\.w, s\.h, 0, 0, t\.w, t\.h\)/,
@@ -54,8 +65,8 @@ const ALLOW: Allow[] = [
   },
   {
     file: "components/create/MediaStage.tsx",
-    match: /!whole && "inset-0 h-full w-full object-cover"/,
-    reason: "A GIF within 1 % of R (photoFit): nothing to cut.",
+    match: /!inBox && "inset-0 h-full w-full object-cover"/,
+    reason: "A GIF within 1 % of the stage's box (postedRatio): nothing to cut.",
   },
   {
     file: "components/create/MediaStage.tsx",
@@ -302,6 +313,43 @@ describe("no post media is cut outside frames.ts and the allow-list", () => {
         "the fit from frames.ts (photoFit, viewFit, stageFrame, detailFrame, tileFrame), or add " +
         "an allow-list entry with its reason (see the groups above)",
     ).toEqual([]);
+  });
+
+  it("allows Home's cover exactly once, in ContentCard, for the feed only", () => {
+    const card = readFileSync(join(SRC, HOME_COVER.file), "utf8");
+    const hits = hitsIn(join(SRC, HOME_COVER.file));
+    // One cover fit in the card, and it is Home's: grid cards contain.
+    expect(hits.map((h) => h.text)).toEqual([
+      'const singleMediaFit = isFeed ? "object-cover object-center" : "object-contain";',
+    ]);
+    expect(card.match(/object-cover/g)).toHaveLength(1);
+    // Only one entry names ContentCard: no second Home cover can ride on it.
+    expect(ALLOW.filter((a) => a.file === HOME_COVER.file)).toEqual([HOME_COVER]);
+    expect(HOME_COVER.count ?? 1).toBe(1);
+  });
+
+  it("would refuse any other new cover fit or canvas crop, on Home or elsewhere", () => {
+    // The guard's own test, on lines that try: each is a hit no entry for its file allows.
+    const tries: Array<[string, string]> = [
+      [
+        "components/FeedPost.tsx",
+        '<img className="h-full w-full object-cover" src={post.cover_url} />',
+      ],
+      ["components/ContentCard.tsx", '<video style={{ objectFit: "cover" }} />'],
+      ["components/ContentCard.tsx", "ctx.drawImage(img, 0, 10, 100, 80, 0, 0, 100, 80);"],
+      [
+        "components/ContentCard.tsx",
+        'const slideFit = isFeed ? "object-cover" : "object-contain";',
+      ],
+      ["components/PostDetailSheet.tsx", 'className="h-full w-full object-cover object-center"'],
+    ];
+    for (const [file, text] of tries) {
+      const hit =
+        COVER.some(({ re }) => new RegExp(re.source).test(text)) || /drawImage\(/.test(text);
+      expect(hit, text).toBe(true);
+      const allowed = ALLOW.some((a) => a.file === file && a.match.test(text.trim()));
+      expect(allowed, `${file}: ${text}`).toBe(false);
+    }
   });
 
   it("a new draft opens at Original, the aspect that cuts nothing", () => {

@@ -67,9 +67,10 @@ const en = {
 
   // Home card (1.5)
   "card.full": "Full",
-  // Home draws every video whole (home-fit): Full opens it bigger with controls, it doesn't reveal
-  // a hidden part. The name starts with the visible word, so "tap Full" works by voice (WCAG 2.5.3).
-  "card.full.a11y": "Full: watch the video bigger, with controls",
+  // Home's card fills with the video and trims a tall or wide one (owner, 1 Nov 2026, "B Instagram
+  // 4:5"): Full shows the whole video bigger, with controls, in the post sheet. The name starts with
+  // the visible word, so "tap Full" works by voice (WCAG 2.5.3).
+  "card.full.a11y": "Full: watch the whole video bigger, with controls",
   "home.postGone": "This post isn't available.",
 
   // Home carousels: the position counter over the photo (reels-rename 5.2)
@@ -115,7 +116,7 @@ export type PostsCopyKey = keyof typeof en;
 const sw: Partial<Record<PostsCopyKey, string>> = {
   "delete.body.videos":
     "Itaondolewa kwenye wasifu wako, kichupo cha Reels na utafutaji, pamoja na likes na maoni yake.",
-  "card.full.a11y": "Full: tazama video kubwa zaidi, na vidhibiti",
+  "card.full.a11y": "Full: tazama video yote kubwa zaidi, na vidhibiti",
   "carousel.counter": "{i}/{n}",
   "carousel.counter.a11y": "Picha {i} kati ya {n}",
   "videos.h1": "Reels",

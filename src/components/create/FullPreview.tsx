@@ -2,7 +2,15 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Volume2, VolumeX, X } from "lucide-react";
 import { THEME_COLORS, pushThemeColor } from "@/lib/android/themeColor";
 import { MIN_RATIO } from "@/lib/media/feedRatio";
-import { REEL_DOCK_H, REEL_INFO, REEL_TOP_BAR, reelPlace } from "@/lib/media/frames";
+import {
+  REEL_DOCK_H,
+  REEL_INFO,
+  REEL_TOP_BAR,
+  clampHome,
+  draftPhotoRatio,
+  homePartIn,
+  reelPlace,
+} from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
 import { VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
@@ -10,7 +18,7 @@ import { t } from "./copy";
 import { draftLabel, stageRatio, swipeCloses } from "./composerLogic";
 import { EASE_ACCEL, LOW_TIER_MS, STATE_LAYER, usePresence } from "./composerHooks";
 import { FEED_FRAMES, REELS_LAYOUT } from "./flags";
-import { SlideImage, VideoSlot } from "./MediaStage";
+import { HomeFrame, SlideImage, VideoSlot } from "./MediaStage";
 import type { CreateMe, Draft, PickedPhoto } from "./types";
 
 /** Before FEED_FRAMES the feed window showed for 1.5 s when the preview opened, then faded. */
@@ -29,13 +37,13 @@ const VIEW_CHIP = cn(
 );
 
 /**
- * The full preview (spec S9; create-v3 1.4 item 9): the media on black as its destination shows
- * it. Photos are swiped as they will post, each in R. A video (stored Reel) shows as Home shows it
- * (owner, 1 Nov 2026): whole, in its Home card's shape (its own within 4:5 to 1.91:1) at the full
- * width, with nothing outlined or dimmed, since Home cuts nothing; a reel (stored Video) opens in
- * Reels view, laid out exactly as the Reels tab lays it out (reels-rename 7: `reelPlace` in the
- * preview's box above a dock-high strip, the chrome over a tall reel or under a wide one), with
- * Clean to see the frame alone in the same place.
+ * The full preview (spec S9; create-v3 1.4 item 9): the media on black, whole, as it posts. Photos
+ * are swiped as they will post, each in the stage's box, and a video (stored Reel) fills the screen
+ * whole; both with the part Home's 4:5 to 1.91:1 card shows framed on them, as the stage frames it
+ * (owner, 1 Nov 2026, "B Instagram 4:5"). A reel (stored Video) opens in Reels view, laid out
+ * exactly as the Reels tab lays it out (reels-rename 7: `reelPlace` in the preview's box above a
+ * dock-high strip, the chrome over a tall reel or under a wide one), with Clean to see the frame
+ * alone in the same place.
  * A video plays with sound (the creator tapped) with a sound button. Back, the X or a swipe down
  * (past 120 px or faster than 0.5 px/ms) closes it, sliding down as it fades.
  */
@@ -235,14 +243,10 @@ function PreviewScreen({
 
   const photos = draft.media.filter((m): m is PickedPhoto => m.type === "photo");
   const ratio = stageRatio(draft);
-  // A Home video where Home puts it: the card's shape at the full width, centred, the clip whole.
-  const homeCard =
-    FEED_FRAMES && clip && draft.kind === "Reel" && area.w > 0 && area.h > 0
-      ? (() => {
-          const w = Math.min(area.w, area.h * ratio);
-          const h = w / ratio;
-          return { x: (area.w - w) / 2, y: (area.h - h) / 2, w, h };
-        })()
+  // A Home video whole on the screen, with the part its Home card shows framed on it.
+  const homePart =
+    FEED_FRAMES && clip && draft.kind === "Reel" && nativeRatio && area.w > 0 && area.h > 0
+      ? homePartIn(nativeRatio, clampHome(nativeRatio), area.w / area.h)
       : null;
   const leaving = !open;
   const motion = lowTier
@@ -284,7 +288,7 @@ function PreviewScreen({
               video={video}
               active={open}
               fit="contain"
-              className={reel || homeCard ? "absolute" : "h-full w-full"}
+              className={reel ? "absolute" : "h-full w-full"}
               style={
                 reel
                   ? {
@@ -293,11 +297,10 @@ function PreviewScreen({
                       width: reel.media.w,
                       height: reel.media.h,
                     }
-                  : homeCard
-                    ? { left: homeCard.x, top: homeCard.y, width: homeCard.w, height: homeCard.h }
-                    : undefined
+                  : undefined
               }
             />
+            {homePart && <HomeFrame at={homePart} label="inside" />}
             {feedView && box && win && (
               <div
                 aria-hidden
@@ -385,7 +388,13 @@ function PreviewScreen({
                   className="relative overflow-hidden"
                   style={{ aspectRatio: `${ratio}`, width: `min(100%, ${area.h * ratio}px)` }}
                 >
-                  <SlideImage photo={p} draft={draft} ratio={ratio} />
+                  <SlideImage
+                    photo={p}
+                    draft={draft}
+                    ratio={draftPhotoRatio(draft)}
+                    box={ratio}
+                    frame
+                  />
                 </div>
               </div>
             ))}

@@ -28,13 +28,21 @@ import {
   stageRatio,
   stageWidth,
   visibleRect,
-  wholeBoxStyle,
 } from "./composerLogic";
 import { cssFilter, opsFor, vignetteBackground } from "@/lib/create/looks";
 import { PhotoMatte } from "@/components/posts/PhotoMatte";
-import { gifSetsShape, ratioName } from "@/lib/media/frames";
+import {
+  clampHome,
+  differs,
+  draftPhotoRatio,
+  gifSetsShape,
+  homePartIn,
+  postedRatio,
+  ratioName,
+  wholeIn,
+} from "@/lib/media/frames";
 import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
-import type { Draft, LookEdit, PickedPhoto, Rejection } from "./types";
+import type { CropRect, Draft, LookEdit, PickedPhoto, Rejection } from "./types";
 
 /** The layers the stage opens. */
 export type StageLayer = "preview" | "cover" | "edit" | "aspectMenu";
@@ -131,15 +139,71 @@ const PILL = cn(
   STATE_LAYER,
 );
 
+/** Fractions of a box as CSS percentages. */
+const pct = (n: number) => `${Number((n * 100).toFixed(4))}%`;
+
 /**
- * The stage (spec S5 item 3): the media exactly as it will post. Photos take R (4:5 to 1.91:1),
- * each filling it or, at Original when its shape isn't R, shown whole on the black matte it is
- * baked with (owner, 30 Oct 2026); with the post's look, swiped with embla. A reel (stored Video)
- * shows whole between 9:20 and 16:9; with FEED_FRAMES a Home video (stored Reel) shows whole in its
- * Home card, its own shape within 4:5 to 1.91:1 (owner, 1 Nov 2026). Chips show the length and size, the slide count and the aspect; a tap elsewhere opens the
- * full preview. With EDIT_TOOLS the Cover and Adjust pills move to the tools row (create-v3 5.2).
- * While the pick is read it is a pulsing skeleton (S3); with nothing usable it is the empty
- * booking placeholder (S5-h) or the card that says why (S1-d copy).
+ * The part of the media Home's card shows (owner, 1 Nov 2026, "B Instagram 4:5"), over the media
+ * shown whole: outlined (1 px white/80), the trimmed rest dimmed. `at` is in fractions of the box it
+ * is drawn in (frames.ts `homePartIn`). `label` puts "Home shows this part" on the frame's top edge
+ * ("edge", where there is room above it) or just inside it ("inside"); the stage's note says it
+ * otherwise.
+ */
+export function HomeFrame({
+  at,
+  label,
+  className,
+}: {
+  at: CropRect;
+  label?: "edge" | "inside";
+  className?: string;
+}) {
+  return (
+    <div
+      aria-hidden
+      data-home-frame=""
+      className={cn("pointer-events-none absolute inset-0 overflow-hidden", className)}
+    >
+      <div
+        className="absolute"
+        style={{
+          left: pct(at.x),
+          top: pct(at.y),
+          width: pct(at.w),
+          height: pct(at.h),
+          // The 1 px white/80 frame and the dimmed outside in one shadow list.
+          boxShadow: "0 0 0 1px rgb(255 255 255 / 0.8), 0 0 0 9999px rgb(0 0 0 / 0.5)",
+        }}
+      >
+        {label && (
+          <span
+            className={cn(
+              "absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/70 px-2 py-0.5 text-[12px] font-semibold leading-4 text-white ring-1 ring-inset ring-white/30",
+              label === "edge" ? "top-0 -translate-y-1/2" : "top-2",
+            )}
+          >
+            {t("frame.home")}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** How far down the stage the frame must start for its label to sit on its edge, clear of the chips. */
+const EDGE_LABEL_ROOM = 0.14;
+
+/**
+ * The stage (spec S5 item 3): the media exactly as it will post, whole, with the part Home's card
+ * shows framed on it (owner, 1 Nov 2026, "B Instagram 4:5": Home fills its 4:5 to 1.91:1 card and
+ * trims the rest; the post keeps all of it). Photos: the box is photo 1's posted shape (its own at
+ * Original, else R) from 9:20 to 1.91:1, each photo shown whole in it as it posts (stageFrame,
+ * `SlideImage`), with the post's look, swiped with embla. A reel (stored Video) shows whole between
+ * 9:20 and 16:9; a Home video (stored Reel) too, with its Home frame. Chips show the length and
+ * size, the slide count and the aspect; a tap elsewhere opens the full preview. With EDIT_TOOLS the
+ * Cover and Adjust pills move to the tools row (create-v3 5.2). While the pick is read it is a
+ * pulsing skeleton (S3); with nothing usable it is the empty booking placeholder (S5-h) or the card
+ * that says why (S1-d copy).
  */
 export function MediaStage({
   draft,
@@ -245,10 +309,13 @@ export function MediaStage({
 
   if (first.type === "video") {
     // A reel (stored Video) shows whole on black, as the Reels tab plays it; a Home video (stored
-    // Reel) too (FEED_FRAMES), in the Home card itself, its own shape within 4:5 to 1.91:1, the rest
-    // of the card black (owner, 1 Nov 2026: Home shows all of it, so there is no part to outline).
+    // Reel) too (FEED_FRAMES), with the part its Home card shows framed when the card trims it.
     const toVideos = draft.kind === "Video";
     const aside = asideWhen(!!menu);
+    const win =
+      FEED_FRAMES && !toVideos && first.width > 0 && first.height > 0
+        ? homePartIn(first.width / first.height, clampHome(first.width / first.height), ratio)
+        : null;
     return (
       <div className="px-4">
         <div
@@ -271,6 +338,9 @@ export function MediaStage({
                 fit={stageFit(draft.kind)}
                 canPlay={canPlay && !preparing}
               />
+              {win && !preparing && (
+                <HomeFrame at={win} label={win.y >= EDGE_LABEL_ROOM ? "edge" : undefined} />
+              )}
               {preparing && <Skeleton lowTier={lowTier} solid className="absolute -inset-px" />}
               <button
                 type="button"
@@ -482,7 +552,13 @@ function PhotoStage({
                 }
                 className="relative h-full min-w-0 shrink-0 grow-0 basis-full overflow-hidden"
               >
-                <SlideImage photo={p} draft={draft} ratio={ratio} />
+                <SlideImage
+                  photo={p}
+                  draft={draft}
+                  ratio={draftPhotoRatio(draft)}
+                  box={ratio}
+                  frame
+                />
                 <button
                   type="button"
                   aria-label={a11y}
@@ -542,19 +618,25 @@ function PhotoStage({
 }
 
 /**
- * One photo inside a box of `ratio`, showing exactly the frame that will post: filling the box, or
- * whole over the soft fill when `slideFit` says so (at Original, a photo of another shape the
- * creator hasn't cropped, and any GIF of another shape). It fades in over 200 ms. Without a preview
+ * One photo inside a box of shape `box` (R, `ratio`, unless the caller's box differs: the stage and
+ * the full preview take photo 1's posted shape), showing exactly the file that will post: its own
+ * shape when it posts whole (`slideFit` "contain": at Original, a photo of another shape the creator
+ * hasn't cropped, and any GIF of another shape), else the frame at R. That file fills the box, or
+ * sits whole in it on the black matte when its shape is another (owner, 30 Oct 2026: shown whole;
+ * nothing inside the file). With `frame`, the part Home's card (R) shows is framed over it when the
+ * card trims it (owner, 1 Nov 2026, "B Instagram 4:5"). It fades in over 200 ms. Without a preview
  * (the phone couldn't make one) it says so on the surface colour, never a blank dark block
  * (create-v3 2.4); the post still bakes from the original.
  *
- * The post's look shows as a CSS filter on the image and its vignette as an overlay on the box
+ * The post's look shows as a CSS filter on the image and its vignette as an overlay on the file
  * (create-v3 5.10): a preview only, the bake makes the file. GIFs post as they are, so never.
  */
 export function SlideImage({
   photo,
   draft,
   ratio,
+  box = ratio,
+  frame = false,
   compact = false,
   className,
   look = true,
@@ -563,7 +645,12 @@ export function SlideImage({
 }: {
   photo: PickedPhoto;
   draft: Pick<Draft, "aspect" | "crops" | "edit">;
+  /** R: the post's frame, the Home card's shape. */
   ratio: number;
+  /** The box the photo is drawn in: R unless the caller's differs. */
+  box?: number;
+  /** Frame the part Home shows (the stage and the full preview). */
+  frame?: boolean;
   /** A small tile (strip, switcher): the icon only. */
   compact?: boolean;
   className?: string;
@@ -597,27 +684,6 @@ export function SlideImage({
     );
   }
   const sized = photo.width > 0 && photo.height > 0;
-  const whole = sized && FEED_FRAMES && slideFit(draft, photo, ratio) === "contain";
-  if (photo.gif) {
-    // A GIF posts as it is, never cut nor baked: whole on the black matte when its shape isn't the
-    // box's, so the stage shows what Home and the sheet show.
-    return (
-      <>
-        {whole && <PhotoMatte className={className} />}
-        <img
-          src={photo.previewUrl}
-          alt=""
-          draggable={false}
-          className={cn(
-            "absolute duration-200 animate-in fade-in-0",
-            !whole && "inset-0 h-full w-full object-cover",
-            className,
-          )}
-          style={whole ? wholeBoxStyle(photo.width, photo.height, ratio) : undefined}
-        />
-      </>
-    );
-  }
   if (!sized) {
     return (
       <img
@@ -631,39 +697,81 @@ export function SlideImage({
       />
     );
   }
+  const whole = FEED_FRAMES && slideFit(draft, photo, ratio) === "contain";
+  // The file this photo posts as (frames.ts `postedRatio`), and where it sits in the box.
+  const posted = FEED_FRAMES
+    ? postedRatio(draft.aspect, photo, ratio, draft.crops[photo.key])
+    : box;
+  const inBox = differs(posted, box);
+  const file = inBox ? wholeIn(posted, box) : null;
+  const fileStyle = file
+    ? { left: pct(file.x), top: pct(file.y), width: pct(file.w), height: pct(file.h) }
+    : undefined;
+  const homePart = frame && FEED_FRAMES ? homePartIn(posted, ratio, box) : null;
+  const homeFrame = homePart && (
+    <HomeFrame
+      at={homePart}
+      label={homePart.y >= EDGE_LABEL_ROOM ? "edge" : undefined}
+      className={className}
+    />
+  );
+  if (photo.gif) {
+    // A GIF posts as it is, never cut nor baked: whole in the box (on the black matte when its
+    // shape isn't the box's), so the stage shows the file the post keeps.
+    return (
+      <>
+        {inBox && <PhotoMatte className={className} />}
+        <img
+          src={photo.previewUrl}
+          alt=""
+          draggable={false}
+          className={cn(
+            "absolute duration-200 animate-in fade-in-0",
+            !inBox && "inset-0 h-full w-full object-cover",
+            className,
+          )}
+          style={fileStyle}
+        />
+        {homeFrame}
+      </>
+    );
+  }
   const shown = look ? opsFor(edit ?? draft.edit) : null;
   const filter = shown && shown.ops.length ? cssFilter(shown.ops) : undefined;
   const vignette = shown ? vignetteBackground(shown.vignette) : null;
-  // Every slide is framed at R, the box's own ratio (FEED_FRAMES); before, each kept its aspect and
-  // the box cut the middle. A whole photo sits in R on the black matte, as the bake posts it.
+  // Every slide is framed at R, the post's frame (FEED_FRAMES), unless it posts whole at its own
+  // shape; before, each kept its aspect and the box cut the middle.
   const place = whole
-    ? wholeBoxStyle(photo.width, photo.height, ratio)
+    ? { left: "0%", top: "0%", width: "100%", height: "100%" }
     : imageBox(
-        visibleRect(photoCrop(photo, FEED_FRAMES ? ratio : draft.aspect, draft.crops), ratio),
+        visibleRect(photoCrop(photo, FEED_FRAMES ? ratio : draft.aspect, draft.crops), posted),
         photo.width,
         photo.height,
       );
   return (
     <>
-      {whole && <PhotoMatte className={className} />}
-      <img
-        src={photo.previewUrl}
-        alt=""
-        draggable={false}
-        className={cn(
-          "absolute max-w-none select-none duration-200 animate-in fade-in-0",
-          animate && "transition-[filter] duration-150 motion-reduce:transition-none",
-          className,
-        )}
-        style={{ ...place, filter }}
-      />
-      {vignette && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0"
-          style={{ background: vignette }}
+      {inBox && <PhotoMatte className={className} />}
+      <div className={cn("absolute overflow-hidden", !file && "inset-0")} style={fileStyle}>
+        <img
+          src={photo.previewUrl}
+          alt=""
+          draggable={false}
+          className={cn(
+            "absolute max-w-none select-none duration-200 animate-in fade-in-0",
+            animate && "transition-[filter] duration-150 motion-reduce:transition-none",
+            className,
+          )}
+          style={{ ...place, filter }}
         />
-      )}
+        {vignette && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0"
+            style={{ background: vignette }}
+          />
+        )}
+      </div>
+      {homeFrame}
     </>
   );
 }

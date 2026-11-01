@@ -17,14 +17,7 @@ import type {
 } from "@/components/create/types";
 import { FEED_FRAMES } from "@/components/create/flags";
 import { MAX_RATIO, MIN_RATIO } from "@/lib/media/feedRatio";
-import {
-  differs,
-  draftPhotoRatio,
-  homeFrame,
-  homeMatte,
-  photoFit,
-  ratioName,
-} from "@/lib/media/frames";
+import { differs, draftPhotoRatio, homeFrame, photoFit, ratioName } from "@/lib/media/frames";
 import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
 import { MAX_PHOTOS, collabAccepts, fitCollab, videoKind, wantedKind } from "./inferType";
 import type { Inspected } from "./inspect";
@@ -212,13 +205,14 @@ function outsideFeed(p: PickedPhoto): boolean {
 
 /**
  * Every note under the stage, in order (S5 item 4; create-v3 1.4 item 11): the pick's notes, then
- * the ones the draft implies. A video: Home shows a video (stored Reel) taller than 4:5 or wider
- * than 1.91:1 whole with black bars, and Full (owner, 1 Nov 2026: Home cuts nothing); the Reels tab
- * shows a wide reel (stored Video) across its width. Photos: the shown photo looks black, a
- * carousel at Original shows photos of another shape whole in photo 1's, a single photo at
- * Original past Home's 4:5 to 1.91:1 shows whole with bars beside it or above and below it (owner,
- * 30 Oct 2026: nothing is cut unless the creator crops), a photo the creator's own crop cuts at
- * Original says so, and a GIF posts as it is (whole in a carousel of another shape).
+ * the ones the draft implies. A video: Home trims a video (stored Reel) taller than 4:5 or wider
+ * than 1.91:1 to its card and the stage frames the part it shows (owner, 1 Nov 2026, "B Instagram
+ * 4:5"; Full shows all of it); the Reels tab shows a wide reel (stored Video) across its width.
+ * Photos: the shown photo looks black; a photo posted whole whose shape isn't R (at Original, past
+ * Home's 4:5 to 1.91:1, or a carousel's photo of another shape) gets the part Home shows framed and
+ * points to Crop to choose it (owner, 30 Oct 2026: nothing is cut unless the creator crops); a
+ * photo the creator's own crop cuts at Original says so; a GIF posts as it is (Home shows its
+ * middle in a carousel of another shape).
  */
 export function stageNotes(draft: Draft, slide = 0): string[] {
   const out = draft.notes.map(pickNoteText);
@@ -228,8 +222,8 @@ export function stageNotes(draft: Draft, slide = 0): string[] {
       const raw = first.width / first.height;
       if (!FEED_FRAMES) {
         if (raw < MIN_RATIO) out.push(t("note.reelCrop.legacy"));
-      } else if (homeMatte(raw, homeFrame("Reel", first.width, first.height).ratio)) {
-        out.push(t(raw > MAX_RATIO ? "note.videoWholeWide" : "note.videoWhole"));
+      } else if (homeFrame("Reel", first.width, first.height).cropped) {
+        out.push(t("note.videoPart"));
       }
     }
     if (FEED_FRAMES && draft.kind === "Video" && first.width > 0 && first.width >= first.height) {
@@ -249,13 +243,13 @@ export function stageNotes(draft: Draft, slide = 0): string[] {
   const R = draftPhotoRatio(draft);
   const shown = photos[Math.min(slide, photos.length - 1)];
   if (shown?.black) out.push(t("note.photoBlack"));
-  // Shown whole on the black matte (photoFit): a photo of another shape nobody cropped.
-  const whole = (p: PickedPhoto) =>
+  // Posted whole at its own shape (photoFit), which isn't R: Home's card shows its R-shaped middle.
+  const trimmed = (p: PickedPhoto) =>
     !p.gif && photoFit(draft.aspect, p, R, draft.crops[p.key]) === "contain";
   if (photos.length > 1) {
-    if (photos.some(whole)) out.push(t("note.carouselShape", { ratio: ratioName(R) }));
-  } else if (shown && whole(shown)) {
-    out.push(t(shown.width / shown.height > R ? "note.photoWholeWide" : "note.photoWhole"));
+    if (photos.some(trimmed)) out.push(t("note.carouselShape", { ratio: ratioName(R) }));
+  } else if (shown && trimmed(shown)) {
+    out.push(t("note.photoPart"));
   }
   // The one cut at Original is the creator's own crop (made in Crop after choosing Original, which
   // drops the others): a window smaller than the photo. Say so, and name Reset.

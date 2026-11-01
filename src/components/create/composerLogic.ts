@@ -29,8 +29,13 @@ export const VIDEO_MAX_RATIO = VIDEO_STAGE_MAX;
 /** The stage's height cap: past it the stage narrows to keep its shape, centred. */
 export const STAGE_MAX_HEIGHT = "min(56dvh, 520px)";
 
-/** Width over height of the stage box for a draft: what the Home card (or Videos) will show. */
-export function stageRatio(draft: Pick<Draft, "kind" | "media" | "aspect">): number {
+/**
+ * Width over height of the stage box for a draft (frames.ts `stageFrame`): the media whole, as it
+ * posts, with the part Home's card shows framed on it; a reel as the Reels tab plays it.
+ */
+export function stageRatio(
+  draft: Pick<Draft, "kind" | "media" | "aspect"> & Partial<Pick<Draft, "crops">>,
+): number {
   if (FEED_FRAMES) return stageFrame(draft).ratio;
   const first = draft.media[0];
   if (!first) return 4 / 5;
@@ -49,8 +54,9 @@ export function stageRatio(draft: Pick<Draft, "kind" | "media" | "aspect">): num
 }
 
 /**
- * The ratio a photo is framed and baked at: R, photo 1's shape, for every photo of the post
- * (FEED_FRAMES); before, each photo kept its own shape at Original.
+ * The ratio a photo is framed at: R, photo 1's shape within Home's 4:5 to 1.91:1, for every photo
+ * of the post (FEED_FRAMES): the Crop window, and the file's shape unless the photo posts whole at
+ * its own (`slideFit` "contain"); before, each photo kept its own shape at Original.
  */
 export function slideRatio(
   draft: Pick<Draft, "media" | "aspect">,
@@ -94,15 +100,15 @@ export function aspectName(aspect: Aspect): string {
 /**
  * Whether the stage fills its box (the feed's object-cover) or shows the media whole: a Video, and
  * with FEED_FRAMES a Reel too (the owner, 30 Oct 2026: the creator sees all of what they picked; 1
- * Nov 2026: Home shows all of it too, in its 4:5 to 1.91:1 card).
+ * Nov 2026: with the part Home's 4:5 to 1.91:1 card shows framed on it).
  */
 export function stageFit(kind: PostKind): "cover" | "contain" {
   return kind === "Video" || (FEED_FRAMES && kind === "Reel") ? "contain" : "cover";
 }
 
 /**
- * How a photo shows in its R box (frames.ts `photoFit`): whole over the soft fill ("contain") at
- * Original when its shape isn't R and the creator hasn't cropped it, else filling R ("cover").
+ * How a photo posts against R (frames.ts `photoFit`): whole at its own shape ("contain") at
+ * Original when its shape isn't R and the creator hasn't cropped it, else framed at R ("cover").
  */
 export function slideFit(
   draft: Pick<Draft, "aspect" | "crops">,

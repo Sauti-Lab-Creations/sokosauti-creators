@@ -41,7 +41,9 @@ function timeAgo(iso: string) {
 /**
  * A full-bleed home feed post: creator header, edge-to-edge media, action
  * row with SokoSauti metrics (likes, comments, views, save), caption and
- * age. Everything happens inline — nothing opens a detail sheet.
+ * age. Everything happens inline, except seeing all of the media: a tap on a
+ * photo, or a video's Full chip, opens the post sheet (ContentCard), since the
+ * card fills its 4:5 to 1.91:1 box and trims a taller or wider one.
  */
 export function FeedPost({
   post,

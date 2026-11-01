@@ -27,11 +27,12 @@ export const COMMUNITY_GATE: boolean = true;
 
 /**
  * One frame rule per kind on every surface (create-v3 section 1, src/lib/media/frames.ts): the
- * composer's stage is the Home card for photos and videos (stored Reel) and the Reels screen for a
- * reel (stored Video), a carousel has one shape, Home draws every photo and video whole in its 4:5
- * to 1.91:1 card (owner, 1 Nov 2026; the tall-photo switch of #39 went with that rule), the post
- * sheet shows a tall video larger and Home has the "Full" chip. Off brings back each surface's own
- * rule.
+ * composer's stage shows photos and videos (stored Reel) whole with the part Home shows framed, and
+ * a reel (stored Video) as the Reels screen plays it; a carousel has one frame, R; Home's card is the
+ * media's shape within 4:5 to 1.91:1 and filled by it, a taller or wider one trimmed (owner, 1 Nov
+ * 2026, "B Instagram 4:5"; the tall-photo switch of #39 went with #40); photos post whole at their
+ * own shape unless cropped; the post sheet shows all of the media and Home has the "Full" chip. Off
+ * brings back each surface's own rule.
  */
 export const FEED_FRAMES: boolean = true;
 
