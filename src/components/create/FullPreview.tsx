@@ -2,14 +2,14 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Volume2, VolumeX, X } from "lucide-react";
 import { THEME_COLORS, pushThemeColor } from "@/lib/android/themeColor";
 import { MIN_RATIO } from "@/lib/media/feedRatio";
-import { homeFrame } from "@/lib/media/frames";
+import { REEL_DOCK_H, REEL_INFO, REEL_TOP_BAR, homeFrame, reelPlace } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
 import { VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
 import { t } from "./copy";
 import { draftLabel, stageRatio, swipeCloses } from "./composerLogic";
 import { EASE_ACCEL, LOW_TIER_MS, STATE_LAYER, usePresence } from "./composerHooks";
-import { FEED_FRAMES } from "./flags";
+import { FEED_FRAMES, REELS_LAYOUT } from "./flags";
 import { SlideImage, VideoSlot } from "./MediaStage";
 import type { CreateMe, Draft, PickedPhoto } from "./types";
 
@@ -32,9 +32,11 @@ const VIEW_CHIP = cn(
  * The full preview (spec S9; create-v3 1.4 item 9): the media on black as its destination shows
  * it. Photos are swiped as they will post. A video (stored Reel) that Home crops opens in Home view
  * (the whole frame, the centred Home window outlined and the rest dimmed, until the creator
- * switches to Full frame); a reel (stored Video) opens in Reels view, under the same overlays the
- * Reels tab draws, with Clean to see the frame alone. A video plays with sound (the creator tapped) with a sound button. Back,
- * the X or a swipe down (past 120 px or faster than 0.5 px/ms) closes it, sliding down as it fades.
+ * switches to Full frame); a reel (stored Video) opens in Reels view, laid out exactly as the Reels
+ * tab lays it out (reels-rename 7: `reelPlace` in the preview's box above a dock-high strip, the
+ * chrome over a tall reel or under a wide one), with Clean to see the frame alone in the same place.
+ * A video plays with sound (the creator tapped) with a sound button. Back, the X or a swipe down
+ * (past 120 px or faster than 0.5 px/ms) closes it, sliding down as it fades.
  */
 export function FullPreview({
   open,
@@ -103,7 +105,10 @@ function PreviewScreen({
   const [windowOn, setWindowOn] = useState(feedView);
   // Reels view starts with the Reels tab's overlays; Clean shows the frame alone.
   const [chrome, setChrome] = useState(true);
-  const [area, setArea] = useState({ w: 0, h: 0 });
+  const [area, setArea] = useState({ w: 0, h: 0, font: 16 });
+  // The stacked block's drawn height, which centres it with the reel as the Reels tab does.
+  const [infoHeight, setInfoHeight] = useState<number | null>(null);
+  const infoRef = useRef<HTMLDivElement>(null);
   const [dy, setDy] = useState(0);
   const areaRef = useRef<HTMLDivElement>(null);
   const slidesRef = useRef<HTMLDivElement>(null);
@@ -121,7 +126,12 @@ function PreviewScreen({
   useEffect(() => {
     const el = areaRef.current;
     if (!el) return;
-    const measure = () => setArea({ w: el.clientWidth, h: el.clientHeight });
+    const measure = () =>
+      setArea({
+        w: el.clientWidth,
+        h: el.clientHeight,
+        font: parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
+      });
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
@@ -194,6 +204,33 @@ function PreviewScreen({
         : { w: Math.min(box.w, box.h * windowRatio), h: box.h }
       : null;
 
+  // Reels view: the reel where the Reels tab puts it. The tab's column ends at the dock, so the
+  // preview keeps a dock-high strip at the bottom; sizes follow the text size as the tab's do.
+  const scale = area.font / 16;
+  const reel =
+    videosView && REELS_LAYOUT && area.w > 0 && area.h > 0
+      ? reelPlace(
+          nativeRatio,
+          { w: area.w, h: area.h - Math.round(REEL_DOCK_H * scale) },
+          {
+            topBar: Math.round(REEL_TOP_BAR * scale),
+            info: Math.round(REEL_INFO * scale),
+            infoHeight: infoHeight ?? undefined,
+          },
+        )
+      : null;
+  const stackedChrome = reel?.layout === "stacked" && chrome;
+  useEffect(() => {
+    const el = infoRef.current;
+    if (!stackedChrome || !el) return;
+    const measure = () => setInfoHeight(el.offsetHeight || null);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [stackedChrome]);
+
   const photos = draft.media.filter((m): m is PickedPhoto => m.type === "photo");
   const ratio = stageRatio(draft);
   const leaving = !open;
@@ -232,7 +269,22 @@ function PreviewScreen({
       <div ref={areaRef} tabIndex={-1} className="relative min-h-0 flex-1 touch-pan-x outline-none">
         {clip ? (
           <>
-            <VideoSlot video={video} active={open} fit="contain" className="h-full w-full" />
+            <VideoSlot
+              video={video}
+              active={open}
+              fit="contain"
+              className={reel ? "absolute" : "h-full w-full"}
+              style={
+                reel
+                  ? {
+                      left: reel.media.x,
+                      top: reel.media.y,
+                      width: reel.media.w,
+                      height: reel.media.h,
+                    }
+                  : undefined
+              }
+            />
             {feedView && box && win && (
               <div
                 aria-hidden
@@ -258,28 +310,50 @@ function PreviewScreen({
                 />
               </div>
             )}
+            {reel && (
+              // Where the Reels tab's dock would be: its hairline, so the strip reads as the dock.
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 border-t border-white/10"
+                style={{ top: reel.stage.h }}
+              />
+            )}
             {videosView && chrome && (
-              <div className="pointer-events-none absolute inset-0 [&_*]:pointer-events-none">
-                <VideoSlideChrome
-                  preview
-                  post={{
-                    id: draft.id,
-                    type: "Video",
-                    title: draft.caption,
-                    creator: {
-                      id: me.id,
-                      handle: me.handle ?? "you",
-                      display_name: me.displayName || me.handle || "You",
-                      avatar_url: null,
-                      verified: false,
-                    },
-                  }}
-                  caption={draft.caption}
-                  emptyCaption={t("preview.noCaption")}
-                  label={draftLabel(draft)}
-                  ratio={nativeRatio}
-                  width="min(100vw, 480px)"
-                />
+              <div
+                data-reel-preview={reel ? reel.layout : "legacy"}
+                className="pointer-events-none absolute inset-x-0 top-0 [&_*]:pointer-events-none"
+                style={reel ? { height: reel.stage.h } : { bottom: 0 }}
+              >
+                {reel?.layout === "stacked" ? (
+                  <div
+                    ref={infoRef}
+                    className="absolute inset-x-0"
+                    style={{ top: reel.media.y + reel.media.h }}
+                  >
+                    <VideoSlideChrome
+                      preview
+                      layout="stacked"
+                      post={previewPost(draft, me)}
+                      caption={draft.caption}
+                      emptyCaption={t("preview.noCaption")}
+                      label={draftLabel(draft)}
+                      ratio={nativeRatio}
+                      onFullscreen={reel.wide ? noop : undefined}
+                    />
+                  </div>
+                ) : (
+                  <VideoSlideChrome
+                    preview
+                    layout={reel ? "overlay" : undefined}
+                    onFullscreen={reel?.wide ? noop : undefined}
+                    post={previewPost(draft, me)}
+                    caption={draft.caption}
+                    emptyCaption={t("preview.noCaption")}
+                    label={draftLabel(draft)}
+                    ratio={nativeRatio}
+                    width={reel ? `${reel.stage.w}px` : "min(100vw, 480px)"}
+                  />
+                )}
               </div>
             )}
           </>
@@ -380,9 +454,28 @@ function PreviewScreen({
   );
 }
 
+/** The draft as the Reels view's chrome shows it: a reel by the creator, their caption as its title. */
+function previewPost(draft: Draft, me: CreateMe) {
+  return {
+    id: draft.id,
+    type: "Video" as const,
+    title: draft.caption,
+    creator: {
+      id: me.id,
+      handle: me.handle ?? "you",
+      display_name: me.displayName || me.handle || "You",
+      avatar_url: null,
+      verified: false,
+    },
+  };
+}
+
+/** The preview's icons do nothing; a function only says a wide reel shows Full screen. */
+const noop = () => {};
+
 type ViewChoice = { label: string; a11y?: string; on: boolean; pick: () => void };
 
-/** The two views of a preview ("Home view" | "Full frame", "Videos view" | "Clean"), each pressed or not. */
+/** The two views of a preview ("Home view" | "Full frame", "Reels view" | "Clean"), each pressed or not. */
 function ViewSwitch({ first, second }: { first: ViewChoice; second: ViewChoice }) {
   const chip = (c: ViewChoice) => (
     <button

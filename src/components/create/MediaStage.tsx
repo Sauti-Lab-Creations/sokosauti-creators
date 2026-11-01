@@ -48,11 +48,14 @@ export function VideoSlot({
   active,
   fit,
   className,
+  style,
 }: {
   video: HTMLVideoElement | null;
   active: boolean;
   fit: "cover" | "contain";
   className?: string;
+  /** Where the slot sits (the full preview's Reels view places it as the Reels tab would). */
+  style?: CSSProperties;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -64,7 +67,7 @@ export function VideoSlot({
       if (video.parentNode === host) host.removeChild(video);
     };
   }, [video, active, fit]);
-  return <div ref={ref} className={className} />;
+  return <div ref={ref} className={className} style={style} />;
 }
 
 /**
