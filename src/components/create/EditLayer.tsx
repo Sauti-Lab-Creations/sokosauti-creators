@@ -482,6 +482,7 @@ function EditScreen({
         className="flex shrink-0 border-t border-white/10 pb-[env(safe-area-inset-bottom)]"
       >
         {tabs.map((k) => {
+          if (k !== "looks" && k !== "light" && k !== "crop") return null;
           const Icon = TAB_ICON[k];
           const on = k === current;
           return (

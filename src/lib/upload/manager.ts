@@ -6,11 +6,19 @@
 // The app's instance uses the browser's (browserDeps.ts).
 import { useSyncExternalStore } from "react";
 import { FEED_FRAMES } from "@/components/create/flags";
-import type { CropRect, DeliverableType, Draft, Rotation } from "@/components/create/types";
+import type {
+  CropRect,
+  DeliverableType,
+  Draft,
+  PickedVideo,
+  Rotation,
+  Trim,
+} from "@/components/create/types";
 import { track } from "@/lib/analytics/track";
 import { isPhotoBlack } from "@/lib/create/blackGuard";
 import { aspectRatio, type BakeLook } from "@/lib/create/compressImage";
 import { isIdentity, opsFor } from "@/lib/create/looks";
+import { VideoEditError, editErrorCode, videoEdited } from "@/lib/create/videoEdit";
 import { draftPhotoRatio, photoFit } from "@/lib/media/frames";
 import {
   clearCreateSession,
@@ -125,6 +133,23 @@ export type UploadDeps = {
     },
   ): Promise<{ blob: Blob; width?: number; height?: number; filter?: "ctx" | "cpu" }>;
   placeholderCover(name: string): Promise<Blob>;
+  /**
+   * The copy path (create-v3 5.11): the draft's video with its trim and/or Sound off, copied
+   * without re-encoding into the phone's private storage (OPFS) and read back from there. Rejects
+   * with a VideoEditError (`edit_failed`, `edit_space`), or an AbortError once `signal` aborts;
+   * either way no file is left. Absent where the phone has no copy path: an edited video then
+   * fails `edit_failed` and the original is never uploaded in its place.
+   */
+  editVideo?(input: {
+    jobId: string;
+    file: File;
+    trim: Trim | null;
+    mute: boolean;
+    signal: AbortSignal;
+    onProgress(fraction: number): void;
+  }): Promise<Blob>;
+  /** Deletes a job's copy (it went live, was stopped, discarded or let go). Best effort. */
+  dropEdit?(jobId: string): Promise<void>;
   net: NetEnv;
   clock: {
     now(): number;
@@ -225,8 +250,11 @@ export type UploadManager = {
   idle(): Promise<void>;
 };
 
-/** One prepared file: what is sent and how it is named. */
-type PreparedFile = { role: FileRole; blob: Blob; mime: string; ext: string };
+/**
+ * One prepared file: what is sent and how it is named. `edited`: the copy path's file in OPFS
+ * (create-v3 5.11), deleted when the job lets its files go.
+ */
+type PreparedFile = { role: FileRole; blob: Blob; mime: string; ext: string; edited?: boolean };
 
 /** A storage path: `${uid}/${Date.now()}-${rand5}-${cover|media|slide}.${ext}` (never `-norm.mp4`). */
 export function storagePath(uid: string, role: FileRole, ext: string, now: number, rand: string) {
@@ -245,8 +273,14 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
   /** The posted cover's (or video's) pixel size for each prepared job: createPost's media shape. */
   const preparedSize = new Map<string, { width: number; height: number }>();
   const forgetPrepared = (id: string) => {
+    const files = prepared.get(id);
     prepared.delete(id);
     preparedSize.delete(id);
+    // The trimmed copy in OPFS goes with the job's prepared files (create-v3 5.11). A copy still
+    // being made deletes itself when its job's step is stopped.
+    if (files?.some((f) => f.edited) || jobs.get(id)?.videoEdit) {
+      void deps.dropEdit?.(id).catch(() => {});
+    }
   };
   /** Object URLs each job owns (its media previews and thumbnail), revoked when it is let go. */
   const owned = new Map<string, string[]>();
@@ -629,7 +663,12 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     if (code === "network") update(id, { type: "NET_ERROR", offline: false });
     else if (code === "offline") update(id, { type: "NET_ERROR", offline: true });
     else
-      update(id, { type: "FAIL", code, detail: e instanceof UploadError ? e.detail : undefined });
+      update(id, {
+        type: "FAIL",
+        code,
+        detail: e instanceof UploadError ? e.detail : undefined,
+        need: e instanceof UploadError ? e.need : undefined,
+      });
   }
 
   async function stepOnce(job: Job, signal: AbortSignal) {
@@ -726,12 +765,18 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
         // The cover is the one the composer captured, or the branded placeholder: never the .mp4.
         const cover = draft.coverBlob ?? (await deps.placeholderCover(job.creatorName));
         out.push({ role: "cover", blob: cover, mime: "image/jpeg", ext: "jpg" });
-        out.push({
-          role: "media",
-          blob: first.file,
-          mime: first.mime,
-          ext: extForMime(first.mime) ?? "mp4",
-        });
+        if (videoEdited(draft)) {
+          // Trim or Sound off (create-v3 5.11): the copy, never the original (fail closed).
+          const blob = await editedVideo(job, draft, first, signal);
+          out.push({ role: "media", blob, mime: "video/mp4", ext: "mp4", edited: true });
+        } else {
+          out.push({
+            role: "media",
+            blob: first.file,
+            mime: first.mime,
+            ext: extForMime(first.mime) ?? "mp4",
+          });
+        }
         size = { width: first.width, height: first.height };
       } else {
         const photos = draft.media.filter((m) => m.type === "photo");
@@ -791,6 +836,47 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
     if (signal.aborted) return;
     const totalBytes = files.reduce((n, f) => n + f.blob.size, 0);
     update(job.id, { type: "PREPARED", totalBytes, count: files.length, local });
+  }
+
+  /**
+   * The copy path (create-v3 5.11): the trimmed and/or muted copy, its progress shown as the
+   * preparing stage's. A failure is `edit_failed` or `edit_space` (with the bytes to free); a stop
+   * is an abort. Nothing is uploaded either way.
+   */
+  async function editedVideo(
+    job: Job,
+    draft: Draft,
+    clip: PickedVideo,
+    signal: AbortSignal,
+  ): Promise<Blob> {
+    if (!deps.editVideo) throw new UploadError("edit_failed", "This phone has no copy path");
+    const started = deps.clock.now();
+    update(job.id, { type: "EDIT_PROGRESS", fraction: 0 });
+    try {
+      const blob = await deps.editVideo({
+        jobId: job.id,
+        file: clip.file,
+        trim: draft.trim ?? null,
+        mute: !!draft.mute,
+        signal,
+        onProgress: (fraction) => {
+          if (!signal.aborted) update(job.id, { type: "EDIT_PROGRESS", fraction });
+        },
+      });
+      if (signal.aborted) throw abortError();
+      track("bake_done", {
+        kind: job.kind === "Reel" ? "reel" : "video",
+        ms: Math.round(deps.clock.now() - started),
+        path: "copy",
+      });
+      return blob;
+    } catch (e) {
+      if (signal.aborted || isAbort(e)) throw abortError();
+      const code = e instanceof VideoEditError ? e.code : editErrorCode(e);
+      track("bake_fail", { code });
+      const need = e instanceof VideoEditError ? e.need : undefined;
+      throw new UploadError(code, "Couldn't prepare the video", undefined, undefined, need);
+    }
   }
 
   /**

@@ -217,10 +217,56 @@ describe("the strings", () => {
     expect(odd).toEqual([]);
   });
 
-  it("are shaped { en } for P1, Swahili to come (the posts module holds v3b's drafts)", () => {
-    expect(Object.keys(createCopy)).toEqual(["en"]);
-    expect(Object.keys(uploadCopy)).toEqual(["en"]);
+  it("are shaped { en, sw }: English shown, v3b's Swahili drafts waiting for the translator", () => {
+    expect(Object.keys(createCopy)).toEqual(["en", "sw"]);
+    expect(Object.keys(uploadCopy)).toEqual(["en", "sw"]);
     expect(Object.keys(postsCopy)).toEqual(["en", "sw"]);
+  });
+
+  it("Swahili drafts for Trim and Sound name English keys, with the same placeholders", () => {
+    const wrong = (
+      [
+        [createCopy.sw ?? {}, MODULES.create],
+        [uploadCopy.sw ?? {}, MODULES.upload],
+      ] as const
+    ).flatMap(([sw, en]) =>
+      Object.entries(sw).flatMap(([key, text]) => {
+        if (!(key in en)) return [`${key}: no English line`];
+        const want = [...new Set(placeholders(en[key]!))].sort().join(",");
+        const got = [...new Set(placeholders(text ?? ""))].sort().join(",");
+        if (!text?.trim() || text.includes("—")) return [`${key}: empty or an em dash`];
+        return want === got ? [] : [`${key}: {${got}} for {${want}}`];
+      }),
+    );
+    expect(wrong).toEqual([]);
+    // Every v3b Trim and Sound line has a draft (spec 8.1 and 8.2 mark them [sw]).
+    const v3b = Object.keys(MODULES.create).filter((k) =>
+      /^(trim\.|sound\.|tools\.(trim|sound|fewer)|edit\.tab\.(trim|sound)|edit\.title\.(reel|video)|note\.trim|type\.reel\.trim|stage\.muted|data\.line\.about)/.test(
+        k,
+      ),
+    );
+    expect(v3b.length).toBeGreaterThan(30);
+    expect(v3b.filter((k) => !(k in (createCopy.sw ?? {})))).toEqual([]);
+    const upload = [
+      "row.preparing.video",
+      "err.edit_failed.title",
+      "err.edit_failed.body",
+      "err.edit_space",
+    ];
+    expect(upload.filter((k) => !(k in (uploadCopy.sw ?? {})))).toEqual([]);
+  });
+
+  it("keep the spec's Trim and Sound wording (create-v3 8.1 and 8.2)", () => {
+    expect(MODULES.create["trim.range"]).toBe("{start} – {end} · {length} selected");
+    expect(MODULES.create["trim.snapped"]).toBe("Starts at {time}, the nearest clean cut.");
+    expect(MODULES.create["trim.reelMax"]).toBe("Reels are 90 seconds or less.");
+    expect(MODULES.create["note.trimToReel"]).toBe("Trim to 1:30");
+    expect(MODULES.create["tools.fewer.title"]).toBe("Video tools on this phone");
+    expect(MODULES.create["sound.off"]).toBe("Your video posts with no sound.");
+    expect(MODULES.upload["row.preparing.video"]).toBe("Preparing video · {n}%");
+    expect(MODULES.upload["err.edit_space"]).toBe(
+      "Not enough space on your phone to prepare this video. Free up {size} and try again.",
+    );
   });
 
   it("Swahili drafts name English keys, with the same placeholders, and cover Edit caption", () => {

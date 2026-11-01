@@ -15,13 +15,24 @@ import {
   collabDefaultKind,
   contentTypeFor,
 } from "@/lib/create/inferType";
+import {
+  clampTrim,
+  coverInRange,
+  draftVideo,
+  kindFixed,
+  kindForLength,
+  normalizeTrim,
+  postedSeconds,
+  tenth,
+  trimCap,
+} from "@/lib/create/videoEdit";
 import type { DraftSeed } from "@/lib/create/persist";
 import { DEFAULT_EDIT, NO_LIGHT, editOf, lightChanged, lightRange } from "@/lib/create/looks";
 import { linkMatch } from "@/lib/create/postFields";
 import { chooseMixed, mediaUrls, type PickOutcome } from "@/lib/create/validatePicked";
 import { differs, draftPhotoRatio, refitCrop } from "@/lib/media/frames";
 import { containsLink } from "@/lib/moderation";
-import { EDIT_TOOLS, FEED_FRAMES, PHOTO_LOOKS, PHOTO_ROTATE } from "./flags";
+import { EDIT_TOOLS, FEED_FRAMES, PHOTO_LOOKS, PHOTO_ROTATE, VIDEO_TRIM } from "./flags";
 import type {
   CollabContext,
   ComposerFrom,
@@ -43,6 +54,7 @@ import type {
   ReadingFlow,
   Rejection,
   Rotation,
+  Trim,
 } from "./types";
 
 /** The hidden inputs AppShell mounts (S2), one per accept and capture combination. */
@@ -114,6 +126,19 @@ export type CreateEvent =
       previewUrl: string | null;
       black?: boolean;
     }
+  /**
+   * Trim (create-v3 5.7): the range that posts, its start already on a keyframe. Kept inside the
+   * clip, at least 1 s and, as a Reel the creator chose, at most 90 s; the kind follows the length
+   * unless it is fixed; a cover now outside the range is chosen again.
+   */
+  | { type: "SET_TRIM"; start: number; end: number }
+  /** Sound (5.7): off posts the video with no audio track. */
+  | { type: "SET_MUTE"; on: boolean }
+  /**
+   * "Trim to 1:30" (5.7): a Reel of the first 90 s, kind fixed, and Edit › Trim open. From a note,
+   * the type menu, or a Reel-only booking's card (which keeps the clip for it).
+   */
+  | { type: "TRIM_TO_REEL"; from: "note" | "typeMenu" | "card"; end?: number }
   /** Android back, from the back stack (never straight from popstate), or the app bar's arrow. */
   | { type: "BACK" }
   | { type: "DISCARD" }
@@ -244,6 +269,9 @@ function withMedia(draft: Draft, outcome: Extract<PickOutcome, { status: "ok" }>
       : null,
     crops: {},
     edit: DEFAULT_EDIT,
+    trim: null,
+    mute: false,
+    kindLocked: false,
     coverAt: null,
     coverBlob: null,
   };
@@ -266,12 +294,24 @@ function composing(from: ComposerFrom, draft: Draft): ComposingFlow {
 function heldUrls(flow: Flow): string[] {
   if (flow.s === "composing") {
     const mixed = flow.mixed ? mediaUrls([...flow.mixed.photos, ...flow.mixed.videos]) : [];
-    return [...mediaUrls(flow.draft.media), ...mixed];
+    return [...mediaUrls(flow.draft.media), ...mixed, ...cardUrls(flow.card)];
   }
   if (flow.s === "picking" || flow.s === "reading") {
     return flow.composer ? heldUrls(flow.composer) : [];
   }
   return [];
+}
+
+/** A rejection without the clip a Reel-only booking's card keeps (anywhere but that card). */
+function withoutClip(card: Rejection): Rejection {
+  if (card.reason !== "mismatch" || !card.video) return card;
+  const { video: _video, ...rest } = card;
+  return rest;
+}
+
+/** The clip a Reel-only booking's card keeps for "Trim to 1:30". */
+function cardUrls(card: Rejection | null): string[] {
+  return card?.reason === "mismatch" && card.video ? [card.video.url] : [];
 }
 
 function revoke(urls: string[]): CreateEffect[] {
@@ -334,7 +374,10 @@ export function backOverlay(flow: Flow): SyncOptions {
         ? flow.composer
         : null;
   const layer = composer?.layer ?? null;
-  return { discard: layer === "discard", dialog: layer === "mixed" || layer === "ack" };
+  return {
+    discard: layer === "discard",
+    dialog: layer === "mixed" || layer === "ack" || layer === "toolsInfo",
+  };
 }
 
 /**
@@ -350,7 +393,12 @@ export function themeFor(flow: Flow, opts: { appBar?: boolean } = {}): string {
     if (flow.layer === "edit" || flow.layer === "cover" || flow.layer === "preview") {
       return THEME_COLORS.media;
     }
-    if (flow.layer === "discard" || flow.layer === "mixed" || flow.layer === "ack") {
+    if (
+      flow.layer === "discard" ||
+      flow.layer === "mixed" ||
+      flow.layer === "ack" ||
+      flow.layer === "toolsInfo"
+    ) {
       return THEME_COLORS.scrim;
     }
     // The menus leave the app bar on screen.
@@ -447,9 +495,12 @@ function refitCrops(
 
 /**
  * The Edit layer's tabs for a draft (create-v3 5.3): Looks and Light while PHOTO_LOOKS is on and
- * the post has a photo that isn't a GIF, Crop for any photo. Videos get theirs in v3b and v3c.
+ * the post has a photo that isn't a GIF, Crop for any photo; Trim and Sound for a video this phone
+ * can show while VIDEO_TRIM is on (the tools row offers them only where it can trim, 5.7).
  */
 export function editTabs(draft: Pick<Draft, "media">): EditTab[] {
+  const clip = draftVideo(draft);
+  if (clip) return VIDEO_TRIM && EDIT_TOOLS && clip.previewable ? ["trim", "sound"] : [];
   const photos = draft.media.filter((m): m is PickedPhoto => m.type === "photo");
   if (!photos.length) return [];
   const looks = PHOTO_LOOKS && EDIT_TOOLS && photos.some((p) => !p.gif);
@@ -542,9 +593,129 @@ function editStep(flow: ComposingFlow, event: CreateEvent): Step | null {
       return edited(flow, { ...draft, edit: { ...look, light: NO_LIGHT } });
     case "ROTATE":
       return rotated(flow, event);
+    case "SET_TRIM":
+      return trimmed(flow, { start: event.start, end: event.end });
+    case "SET_MUTE": {
+      const clip = draftVideo(draft);
+      if (!VIDEO_TRIM || !clip || !!draft.mute === event.on) return same;
+      return edited(
+        flow,
+        { ...draft, mute: event.on },
+        event.on ? [{ type: "track", event: "mute_on", props: {} }] : [],
+      );
+    }
+    case "TRIM_TO_REEL":
+      return trimToReel(flow, event);
     default:
       return null;
   }
+}
+
+/**
+ * A new trim (5.7): kept inside the clip and its cap; the whole clip is no trim. The kind follows
+ * the length unless it is fixed (Reel up to 90.0 s, else Video, with the booking's content type),
+ * and a cover now outside the range is cleared so the composer picks one inside it.
+ */
+function trimmed(flow: ComposingFlow, want: Trim): Step {
+  const draft = flow.draft;
+  const clip = draftVideo(draft);
+  if (!VIDEO_TRIM || !clip || clip.duration === null || clip.duration <= 0) {
+    return { flow, effects: [] };
+  }
+  const duration = clip.duration;
+  const range = clampTrim(want, duration, trimCap(draft, duration));
+  const trim = normalizeTrim({ start: tenth3(range.start), end: tenth3(range.end) }, duration);
+  const same = (a: Trim | null | undefined, b: Trim | null) =>
+    (!a && !b) || (!!a && !!b && a.start === b.start && a.end === b.end);
+  if (same(draft.trim, trim)) return { flow, effects: [] };
+  const before = postedSeconds(draft) ?? duration;
+  const next: Draft = { ...draft, trim };
+  const after = postedSeconds(next) ?? duration;
+  if (!kindFixed(draft)) {
+    const kind = kindForLength(after);
+    if (kind !== draft.kind) {
+      next.kind = kind;
+      if (draft.collab) next.contentType = contentTypeFor(kind, draft.collab);
+    }
+  }
+  const range2 = trim ?? { start: 0, end: duration };
+  if (!coverInRange(draft.coverAt, range2)) {
+    next.coverAt = null;
+    next.coverBlob = null;
+  }
+  return edited(flow, next, [
+    {
+      type: "track",
+      event: "trim_set",
+      props: {
+        before_s: tenth(before),
+        after_s: tenth(after),
+        kind_change: next.kind !== draft.kind,
+      },
+    },
+  ]);
+}
+
+/** Thousandths: what the trim keeps (keyframes sit between tenths). */
+function tenth3(t: number): number {
+  return Math.round(t * 1000) / 1000;
+}
+
+/**
+ * "Trim to 1:30" (5.7): a Reel of the clip's first 90 s, its kind fixed, opened on Edit › Trim.
+ * On a Reel-only booking's card the kept clip becomes the draft's media first.
+ */
+function trimToReel(flow: ComposingFlow, e: Extract<CreateEvent, { type: "TRIM_TO_REEL" }>): Step {
+  if (!VIDEO_TRIM || !EDIT_TOOLS) return { flow, effects: [] };
+  const card = flow.card;
+  let base = flow;
+  if (flow.empty && card?.reason === "mismatch" && card.video) {
+    const video = card.video;
+    base = {
+      ...flow,
+      empty: false,
+      card: null,
+      draft: {
+        ...flow.draft,
+        media: [video],
+        notes: [],
+        crops: {},
+        edit: DEFAULT_EDIT,
+        coverAt: null,
+        coverBlob: null,
+        dirty: true,
+      },
+    };
+  }
+  const draft = base.draft;
+  const clip = draftVideo(draft);
+  if (base.empty || !clip || !clip.previewable || clip.duration === null) {
+    return { flow, effects: [] };
+  }
+  const end = Math.min(clip.duration, Math.max(1, e.end ?? 90), 90);
+  const trim = normalizeTrim({ start: 0, end: tenth3(end) }, clip.duration);
+  const next: Draft = {
+    ...draft,
+    kind: "Reel",
+    kindLocked: true,
+    trim,
+    contentType: draft.collab ? contentTypeFor("Reel", draft.collab) : draft.contentType,
+  };
+  if (!coverInRange(next.coverAt, trim ?? { start: 0, end: clip.duration })) {
+    next.coverAt = null;
+    next.coverBlob = null;
+  }
+  const step = edited({ ...base, layer: "edit", editTab: "trim" }, next, [
+    { type: "track", event: "trim_to_reel", props: { from: e.from } },
+    { type: "track", event: "edit_open", props: { tab: "trim", kind: "Reel" } },
+  ]);
+  // The first edit of a fresh draft from the card arms the guard like any other.
+  return base !== flow && !flow.draft.dirty
+    ? {
+        ...step,
+        effects: [...step.effects.filter((x) => x.type !== "armGuard"), { type: "armGuard" }],
+      }
+    : step;
 }
 
 function dirtied(before: Draft, after: Draft): CreateEffect[] {
@@ -783,14 +954,18 @@ function readingStep(flow: ReadingFlow, event: CreateEvent, env: MachineEnv): St
       { type: "haptic", name: "error" },
       { type: "track", event: "rejected", props: { reason: outcome.card.reason } },
     ];
-    // From the launcher: back to it with the error card; the spare entry stays.
-    if (!flow.composer) return { flow: { ...LAUNCHER, card: outcome.card }, effects };
+    // From the launcher: back to it with the error card; the spare entry stays. Only a booking's
+    // own stage keeps a clip for "Trim to 1:30" (the composer revoked it here).
+    if (!flow.composer) return { flow: { ...LAUNCHER, card: withoutClip(outcome.card) }, effects };
     // An empty stage (Collabs) shows the card in the stage.
     if (flow.composer.empty) {
       return { flow: { ...flow.composer, layer: null, card: outcome.card }, effects };
     }
     // Append or replace: the composer stays as it was, the snackbar says why.
-    return { flow: flow.composer, effects: [...effects, { type: "snack", note: outcome.card }] };
+    return {
+      flow: flow.composer,
+      effects: [...effects, { type: "snack", note: withoutClip(outcome.card) }],
+    };
   }
   const base =
     flow.composer ?? composing("launcher", newDraft(event.seed, flow.intent, flow.collab));
@@ -886,6 +1061,8 @@ function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv)
         effects: [
           { type: "haptic", name: "tick" },
           { type: "track", event: "intent_chosen", props: { intent: event.intent } },
+          // A card's kept clip goes with the card.
+          ...revoke(cardUrls(flow.card)),
           ...s.effects,
         ],
       };
@@ -897,10 +1074,13 @@ function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv)
         const first = draft.media[0];
         const ok = canSwitchTo(patch.kind, {
           media: first?.type === "video" ? "video" : "photos",
-          duration: first?.type === "video" ? first.duration : null,
+          // A trim decides: a 2-minute clip trimmed to 80 s may be a Reel (create-v3 5.7).
+          duration: first?.type === "video" ? postedSeconds(draft) : null,
           collab: draft.collab,
         });
         if (!ok) delete patch.kind;
+        // Chosen in the type menu: the kind no longer follows the trimmed length.
+        else if (first?.type === "video") patch.kindLocked = true;
       }
       // Original means the whole photo (owner, 30 Oct 2026): choosing it drops every crop, so a
       // crop made at 4:5 or 1:1 never comes back refit to cut a photo under a line that says
@@ -937,6 +1117,12 @@ function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv)
       if (layer === "mixed" || layer === "ack" || layer === "discard" || flow.empty) return same;
       const first = draft.media[0];
       if ((layer === "edit" || layer === "aspectMenu") && first?.type !== "photo") return same;
+      // "Why are some video tools missing?" (5.2): a video's, with VIDEO_TRIM.
+      if (layer === "toolsInfo") {
+        return VIDEO_TRIM && first?.type === "video"
+          ? { flow: { ...flow, layer }, effects: [] }
+          : same;
+      }
       // Straight to the layer (EDIT_TOOLS off: today's Adjust) opens on Crop.
       if (layer === "edit") return { flow: { ...flow, layer, editTab: "crop" }, effects: [] };
       const video = first?.type === "video" ? first : null;

@@ -46,8 +46,18 @@ export type TrackEvents = {
   light_set: { tool: string };
   /** Crop › Rotate. */
   rotate: Record<string, never>;
-  /** A post's edits baked into its files: how long, and how (ctx, cpu, or a rotation only). */
+  /** A post's edits baked into its files: how long, and how (ctx, cpu, a rotation only, or copy). */
   bake_done: { kind: string; ms: number; path: string };
+  /** The copy path failed (create-v3 5.11): edit_failed or edit_space. */
+  bake_fail: { code: string };
+  /** A trim committed (create-v3 5.7): seconds kept before and after, and whether the kind moved. */
+  trim_set: { before_s: number; after_s: number; kind_change: boolean };
+  /** Sound turned off. */
+  mute_on: Record<string, never>;
+  /** "Trim to 1:30" (from a note, the type menu or the booking's card). */
+  trim_to_reel: { from: string };
+  /** What the video support check found (create-v3 5.7): ok, noStorage, lowSpace or unsupported. */
+  video_edit_support: { result: string };
 };
 
 export type TrackEvent = keyof TrackEvents;

@@ -53,6 +53,9 @@ export function rowSubtitle(job: Job): string {
     case "checking":
       return t("st.checking");
     case "preparing":
+      // A trimmed or muted video is being made on the phone (create-v3 5.11): the job's percent,
+      // as the bar beside it shows.
+      if (job.videoEdit) return t("row.preparing.video", { n: pctOf(job) });
       return job.photos > 1 && job.preparing
         ? t("st.preparingPhotos", { i: job.preparing.index + 1, n: job.preparing.count })
         : t("st.preparing");
@@ -129,7 +132,8 @@ export function pillState(
     case "checking":
       return { ...base, text: t("pill.checking"), ring: "spin" };
     case "preparing":
-      return { ...base, text: t("pill.preparing"), ring: "spin" };
+      // The copy path has a measure: the ring fills as it goes.
+      return { ...base, text: t("pill.preparing"), ring: job.videoEdit ? "progress" : "spin" };
     case "uploading":
       return job.indeterminate
         ? { ...base, text: t("pill.postingNoPct"), ring: "spin" }

@@ -91,6 +91,8 @@ const en = {
   "stage.count": "{i}/{n}",
   "stage.dest.home": "Home feed",
   "stage.dest.videos": "Videos tab",
+  // create-v3 5.7: the stage's chip while Sound is off.
+  "stage.muted": "Sound off",
   "stage.noPreview": "Preview not available",
   "stage.a11y": "Preview your {kind}. Double-tap to see it full screen",
   "stage.slide.a11y": "Photo {i} of {n}",
@@ -115,6 +117,10 @@ const en = {
   "note.photoCut":
     "You cropped this photo, so Home shows part of it. Tap Reset in Crop to post all of it.",
   "note.overReel": "Over 90 seconds, so this posts as a Video in the Videos tab.",
+  // create-v3 5.7 (VIDEO_TRIM): the over-90 s note's action, and a trim that made a Reel.
+  "note.trimToReel": "Trim to 1:30",
+  "note.trimToReel.a11y": "Trim to 1:30 so it posts as a Reel",
+  "note.trimmedReel": "Trimmed to {duration}, so this posts as a Reel on Home.",
   "note.partial": "{n} files couldn't be used ({reason}).",
   "note.partial.one": "One file couldn't be used ({reason}).",
   "note.max10": "Up to 10 photos per post. We kept the first 10.",
@@ -178,6 +184,8 @@ const en = {
   "acc.hash": "#",
   "acc.hash.a11y": "Insert hashtag",
   "data.line": "{size} · uses mobile data",
+  // A trim or Sound off: the size is worked out from the kept length (create-v3 5.7).
+  "data.line.about": "About {size} · uses mobile data",
   "data.wait": "Wait for Wi-Fi",
 
   // S5 states
@@ -193,6 +201,9 @@ const en = {
   "type.reel": "Reel",
   "type.reel.sub": "Home feed · loops · up to 90 s",
   "type.reel.disabled": "Reels are 90 seconds or less. This is {duration}.",
+  // create-v3 5.7: the disabled Reel row's trailing button.
+  "type.reel.trim": "Trim to 1:30",
+  "type.reel.trim.a11y": "Trim to 1:30 so it posts as a Reel",
   "type.video": "Video",
   "type.video.sub": "Videos tab · any length",
   "type.photo": "Photo",
@@ -234,10 +245,24 @@ const en = {
   "tools.look.a11y": "Looks: {name}",
   "tools.changed.a11y": "{tool}, changed",
   "tools.gif": "GIFs post as they are, so they can't be edited.",
+  "tools.trim": "Trim",
+  "tools.sound": "Sound",
+  // "Why are some video tools missing?" (create-v3 5.2), one body by reason.
+  "tools.fewer.a11y": "Why are some video tools missing?",
+  "tools.fewer.title": "Video tools on this phone",
+  "tools.fewer.noStorage":
+    "This phone's browser can't save a video while it's being edited, so Trim and Sound aren't available. Your video still posts normally.",
+  "tools.fewer.lowSpace":
+    "Your phone is nearly full, so Trim and Sound aren't available for this video. Free up {size} to use them.",
+  "tools.fewer.unsupported":
+    "This video's format can't be trimmed on this phone. It still posts normally.",
+  "tools.fewer.ok": "OK",
 
   // create-v3 5.3. The Edit layer
   "edit.title": "Edit",
   "edit.title.slide": "Edit · photo {i} of {n}",
+  "edit.title.reel": "Edit reel",
+  "edit.title.video": "Edit video",
   "edit.back.a11y": "Done editing",
   "edit.done": "Done",
   "edit.compare.a11y": "Show the original",
@@ -251,6 +276,8 @@ const en = {
   "edit.tab.looks": "Looks",
   "edit.tab.light": "Light",
   "edit.tab.crop": "Crop",
+  "edit.tab.trim": "Trim",
+  "edit.tab.sound": "Sound",
 
   // create-v3 5.4. Looks (names are the same in every language)
   "looks.a11y": "Looks",
@@ -294,6 +321,31 @@ const en = {
   "crop.rotate.a11y": "Rotate photo {i} a quarter turn clockwise",
   "crop.reset": "Reset",
   "crop.reset.a11y": "Reset the crop and rotation of photo {i}",
+
+  // create-v3 5.7. Trim
+  "trim.a11y": "Trim",
+  "trim.range": "{start} – {end} · {length} selected",
+  "trim.dest.reel": "Posts as a Reel on Home",
+  "trim.dest.video": "Posts as a Video in the Videos tab",
+  "trim.start.a11y": "Start",
+  "trim.end.a11y": "End",
+  "trim.vt": "{handle} {n} seconds",
+  "trim.earlierCut": "Earlier cut",
+  "trim.laterCut": "Later cut",
+  "trim.endEarlier": "−0.1 s",
+  "trim.endLater": "+0.1 s",
+  "trim.endEarlier.a11y": "End 0.1 seconds earlier",
+  "trim.endLater.a11y": "End 0.1 seconds later",
+  "trim.snapped": "Starts at {time}, the nearest clean cut.",
+  "trim.min": "Keep at least 1 second.",
+  "trim.reelMax": "Reels are 90 seconds or less.",
+  "trim.reset": "Reset",
+
+  // create-v3 5.7. Sound
+  "sound.original": "Original sound",
+  "sound.on": "Your video posts with its sound.",
+  "sound.off": "Your video posts with no sound.",
+  "sound.none": "This video has no sound.",
 
   // S8. Cover picker
   "cover.title": "Cover",
@@ -369,10 +421,61 @@ export type CreateCopyKey = keyof typeof en;
 /** Values for `{name}` placeholders. Numbers are formatted for en-KE ("1,812", "12.4"). */
 export type CopyVars = Record<string, string | number>;
 
+/**
+ * Swahili drafts for v3b's Trim and Sound lines (spec 8.1 marks them [sw]), for the P1.5
+ * translator pass to check before they are shown: the app shows English only until then (`t`
+ * reads `en`). Look names and "−0.1 s" read the same in both languages.
+ */
+const sw: Partial<Record<CreateCopyKey, string>> = {
+  "stage.muted": "Sauti imezimwa",
+  "note.trimToReel": "Kata hadi 1:30",
+  "note.trimToReel.a11y": "Kata hadi 1:30 ili ichapishwe kama Reel",
+  "note.trimmedReel": "Imekatwa hadi {duration}, kwa hivyo itachapishwa kama Reel kwenye Home.",
+  "data.line.about": "Takriban {size} · inatumia data ya simu",
+  "type.reel.trim": "Kata hadi 1:30",
+  "type.reel.trim.a11y": "Kata hadi 1:30 ili ichapishwe kama Reel",
+  "tools.trim": "Kata",
+  "tools.sound": "Sauti",
+  "tools.fewer.a11y": "Kwa nini baadhi ya zana za video hazipo?",
+  "tools.fewer.title": "Zana za video kwenye simu hii",
+  "tools.fewer.noStorage":
+    "Kivinjari cha simu hii hakiwezi kuhifadhi video wakati inahaririwa, kwa hivyo Kata na Sauti hazipatikani. Video yako bado itachapishwa kama kawaida.",
+  "tools.fewer.lowSpace":
+    "Simu yako karibu imejaa, kwa hivyo Kata na Sauti hazipatikani kwa video hii. Futa {size} ili uzitumie.",
+  "tools.fewer.unsupported":
+    "Muundo wa video hii hauwezi kukatwa kwenye simu hii. Bado itachapishwa kama kawaida.",
+  "tools.fewer.ok": "Sawa",
+  "edit.title.reel": "Hariri reel",
+  "edit.title.video": "Hariri video",
+  "edit.tab.trim": "Kata",
+  "edit.tab.sound": "Sauti",
+  "trim.a11y": "Kata",
+  "trim.range": "{start} – {end} · {length} zimechaguliwa",
+  "trim.dest.reel": "Itachapishwa kama Reel kwenye Home",
+  "trim.dest.video": "Itachapishwa kama Video kwenye kichupo cha Videos",
+  "trim.start.a11y": "Mwanzo",
+  "trim.end.a11y": "Mwisho",
+  "trim.vt": "{handle} sekunde {n}",
+  "trim.earlierCut": "Kato la awali",
+  "trim.laterCut": "Kato linalofuata",
+  "trim.endEarlier": "−0.1 s",
+  "trim.endLater": "+0.1 s",
+  "trim.endEarlier.a11y": "Maliza sekunde 0.1 mapema",
+  "trim.endLater.a11y": "Maliza sekunde 0.1 baadaye",
+  "trim.snapped": "Inaanza {time}, kato safi lililo karibu zaidi.",
+  "trim.min": "Acha angalau sekunde 1.",
+  "trim.reelMax": "Reels ni sekunde 90 au chini.",
+  "trim.reset": "Weka upya",
+  "sound.original": "Sauti asili",
+  "sound.on": "Video yako itachapishwa pamoja na sauti yake.",
+  "sound.off": "Video yako itachapishwa bila sauti.",
+  "sound.none": "Video hii haina sauti.",
+};
+
 export const createCopy: {
   en: Record<CreateCopyKey, string>;
   sw?: Partial<Record<CreateCopyKey, string>>;
-} = { en };
+} = { en, sw };
 
 const NUMBER = new Intl.NumberFormat("en-KE", { maximumFractionDigits: 1 });
 

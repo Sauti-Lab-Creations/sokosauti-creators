@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { Draft } from "../../src/components/create/types";
 import { readTracked } from "../../src/lib/analytics/track";
 import { PhotoBlackError } from "../../src/lib/create/blackGuard";
-import type { NewPostInput } from "../../src/lib/create/postFields";
+import { postedShape, type NewPostInput } from "../../src/lib/create/postFields";
+import { VideoEditError } from "../../src/lib/create/videoEdit";
+import { rowSubtitle } from "../../src/lib/upload/labels";
 import type { DeliverableCheck, DeliverablePayload } from "../../src/lib/upload/deliver";
 import { UploadError, failureCopy } from "../../src/lib/upload/errors";
 import {
@@ -1824,5 +1826,199 @@ describe("the bake keeps every photo whole unless the creator crops (owner, 30 O
     });
     await until(() => h.manager.getJob(id)?.status === "live");
     expect(fits).toEqual([undefined, undefined]);
+  });
+});
+
+// ---------- the copy path (create-v3 5.11): Trim and Sound off ----------
+
+describe("the copy path", () => {
+  /** A fake editVideo: answers a copy of `bytes`, or what `script` says. */
+  function withEditor(
+    h: ReturnType<typeof harness>,
+    script: Array<"ok" | "space" | "fail" | "hang"> = [],
+  ) {
+    const calls: Array<{ jobId: string; trim: unknown; mute: boolean; file: File }> = [];
+    const dropped: string[] = [];
+    let release: (() => void) | null = null;
+    h.deps.editVideo = (input) => {
+      calls.push({ jobId: input.jobId, trim: input.trim, mute: input.mute, file: input.file });
+      input.onProgress(0.5);
+      const b = script.shift() ?? "ok";
+      if (b === "space") {
+        return Promise.reject(new VideoEditError("edit_space", "quota", 74_000_000));
+      }
+      if (b === "fail") return Promise.reject(new VideoEditError("edit_failed", "codec"));
+      if (b === "hang") {
+        return new Promise((resolve, reject) => {
+          release = () => resolve(new Blob([new Uint8Array(1000)], { type: "video/mp4" }));
+          input.signal.addEventListener("abort", () =>
+            reject(Object.assign(new Error("Aborted"), { name: "AbortError" })),
+          );
+        });
+      }
+      input.onProgress(1);
+      return Promise.resolve(new Blob([new Uint8Array(1500)], { type: "video/mp4" }));
+    };
+    h.deps.dropEdit = async (jobId) => {
+      dropped.push(jobId);
+    };
+    return { calls, dropped, release: () => release?.() };
+  }
+
+  // The manager reads its deps when it runs a step, so the editor is set before enqueueing.
+  const trimmedReel = (over: Partial<Draft> = {}) =>
+    reelDraft({
+      media: [
+        video({
+          key: "v",
+          bytes: 4096,
+          mime: "video/quicktime",
+          file: new File([new Uint8Array(4096)], "v.mov", { type: "video/quicktime" }),
+          duration: 134,
+        }),
+      ],
+      trim: { start: 10.5, end: 52 },
+      ...over,
+    });
+
+  it("uploads the trimmed copy as an MP4, never the original, then drops it once live", async () => {
+    const h = harness();
+    const ed = withEditor(h);
+    const id = h.manager.enqueue({ draft: trimmedReel(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "live", "live");
+    expect(ed.calls).toEqual([
+      { jobId: id, trim: { start: 10.5, end: 52 }, mute: false, file: expect.any(File) },
+    ]);
+    expect(h.puts.map((p) => [p.path.split("-").pop(), p.contentType, p.blob.size])).toEqual([
+      ["cover.jpg", "image/jpeg", 200],
+      ["media.mp4", "video/mp4", 1500],
+    ]);
+    // The copy is not normalised on the phone: the background normaliser may still smooth it.
+    expect(h.created[0].video_normalized).toBe(false);
+    expect(ed.dropped).toEqual([id]);
+  });
+
+  it("Sound off alone goes through the copy path too", async () => {
+    const h = harness();
+    const ed = withEditor(h);
+    const id = h.manager.enqueue({
+      draft: reelDraft({ mute: true }),
+      wasFirstPost: false,
+      creatorName: "A",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(ed.calls[0]).toMatchObject({ trim: null, mute: true });
+    expect(h.puts[1].blob.size).toBe(1500);
+  });
+
+  it("an untouched video skips it and posts the picked file as it is", async () => {
+    const h = harness();
+    const ed = withEditor(h);
+    const id = h.manager.enqueue({ draft: reelDraft(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(ed.calls).toEqual([]);
+    expect(h.puts[1].blob.size).toBe(4096);
+    expect(ed.dropped).toEqual([]);
+  });
+
+  it("weighs 2 to 15 % while preparing and says so on the row", () => {
+    const j = newJob({
+      id: "j",
+      ownerId: "u",
+      draft: trimmedReel(),
+      thumbUrl: null,
+      wasFirstPost: false,
+      creatorName: "A",
+      now: 0,
+    });
+    expect(j.videoEdit).toBe(true);
+    const preparing = reduceJob(reduceJob(reduceJob(j, { type: "START" }), { type: "CHECKED" }), {
+      type: "EDIT_PROGRESS",
+      fraction: 0.5,
+    });
+    expect(computePct(preparing)).toBeCloseTo(8.5);
+    expect(rowSubtitle(preparing)).toBe("Preparing video · 9%");
+    const uploading = reduceJob(preparing, { type: "PREPARED", totalBytes: 100, count: 2 });
+    expect(computePct({ ...uploading, sentBytes: 50 })).toBeCloseTo(53.5);
+    // A plain video keeps today's weights.
+    const plain = newJob({
+      id: "k",
+      ownerId: "u",
+      draft: reelDraft(),
+      thumbUrl: null,
+      wasFirstPost: false,
+      creatorName: "A",
+      now: 0,
+    });
+    expect(plain.videoEdit).toBe(false);
+  });
+
+  it("a failed copy fails the post closed: nothing uploaded, Try again makes it again", async () => {
+    const h = harness();
+    const ed = withEditor(h, ["fail"]);
+    const id = h.manager.enqueue({ draft: trimmedReel(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "failed", "failed");
+    expect(h.puts).toEqual([]);
+    expect(h.manager.getJob(id)?.error).toMatchObject({ code: "edit_failed", retryable: true });
+    h.manager.retry(id);
+    await until(() => h.manager.getJob(id)?.status === "live", "live after retry");
+    expect(ed.calls).toHaveLength(2);
+    expect(h.puts.map((p) => p.blob.size)).toEqual([200, 1500]);
+  });
+
+  it("a full phone fails with edit_space and how much to free", async () => {
+    const h = harness();
+    withEditor(h, ["space"]);
+    const id = h.manager.enqueue({ draft: trimmedReel(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "failed");
+    const job = h.manager.getJob(id)!;
+    expect(job.error).toMatchObject({ code: "edit_space", need: 74_000_000 });
+    expect(
+      failureCopy("edit_space", {
+        kind: job.kind,
+        photos: 0,
+        collab: null,
+        pct: job.displayPct,
+        cellular: false,
+        edit: { muteOnly: false, need: job.error?.need },
+      }).body,
+    ).toBe("Not enough space on your phone to prepare this video. Free up 74 MB and try again.");
+    expect(h.puts).toEqual([]);
+  });
+
+  it("a phone with no copy path fails edit_failed rather than post the original", async () => {
+    const h = harness();
+    const id = h.manager.enqueue({ draft: trimmedReel(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "failed");
+    expect(h.manager.getJob(id)?.error?.code).toBe("edit_failed");
+    expect(h.puts).toEqual([]);
+  });
+
+  it("Stop posting mid-copy stops it, and the copy is dropped", async () => {
+    const h = harness();
+    const ed = withEditor(h, ["hang"]);
+    const id = h.manager.enqueue({ draft: trimmedReel(), wasFirstPost: false, creatorName: "A" });
+    await until(() => ed.calls.length === 1, "copy started");
+    expect(h.manager.cancel(id)).toBe(true);
+    await h.manager.idle();
+    expect(h.manager.getJob(id)).toBeUndefined();
+    expect(h.puts).toEqual([]);
+    expect(ed.dropped).toEqual([id]);
+  });
+
+  it("a failed post's copy is dropped when it is discarded or dismissed", async () => {
+    const h = harness();
+    const ed = withEditor(h);
+    h.putScript.push(413);
+    const id = h.manager.enqueue({ draft: trimmedReel(), wasFirstPost: false, creatorName: "A" });
+    await until(() => h.manager.getJob(id)?.status === "failed");
+    expect(ed.dropped).toEqual([]);
+    h.manager.dismiss(id);
+    expect(ed.dropped).toEqual([id]);
+  });
+
+  it("the posted length is the trimmed one", async () => {
+    expect(postedShape(trimmedReel(), { width: 720, height: 1280 }).duration_ms).toBe(41_500);
+    expect(postedShape(reelDraft(), null).duration_ms).toBe(47_000);
   });
 });

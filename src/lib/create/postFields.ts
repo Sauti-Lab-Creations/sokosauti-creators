@@ -6,6 +6,7 @@ import { LOCATION_ENABLED, MEDIA_SHAPE_ENABLED } from "@/components/create/flags
 import type { DeliverableType, Draft, PickedMedia, PostKind } from "@/components/create/types";
 import { INDUSTRIES, POST_TOPICS, type PostTopic } from "@/lib/creator-data";
 import { containsLink } from "@/lib/moderation";
+import { postedSeconds } from "./videoEdit";
 import {
   MAX_DURATION_MS,
   MAX_LOCATION_LENGTH,
@@ -212,7 +213,7 @@ function side(n: number | null | undefined): number | null {
  * out.
  */
 export function postedShape(
-  draft: Pick<Draft, "kind" | "media">,
+  draft: Pick<Draft, "kind" | "media" | "trim">,
   size: { width: number; height: number } | null,
 ): PostedShape {
   const out: PostedShape = {};
@@ -224,7 +225,8 @@ export function postedShape(
   }
   const first = draft.media[0];
   if ((draft.kind === "Reel" || draft.kind === "Video") && first?.type === "video") {
-    const seconds = first.duration;
+    // The length that posts: the trimmed length (create-v3 5.7), else the clip's.
+    const seconds = postedSeconds(draft);
     if (typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0) {
       const ms = Math.round(seconds * 1000);
       if (ms <= MAX_DURATION_MS) out.duration_ms = ms;

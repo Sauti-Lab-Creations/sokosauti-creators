@@ -22,6 +22,7 @@ import { closeUploadTray, openUploadTray, useUploadTray } from "./upload/hooks";
 import { useUnreadNotifications } from "@/hooks/use-notifications";
 import { useChatUnread } from "@/hooks/use-chat-unread";
 import { haptic } from "@/lib/android/haptics";
+import { sweepEdits } from "@/lib/create/videoEdit";
 import { uploadActions } from "@/lib/upload/manager";
 import { isPostingRowVisible } from "@/lib/upload/rowVisible";
 import type { Job } from "@/lib/upload/uploadMachine";
@@ -34,6 +35,9 @@ const VIDEOS_NAV: NavItemDef = { to: "/videos", label: "Videos", icon: PlaySquar
 const COLLABS_NAV: NavItemDef = { to: "/collaborations", label: "Collabs", icon: Briefcase };
 const CHAT_NAV: NavItemDef = { to: "/chat", label: "Chat", icon: MessageCircle };
 const ACCOUNT_NAV: NavItemDef = { to: "/account", label: "Account", icon: User };
+
+/** The trimmed-copies sweep waits this long after AppShell mounts (the page settles first). */
+const SWEEP_AFTER_MS = 4000;
 
 /** A scroll this soon after a swipe, a wheel turn or a scrolling key is the creator's own. */
 const USER_SCROLL_MS = 1000;
@@ -144,6 +148,16 @@ export function AppShell({
     [],
   );
   useEffect(() => () => hold.cancel(), [hold]);
+
+  // Trimmed copies left in the phone's private storage (create-v3 5.11): on every mount, once the
+  // page has settled, those older than 24 h that no upload job claims are deleted (an app closed
+  // mid-post, a renderer that was killed). Runs whatever VIDEO_TRIM is, so a rollback cleans up.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void sweepEdits(uploadActions.getJobs().map((j) => j.id)).catch(() => {});
+    }, SWEEP_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
 
   // After Post: the tray (the pill's and home's posting row's), the Live card where the pill was,
   // and the first-post sheet (S14 to S16).
@@ -368,8 +382,6 @@ export function BottomNav({ dark = false }: { dark?: boolean }) {
   );
 }
 
-
-
 function NavItem({
   item,
   active,
@@ -405,7 +417,10 @@ function NavItem({
       style={{ touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}
       className={`relative flex min-h-12 flex-1 items-center justify-center rounded-xl ${dark ? "active:bg-white/10" : "active:bg-surface"} ${tone}`}
     >
-      <Icon className={`h-7 w-7 ${active && !dark ? "fill-primary/20" : ""}`} strokeWidth={active ? 2.4 : 1.8} />
+      <Icon
+        className={`h-7 w-7 ${active && !dark ? "fill-primary/20" : ""}`}
+        strokeWidth={active ? 2.4 : 1.8}
+      />
 
       {item.badge ? (
         <span className="absolute right-2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
@@ -415,4 +430,3 @@ function NavItem({
     </Link>
   );
 }
-

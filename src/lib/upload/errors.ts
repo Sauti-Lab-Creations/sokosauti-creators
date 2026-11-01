@@ -2,7 +2,7 @@
 // network error maps to one code; each code has its own copy and actions in the tray, so raw RLS or
 // `account_suspended` text is never shown.
 import { brandOf, collabLiveUnsent, collabUnfundedFailure } from "@/components/create/collabLabels";
-import { kindNoun } from "@/components/create/copy";
+import { formatSize, kindNoun } from "@/components/create/copy";
 import type { CollabContext, DeliverableBlock, PostKind } from "@/components/create/types";
 import { kindPlural, t } from "@/components/upload/copy";
 import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
@@ -28,7 +28,11 @@ export type UploadErrorCode =
    * Another creator is signed in now: the post stays its creator's, so it is never sent, created or
    * resumed under this session.
    */
-  | "other_account";
+  | "other_account"
+  /** The copy path (create-v3 5.11) couldn't trim or mute the video: nothing was uploaded. */
+  | "edit_failed"
+  /** The copy path ran out of room on the phone (`need` says how much to free). */
+  | "edit_space";
 
 export const UPLOAD_ERROR_CODES: readonly UploadErrorCode[] = [
   "network",
@@ -45,6 +49,8 @@ export const UPLOAD_ERROR_CODES: readonly UploadErrorCode[] = [
   "unknown",
   "killed",
   "other_account",
+  "edit_failed",
+  "edit_space",
 ];
 
 /**
@@ -67,6 +73,8 @@ export const RETRYABLE: Record<UploadErrorCode, boolean> = {
   unknown: true,
   killed: false,
   other_account: false,
+  edit_failed: true,
+  edit_space: true,
 };
 
 /**
@@ -80,17 +88,21 @@ export class UploadError extends Error {
   readonly code: UploadErrorCode;
   readonly status?: number;
   readonly detail?: UploadErrorDetail;
+  /** `edit_space`: the bytes to free on the phone. */
+  readonly need?: number;
   constructor(
     code: UploadErrorCode,
     message?: string,
     status?: number,
     detail?: UploadErrorDetail,
+    need?: number,
   ) {
     super(message ?? code);
     this.name = "UploadError";
     this.code = code;
     this.status = status;
     this.detail = detail;
+    this.need = need;
   }
 }
 
@@ -216,7 +228,9 @@ export type FailAction =
   | "signin"
   | "openCollabs"
   | "sendAgain"
-  | "chooseAgain";
+  | "chooseAgain"
+  /** Retry, worded "Try again" (the copy path's failures, create-v3 5.11). */
+  | "tryAgain";
 
 /** What the failure block needs to know about the job. */
 export type FailContext = {
@@ -234,6 +248,8 @@ export type FailContext = {
   sent?: boolean;
   /** More about the failure (a photo this phone made black). */
   detail?: UploadErrorDetail;
+  /** The copy path's failure: Sound off alone (no trim), and the bytes to free (edit_space). */
+  edit?: { muteOnly: boolean; need?: number };
 };
 
 /** The tray's failure block for a code: title, body and actions (5.8 and 5.10). */
@@ -341,6 +357,18 @@ export function failureCopy(
       };
     case "other_account":
       return { title: t("fail.other.title"), body: t("fail.other.body"), actions: ["discard"] };
+    case "edit_failed":
+    case "edit_space": {
+      // Nothing was uploaded: the untrimmed original and its sound never go up (fail closed).
+      const title = ctx.edit?.muteOnly
+        ? t("err.edit_failed.title.sound")
+        : t("err.edit_failed.title");
+      const body =
+        code === "edit_space"
+          ? t("err.edit_space", { size: formatSize(Math.max(1_000_000, ctx.edit?.need ?? 0)) })
+          : t("err.edit_failed.body");
+      return { title, body, actions: ["tryAgain", "discard"] };
+    }
     case "unknown":
       return {
         title: t("fail.unknown.title"),
@@ -376,6 +404,8 @@ export function failActionLabel(
       return t("fail.openCollabs");
     case "sendAgain":
       return t("live.sendAgain");
+    case "tryAgain":
+      return t("fail.tryAgain");
     case "chooseAgain":
       return t("fail.chooseAgain", {
         kind:
