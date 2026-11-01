@@ -26,13 +26,14 @@ import { uploadActions } from "@/lib/upload/manager";
 import { isPostingRowVisible } from "@/lib/upload/rowVisible";
 import type { Job } from "@/lib/upload/uploadMachine";
 import { cn } from "@/lib/utils";
-import { REELS_PATH, kindPlural } from "@/lib/vocabulary";
+import { REELS_PATH, reelsTabLabel } from "@/lib/vocabulary";
 
 type NavItemDef = { to: string; label: string; icon: typeof Home; badge?: number };
 
 const HOME_NAV: NavItemDef = { to: "/", label: "Home", icon: Home };
-// The Reels tab (owner, 1 Nov 2026: the Videos tab renamed; /videos redirects to /reels).
-const VIDEOS_NAV: NavItemDef = { to: REELS_PATH, label: kindPlural("Video"), icon: Clapperboard };
+// The Reels tab (owner, 1 Nov 2026: the Videos tab renamed; /videos redirects to /reels). Its label
+// is the tab's own name, "Reels" in every language, not a kind's plural.
+const VIDEOS_NAV: NavItemDef = { to: REELS_PATH, label: reelsTabLabel(), icon: Clapperboard };
 const COLLABS_NAV: NavItemDef = { to: "/collaborations", label: "Collabs", icon: Briefcase };
 const CHAT_NAV: NavItemDef = { to: "/chat", label: "Chat", icon: MessageCircle };
 const ACCOUNT_NAV: NavItemDef = { to: "/account", label: "Account", icon: User };

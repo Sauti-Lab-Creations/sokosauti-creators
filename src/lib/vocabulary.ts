@@ -83,6 +83,12 @@ export const KIND_ICON: Record<"Photo" | "Reel" | "Video", LucideIcon> = {
 export const REELS_PATH = "/reels";
 
 /**
+ * The Reels tab's own name (the dock): "Reels" in every language. It is the tab's name, not the
+ * plural of a kind: Swahili's plural of a reel is "Reel" (KIND_WORDS.sw), and the tab stays "Reels".
+ */
+export const REELS_TAB_LABEL: Record<Lang, string> = { en: "Reels", sw: "Reels" };
+
+/**
  * The pre-1 Nov 2026 words of the two video kinds, only for recognising an automatic title stored
  * before the swap ("Reel by Amina" on a Home video). Never shown as a kind's name.
  */
@@ -94,6 +100,11 @@ const LANG: Lang = "en";
 function words(k: Kind | string): Words {
   const table = KIND_WORDS[LANG];
   return (table as Record<string, Words>)[k] ?? table.Photo;
+}
+
+/** The Reels tab's name in the language people read (the dock's label). */
+export function reelsTabLabel(lang: Lang = LANG): string {
+  return REELS_TAB_LABEL[lang];
 }
 
 /** A kind's label: "Video" for stored 'Reel', "Reel" for stored 'Video', "Photo", "Post". */

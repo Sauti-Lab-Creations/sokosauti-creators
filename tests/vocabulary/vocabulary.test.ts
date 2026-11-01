@@ -11,6 +11,7 @@ import {
   PLACE_LABEL,
   PLACE_OF,
   REELS_PATH,
+  REELS_TAB_LABEL,
   displayTitle,
   formatLabel,
   formatPlace,
@@ -22,6 +23,7 @@ import {
   placeLabel,
   postKindOf,
   postPath,
+  reelsTabLabel,
 } from "../../src/lib/vocabulary";
 import {
   kindLabel as createKindLabel,
@@ -124,6 +126,16 @@ describe("the vocabulary table (SPEC 1.1)", () => {
     expect(kindNouns("Reel")).toBe("videos");
     expect(kindNouns("Video")).toBe("reels");
     expect(kindLabel("Write")).toBe("Post");
+  });
+
+  it("names the Reels tab with its own word, Reels in both languages, never a kind's plural", () => {
+    expect(REELS_TAB_LABEL).toEqual({ en: "Reels", sw: "Reels" });
+    expect(reelsTabLabel()).toBe("Reels");
+    expect(reelsTabLabel("en")).toBe("Reels");
+    expect(reelsTabLabel("sw")).toBe("Reels");
+    // Swahili adds no plural -s to a reel; the tab's name must not follow it.
+    expect(KIND_WORDS.sw.Video.plural).toBe("Reel");
+    expect(reelsTabLabel("sw")).not.toBe(KIND_WORDS.sw.Video.plural);
   });
 
   it("draws a video (stored Reel) with Play and a reel (stored Video) with a clapperboard", () => {

@@ -109,10 +109,12 @@ describe("where the tab is listed", () => {
 
   it("the dock's tab is Reels, with the clapperboard, at /reels", () => {
     const shell = read("src/components/AppShell.tsx");
+    // The tab's own name (Reels in every language), not a kind's plural (sw: "Reel").
     expect(shell).toMatch(
-      /const VIDEOS_NAV: NavItemDef = \{ to: REELS_PATH, label: kindPlural\("Video"\), icon: Clapperboard \}/,
+      /const VIDEOS_NAV: NavItemDef = \{ to: REELS_PATH, label: reelsTabLabel\(\), icon: Clapperboard \}/,
     );
     expect(shell).not.toContain("PlaySquare");
+    expect(shell).not.toMatch(/kindPlural\("Video"\)/);
   });
 
   it("no link in the app still goes to /videos", () => {
