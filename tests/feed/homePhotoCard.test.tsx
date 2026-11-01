@@ -221,6 +221,27 @@ describe('the whole post is one tap away (owner, 1 Nov 2026: "Tapping Full or th
     );
   });
 
+  it("from the keyboard too: a Home photo, carousel or Write cover has a button to the sheet", () => {
+    const open =
+      /<button type="button" class="sr-only focus-visible:not-sr-only[^"]*">See all of this post<\/button>/;
+    for (const html of [
+      card(post(), 9 / 16),
+      card(post({ slides: five }), 0.467),
+      card(post({ type: "Write" }), 1),
+    ]) {
+      expect(html).toMatch(open);
+    }
+    // A Home video has Full for that; a grid card opens the sheet on any tap already.
+    expect(card(post({ type: "Reel", trailer_url: "https://cdn.test/v.mp4" }), 9 / 16)).not.toMatch(
+      open,
+    );
+    const grid = renderToStaticMarkup(
+      createElement(ContentCard, { post: post(), variant: "grid", initialRatio: 0.467 }),
+    );
+    expect(grid).not.toContain("See all of this post");
+    expect(postsCopy.sw?.["card.open"]).toBe("Ona chapisho hili lote");
+  });
+
   it("the post sheet shows every photo and video whole, unchanged", () => {
     const sheet = readFileSync(
       new URL("../../src/components/PostDetailSheet.tsx", import.meta.url),

@@ -71,6 +71,9 @@ const en = {
   // 4:5"): Full shows the whole video bigger, with controls, in the post sheet. The name starts with
   // the visible word, so "tap Full" works by voice (WCAG 2.5.3).
   "card.full.a11y": "Full: watch the whole video bigger, with controls",
+  // A Home photo's card trims a tall or wide one; a tap opens the sheet. This is the same for the
+  // keyboard: a button that shows once it has focus.
+  "card.open": "See all of this post",
   "home.postGone": "This post isn't available.",
 
   // Home carousels: the position counter over the photo (reels-rename 5.2)
@@ -117,6 +120,7 @@ const sw: Partial<Record<PostsCopyKey, string>> = {
   "delete.body.videos":
     "Itaondolewa kwenye wasifu wako, kichupo cha Reels na utafutaji, pamoja na likes na maoni yake.",
   "card.full.a11y": "Full: tazama video yote kubwa zaidi, na vidhibiti",
+  "card.open": "Ona chapisho hili lote",
   "carousel.counter": "{i}/{n}",
   "carousel.counter.a11y": "Picha {i} kati ya {n}",
   "videos.h1": "Reels",

@@ -466,6 +466,22 @@ export function ContentCard({
             </>
           )}
 
+          {/* A tap on a Home photo opens the post sheet (all of it); from the keyboard, this button
+              does, shown where Full sits on a video once it has focus. */}
+          {photoPost && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                noteAttention(post, SIGNAL.open);
+                setOpen(true);
+              }}
+              className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:bottom-2.5 focus-visible:left-2.5 focus-visible:z-20 focus-visible:inline-flex focus-visible:h-7 focus-visible:items-center focus-visible:rounded-full focus-visible:bg-black/55 focus-visible:px-2.5 focus-visible:text-[12px] focus-visible:font-semibold focus-visible:leading-4 focus-visible:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              {t("card.open")}
+            </button>
+          )}
+
           <div className="pointer-events-none absolute inset-0 z-[1] select-none" />
         </div>
       </article>
