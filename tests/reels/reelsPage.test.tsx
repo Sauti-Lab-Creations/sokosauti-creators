@@ -212,6 +212,26 @@ describe("the chrome in each layout", () => {
     expect(html).not.toContain("data-reel-actions");
   });
 
+  it("overlay: the rail names its actions as the stacked row does, and Views is not a button", () => {
+    const rail = (html: string) => html.slice(html.search(/class="absolute left-1 z-20/));
+    const overlay = rail(chrome("overlay"));
+    // Not the bare counts ("214", "18", "1.8K") any more.
+    expect(overlay).toContain('aria-label="Like, 214"');
+    expect(overlay).toContain('aria-pressed="false"');
+    expect(overlay).toContain('aria-label="Comments, 18"');
+    expect(overlay).toMatch(/<span role="img" aria-label="1\.8K views"/);
+    expect(overlay).not.toMatch(/<button[^>]*aria-label="1\.8K views"/);
+    // The numbers still show under the icons.
+    expect(overlay).toMatch(/>214<\/span>/);
+    expect(overlay).toMatch(/>1\.8K<\/span>/);
+    // The same names in both layouts.
+    const names = (html: string) =>
+      [...html.matchAll(/aria-label="((?:Like|Comments)[^"]*|[^"]* views)"/g)].map((m) => m[1]);
+    const stacked = chrome("stacked");
+    expect(names(overlay)).toEqual(names(stacked.slice(stacked.indexOf("data-reel-actions"))));
+    expect(names(overlay)).toEqual(["Like, 214", "Comments, 18", "1.8K views"]);
+  });
+
   it("before REELS_LAYOUT's offsets (layout unset): today's, from the screen's bottom", () => {
     const html = chrome(undefined);
     expect(html).toContain("bottom-52");

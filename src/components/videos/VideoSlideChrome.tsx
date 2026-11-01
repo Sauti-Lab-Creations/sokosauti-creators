@@ -380,6 +380,9 @@ function SlideRail({
   onFullscreen?: () => void;
 }) {
   const a = useReelActions(post);
+  const likes = formatCount(metrics.likes);
+  const comments = formatCount(metrics.comments);
+  const views = formatCount(metrics.views);
   return (
     <div className={cn(RAIL, spot)}>
       {/* Avatar + follow */}
@@ -390,20 +393,24 @@ function SlideRail({
         onFollow={a.follow}
       />
 
+      {/* The same spoken names as the stacked row: "Like, 214", "Comments, 18", "1.8K views". */}
       <RailButton
         icon={<Heart className={`h-6 w-6 ${a.liked ? "fill-primary text-primary" : ""}`} />}
-        label={formatCount(metrics.likes)}
+        label={likes}
+        a11y={t(a.liked ? "reels.unlike.a11y" : "reels.like.a11y", { count: likes })}
+        pressed={a.liked}
         onClick={a.like}
       />
       <RailButton
         icon={<MessageCircle className="h-6 w-6" />}
-        label={formatCount(metrics.comments)}
+        label={comments}
+        a11y={t("reels.comments.a11y", { count: comments })}
         onClick={onOpenComments}
       />
-      <RailButton
+      <RailStat
         icon={<Eye className="h-6 w-6" />}
-        label={formatCount(metrics.views)}
-        onClick={() => {}}
+        label={views}
+        a11y={t("reels.views.a11y", { count: views })}
       />
       <RailButton icon={<KiteShareIcon className="h-6 w-6" />} label="Share" onClick={a.share} />
       {!a.own ? (
@@ -494,29 +501,52 @@ export function RailMore({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** A rail item: a 48 px target, the icon on its disc over the label. */
+const RAIL_ITEM =
+  "-mx-1.5 flex min-h-12 min-w-12 flex-col items-center justify-center gap-0.5 text-white";
+const RAIL_LABEL =
+  "text-[10px] font-semibold leading-none tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]";
+
 export function RailButton({
   icon,
   label,
   a11y,
+  pressed,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
-  /** The spoken name, when the label alone doesn't say what the button does. */
+  /** The spoken name, when the label alone doesn't say what the button does (a count). */
   a11y?: string;
+  /** A toggle's state (Like), as the stacked row says it. */
+  pressed?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       aria-label={a11y}
-      className="-mx-1.5 flex min-h-12 min-w-12 flex-col items-center justify-center gap-0.5 text-white"
+      aria-pressed={pressed}
+      className={RAIL_ITEM}
     >
       <span className={cn("grid h-9 w-9 place-items-center", ON_MEDIA)}>{icon}</span>
-      <span className="text-[10px] font-semibold leading-none tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
+      <span className={RAIL_LABEL}>{label}</span>
+    </button>
+  );
+}
+
+/** A count in the rail that is not an action (Views): drawn as a RailButton, read as one image. */
+function RailStat({ icon, label, a11y }: { icon: ReactNode; label: string; a11y: string }) {
+  return (
+    <span role="img" aria-label={a11y} className={RAIL_ITEM}>
+      <span aria-hidden className={cn("grid h-9 w-9 place-items-center", ON_MEDIA)}>
+        {icon}
+      </span>
+      <span aria-hidden className={RAIL_LABEL}>
         {label}
       </span>
-    </button>
+    </span>
   );
 }
 
