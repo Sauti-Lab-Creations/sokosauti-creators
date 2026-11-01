@@ -1,0 +1,17 @@
+SokoSauti Creators
+==================
+
+This app ships third-party code under the licences below. Each package is used unmodified, as
+published to the npm registry, at the exact version package.json pins.
+
+mediabunny 1.64.0
+-----------------
+Copyright (c) Vanilagy and the mediabunny contributors.
+Licensed under the Mozilla Public License, Version 2.0 (MPL-2.0).
+Source: https://github.com/Vanilagy/mediabunny, and the npm package mediabunny@1.64.0 (its src/ folder).
+The full licence text is in node_modules/mediabunny/LICENSE and at https://mozilla.org/MPL/2.0/.
+
+Used for copy-only video trims and muting in the create flow (create-v3 5.7 and 5.11), loaded only
+in the video edit worker's chunk. This app does not modify mediabunny's files; its own code, which
+calls mediabunny's public API, is a "Larger Work" under MPL-2.0 section 3.3 and is not covered by
+the MPL.
