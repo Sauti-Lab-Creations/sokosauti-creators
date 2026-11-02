@@ -12,6 +12,7 @@ import {
   DELETE_ERROR_MESSAGE,
   deleteErrorCode,
   MAX_CAPTION_LENGTH,
+  MAX_COMMENT_LENGTH,
   MAX_LOCATION_LENGTH,
   MAX_TITLE_LENGTH,
 } from "@/lib/posts.shared";
@@ -896,11 +897,13 @@ export const toggleSave = createServerFn({ method: "POST" })
 export const addComment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({
-      post_id: z.string().uuid(),
-      body: z.string().min(1).max(1000),
-      parent_id: z.string().uuid().nullable().optional(),
-    }).parse(d),
+    z
+      .object({
+        post_id: z.string().uuid(),
+        body: z.string().min(1).max(MAX_COMMENT_LENGTH),
+        parent_id: z.string().uuid().nullable().optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -916,7 +919,17 @@ export const addComment = createServerFn({ method: "POST" })
       body: cleanBody,
       parent_id: data.parent_id ?? null,
     } as any);
-    if (error) throw error;
+    if (error) {
+      // 0018's suspension guard, a policy or a key: the database's words go to the log (C39).
+      if (/account_suspended/.test(error.message ?? "")) {
+        throw new UserFacingError(
+          "Your account is suspended, so you can't comment right now.",
+          "suspended",
+        );
+      }
+      console.error("addComment failed", error);
+      throw new Error("comment insert failed");
+    }
     // Notifications: post owner + parent comment author (if reply)
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

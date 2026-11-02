@@ -12,6 +12,9 @@ export const MAX_CAPTION_LENGTH = 2000;
 /** posts.location (migration 0020's CHECK allows 1 to 60 characters). */
 export const MAX_LOCATION_LENGTH = 60;
 
+/** A comment's longest body: addComment's schema and every comment box (user-safe-errors C40). */
+export const MAX_COMMENT_LENGTH = 1000;
+
 /**
  * The codes a failed deletePost answers with (create-v3 3.6), so the phone's Delete sheet picks its
  * words without reading server text: a suspended account (0019's guard, or deleteOwnPost's own

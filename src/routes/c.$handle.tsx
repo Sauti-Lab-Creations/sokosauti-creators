@@ -34,6 +34,7 @@ import { targetFromTile } from "@/components/posts/postOptions";
 import { PostTile } from "@/components/posts/PostTile";
 import { labelOf, type PaidLabel } from "@/lib/paidLabel";
 import { supabase } from "@/integrations/supabase/client";
+import { userFacingMessage } from "@/lib/userFacingError";
 
 export const Route = createFileRoute("/c/$handle")({
   head: ({ params }) => ({
@@ -137,14 +138,14 @@ function CreatorProfilePage() {
       qc.invalidateQueries({ queryKey: ["follow-state", preview?.id, user?.id] });
       qc.invalidateQueries({ queryKey: ["creator", handle] });
     },
-    onError: (e: any) => toast.error(e?.message ?? "Couldn't follow"),
+    onError: (e: unknown) => toast.error(userFacingMessage(e, "Couldn't follow. Try again.")),
   });
 
   const chatMut = useMutation({
     mutationFn: () => startChatFn({ data: { peer_id: preview!.id } }),
     onSuccess: ({ conversation_id }) =>
       navigate({ to: "/chat/$conversationId", params: { conversationId: conversation_id } }),
-    onError: (e: any) => toast.error(e?.message ?? "Couldn't open chat"),
+    onError: (e: unknown) => toast.error(userFacingMessage(e, "Couldn't open chat. Try again.")),
   });
 
   // Realtime: when follower/subscriber counts change for this creator, refresh.

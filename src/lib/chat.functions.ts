@@ -5,6 +5,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { moderateText, sanitizeText } from "@/lib/moderation";
 import { groupStories, type StoryRow } from "@/lib/chat/storyOrder";
 import type { ChatPeer, StoryGroup } from "@/lib/chat/types";
+import { MAX_MESSAGE_LENGTH } from "@/lib/chat/limits";
 import { UserFacingError } from "@/lib/userFacingError";
 
 export type { ChatPeer, StoryGroup, StoryItem } from "@/lib/chat/types";
@@ -231,7 +232,12 @@ export const getConversation = createServerFn({ method: "POST" })
 export const sendMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ conversation_id: z.string().uuid(), body: z.string().trim().min(1).max(2000) }).parse(d),
+    z
+      .object({
+        conversation_id: z.string().uuid(),
+        body: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }): Promise<ChatMessage & { brand_sync_failed: boolean }> => {
     const { supabase, userId } = context;

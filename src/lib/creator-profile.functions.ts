@@ -236,15 +236,6 @@ export const listFollowers = createServerFn({ method: "POST" })
       }));
   });
 
-export const requestVerification = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const { supabase, userId } = context;
-    const { data, error } = await supabase.rpc("request_verification", { _user_id: userId });
-    if (error) throw error;
-    return { status: data as string };
-  });
-
 export const foundingVerifiedCount = createServerFn({ method: "GET" }).handler(async () => {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data } = await supabaseAdmin.rpc("approved_verified_count");
