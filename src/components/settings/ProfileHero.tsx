@@ -23,6 +23,7 @@ export function ProfileHero({
   onPickAvatar,
   onPickCover,
   onFocusGap,
+  listing = true,
 }: {
   name: string;
   handle: string;
@@ -36,6 +37,8 @@ export function ProfileHero({
   onPickAvatar: (file: File) => void;
   onPickCover: (file: File) => void;
   onFocusGap: (gap: ListingGap) => void;
+  /** The directory-profile meter; off for a brand account, which is never listed. */
+  listing?: boolean;
 }) {
   const avatarInput = useRef<HTMLInputElement>(null);
   const coverInput = useRef<HTMLInputElement>(null);
@@ -135,54 +138,56 @@ export function ProfileHero({
         </div>
       </div>
 
-      <div className="rounded-3xl bg-surface p-4 shadow-card ring-1 ring-inset ring-border/60">
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="text-sm font-semibold">
-            {gaps.length === 0 ? "Directory profile complete" : "Finish your directory profile"}
-          </p>
-          <p className="font-display text-sm font-bold tabular-nums text-muted-foreground">
-            {ready} of {LISTING_ITEMS}
-          </p>
-        </div>
-        <div
-          role="progressbar"
-          aria-label="Directory profile completeness"
-          aria-valuemin={0}
-          aria-valuemax={LISTING_ITEMS}
-          aria-valuenow={ready}
-          aria-valuetext={`${ready} of ${LISTING_ITEMS} items ready`}
-          className="mt-3 h-2 overflow-hidden rounded-full bg-surface-elevated"
-        >
+      {listing && (
+        <div className="rounded-3xl bg-surface p-4 shadow-card ring-1 ring-inset ring-border/60">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="text-sm font-semibold">
+              {gaps.length === 0 ? "Directory profile complete" : "Finish your directory profile"}
+            </p>
+            <p className="font-display text-sm font-bold tabular-nums text-muted-foreground">
+              {ready} of {LISTING_ITEMS}
+            </p>
+          </div>
           <div
-            className="h-full rounded-full bg-gradient-primary transition-[width] duration-500 ease-out motion-reduce:transition-none"
-            style={{ width: `${percent}%` }}
-          />
+            role="progressbar"
+            aria-label="Directory profile completeness"
+            aria-valuemin={0}
+            aria-valuemax={LISTING_ITEMS}
+            aria-valuenow={ready}
+            aria-valuetext={`${ready} of ${LISTING_ITEMS} items ready`}
+            className="mt-3 h-2 overflow-hidden rounded-full bg-surface-elevated"
+          >
+            <div
+              className="h-full rounded-full bg-gradient-primary transition-[width] duration-500 ease-out motion-reduce:transition-none"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+          {gaps.length === 0 ? (
+            <p className="mt-3 flex items-center gap-2 text-[13px] text-muted-foreground">
+              <CircleCheck className="h-4 w-4 shrink-0 text-success" aria-hidden />
+              {unsaved
+                ? "Brands will see your full profile once you save."
+                : "Brands in the SokoSauti creator directory can see your full profile."}
+            </p>
+          ) : (
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {gaps.map((gap) => (
+                <li key={gap.key}>
+                  <button
+                    type="button"
+                    onClick={() => onFocusGap(gap)}
+                    aria-label={`${gap.label} (needed)`}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-surface-elevated py-1 pl-3.5 pr-3 text-xs font-semibold text-foreground/85 ring-1 ring-inset ring-border transition hover:text-foreground"
+                  >
+                    {gap.label}
+                    <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-        {gaps.length === 0 ? (
-          <p className="mt-3 flex items-center gap-2 text-[13px] text-muted-foreground">
-            <CircleCheck className="h-4 w-4 shrink-0 text-success" aria-hidden />
-            {unsaved
-              ? "Brands will see your full profile once you save."
-              : "Brands in the SokoSauti creator directory can see your full profile."}
-          </p>
-        ) : (
-          <ul className="mt-3 flex flex-wrap gap-2">
-            {gaps.map((gap) => (
-              <li key={gap.key}>
-                <button
-                  type="button"
-                  onClick={() => onFocusGap(gap)}
-                  aria-label={`${gap.label} (needed)`}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-surface-elevated py-1 pl-3.5 pr-3 text-xs font-semibold text-foreground/85 ring-1 ring-inset ring-border transition hover:text-foreground"
-                >
-                  {gap.label}
-                  <ArrowDown className="h-3.5 w-3.5" aria-hidden />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      )}
     </section>
   );
 }

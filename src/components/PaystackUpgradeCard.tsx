@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Check, ChevronRight, Crown, Loader2 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { describeStatus, money, paidWithLabel } from "@/components/billing/premium-status";
+import { premiumBenefits, premiumNote, upgradeCardTitle } from "@/components/billing/copy";
 import { usePremiumBilling } from "@/hooks/usePremiumBilling";
 import { useBillingCurrency } from "@/lib/billing-currency";
 import { settingsGapsHint } from "@/lib/billing/listing-readiness";
@@ -13,16 +14,10 @@ import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 import { appModeStatus } from "@/lib/appModeText";
 import { cn } from "@/lib/utils";
 
-const BENEFITS = [
-  "Blue verified tick on your profile",
-  "Brand collaboration briefs",
-  "A booking link for brands",
-  "Listed in the SokoSauti creator directory",
-];
-
 /**
- * Premium at a glance on the settings page: what it includes, the price, and
- * the one thing that matters right now (listing held, renewal due, and so on).
+ * Premium at a glance on the settings page: what it includes for this kind of account (a creator
+ * or a brand, src/components/billing/copy.ts), the price, and the one thing that matters right now
+ * (listing held, renewal due, and so on).
  * Plans and payments live on /billing.
  *
  * In the Android app it is the web's card while the app takes payments
@@ -33,15 +28,18 @@ const BENEFITS = [
  */
 export function PaystackUpgradeCard() {
   const readOnly = useAppHidesPurchases();
-  const { subscription, currencies, profileGaps, loading } = usePremiumBilling();
+  const { subscription, currencies, profileGaps, accountKind, loading } = usePremiumBilling();
   const [currency] = useBillingCurrency(subscription, currencies);
   const listingFn = useServerFn(myDirectoryListingStatus);
   const isPremium = subscription?.plan === "premium";
+  // A brand account is never listed in the Creator Directory: no listing line, no listing read.
+  const creator = accountKind === "creator";
   const { data: listing } = useQuery({
     queryKey: ["directory-listing"],
     queryFn: () => listingFn(),
-    enabled: isPremium,
+    enabled: isPremium && creator,
   });
+  const note = premiumNote(accountKind);
 
   if (loading) {
     // Read-only, nothing shows until the plan is known: a Free account never gets a card.
@@ -58,7 +56,7 @@ export function PaystackUpgradeCard() {
 
   const status = readOnly
     ? appModeStatus(subscription, new Date())
-    : describeStatus(subscription, new Date(), currency);
+    : describeStatus(subscription, new Date(), currency, accountKind);
   const warning = status.tone === "warning";
 
   if (isPremium && subscription) {
@@ -74,7 +72,7 @@ export function PaystackUpgradeCard() {
         <div className="relative space-y-4">
           <div className="flex items-center gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-black/20">
-              <VerifiedBadge className="h-6 w-6" />
+              <VerifiedBadge className="h-6 w-6" kind={accountKind ?? undefined} />
             </span>
             <div className="min-w-0">
               <h2 id="premium-title" className="font-display text-lg font-bold leading-tight">
@@ -95,7 +93,7 @@ export function PaystackUpgradeCard() {
             {status.line}
           </p>
 
-          {profileGaps.length > 0 ? (
+          {!creator ? null : profileGaps.length > 0 ? (
             // pushToDirectory sends nothing for an incomplete profile.
             <p className="rounded-2xl bg-black/40 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-white">
               Your directory listing is on hold until you add: {settingsGapsHint(profileGaps)}
@@ -145,7 +143,7 @@ export function PaystackUpgradeCard() {
               Premium
             </p>
             <h2 id="premium-title" className="mt-1 font-display text-xl font-bold leading-tight">
-              Be seen by brands
+              {upgradeCardTitle(accountKind)}
             </h2>
           </div>
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-primary text-primary-foreground shadow-glow">
@@ -159,7 +157,7 @@ export function PaystackUpgradeCard() {
         </p>
 
         <ul className="space-y-2.5">
-          {BENEFITS.map((b) => (
+          {premiumBenefits(accountKind).map((b) => (
             <li key={b} className="flex items-start gap-2.5 text-sm">
               <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary/15 text-primary">
                 <Check className="h-3 w-3" strokeWidth={3} aria-hidden />
@@ -168,6 +166,7 @@ export function PaystackUpgradeCard() {
             </li>
           ))}
         </ul>
+        {note && <p className="text-xs leading-relaxed text-muted-foreground">{note}</p>}
 
         {warning && (
           <p className="rounded-2xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs leading-relaxed text-foreground">

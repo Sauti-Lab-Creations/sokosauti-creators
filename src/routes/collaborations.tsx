@@ -183,7 +183,9 @@ function CollabsPage() {
       ) : !prof ? (
         <ProfileLoadError onRetry={() => void profileQuery.refetch()} />
       ) : (
-        <CollabsNotPremium />
+        <CollabsNotPremium
+          isBrand={!!(prof.profile as { is_brand?: boolean } | undefined)?.is_brand}
+        />
       )}
     </AppShell>
   );

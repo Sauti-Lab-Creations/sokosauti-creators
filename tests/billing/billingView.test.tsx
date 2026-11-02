@@ -219,10 +219,39 @@ describe("DowngradeDialog", () => {
       />,
     );
     expect(html).toContain("Move to Free on 18 Nov 2026");
-    expect(html).toContain("Your blue tick");
-    expect(html).toContain("Brand collab briefs and the Collabs tab");
-    expect(html).toContain("Your booking link");
-    expect(html).toContain("Your SokoSauti directory listing");
+    // Without the account's kind: only what both kinds lose.
+    expect(html).toContain("Your verification badge");
+    expect(html).not.toContain("Your booking link");
+  });
+
+  it("lists what switches off for a creator, and only the badge for a brand", () => {
+    const dialog = (accountKind: "creator" | "brand") =>
+      renderToStaticMarkup(
+        <DowngradeDialog
+          target={{ plan: "free", billing: null }}
+          subscription={row(card)}
+          currency="KES"
+          busy={false}
+          onOpenChange={noop}
+          onConfirm={noop}
+          now={NOW}
+          accountKind={accountKind}
+        />,
+      );
+    const creator = dialog("creator");
+    for (const line of [
+      "Your verification badge",
+      "Your Creator Directory profile",
+      "Booking requests in Collabs and your rate card",
+      "Your booking link",
+    ]) {
+      expect(creator).toContain(line);
+    }
+    const brand = dialog("brand");
+    expect(brand).toContain("Your verification badge");
+    for (const line of ["Creator Directory", "Booking requests", "booking link", "rate card"]) {
+      expect(brand).not.toContain(line);
+    }
   });
 
   it("scrolls inside the screen when the screen is short (a phone on its side)", () => {

@@ -12,6 +12,8 @@ export interface VerifyProfile {
   verified?: boolean | null;
   is_premium?: boolean | null;
   handle?: string | null;
+  /** A brand account (myProfile): never listed in the Creator Directory, so it has no booking link. */
+  is_brand?: boolean | null;
 }
 
 /**
@@ -21,6 +23,9 @@ export interface VerifyProfile {
 export function VerifyAndPremium({ profile }: { profile: VerifyProfile | undefined }) {
   const verified = !!profile?.verified;
   const premium = !!profile?.is_premium;
+
+  // A Premium brand: its booking link would open a Creator Directory profile it never has.
+  if (premium && profile?.is_brand) return null;
 
   // Booking-link module: only for verified AND premium creators with a handle.
   if (verified && premium) {

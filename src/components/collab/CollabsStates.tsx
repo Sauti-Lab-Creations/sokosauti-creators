@@ -67,14 +67,28 @@ export function CollabsSignedOut() {
 }
 
 const HOW = [
-  "Brands find you in the SokoSauti creator directory and send a brief.",
+  "Brands find you in the SokoSauti Creator Directory and send a brief.",
   "You accept and deliver your content here.",
   "You're paid to M-Pesa or bank when the brand approves.",
 ];
 
-export function CollabsNotPremium() {
+/** Collabs for a brand account on Free: Premium would not bring it bookings (it is never listed). */
+const BRAND_COLLABS =
+  "Collabs are for creator accounts: brands find creators in the SokoSauti Creator Directory and book them there. Brand accounts aren't listed in the directory, so Premium doesn't bring a brand bookings.";
+
+export function CollabsNotPremium({ isBrand = false }: { isBrand?: boolean }) {
   // Under Play Billing the app offers no Premium here; today it shows the web's card.
   const readOnly = useAppHidesPurchases();
+  if (isBrand) {
+    return (
+      <div className="space-y-6 pb-6 pt-1">
+        <Title />
+        <p className="rounded-3xl bg-surface p-5 text-[15px] leading-[22px] text-muted-foreground ring-1 ring-inset ring-border/60">
+          {BRAND_COLLABS}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-6 pb-6 pt-1">
       <div>

@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   purchases: "web_checkout" as AppPurchases,
   subscription: null as unknown,
   loading: false,
+  accountKind: "creator" as "creator" | "brand" | null,
 }));
 
 vi.mock("@/lib/appMode", async (importOriginal) => {
@@ -68,6 +69,9 @@ vi.mock("@/hooks/usePremiumBilling", () => ({
     currencies: ["KES", "USD"],
     profileGaps: [],
     listingGaps: [],
+    // A creator account unless a test says brand: Settings' card lists that kind's Premium
+    // (src/components/billing/copy.ts).
+    accountKind: h.accountKind,
     loading: h.loading,
     loaded: !h.loading,
     user: { id: "u1" },
@@ -90,6 +94,7 @@ afterEach(() => {
   h.purchases = "web_checkout";
   h.subscription = null;
   h.loading = false;
+  h.accountKind = "creator";
 });
 
 const NOW = new Date("2026-10-19T12:00:00.000Z");
@@ -335,6 +340,54 @@ describe("collabs for a Free account (CollabsNotPremium)", () => {
   });
 });
 
+describe("a brand account (owner, 2 Nov 2026: brands are never listed; Premium says what a brand gets)", () => {
+  it("Settings' card on Free offers the brand's Premium: the verification badge, and says brands aren't listed", () => {
+    h.accountKind = "brand";
+    const page = text(render(createElement(PaystackUpgradeCard)));
+    expect(page).toContain("Get your brand verified");
+    expect(page).toContain(
+      "Verification badge on your brand profile, posts, comments, chats and stories",
+    );
+    expect(page).toContain("Brand accounts aren't listed in the Creator Directory.");
+    expect(page).toContain("See plans and pay");
+    for (const creatorOnly of [
+      "Be seen by brands",
+      "booking link",
+      "rate card",
+      "Collabs",
+      "M-Pesa",
+    ]) {
+      expect(page).not.toContain(creatorOnly);
+    }
+  });
+
+  it("Settings' card on Premium shows no directory line for a brand", () => {
+    h.accountKind = "brand";
+    h.subscription = row();
+    const page = text(render(createElement(PaystackUpgradeCard)));
+    expect(page).toContain("Manage Premium");
+    expect(page).not.toMatch(/directory/i);
+  });
+
+  it("Collabs on Free tells a brand it is for creators, and sells it no Premium", () => {
+    h.accountKind = "brand";
+    const page = text(render(createElement(CollabsNotPremium, { isBrand: true })));
+    expect(page).toContain("Collabs are for creator accounts");
+    expect(page).not.toContain("See plans and pay");
+    expect(page).not.toContain("Brands find you");
+  });
+
+  it("a Premium brand's own profile has no booking link (it has no directory profile to open)", () => {
+    const profile = { verified: true, is_premium: true, handle: "acme", is_brand: true };
+    expect(render(createElement(VerifyAndPremium, { profile }))).toBe("");
+    // A Free brand still sees the way to upgrade.
+    const free = { verified: false, is_premium: false, handle: "acme", is_brand: true };
+    expect(text(render(createElement(VerifyAndPremium, { profile: free })))).toContain(
+      "Upgrade to Premium",
+    );
+  });
+});
+
 describe("account page upgrade link (VerifyAndPremium)", () => {
   const free = { verified: false, is_premium: false, handle: "amani" };
 
@@ -404,7 +457,13 @@ describe("settings profile line (settings.tsx)", () => {
     const app = literal("APP_PROFILE_DESCRIPTION");
     expect(app).toContain("What brands see in the SokoSauti creator directory.");
     expect(app).not.toMatch(/premium|upgrade|\bpay|sync/i);
-    expect(src).toContain("description={readOnly ? APP_PROFILE_DESCRIPTION : PROFILE_DESCRIPTION}");
+    expect(src).toMatch(
+      /isBrand\s*\?\s*BRAND_PROFILE_DESCRIPTION\s*:\s*readOnly\s*\?\s*APP_PROFILE_DESCRIPTION\s*:\s*PROFILE_DESCRIPTION/,
+    );
+    // A brand account is never listed: its line says so and promises no Premium sync.
+    const brand = literal("BRAND_PROFILE_DESCRIPTION");
+    expect(brand).toContain("Brand accounts aren't listed in the Creator Directory.");
+    expect(brand).not.toMatch(/premium|upgrade|\bpay|sync/i);
     // readOnly is the switch-aware hook, not app mode alone.
     expect(src).toContain("const readOnly = useAppHidesPurchases();");
     expect(src).not.toMatch(/useAppMode\b/);

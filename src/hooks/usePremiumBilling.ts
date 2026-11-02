@@ -50,6 +50,8 @@ export function usePremiumBilling() {
     listingGaps: query.data?.listingGaps ?? EMPTY_GAPS,
     /** What the profile lacks for the directory listing, renewals included; it never blocks a payment. */
     profileGaps: query.data?.profileGaps ?? EMPTY_GAPS,
+    /** Creator or brand; null until read, or when it couldn't be (the lists then name only the badge). */
+    accountKind: query.data?.accountKind ?? null,
     /** The row has been read (it may be null). */
     loaded: query.isSuccess,
     loading: sessionLoading || (!!user && query.isPending),

@@ -151,6 +151,7 @@ function BillingPage() {
     currencies: enabled,
     listingGaps,
     profileGaps,
+    accountKind,
     loaded,
     loading,
     error,
@@ -218,7 +219,7 @@ function BillingPage() {
         // The checkout would be refused: the checklist above says what to add.
         toast("Complete your profile first", {
           description:
-            "Premium lists you in the SokoSauti creator directory, so it needs a full profile.",
+            "Creator Premium lists you in the SokoSauti Creator Directory, so it needs a full profile.",
         });
       } else if (action?.kind === "upgrade") {
         // One tap away: the card's button opens Paystack's checkout.
@@ -517,6 +518,7 @@ function BillingPage() {
     busy: { change: changing || checkoutLoading, manage: portalLoading, confirming },
     listingGaps,
     profileGaps,
+    accountKind,
     completeProfile:
       profileGaps.length > 0 || listingGaps.length > 0 ? (
         // Photo first: Settings shows it above the profile form.
@@ -570,6 +572,7 @@ function BillingPage() {
         busy={changing}
         onOpenChange={(open) => !open && setDowngrade(null)}
         onConfirm={() => void handleDowngradeConfirm()}
+        accountKind={accountKind}
       />
     </AppShell>
   );

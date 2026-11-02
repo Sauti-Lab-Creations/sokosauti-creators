@@ -66,6 +66,9 @@ const PROFILE_DESCRIPTION =
   "What brands see in the SokoSauti creator directory. Changes sync automatically once you're premium, and only complete profiles are listed.";
 const APP_PROFILE_DESCRIPTION =
   "What brands see in the SokoSauti creator directory. Only complete profiles are listed.";
+/** A brand account's line: it is never listed in the Creator Directory, Premium or not. */
+const BRAND_PROFILE_DESCRIPTION =
+  "Your public brand profile on SokoSauti Creators. Brand accounts aren't listed in the Creator Directory.";
 
 /** The alert named in the message when its switch cannot be saved. */
 const ALERT_NAMES: Record<keyof NotifPrefs, string> = {
@@ -251,8 +254,10 @@ function SettingsPage() {
   const saving = saveProfile.isPending || saveSocials.isPending;
 
   // The listing rule, read from what the creator has typed so far (the photo comes from the saved profile).
+  // A brand account is never listed in the Creator Directory: no listing rule, no meter.
+  const isBrand = !!profile?.is_brand;
   const gaps: ListingGap[] =
-    form && profile
+    form && profile && !isBrand
       ? listingGaps({
           display_name: form.displayName,
           avatar_url: profile.avatar_url,
@@ -265,7 +270,7 @@ function SettingsPage() {
       : [];
   const missing = new Set<ListingGapKey>(gaps.map((g) => g.key));
   const lock = handleLock({
-    isBrand: !!profile?.is_brand,
+    isBrand,
     handleUpdatedAt: profile?.handle_updated_at,
     now: new Date(),
   });
@@ -437,13 +442,20 @@ function SettingsPage() {
             onPickAvatar={(file) => void uploadImage(file, "avatar")}
             onPickCover={(file) => void uploadImage(file, "cover")}
             onFocusGap={focusGap}
+            listing={!isBrand}
           />
 
           <SectionCard
             id="profile"
             icon={UserRound}
             title="Profile"
-            description={readOnly ? APP_PROFILE_DESCRIPTION : PROFILE_DESCRIPTION}
+            description={
+              isBrand
+                ? BRAND_PROFILE_DESCRIPTION
+                : readOnly
+                  ? APP_PROFILE_DESCRIPTION
+                  : PROFILE_DESCRIPTION
+            }
           >
             <ProfileFields
               form={form}
@@ -453,6 +465,7 @@ function SettingsPage() {
               missing={missing}
               detecting={detecting}
               onDetect={() => void detectLocation()}
+              listing={!isBrand}
             />
           </SectionCard>
 
