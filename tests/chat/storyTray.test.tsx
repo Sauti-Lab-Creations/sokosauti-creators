@@ -8,7 +8,7 @@ import type { ChatPeer, StoryGroup } from "../../src/lib/chat/types";
 // it is "Add story"; people follow with anything new first; one tile per person, showing their
 // latest story; Sharing… and Not shared take your slot. Rendered to static markup, data faked.
 
-const state = vi.hoisted(() => ({ groups: [] as unknown[] }));
+const state = vi.hoisted(() => ({ groups: [] as unknown[], me: "me" }));
 
 vi.mock("@tanstack/react-query", () => ({
   useQuery: ({ queryKey }: { queryKey: unknown[] }) =>
@@ -19,7 +19,7 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/hooks/use-session", () => ({
-  useSession: () => ({ user: { id: "me" }, loading: false }),
+  useSession: () => ({ user: { id: state.me }, loading: false }),
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 vi.mock("@/lib/chat.functions", () => ({
@@ -81,6 +81,7 @@ const tiles = (markup: string) =>
 beforeEach(() => {
   share.resetShareForTests();
   state.groups = groups();
+  state.me = "me";
 });
 
 describe("the stories tray", () => {
@@ -215,5 +216,78 @@ describe("sharing a story", () => {
       ],
       ["done"],
     ]);
+  });
+});
+
+describe("a share belongs to the account that started it", () => {
+  const failing = (userId: string, calls: string[]) => ({
+    userId,
+    upload: async (path: string) => void calls.push(`upload ${path.replace(/\d+/, "N")}`),
+    publicUrl: (p: string) => `/pub/${p}`,
+    validate: async () => {},
+    create: async () => {
+      throw new Error("refused");
+    },
+    done: () => {},
+  });
+  const pick = () => ({
+    file: new Blob(["x"]) as File,
+    ext: "jpg",
+    mediaType: "image" as const,
+    previewUrl: "/a-private.jpg",
+  });
+
+  it("another account on the same tab never sees, retries or publishes it", async () => {
+    const calls: string[] = [];
+    await share.shareStory(pick(), "A's caption", failing("me", calls));
+    expect(html()).toContain(">Not shared<");
+
+    // B (no story of their own) signs in on the same tab without a reload.
+    state.me = "b";
+    const markup = html();
+    expect(tiles(markup)[0]).toBe("Add story");
+    expect(markup).not.toContain(">Not shared<");
+    expect(markup).not.toContain("/a-private.jpg");
+    expect(await share.retryShare(failing("b", calls))).toBe(false);
+    expect(calls).toEqual(["upload me/stories/N.jpg"]);
+  });
+
+  it("ends with the session: the file is forgotten and a share still running keeps no outcome", async () => {
+    const calls: string[] = [];
+    await share.shareStory(pick(), "", failing("me", calls));
+    share.endShareSession();
+    state.groups = [];
+    expect(tiles(html())).toEqual(["Add story"]);
+    expect(await share.retryShare(failing("me", calls))).toBe(false);
+
+    let finish: (v?: unknown) => void = () => {};
+    const running = share.shareStory(pick(), "", {
+      ...failing("me", calls),
+      upload: () => new Promise((r) => (finish = r)),
+    });
+    share.endShareSession();
+    finish();
+    expect(await running).toBe(false);
+    expect(html()).not.toContain(">Not shared<");
+    expect(calls).toEqual(["upload me/stories/N.jpg"]);
+  });
+
+  it("another account signing in ends it (the session watcher)", async () => {
+    let tell: (id: string | null) => void = () => {};
+    let stopped = false;
+    await share.shareStory(pick(), "", {
+      ...failing("me", []),
+      watchSession: (cb) => {
+        tell = cb;
+        return () => void (stopped = true);
+      },
+    });
+    tell("me");
+    expect(html()).toContain(">Not shared<");
+    tell("b");
+    expect(html()).not.toContain(">Not shared<");
+    expect(stopped).toBe(true);
+    state.me = "me";
+    expect(html()).not.toContain(">Not shared<");
   });
 });

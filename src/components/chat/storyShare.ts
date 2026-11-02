@@ -4,6 +4,8 @@
 // memory). One store, so every + (the tray's, the Add story tile, and later the viewer's Add) and
 // the tray see the same share. The upload is today's: `<uid>/stories/<Date.now()>.<ext>` in
 // `creator-media`, validateUploadedMedia, the public URL, createStory (now with the caption).
+// A share belongs to the account that started it: another account signed in on the same tab
+// never sees it, retries it or publishes it (`endShareSession`, `useStoryShare(userId)`).
 import { useSyncExternalStore } from "react";
 
 export const STORY_MAX_BYTES = 40 * 1024 * 1024;
@@ -32,6 +34,8 @@ export type SharePhase = "idle" | "sharing" | "failed" | "added";
 
 export type ShareState = {
   phase: SharePhase;
+  /** The account that started the share; nobody else sees, retries or publishes it. */
+  userId: string | null;
   /** 0–100: the steps done (upload, check, publish); see `shareStory`. */
   progress: number;
   previewUrl: string | null;
@@ -44,6 +48,7 @@ export type ShareState = {
 
 const IDLE: ShareState = {
   phase: "idle",
+  userId: null,
   progress: 0,
   previewUrl: null,
   mediaType: "image",
@@ -54,6 +59,10 @@ const IDLE: ShareState = {
 
 let state: ShareState = IDLE;
 const listeners = new Set<() => void>();
+/** Bumped when a session ends: a share still running then drops its outcome. */
+let generation = 0;
+/** Stops watching the session (installed while a share holds a file). */
+let unwatch: (() => void) | null = null;
 
 function set(patch: Partial<ShareState>) {
   state = { ...state, ...patch };
@@ -68,10 +77,32 @@ const subscribe = (l: () => void) => {
 };
 const read = () => state;
 
-export function useStoryShare(): ShareState {
+/** The share as `userId` may see it: someone else's share (or none signed in) reads as idle. */
+export const shareFor = (s: ShareState, userId: string | null | undefined): ShareState =>
+  s.phase !== "idle" && s.userId && s.userId === userId ? s : IDLE;
+
+export function useStoryShare(userId: string | null | undefined): ShareState {
   // Shares run in the browser only, so the server's state is always idle; reading the same store
   // for both keeps a render after a share (a test's static markup, a late hydration) true.
-  return useSyncExternalStore(subscribe, read, read);
+  return shareFor(useSyncExternalStore(subscribe, read, read), userId);
+}
+
+function reset() {
+  if (state.previewUrl) revoke(state.previewUrl);
+  unwatch?.();
+  unwatch = null;
+  state = IDLE;
+  listeners.forEach((l) => l());
+}
+
+/**
+ * The session ended (sign-out, disable, delete, or another account signed in on this tab): the
+ * share and its file are forgotten, and one still running keeps no outcome, so the next account
+ * never sees, retries or publishes it.
+ */
+export function endShareSession() {
+  generation += 1;
+  reset();
 }
 
 /** What a share needs from the page: the signed-in user, storage and the two server functions. */
@@ -87,6 +118,11 @@ export type ShareDeps = {
   }) => Promise<unknown>;
   /** The story is live: refresh the tray. */
   done: () => void;
+  /**
+   * Calls back with the signed-in user's id whenever the session changes (null when signed out);
+   * returns a stop function. A change away from `userId` ends the share (`endShareSession`).
+   */
+  watchSession?: (onChange: (userId: string | null) => void) => () => void;
 };
 
 /**
@@ -98,10 +134,13 @@ export async function shareStory(
   caption: string,
   deps: ShareDeps,
 ): Promise<boolean> {
-  if (state.phase === "sharing") return false;
+  if (state.phase === "sharing" || !deps.userId) return false;
   if (state.previewUrl && state.previewUrl !== pick.previewUrl) revoke(state.previewUrl);
+  const mine = generation;
+  const current = () => mine === generation;
   set({
     phase: "sharing",
+    userId: deps.userId,
     progress: 6,
     previewUrl: pick.previewUrl,
     mediaType: pick.mediaType,
@@ -109,8 +148,14 @@ export async function shareStory(
     ext: pick.ext,
     caption,
   });
+  if (!unwatch && deps.watchSession) {
+    const owner = deps.userId;
+    unwatch = deps.watchSession((userId) => {
+      if (userId !== owner && state.userId === owner) endShareSession();
+    });
+  }
   const creep = setInterval(() => {
-    if (state.phase === "sharing" && state.progress < 60) {
+    if (current() && state.phase === "sharing" && state.progress < 60) {
       set({ progress: Math.min(60, state.progress + (60 - state.progress) * 0.1) });
     }
   }, 250);
@@ -118,26 +163,26 @@ export async function shareStory(
     const path = storyPath(deps.userId, pick.ext);
     await deps.upload(path, pick.file);
     clearInterval(creep);
+    if (!current()) return false;
     set({ progress: 70 });
     await deps.validate(path);
+    if (!current()) return false;
     set({ progress: 85 });
     await deps.create({
       media_url: deps.publicUrl(path),
       media_type: pick.mediaType,
       ...(caption ? { caption } : {}),
     });
+    if (!current()) return false;
     set({ phase: "added", progress: 100, file: null });
     deps.done();
     setTimeout(() => {
-      if (state.phase !== "added") return;
-      if (state.previewUrl) revoke(state.previewUrl);
-      state = IDLE;
-      listeners.forEach((l) => l());
+      if (current() && state.phase === "added") reset();
     }, 2000);
     return true;
   } catch (error) {
     console.error("[story share]", error);
-    set({ phase: "failed" });
+    if (current()) set({ phase: "failed" });
     return false;
   } finally {
     clearInterval(creep);
@@ -146,17 +191,17 @@ export async function shareStory(
 
 /** Try again with the same file and caption. */
 export function retryShare(deps: ShareDeps): Promise<boolean> {
-  const { file, ext, mediaType, previewUrl, caption, phase } = state;
-  if (phase !== "failed" || !file || !previewUrl) return Promise.resolve(false);
+  const { file, ext, mediaType, previewUrl, caption, phase, userId } = state;
+  if (phase !== "failed" || !file || !previewUrl || userId !== deps.userId) {
+    return Promise.resolve(false);
+  }
   return shareStory({ file, ext, mediaType, previewUrl }, caption, deps);
 }
 
 /** Forget a failed share. */
 export function discardShare() {
   if (state.phase === "sharing") return;
-  if (state.previewUrl) revoke(state.previewUrl);
-  state = IDLE;
-  listeners.forEach((l) => l());
+  reset();
 }
 
 function revoke(url: string) {
@@ -177,6 +222,8 @@ export function onAddStoryRequest(listener: () => void): () => void {
 
 /** Tests only: back to nothing shared. */
 export function resetShareForTests() {
+  generation += 1;
+  unwatch = null;
   state = IDLE;
   listeners.forEach((l) => l());
 }

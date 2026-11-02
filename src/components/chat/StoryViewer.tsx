@@ -42,7 +42,10 @@ import { requestAddStory } from "./storyShare";
 import { DeleteDialog, ViewersSheet } from "./StoryOwnSheets";
 import { useStoryViewers } from "./useStoryViewers";
 
-/** Stories this session has already told the server it saw. */
+/**
+ * Stories this tab has already told the server it saw, as `<viewer id>:<story id>`: another
+ * account signed in on the same tab still reports its own views.
+ */
 const told = new Set<string>();
 
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -341,10 +344,12 @@ export function StoryViewer({
 
   // Seen once its media has loaded: never during render, never your own, once per session.
   useEffect(() => {
-    if (!story || own || loaded !== story.id || story.seen || told.has(story.id)) return;
-    told.add(story.id);
-    void seenFn({ data: { story_id: story.id } }).catch(() => told.delete(story.id));
-  }, [story, own, loaded, seenFn]);
+    if (!story || !me || own || loaded !== story.id || story.seen) return;
+    const mark = `${me}:${story.id}`;
+    if (told.has(mark)) return;
+    told.add(mark);
+    void seenFn({ data: { story_id: story.id } }).catch(() => told.delete(mark));
+  }, [story, me, own, loaded, seenFn]);
 
   // A spinner only after 600 ms of waiting.
   useEffect(() => {

@@ -43,7 +43,7 @@ export function StoryRail({ onOpen }: { onOpen?: (pos: StoryPos) => void }) {
   const { user } = useSession();
   const qc = useQueryClient();
   const stories = useStories();
-  const share = useStoryShare();
+  const share = useStoryShare(user?.id);
   const createFn = useServerFn(createStory);
   const validateFn = useServerFn(validateUploadedMedia);
   const profileFn = useServerFn(myProfile);
@@ -93,6 +93,13 @@ export function StoryRail({ onOpen }: { onOpen?: (pos: StoryPos) => void }) {
           validate: (path) => validateFn({ data: { path } }),
           create: (input) => createFn({ data: input }),
           done: () => void qc.invalidateQueries({ queryKey: ["stories"] }),
+          // Another account (or none) on this tab ends the share and forgets its file.
+          watchSession: (onChange) => {
+            const { data } = supabase.auth.onAuthStateChange((_event, session) =>
+              onChange(session?.user.id ?? null),
+            );
+            return () => data.subscription.unsubscribe();
+          },
         }
       : null;
 
@@ -120,6 +127,7 @@ export function StoryRail({ onOpen }: { onOpen?: (pos: StoryPos) => void }) {
         className="flex scroll-px-5 gap-3.5 overflow-x-auto px-5 pb-1 pt-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <OwnSlot
+          userId={user?.id}
           own={own}
           me={prof?.profile ?? null}
           onOpen={() => own && open(own)}
@@ -249,19 +257,21 @@ const LABEL = "mt-[9px] block truncate text-center text-xs";
 
 /** Your slot: your story, Add story, Sharing… or Not shared. */
 function OwnSlot({
+  userId,
   own,
   me,
   onOpen,
   onPick,
   onSheet,
 }: {
+  userId: string | undefined;
   own: StoryGroup | null;
   me: { avatar_url?: string | null; display_name?: string | null; handle?: string | null } | null;
   onOpen: () => void;
   onPick: () => void;
   onSheet: (which: "own" | "failed") => void;
 }) {
-  const share = useStoryShare();
+  const share = useStoryShare(userId);
   const press = useLongPress(() => own && share.phase !== "sharing" && onSheet("own"));
   const photo = own?.user.avatar_url ?? me?.avatar_url ?? null;
   const name = own?.user.display_name || me?.display_name || me?.handle || "";
