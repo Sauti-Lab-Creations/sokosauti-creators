@@ -636,9 +636,11 @@ export function LetterDisc({ name, size }: { name: string; size: "sm" | "md" }) 
       className={cn(
         "grid flex-none place-items-center rounded-full font-display font-bold",
         size === "sm" ? "h-[34px] w-[34px] text-[14px]" : "h-11 w-11 text-[18px]",
+        // The app's letter avatar (Chat's initials): dark letters on the orange gradient (white on its
+        // light end is under 3:1); the empty "@" in muted, since quiet words never sit on surface-elevated.
         letter
-          ? "bg-[linear-gradient(135deg,#FF8A3D,#E2471B)] text-white"
-          : "bg-surface-elevated text-quiet-foreground",
+          ? "bg-gradient-primary text-primary-foreground"
+          : "bg-surface-elevated text-muted-foreground",
       )}
     >
       {letter ?? "@"}
