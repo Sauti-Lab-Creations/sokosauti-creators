@@ -1,5 +1,6 @@
-// The Edit layer for a Reel or a Video (create-v3 5.3 and 5.7, VIDEO_TRIM): Trim and Sound over
-// the flow's one <video>, on black. One history entry for the layer (R8): switching tabs adds none.
+// The Edit layer for a video or a reel (stored Reel or Video; create-v3 5.3 and 5.7, VIDEO_TRIM):
+// Trim and Sound over the flow's one <video>, on black. One history entry for the layer (R8):
+// switching tabs adds none.
 // Back and Done keep the changes. The trim and Sound off are made into the posted file after Post
 // (5.11); here the video loops inside the range, muted, with a playhead on the filmstrip.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";

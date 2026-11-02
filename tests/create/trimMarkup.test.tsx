@@ -154,7 +154,7 @@ describe("the Trim panel", () => {
   it("reads the range, where it posts, and has Start and End sliders that speak in seconds", () => {
     const html = panel({ start: 4.5, end: 15 });
     expect(html).toContain("0:04.5 – 0:15.0 · 0:10.5 selected");
-    expect(html).toContain("Posts as a Reel on Home");
+    expect(html).toContain("Posts as a video on Home");
     expect(html).toMatch(
       /role="slider"[^>]*aria-label="Start"[^>]*aria-valuetext="Start 4.5 seconds"/,
     );

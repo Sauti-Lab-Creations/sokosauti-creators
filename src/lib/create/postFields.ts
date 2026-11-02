@@ -6,6 +6,7 @@ import { LOCATION_ENABLED, MEDIA_SHAPE_ENABLED } from "@/components/create/flags
 import type { DeliverableType, Draft, PickedMedia, PostKind } from "@/components/create/types";
 import { INDUSTRIES, POST_TOPICS, type PostTopic } from "@/lib/creator-data";
 import { containsLink } from "@/lib/moderation";
+import { LEGACY_LABEL } from "@/lib/vocabulary";
 import { postedSeconds } from "./videoEdit";
 import {
   MAX_DURATION_MS,
@@ -111,13 +112,19 @@ export function titleKind(type: string): PostKind | "Post" {
   return type === "Reel" || type === "Video" || type === "Photo" ? type : "Post";
 }
 
-/** "Reel by Amina Wanjiru" or "Reel on SokoSauti": a title made with no caption line, any name. */
+/**
+ * "Video by Amina Wanjiru" or "Video on SokoSauti": a title made with no caption line, any name, in
+ * today's word for the kind or, for a video kind, the word before the 1 Nov 2026 swap (an automatic
+ * "Reel by Amina" on a Home video, src/lib/vocabulary.ts LEGACY_LABEL).
+ */
 function isAutoTitle(title: string, kind: PostKind | "Post"): boolean {
-  const type = kindLabel(kind);
-  return (
-    title === t("title.autoNoName", { type }) ||
-    (title.startsWith(t("title.auto", { type, name: "" })) &&
-      title.length > t("title.auto", { type, name: "" }).length)
+  const words =
+    kind === "Reel" || kind === "Video" ? [kindLabel(kind), LEGACY_LABEL[kind]] : [kindLabel(kind)];
+  return words.some(
+    (type) =>
+      title === t("title.autoNoName", { type }) ||
+      (title.startsWith(t("title.auto", { type, name: "" })) &&
+        title.length > t("title.auto", { type, name: "" }).length),
   );
 }
 

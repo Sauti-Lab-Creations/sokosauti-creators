@@ -143,9 +143,10 @@ describe("updatePostCaption", () => {
   });
 
   it("an empty caption is allowed; the title falls back to '{Type} by {name}'", async () => {
+    // In today's word: a stored Reel is a Home video (src/lib/vocabulary.ts).
     const db = fakeDb(reel());
     const res = await edit(db, "");
-    expect(res).toMatchObject({ caption: "", title: "Reel by Wanjiru Mwangi" });
+    expect(res).toMatchObject({ caption: "", title: "Video by Wanjiru Mwangi" });
   });
 
   it("keeps a title typed by hand in the old create sheet", async () => {
@@ -326,10 +327,17 @@ describe("titleFollowsCaption", () => {
   });
 
   it("an automatic title when the caption had no line, by any name", () => {
+    // A stored Reel (a Home video): today's word, or the word before the 1 Nov 2026 swap.
+    expect(titleFollowsCaption("Video by Amina Wanjiru", "", "Reel")).toBe(true);
     expect(titleFollowsCaption("Reel by Amina Wanjiru", "", "Reel")).toBe(true);
+    expect(titleFollowsCaption("Video on SokoSauti", "", "Reel")).toBe(true);
+    // A stored Video (a reel): likewise.
+    expect(titleFollowsCaption("Reel by Amina", "", "Video")).toBe(true);
+    expect(titleFollowsCaption("Video on SokoSauti", "", "Video")).toBe(true);
     expect(titleFollowsCaption("Photo on SokoSauti", "  \n ", "Photo")).toBe(true);
     expect(titleFollowsCaption("Reel by ", "", "Reel")).toBe(false);
-    expect(titleFollowsCaption("Video by Amina", "", "Reel")).toBe(false);
+    expect(titleFollowsCaption("Photo by Amina", "", "Reel")).toBe(false);
+    expect(titleFollowsCaption("Video by Amina", "", "Photo")).toBe(false);
     expect(titleFollowsCaption("Holiday", "", "Reel")).toBe(false);
   });
 });
