@@ -148,6 +148,14 @@ describe("the in-app paths the page names exist", () => {
     expect(source("src/routes/chat.$conversationId.tsx")).toContain('aria-label="Report chat"');
   });
 
+  it("a chat can be reported from the Chat list's row sheet as well as the conversation", () => {
+    // The row sheet (long press, right click or the context-menu key) ends in Report chat, with
+    // the same subjects as the conversation's flag.
+    expect(source("src/routes/chat.index.tsx")).toContain('aria-label="Report chat"');
+    expect(source("src/routes/chat.index.tsx")).toContain("chatReportSubjects(");
+    expect(source("src/routes/chat.$conversationId.tsx")).toContain("chatReportSubjects(");
+  });
+
   it("Account settings has Report a safety concern and links these standards", () => {
     const account = source("src/components/settings/AccountSection.tsx");
     expect(account).toContain("Report a safety concern");
