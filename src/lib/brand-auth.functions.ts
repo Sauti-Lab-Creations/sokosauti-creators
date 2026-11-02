@@ -9,6 +9,9 @@ const SignInSchema = z.object({
   password: z.string().min(1).max(256),
 });
 
+/** The characters a handle is made of (lower-cased); only such a name is looked up by `ilike`. */
+const HANDLE_LOOKUP = /^[a-z0-9_.]{2,40}$/;
+
 const BrandResponseSchema = z.object({
   ok: z.literal(true),
   brand: z.object({
@@ -26,7 +29,10 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     const identifier = data.identifier.replace(/^@/, "").toLowerCase();
     let creatorEmail = data.identifier.includes("@") ? data.identifier.trim().toLowerCase() : null;
 
-    if (!creatorEmail) {
+    // A username is looked up only when it is made of a handle's characters: PostgREST also reads
+    // `*` in an ilike value as a wildcard (escapeLike can't escape it), so "ia*" would otherwise
+    // try the password against whichever single handle starts with "ia".
+    if (!creatorEmail && HANDLE_LOOKUP.test(identifier)) {
       const { data: profile } = await supabaseAdmin
         .from("profiles")
         .select("id")

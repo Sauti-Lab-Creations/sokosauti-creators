@@ -39,3 +39,30 @@ describe("username lookups by ilike", () => {
     for (const call of calls) expect(call).toMatch(/^escapeLike\((identifier|brandUsername)\)$/);
   });
 });
+
+describe("PostgREST's * wildcard never reaches a lookup", () => {
+  it("unifiedSignIn looks a username up only when it is made of a handle's characters", () => {
+    const src = read("lib/brand-auth.functions.ts");
+    const rule = /const HANDLE_LOOKUP = (\/.+\/);/.exec(src)?.[1];
+    expect(rule).toBe("/^[a-z0-9_.]{2,40}$/");
+    const HANDLE_LOOKUP = /^[a-z0-9_.]{2,40}$/;
+    for (const name of ["ia*", "*", "i*n", "ian%", "ian x", "a,b", "(ian)"]) {
+      expect(HANDLE_LOOKUP.test(name), name).toBe(false);
+    }
+    for (const name of ["iam_ian", "nairobithreads", "ian.k", "ab"]) {
+      expect(HANDLE_LOOKUP.test(name), name).toBe(true);
+    }
+    // The lookup by the typed identifier sits behind that test.
+    const guard = src.indexOf("HANDLE_LOOKUP.test(identifier)");
+    const lookup = src.indexOf('.ilike("handle", escapeLike(identifier))');
+    expect(guard).toBeGreaterThan(-1);
+    expect(lookup).toBeGreaterThan(guard);
+    expect(src.slice(guard, lookup)).not.toContain("}\n\n");
+  });
+
+  it("checkHandleAvailable only ever sees letters, numbers and _", () => {
+    const src = read("lib/posts.functions.ts");
+    const fn = src.slice(src.indexOf("export const checkHandleAvailable"));
+    expect(fn.slice(0, 400)).toContain(".regex(/^[a-z0-9_]+$/)");
+  });
+});
