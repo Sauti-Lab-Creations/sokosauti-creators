@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -515,7 +516,7 @@ export const STORY_VIEWERS_LIMIT = 200;
 
 /** The caller's own live story, or null (gone, expired, or someone else's). Throws on a failed read. */
 async function ownStory(
-  supabase: { from: (t: string) => any },
+  supabase: SupabaseClient,
   userId: string,
   storyId: string,
 ): Promise<{ id: string; user_id: string; media_url: string } | null> {
