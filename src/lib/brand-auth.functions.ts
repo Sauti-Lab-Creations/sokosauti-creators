@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { escapeLike } from "@/lib/likeEscape";
 
 const SignInSchema = z.object({
   identifier: z.string().trim().min(2).max(254),
@@ -29,7 +30,7 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
       const { data: profile } = await supabaseAdmin
         .from("profiles")
         .select("id")
-        .ilike("handle", identifier)
+        .ilike("handle", escapeLike(identifier))
         .maybeSingle();
       if (profile) {
         // Linked brand accounts also have a profile handle, but their password
@@ -105,7 +106,7 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
       const { data: clash } = await supabaseAdmin
         .from("profiles")
         .select("id")
-        .ilike("handle", brandUsername)
+        .ilike("handle", escapeLike(brandUsername))
         .maybeSingle();
       if (clash) throw new Error("This brand username is already used by a creator account");
 
@@ -126,7 +127,7 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     const { data: usernameOwner } = await supabaseAdmin
       .from("profiles")
       .select("id")
-      .ilike("handle", brandUsername)
+      .ilike("handle", escapeLike(brandUsername))
       .neq("id", userId)
       .maybeSingle();
     if (usernameOwner) throw new Error("This brand username is already used by another account");
