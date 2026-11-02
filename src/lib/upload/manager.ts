@@ -132,7 +132,8 @@ export type UploadDeps = {
       fit?: "cover" | "contain";
     },
   ): Promise<{ blob: Blob; width?: number; height?: number; filter?: "ctx" | "cpu" }>;
-  placeholderCover(name: string): Promise<Blob>;
+  /** The branded cover when none was captured, drawn at the clip's shape when it is known. */
+  placeholderCover(name: string, clip?: { width: number; height: number } | null): Promise<Blob>;
   /**
    * The copy path (create-v3 5.11): the draft's video with its trim and/or Sound off, copied
    * without re-encoding into the phone's private storage (OPFS) and read back from there. Rejects
@@ -762,8 +763,14 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
       let size = { width: 0, height: 0 };
       const first = draft.media[0];
       if (first?.type === "video") {
-        // The cover is the one the composer captured, or the branded placeholder: never the .mp4.
-        const cover = draft.coverBlob ?? (await deps.placeholderCover(job.creatorName));
+        // The cover is the one the composer captured, or the branded placeholder at the clip's shape
+        // (a Home card's first box comes from the poster's header): never the .mp4.
+        const cover =
+          draft.coverBlob ??
+          (await deps.placeholderCover(job.creatorName, {
+            width: first.width,
+            height: first.height,
+          }));
         out.push({ role: "cover", blob: cover, mime: "image/jpeg", ext: "jpg" });
         if (videoEdited(draft)) {
           // Trim or Sound off (create-v3 5.11): the copy, never the original (fail closed).
@@ -780,8 +787,10 @@ export function createUploadManager(deps: UploadDeps): UploadManager {
         size = { width: first.width, height: first.height };
       } else {
         const photos = draft.media.filter((m) => m.type === "photo");
-        // One shape for every photo (create-v3 1.4 item 3): R from photo 1, as the stage showed.
-        // A photo of another shape the creator hasn't cropped goes whole inside R (photoFit).
+        // One frame for every photo (create-v3 1.4 item 3): R from photo 1, the Home card's shape.
+        // A photo of another shape the creator hasn't cropped posts whole at its own shape, with no
+        // matte in the file (photoFit "contain"; owner, 1 Nov 2026): Home's card shows its middle,
+        // so the bake sizes it to cover that R card 1080 px wide (`wholeLongEdge`).
         const postR = draftPhotoRatio(draft);
         // One look and light for every photo (5.4), baked into each JPEG (V-1). GIFs post as they are.
         const look: BakeLook | null = isIdentity(draft.edit) ? null : opsFor(draft.edit);

@@ -27,11 +27,8 @@ import {
 import { CURRENCY_CHANNELS } from "@/lib/billing/payment-methods";
 import { withCancelledReference } from "@/lib/billing/checkout-return";
 import { isDowngrade, periodEnd } from "@/lib/billing/plan-lifecycle";
-import {
-  listingGaps as listingGapsOf,
-  premiumStartGaps,
-  type ListingGap,
-} from "@/lib/billing/listing-readiness";
+import type { AccountKind } from "@/lib/account-kind";
+import { listingGapsFor, premiumStartGaps, type ListingGap } from "@/lib/billing/listing-readiness";
 import type { SubscriptionRow } from "@/lib/billing/paystack-subscriptions.server";
 
 // Moved to plan-lifecycle.ts (pure) so the server and the page share it.
@@ -837,6 +834,12 @@ export interface PremiumBilling {
    * creator's listing is not refreshed (it never blocks a payment).
    */
   profileGaps: ListingGap[];
+  /**
+   * Creator or brand (src/lib/account-kind.server.ts): each sees its own Premium benefits, and a
+   * brand has no listing checklist (it is never listed). Null when it couldn't be read: the page
+   * then lists only what Premium gives both kinds.
+   */
+  accountKind: AccountKind | null;
 }
 
 /**
@@ -856,15 +859,19 @@ export const myPremiumBilling = createServerFn({ method: "GET" })
     // themselves, so a failed read shows no checklist rather than no page.
     let listingGaps: ListingGap[] = [];
     let profileGaps: ListingGap[] = [];
+    let kind: AccountKind | null = null;
     try {
+      const { accountKind } = await import("@/lib/account-kind.server");
+      kind = await accountKind(await adminClient(), context.userId);
       const { readListingProfile } = await import("@/lib/billing/listing-readiness.server");
       const profile = await readListingProfile(await adminClient(), context.userId);
-      listingGaps = premiumStartGaps(subscription, profile, new Date());
-      profileGaps = listingGapsOf(profile);
+      listingGaps = premiumStartGaps(subscription, profile, new Date(), kind);
+      profileGaps = listingGapsFor(profile, kind);
     } catch (e) {
       console.warn("[billing] listing profile read failed", e instanceof Error ? e.message : e);
     }
     return {
+      accountKind: kind,
       subscription,
       currencies: enabledCurrencies(process.env.PAYSTACK_ENABLED_CURRENCIES),
       prices: PRICING,

@@ -203,10 +203,7 @@ export function announceStep(prevPct: number, pct: number): number | null {
 }
 
 /** Where the Live card's View goes (S16-b). */
-export type LiveTarget =
-  | { to: "/" }
-  | { to: "/videos"; postId: string }
-  | { to: "/collaborations" };
+export type LiveTarget = { to: "/" } | { to: "/reels"; postId: string } | { to: "/collaborations" };
 
 /** The Live card (S16-b): its title, subtitle, and View target or Send again. */
 export function liveCard(job: Job): {
@@ -227,7 +224,7 @@ export function liveCard(job: Job): {
     return {
       title: t("live.title"),
       sub: t("live.sub.video"),
-      view: { to: "/videos", postId: job.postId },
+      view: { to: "/reels", postId: job.postId },
       sendAgain: false,
     };
   }

@@ -534,7 +534,7 @@ describe("publishDeliverableForUser: a delivery that names its post is built fro
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it("a sent-back post it replaced is marked replaced", async () => {
+    it("a sent-back post it replaced is marked replaced, and stays the creator's (licence v2)", async () => {
       h.bookings = new Map([[POST, bookedRow()]]);
       replies = [
         json(200, {
@@ -551,6 +551,15 @@ describe("publishDeliverableForUser: a delivery that names its post is built fro
           ["creator_id", USER],
         ],
       });
+      // The revision is a new post: the earlier one is only marked replaced. Nothing removes it,
+      // releases its files or touches any other table; it stays up, with its label, until the
+      // creator deletes it (LICENCE-V2.md, owner point 2).
+      expect(h.updates.map((u) => u.table)).toEqual(["post_bookings", "post_bookings"]);
+      expect(Object.keys(h.updates[1]!.patch).sort()).toEqual([
+        "delivery_status",
+        "review_status",
+        "updated_at",
+      ]);
     });
 
     it("a refusal leaves it live but not sent, with the reason, and is passed on", async () => {

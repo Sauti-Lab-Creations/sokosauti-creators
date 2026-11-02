@@ -159,7 +159,7 @@ describe("every code has its copy and actions", () => {
       actions: ["openCollabs", "stop"],
     });
     expect(failureCopy("type_full", ctx)).toEqual({
-      title: "Safaricom already has every reel they booked",
+      title: "Safaricom already has every video they booked",
       body: "Nothing was posted. Check the booking in Collabs.",
       actions: ["openCollabs", "stop"],
     });
@@ -167,7 +167,7 @@ describe("every code has its copy and actions", () => {
 
   it("matches the spec's table", () => {
     expect(failureCopy("network", ctx)).toEqual({
-      title: "Your reel isn't posted yet",
+      title: "Your video isn't posted yet",
       body: "The connection dropped at 62%. We'll keep trying while SokoSauti is open.",
       actions: ["retry", "retryWifi", "stop"],
     });
@@ -186,17 +186,19 @@ describe("every code has its copy and actions", () => {
       actions: ["sendAgain"],
     });
     expect(failureCopy("killed", { ...ctx, kind: "Video" })).toEqual({
-      title: "Your video wasn't posted",
-      body: "SokoSauti was closed before it finished. Choose the video again and we'll keep your caption.",
+      // Stored Video is a Reels-tab "reel" since 1 Nov 2026.
+      title: "Your reel wasn't posted",
+      body: "SokoSauti was closed before it finished. Choose the reel again and we'll keep your caption.",
       actions: ["chooseAgain", "discard"],
     });
-    expect(failActionLabel("chooseAgain", { kind: "Video" })).toBe("Choose video again");
+    expect(failActionLabel("chooseAgain", { kind: "Video" })).toBe("Choose reel again");
+    expect(failActionLabel("chooseAgain", { kind: "Reel" })).toBe("Choose video again");
     // "Save it as MP4" is for a video; a photo gets photo advice (a fix to the spec's 5.8 copy).
     expect(failureCopy("bad_file", ctx).body).toBe(
-      "SokoSauti couldn't read this reel. Save it as MP4 in your editor and try again.",
+      "SokoSauti couldn't read this video. Save it as MP4 in your editor and try again.",
     );
     expect(failureCopy("bad_file", { ...ctx, kind: "Video" }).body).toBe(
-      "SokoSauti couldn't read this video. Save it as MP4 in your editor and try again.",
+      "SokoSauti couldn't read this reel. Save it as MP4 in your editor and try again.",
     );
     expect(failureCopy("bad_file", { ...ctx, kind: "Photo", photos: 1 }).body).toBe(
       "SokoSauti couldn't read this photo. Save it as a JPG, or choose another photo.",
@@ -216,7 +218,7 @@ describe("every code has its copy and actions", () => {
   it("a post that may be live (createPost sent) is never chosen again: Discard asks the server", () => {
     const sent = { ...ctx, sent: true };
     expect(failureCopy("killed", sent)).toEqual({
-      title: "Checking whether your reel posted…",
+      title: "Checking whether your video posted…",
       body: "SokoSauti was closed while it was posting. We'll check as soon as you're back online.",
       actions: ["discard"],
     });

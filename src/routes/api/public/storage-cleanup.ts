@@ -1,6 +1,8 @@
 // Worker that empties storage_cleanup_queue (migration 0016): the files of deleted creator accounts,
-// of settled booked posts (0021) and of purged brand ad copies (0023), after the booked posts'
-// withdraw outbox and the brand-ad upkeep; then it goes on with brand copies still copying. Served at
+// of settled booked posts (0021), of approved booked posts whose brand's rights ended (0026, owner
+// decision D7) and of purged brand ad copies (0023), after the booked posts' withdraw outbox and the
+// brand-ad upkeep; then it goes on with brand copies still copying. One log line a run says what the
+// release let go, and what it held or keeps for a brand (released_*, release_*). Served at
 // /api/public/storage-cleanup. Requires the bearer token that migration 0016 created in
 // Vault (storage_cleanup_secret) and its cron job sends. The database checks it
 // (storage_cleanup_token_valid, service_role only, as SHA-256 digests), so the app's environment holds
@@ -47,10 +49,13 @@ export const Route = createFileRoute("/api/public/storage-cleanup")({
           const result = await runStorageCleanup(db);
           const copies = await continueCopies(db);
           const ads = booked.brandAds;
+          const rel = booked.release;
           const line =
             `[storage-cleanup] scanned=${result.scanned} removed=${result.removed} ` +
             `referenced=${result.referenced} kept=${result.kept} withdrawn=${booked.withdrawn} ` +
             `withdraw_failed=${booked.withdrawFailed} released=${booked.released} ` +
+            `released_rights_ended=${rel.rightsEnded} released_licence_ended=${rel.licenceEnded} ` +
+            `release_held=${rel.held} release_waiting=${rel.waiting} release_backlog=${rel.backlog} ` +
             `ad_notices=${ads?.noticesSent ?? 0} ad_notices_failed=${ads?.noticesFailed ?? 0} ` +
             `ad_unknown=${ads?.unknown ?? 0} ad_creator_deleted=${ads?.creatorDeleted ?? 0} ` +
             `ad_copies_ready=${copies.ready} ad_copies_going=${copies.copying} ad_copies_failed=${copies.failed}`;

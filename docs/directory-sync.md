@@ -12,6 +12,24 @@ apps.
 | Collab relay (rate card, bookings, …)        | creators → SokoSauti `POST /api/public/creators/collab-relay`                                                       | `src/lib/collab.server.ts`                       |
 | Lifecycle events (bookings, escrow, payouts) | SokoSauti (`pushCreatorEvent`, at its `CREATORS_APP_WEBHOOK_URL`) → creators `POST /api/public/directory-collab`    | `src/lib/directory-collab.server.ts`             |
 
+## Only creator accounts are listed
+
+Owner, 2 Nov 2026: "when a brand is upgrading to premium do not LIST brand in the creator
+directory". `pushToDirectory` reads the account's kind (`accountKind`,
+`src/lib/account-kind.server.ts`: a `brand_identities` row or a `user_roles` role `brand` is a
+brand) before every `upserted`, and fails closed (`skipped: account kind unknown`, nothing sent).
+A brand never gets `upserted`: it gets `deleted` with `{ external_id, account_type: "brand" }` and
+nothing of its profile, which SokoSauti's live route handles (deletes the listing, or hides it with
+`hidden_reason = 'deleted'` when bookings keep it), so a brand listed before the rule is de-listed
+by its own next push. Every creator listing carries `account_type: "creator"`, and SokoSauti's
+route treats an `upserted` that says `"brand"` as `deleted` too (`refused_brand_account`). A brand's
+Premium has no listing gate (`premiumStartGaps(..., "brand")` is empty). An owner cleanup for a brand
+listed before the rule: `premium-roles/CLEANUP.md` (the read-only check, then the push or one-off SQL).
+
+The listing carries `availability_status` for the directory's profile; the creators app itself
+shows nobody's availability (`src/lib/collab/availability.ts`). Availability changes push only
+while Premium.
+
 ## Configuration
 
 - `DIRECTORY_WEBHOOK_SECRET`, the same value in both apps. The rules live in one module

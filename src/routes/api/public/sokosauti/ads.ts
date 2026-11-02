@@ -18,9 +18,7 @@ export const Route = createFileRoute("/api/public/sokosauti/ads")({
           return {
             admin,
             suspended: (ids) => suspendedIdsStrict(admin, ids),
-            reconcile: async (creatorId) => {
-              await listBookingsForUser(creatorId);
-            },
+            reconcile: (creatorId) => listBookingsForUser(creatorId),
           };
         });
       },

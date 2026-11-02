@@ -4,6 +4,7 @@
 // translator review. tests/create/copy.test.ts checks every `t("...")` in src/components/create
 // and src/lib/create against this file, placeholders included. The caption contest (P1b) is not
 // built, so its strings are not here yet.
+import { kindLabel as vocabLabel, kindNoun as vocabNoun } from "@/lib/vocabulary";
 import type { PostKind } from "./types";
 
 const en = {
@@ -17,7 +18,7 @@ const en = {
   "launcher.upload.sub": "Photos or a video from your phone",
   "launcher.upload.a11y": "Upload photos or a video",
   "launcher.record.title": "Record",
-  "launcher.record.sub": "Film a reel",
+  "launcher.record.sub": "Film a video",
   "launcher.record.a11y": "Record a video with your camera",
   "launcher.photo.title": "Take photo",
   "launcher.photo.sub": "Snap a photo",
@@ -28,7 +29,7 @@ const en = {
   "launcher.brand.a11y": "{type} for {brand}, campaign {code}, {left} of {count} left",
   "launcher.brand.more": "See all in Collabs",
   "launcher.signedOut.title": "Post on SokoSauti",
-  "launcher.signedOut.body": "Sign in to share photos, reels and videos, and get booked by brands.",
+  "launcher.signedOut.body": "Sign in to share photos, videos and reels, and get booked by brands.",
   "launcher.signedOut.cta": "Sign in",
   "card.chooseAnother": "Choose another",
   "banner.camera":
@@ -37,16 +38,6 @@ const en = {
   "banner.dismiss.a11y": "Dismiss",
   "hint.camera":
     "Camera didn't open? Allow Chrome to use the camera in Settings › Apps › Chrome › Permissions.",
-
-  // Post kinds: labels, and nouns for use inside sentences.
-  "label.reel": "Reel",
-  "label.video": "Video",
-  "label.photo": "Photo",
-  "label.post": "Post",
-  "noun.reel": "reel",
-  "noun.video": "video",
-  "noun.photo": "photo",
-  "noun.photos": "{n} photos",
 
   // S3. Composer: reading
   "reading.video": "Getting your video ready…",
@@ -61,8 +52,8 @@ const en = {
 
   // S5. Composer: app bar
   "composer.back.a11y": "Back",
-  "title.reel": "New reel",
-  "title.video": "New video",
+  "title.reel": "New video",
+  "title.video": "New reel",
   "title.photo": "New photo",
   "title.photos": "{n} photos",
   "title.collab": "{type} for {brand}",
@@ -90,7 +81,7 @@ const en = {
   "aspect.gif": "GIFs post as they are, so the post keeps the GIF's shape.",
   "stage.count": "{i}/{n}",
   "stage.dest.home": "Home feed",
-  "stage.dest.videos": "Videos tab",
+  "stage.dest.videos": "Reels tab",
   // create-v3 5.7: the stage's chip while Sound is off.
   "stage.muted": "Sound off",
   "stage.noPreview": "Preview not available",
@@ -98,25 +89,32 @@ const en = {
   "stage.slide.a11y": "Photo {i} of {n}",
 
   // S5. Stage notes
-  "note.reelCrop":
-    "Home shows the middle of your reel at 4:5. People can tap Full to see all of it.",
+  // Home's card fills with the media and trims what is taller than 4:5 or wider than 1.91:1 (owner,
+  // 1 Nov 2026, "B Instagram 4:5"); the stage frames the part it shows. The post keeps all of it.
+  "note.videoPart": "Home shows this part of your video. Tap Full on the post to see all of it.",
+  // Crop is how a creator chooses the part, and it cuts the post itself: the post keeps only the
+  // crop (no focal point is stored; owner question).
+  "note.photoPart":
+    "Home shows this part. Tap the post to see all of it. Tap Crop to choose the part; the post keeps only that part.",
   // FEED_FRAMES off (the rollback): Home has no Full chip, so the old words.
-  "note.reelCrop.legacy": "The home feed shows a 4:5 crop of your reel. Tap to see the full frame.",
+  "note.reelCrop.legacy":
+    "The home feed shows a 4:5 crop of your video. Tap to see the full frame.",
   "note.carouselShape":
-    "Photos of other shapes show whole in photo 1's shape ({ratio}). Tap Crop to fill it.",
-  "note.gifShape": "GIFs post as they are, so photo {i} shows whole, on a soft fill.",
-  "note.videoLandscape":
-    "Videos plays this full screen. A landscape video fills the width, with your caption below it.",
+    "Home shows each photo in photo 1's shape ({ratio}), the part in the frame. Tap the post to see all of it. Crop keeps only the part you choose.",
+  "note.gifShape":
+    "GIFs post as they are, so Home shows the middle of photo {i} in photo 1's shape.",
+  // A GIF alone taller than 4:5 or wider than 1.91:1: Home trims it too, and it can't be cropped.
+  "note.gifPart": "GIFs post as they are. Home shows this part. Tap the post to see all of it.",
+  "note.videoLandscape": "Reels shows a wide reel whole, across the width of the screen.",
   "note.photoBlack":
     "This photo looks completely black. If that's not right, choose another photo.",
   // FEED_FRAMES off (the rollback): Original cuts a photo past Home's limits to them.
   "note.photoCrop":
     "Some of this photo is outside the feed frame. Tap Adjust to choose what shows.",
-  "note.photoWhole": "Home shows all of this photo, on a soft fill. Tap Crop to fill the frame.",
-  // The one cut at Original: the creator's own crop, made in Crop after choosing Original.
+  // The one cut at Original: the creator's own crop, made in Crop after choosing Original. Home
+  // shows all of the crop; what is lost is the rest of the photo, in the post itself.
   "note.photoCut":
-    "You cropped this photo, so Home shows part of it. Tap Reset in Crop to post all of it.",
-  "note.overReel": "Over 90 seconds, so this posts as a Video in the Videos tab.",
+    "You cropped this photo: the post keeps only this part. Tap Reset in Crop to post all of it.",
   // create-v3 5.7 (VIDEO_TRIM): the over-90 s note's action, and a trim that made a Reel.
   "note.trimToReel": "Trim to 1:30",
   "note.trimToReel.a11y": "Trim to 1:30 so it posts as a Reel",
@@ -175,8 +173,8 @@ const en = {
   // S5. Action bar
   "post.photo": "Post photo",
   "post.photos": "Post {n} photos",
-  "post.reel": "Post reel",
-  "post.video": "Post video",
+  "post.reel": "Post video",
+  "post.video": "Post reel",
   "post.collab": "Deliver to {brand}",
   "post.preparing": "Preparing…",
   "acc.at": "@",
@@ -198,14 +196,13 @@ const en = {
 
   // S6. Type menu
   "type.menu.a11y": "Post type",
-  "type.reel": "Reel",
-  "type.reel.sub": "Home feed · loops · up to 90 s",
-  "type.reel.disabled": "Reels are 90 seconds or less. This is {duration}.",
+  "type.reel": "Video",
+  "type.reel.sub": "Home feed · any length",
   // create-v3 5.7: the disabled Reel row's trailing button.
   "type.reel.trim": "Trim to 1:30",
   "type.reel.trim.a11y": "Trim to 1:30 so it posts as a Reel",
-  "type.video": "Video",
-  "type.video.sub": "Videos tab · any length",
+  "type.video": "Reel",
+  "type.video.sub": "Reels tab · full screen",
   "type.photo": "Photo",
   "type.photo.sub": "Home feed · up to 10 photos",
   "type.replace": "Choose different media",
@@ -213,14 +210,14 @@ const en = {
   // S7. Aspect menu and Adjust
   "aspect.menu.a11y": "Photo shape",
   "aspect.45": "4:5",
-  "aspect.45.sub": "Portrait · crops to fill the most of Home",
+  "aspect.45.sub": "Portrait · crops each photo to 4:5",
   "aspect.11": "1:1",
   "aspect.11.sub": "Square · crops each photo",
   "aspect.orig": "Original",
   // Choosing Original drops every crop; only a crop made at Original afterwards cuts (note.photoCut).
   "aspect.orig.sub": "Keeps the whole photo, unless you crop it",
   "aspect.orig.subCarousel":
-    "Keeps every photo whole in photo 1's shape ({ratio}), unless you crop it",
+    "Keeps every photo whole, unless you crop it; Home shows photo 1's shape ({ratio})",
   // FEED_FRAMES off (the rollback): Original cuts a photo past Home's limits, so the old line.
   "aspect.orig.sub.legacy": "Your photo's own shape, within Home's limits",
   "adjust.title": "Adjust",
@@ -316,7 +313,11 @@ const en = {
   // create-v3 5.6. Crop and rotate
   "crop.shape.a11y": "Photo shape",
   "crop.shapeAll": "The shape applies to every photo in this post.",
-  "crop.whole": "Not cropped: the whole photo posts. Drag or pinch to crop it to this frame.",
+  // The window is Home's frame (R), centred where Home's card centres it. Moving it crops the photo:
+  // the post then keeps only the part in the window (`crop.cut`).
+  "crop.whole":
+    "Not cropped: Home shows this frame. Drag or pinch to crop, and the post keeps only that part.",
+  "crop.cut": "Cropped: the post keeps only the part in the frame.",
   "crop.rotate": "Rotate",
   "crop.rotate.a11y": "Rotate photo {i} a quarter turn clockwise",
   "crop.reset": "Reset",
@@ -354,17 +355,17 @@ const en = {
   "cover.a11y": "Cover at {time}",
   "cover.profile": "On your profile",
 
+  // The part Home shows, framed over the whole media on the stage, the cover picker and the full
+  // preview (owner, 1 Nov 2026).
+  "frame.home": "Home shows this part",
+
   // S9. Full preview
   "preview.a11y": "Full-screen preview",
-  "preview.homeView": "Home view",
-  "preview.homeView.a11y": "Show what Home shows",
-  "preview.fullFrame": "Full frame",
   // FEED_FRAMES off (the rollback): the one pill the preview had before.
   "preview.feedView": "Feed view",
   "preview.feedView.a11y": "Show what the home feed shows",
-  "preview.homeWindow": "Home shows this part",
-  "preview.videosView": "Videos view",
-  "preview.videosView.a11y": "Show how the Videos tab plays it",
+  "preview.videosView": "Reels view",
+  "preview.videosView.a11y": "Show how the Reels tab plays it",
   "preview.clean": "Clean",
   "preview.noCaption": "Your caption",
   "preview.close.a11y": "Close preview",
@@ -391,7 +392,7 @@ const en = {
 
   // 4.3. A pick that doesn't fit the booking
   "mismatch.title": "{brand} booked a {kind}",
-  "mismatch.body.reel": "Choose a video of 90 seconds or less, or trim it in your editor app.",
+  "mismatch.body.reel": "Choose a video.",
   "mismatch.body.video": "Choose a video.",
   "mismatch.body.photo": "Choose up to 10 photos.",
 
@@ -422,11 +423,51 @@ export type CreateCopyKey = keyof typeof en;
 export type CopyVars = Record<string, string | number>;
 
 /**
- * Swahili drafts for v3b's Trim and Sound lines (spec 8.1 marks them [sw]), for the P1.5
- * translator pass to check before they are shown: the app shows English only until then (`t`
- * reads `en`). Look names and "−0.1 s" read the same in both languages.
+ * Swahili drafts, for the P1.5 translator pass to check before they are shown: the app shows English
+ * only until then (`t` reads `en`).
+ * - The lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.1) and the notes of Home's 4:5 rule
+ *   of the same day (`note.videoPart`, `note.photoPart`, `note.gifPart`, `frame.home`, the carousel,
+ *   GIF, crop and Crop lines). The kind and place words themselves are in src/lib/vocabulary.ts.
+ * - v3b's Trim and Sound lines (spec 8.1 marks them [sw]). Look names and "−0.1 s" read the same in
+ *   both languages.
  */
 const sw: Partial<Record<CreateCopyKey, string>> = {
+  "launcher.record.sub": "Rekodi video",
+  "launcher.signedOut.body":
+    "Ingia ili ushiriki picha, video na reel, na upate kazi kutoka kwa chapa.",
+  "title.reel": "Video mpya",
+  "title.video": "Reel mpya",
+  "stage.dest.home": "Home",
+  "stage.dest.videos": "Kichupo cha Reels",
+  "note.videoPart":
+    "Home inaonyesha sehemu hii ya video yako. Gusa Full kwenye chapisho kuiona yote.",
+  "note.photoPart":
+    "Home inaonyesha sehemu hii. Gusa chapisho kuiona yote. Gusa Crop kuchagua sehemu; chapisho kinabaki na sehemu hiyo tu.",
+  "note.carouselShape":
+    "Home inaonyesha kila picha kwa umbo la picha ya 1 ({ratio}), sehemu iliyo ndani ya fremu. Gusa chapisho kuiona yote. Crop inabaki na sehemu unayochagua tu.",
+  "note.photoCut":
+    "Umekata picha hii: chapisho kinabaki na sehemu hii tu. Gusa Reset kwenye Crop kuchapisha yote.",
+  "frame.home": "Home inaonyesha sehemu hii",
+  "crop.whole":
+    "Haijakatwa: Home inaonyesha fremu hii. Buruta au bana kukata, na chapisho kinabaki na sehemu hiyo tu.",
+  "crop.cut": "Imekatwa: chapisho kinabaki na sehemu iliyo ndani ya fremu tu.",
+  "note.reelCrop.legacy": "Home inaonyesha sehemu ya 4:5 ya video yako. Gusa kuona fremu nzima.",
+  "note.gifShape":
+    "GIF huchapishwa kama zilivyo, kwa hivyo Home inaonyesha katikati ya picha {i} kwa umbo la picha ya 1.",
+  "note.gifPart":
+    "GIF huchapishwa kama zilivyo. Home inaonyesha sehemu hii. Gusa chapisho kuiona yote.",
+  "note.videoLandscape": "Reels inaonyesha reel pana yote, kwa upana wote wa skrini.",
+  "post.reel": "Chapisha video",
+  "post.video": "Chapisha reel",
+  "type.reel": "Video",
+  "type.reel.sub": "Home · urefu wowote",
+  "type.video": "Reel",
+  "type.video.sub": "Kichupo cha Reels · skrini nzima",
+  "aspect.45.sub": "Wima · hukata kila picha kuwa 4:5",
+  "preview.videosView": "Mwonekano wa Reels",
+  "preview.videosView.a11y": "Onyesha jinsi kichupo cha Reels kinavyoicheza",
+  "mismatch.body.reel": "Chagua video.",
+  "mismatch.body.video": "Chagua video.",
   "stage.muted": "Sauti imezimwa",
   "note.trimToReel": "Kata hadi 1:30",
   "note.trimToReel.a11y": "Kata hadi 1:30 ili ichapishwe kama Reel",
@@ -536,17 +577,15 @@ export function truncate(text: string, max: number): string {
   return chars.length > max ? `${chars.slice(0, max).join("").trimEnd()}…` : chars.join("");
 }
 
-/** A kind's label: "Reel", "Video", "Photo", or "Post" for a booking's post deliverable. */
+/**
+ * A kind's label, from src/lib/vocabulary.ts: "Video" (stored Reel, on Home), "Reel" (stored Video,
+ * in the Reels tab), "Photo", or "Post" for a booking's post deliverable.
+ */
 export function kindLabel(kind: PostKind | "Post"): string {
-  if (kind === "Reel") return t("label.reel");
-  if (kind === "Video") return t("label.video");
-  if (kind === "Photo") return t("label.photo");
-  return t("label.post");
+  return vocabLabel(kind);
 }
 
-/** A kind as a noun inside a sentence: "reel", "video", "photo", or "4 photos" for a carousel. */
+/** A kind as a noun inside a sentence: "video", "reel", "photo", or "4 photos" for a carousel. */
 export function kindNoun(kind: PostKind, photos = 1): string {
-  if (kind === "Reel") return t("noun.reel");
-  if (kind === "Video") return t("noun.video");
-  return photos > 1 ? t("noun.photos", { n: photos }) : t("noun.photo");
+  return vocabNoun(kind, photos);
 }

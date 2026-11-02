@@ -58,10 +58,13 @@ describe("Post options' rows", () => {
     );
   });
 
-  it("after approval the brand keeps its copy; a paid booking or one never sent says nothing more", () => {
+  it("after approval, what the brand can still do (licence v2); a paid booking or one never sent says nothing more", () => {
     for (const reviewStatus of ["approved", "launched"] as const) {
       expect(rows(booking({ reviewStatus }))[3]).toBe(
-        "delete | @kilimofresh keeps the copy they approved",
+        "delete | @kilimofresh approved it, so it still counts for the booking",
+      );
+      expect(rows(booking({ reviewStatus, adLicence: { months: 12, paid: true } }))[3]).toBe(
+        "delete | @kilimofresh can still run the version they approved as their own ad",
       );
     }
     expect(rows(booking({ bookingState: "paid" }))[3]).toBe("delete");
@@ -115,7 +118,9 @@ describe("the header", () => {
   };
 
   it("names the kind and the day, then the booking's status (AD-SPEC 2.4 wording)", () => {
-    expect(optionsHeader(target, null).line1).toBe("Reel · Posted 3 Nov");
+    // Stored Reel is a Home "Video" since 1 Nov 2026.
+    expect(optionsHeader(target, null).line1).toBe("Video · Posted 3 Nov");
+    expect(optionsHeader({ ...target, type: "Video" }, null).line1).toBe("Reel · Posted 3 Nov");
     expect(optionsHeader({ ...target, type: "Photo", slideCount: 4 }, null).line1).toBe(
       "Post · Posted 3 Nov",
     );
@@ -151,9 +156,9 @@ describe("the header", () => {
 });
 
 describe("the post's link and the grid's posts", () => {
-  it("a Video opens on Videos, anything else over Home", () => {
+  it("a reel (stored Video) opens on Reels, anything else over Home", () => {
     expect(postLink("https://creators.sokosauti.com", { id: "p1", type: "Video" })).toBe(
-      "https://creators.sokosauti.com/videos?p=p1",
+      "https://creators.sokosauti.com/reels?p=p1",
     );
     expect(postLink("https://creators.sokosauti.com", { id: "p1", type: "Reel" })).toBe(
       "https://creators.sokosauti.com/?p=p1",

@@ -14,14 +14,14 @@ import {
   filmstripFrame,
   filmstripTimes,
 } from "@/lib/create/cover";
-import { HOME_MIN, differs, tileFrame } from "@/lib/media/frames";
+import { clampHome, homePartIn, tileFrame } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS, SEGMENT_ON } from "@/components/collab/ui";
 import { formatDuration, t } from "./copy";
 import { coverBoxRatio, coverKeyStep, positionOf, stageFit, timeAt } from "./composerLogic";
 import { LOW_TIER_MS, STATE_LAYER, seekFrame, usePresence, whenVideoReady } from "./composerHooks";
 import { FEED_FRAMES } from "./flags";
-import { Skeleton, VideoSlot } from "./MediaStage";
+import { HomeFrame, Skeleton, VideoSlot } from "./MediaStage";
 import type { Draft } from "./types";
 
 /** The selector over the filmstrip: 56×76. */
@@ -278,10 +278,14 @@ function CoverScreen({
   };
 
   const ratio = coverBoxRatio(draft);
+  // The whole frame, as the cover is captured, with the part a Home video's card shows framed on it
+  // when the card trims it (owner, 1 Nov 2026, "B Instagram 4:5"), as the stage frames it.
   const fit = FEED_FRAMES ? "contain" : stageFit(draft.kind);
-  // A Reel taller than Home's 4:5: the part Home shows is outlined, the rest dimmed.
-  const homeWindow =
-    FEED_FRAMES && draft.kind === "Reel" && ratio < HOME_MIN && differs(ratio, HOME_MIN);
+  const clipRatio = clip && clip.width > 0 && clip.height > 0 ? clip.width / clip.height : null;
+  const homePart =
+    FEED_FRAMES && draft.kind === "Reel" && clipRatio
+      ? homePartIn(clipRatio, clampHome(clipRatio), ratio)
+      : null;
   const pos = positionOf(time - lo, stripW, duration);
   const selectorLeft = Math.max(0, Math.min(stripW - SELECTOR_W, pos - SELECTOR_W / 2));
   const fade = lowTier
@@ -371,21 +375,7 @@ function CoverScreen({
               !still && "invisible",
             )}
           />
-          {homeWindow && (
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2"
-              style={{
-                aspectRatio: `${HOME_MIN}`,
-                // The 1 px white/80 frame and the dimmed outside in one shadow list.
-                boxShadow: "0 0 0 1px rgb(255 255 255 / 0.8), 0 0 0 9999px rgb(0 0 0 / 0.5)",
-              }}
-            >
-              <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-black/70 px-2 py-0.5 text-[12px] font-semibold leading-4 text-white ring-1 ring-inset ring-white/30">
-                {t("preview.homeWindow")}
-              </span>
-            </div>
-          )}
+          {homePart && <HomeFrame at={homePart} label={homePart.y >= 0.06 ? "edge" : "inside"} />}
         </div>
 
         {FEED_FRAMES && (

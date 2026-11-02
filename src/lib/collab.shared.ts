@@ -17,6 +17,29 @@ export const RateCardSchema = z.object({
 export const LICENCE_REQUIRED =
   "This booking has terms to agree to first. Check them, then accept.";
 
+/**
+ * The brand sent the booking under a licence version that is no longer the newest in force
+ * (bookings.list `ad_terms.current === false`, or SokoSauti's 409 licence_outdated): it can't be
+ * agreed to, and the brand has to send it again. The server, which doesn't know the brand's name,
+ * throws TERMS_OUTDATED(); Collabs shows it with the brand's name.
+ */
+export function TERMS_OUTDATED(brand?: string | null): string {
+  return `${brand?.trim() || "The brand"} sent this booking with terms that have since changed. Ask them to send it again.`;
+}
+
+/** A licence version this build has no Accept sheet for (one SokoSauti added after this build). */
+export const TERMS_UNSUPPORTED =
+  "Close SokoSauti Creators and open it again to see this booking's terms.";
+
+/**
+ * "Accept and agree" from a sheet that showed another version's bullets than the booking's licence
+ * (a tab with older JavaScript): refused here, so nothing reaches SokoSauti.
+ */
+export const SHEET_CHANGED =
+  "The terms of this booking changed. Close the app and open it again to see them.";
+
+const VERSION = /^v\d{1,3}$/;
+
 export const StatusSchema = z
   .object({
     booking_id: z.string().uuid(),
@@ -24,14 +47,20 @@ export const StatusSchema = z
     // "Accept and agree": the brand ad licence version the Accept sheet showed (bookings.list
     // ad_terms). SokoSauti records the creator's agreement only for that version (409
     // licence_changed otherwise), and only with accepted.
-    ad_terms: z
-      .string()
-      .regex(/^v\d{1,3}$/)
-      .optional(),
+    ad_terms: z.string().regex(VERSION).optional(),
+    // The version whose bullets the sheet showed (ACCEPT_BULLETS in src/lib/collab/acceptTerms.ts),
+    // only with ad_terms. The server refuses an accept whose sheet wasn't the booking's version
+    // (SHEET_CHANGED); a build older than licence v2 sends none, which counts as v1. Never sent on
+    // to SokoSauti.
+    ad_sheet: z.string().regex(VERSION).optional(),
   })
   .refine((d) => d.ad_terms === undefined || d.status === "accepted", {
     message: "ad_terms goes only with accepted",
     path: ["ad_terms"],
+  })
+  .refine((d) => d.ad_sheet === undefined || d.ad_terms !== undefined, {
+    message: "ad_sheet goes only with ad_terms",
+    path: ["ad_sheet"],
   });
 
 export const PublishSchema = z.object({

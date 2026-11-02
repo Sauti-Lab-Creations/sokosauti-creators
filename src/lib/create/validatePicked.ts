@@ -19,14 +19,7 @@ import { FEED_FRAMES, VIDEO_TRIM } from "@/components/create/flags";
 import { MAX_RATIO, MIN_RATIO } from "@/lib/media/feedRatio";
 import { differs, draftPhotoRatio, homeFrame, photoFit, ratioName } from "@/lib/media/frames";
 import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
-import {
-  MAX_PHOTOS,
-  REEL_MAX_SECONDS,
-  collabAccepts,
-  fitCollab,
-  videoKind,
-  wantedKind,
-} from "./inferType";
+import { MAX_PHOTOS, collabAccepts, fitCollab, videoKind, wantedKind } from "./inferType";
 import type { Inspected } from "./inspect";
 import { postedSeconds } from "./videoEdit";
 
@@ -89,7 +82,7 @@ function fitted(
   return { status: "ok", kind: fit.kind, media, notes: out, contentType: fit.contentType };
 }
 
-/** Fits a video pick: the first video, its kind by duration, then the booking (4.2 rule 3, 4.3). */
+/** Fits a video pick: the first video, as a Video on Home (stored Reel), then the booking (4.2, 4.3). */
 function fromVideos(videos: PickedVideo[], notes: PickNote[], ctx: PickContext): PickOutcome {
   const video = videos[0];
   const out = [...notes];
@@ -230,12 +223,14 @@ function outsideFeed(p: PickedPhoto): boolean {
 
 /**
  * Every note under the stage, in order (S5 item 4; create-v3 1.4 item 11): the pick's notes, then
- * the ones the draft implies. A video: over 90 s posts as a Video, Home shows a tall Reel's middle
- * at 4:5, a landscape Video fills the Videos screen's width. Photos: the shown photo looks black,
- * a carousel at Original shows photos of another shape whole in photo 1's, a single photo at
- * Original past Home's limits shows whole (owner, 30 Oct 2026: nothing is cut unless the creator
- * crops), a photo the creator's own crop cuts at Original says so, and a GIF posts as it is (whole
- * in a carousel of another shape).
+ * the ones the draft implies. A video: Home trims a video (stored Reel) taller than 4:5 or wider
+ * than 1.91:1 to its card and the stage frames the part it shows (owner, 1 Nov 2026, "B Instagram
+ * 4:5"; Full shows all of it); the Reels tab shows a wide reel (stored Video) across its width.
+ * Photos: the shown photo looks black; a photo posted whole whose shape isn't R (at Original, past
+ * Home's 4:5 to 1.91:1, or a carousel's photo of another shape) gets the part Home shows framed and
+ * points to Crop to choose it (owner, 30 Oct 2026: nothing is cut unless the creator crops); a
+ * photo the creator's own crop cuts at Original says so; a GIF posts as it is (Home shows its
+ * middle in a carousel of another shape, or its part when, alone, it is past 4:5 to 1.91:1).
  */
 export function stageNotes(draft: Draft, slide = 0): string[] {
   return stageNoteRows(draft, slide).map((n) => n.text);
@@ -260,25 +255,12 @@ function stageNotesOf(draft: Draft, slide: number): string[] {
   const out = draft.notes.map(pickNoteText);
   const first = draft.media[0];
   if (first?.type === "video") {
-    // A trim decides the length that posts (create-v3 5.7).
-    const seconds = postedSeconds(draft);
-    if (draft.kind === "Video" && seconds !== null && seconds > REEL_MAX_SECONDS) {
-      out.push(t("note.overReel"));
-    }
-    if (
-      VIDEO_TRIM &&
-      draft.kind === "Reel" &&
-      draft.trim &&
-      seconds !== null &&
-      first.duration !== null &&
-      first.duration > REEL_MAX_SECONDS
-    ) {
-      out.push(t("note.trimmedReel", { duration: formatDuration(seconds) }));
-    }
     if (draft.kind === "Reel" && first.width > 0 && first.height > 0) {
-      const tall = first.width / first.height < MIN_RATIO;
-      if (FEED_FRAMES ? tall && homeFrame("Reel", first.width, first.height).cropped : tall) {
-        out.push(t(FEED_FRAMES ? "note.reelCrop" : "note.reelCrop.legacy"));
+      const raw = first.width / first.height;
+      if (!FEED_FRAMES) {
+        if (raw < MIN_RATIO) out.push(t("note.reelCrop.legacy"));
+      } else if (homeFrame("Reel", first.width, first.height).cropped) {
+        out.push(t("note.videoPart"));
       }
     }
     if (FEED_FRAMES && draft.kind === "Video" && first.width > 0 && first.width >= first.height) {
@@ -298,13 +280,13 @@ function stageNotesOf(draft: Draft, slide: number): string[] {
   const R = draftPhotoRatio(draft);
   const shown = photos[Math.min(slide, photos.length - 1)];
   if (shown?.black) out.push(t("note.photoBlack"));
-  // Shown whole over the soft fill (photoFit): a photo of another shape nobody cropped.
-  const whole = (p: PickedPhoto) =>
+  // Posted whole at its own shape (photoFit), which isn't R: Home's card shows its R-shaped middle.
+  const trimmed = (p: PickedPhoto) =>
     !p.gif && photoFit(draft.aspect, p, R, draft.crops[p.key]) === "contain";
   if (photos.length > 1) {
-    if (photos.some(whole)) out.push(t("note.carouselShape", { ratio: ratioName(R) }));
-  } else if (shown && whole(shown)) {
-    out.push(t("note.photoWhole"));
+    if (photos.some(trimmed)) out.push(t("note.carouselShape", { ratio: ratioName(R) }));
+  } else if (shown && trimmed(shown)) {
+    out.push(t("note.photoPart"));
   }
   // The one cut at Original is the creator's own crop (made in Crop after choosing Original, which
   // drops the others): a window smaller than the photo. Say so, and name Reset.
@@ -320,7 +302,14 @@ function stageNotesOf(draft: Draft, slide: number): string[] {
   if (shown?.gif) {
     const own = shown.width > 0 && shown.height > 0 ? shown.width / shown.height : R;
     const i = photos.indexOf(shown) + 1;
-    out.push(photos.length > 1 && differs(own, R) ? t("note.gifShape", { i }) : t("note.gif"));
+    // A GIF alone takes Home's card at its own shape clamped (R), so Home trims it past 4:5..1.91.
+    out.push(
+      !differs(own, R)
+        ? t("note.gif")
+        : photos.length > 1
+          ? t("note.gifShape", { i })
+          : t("note.gifPart"),
+    );
   }
   return out;
 }

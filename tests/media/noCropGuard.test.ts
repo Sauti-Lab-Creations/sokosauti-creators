@@ -1,6 +1,8 @@
 // Nothing is cut unless the creator chooses to crop (owner, 30 Oct 2026; AGENTS.md "Media frames:
-// never cut"): every surface that draws a post's photo, GIF, Reel or Video takes its box and fit
-// from src/lib/media/frames.ts. This guard reads the source tree and fails when media is drawn with
+// never cut"), with one exception the owner chose on 1 Nov 2026 ("B Instagram 4:5"): Home's feed
+// card fills with the media and trims what is past 4:5 or 1.91:1, the post sheet showing all of it
+// (HOME_COVER below). Every surface that draws a post's photo, GIF, Reel or Video takes its box and
+// fit from src/lib/media/frames.ts. This guard reads the source tree and fails when media is drawn with
 // a cover fit (`object-cover`, `objectFit`, `bg-cover`, `background-size: cover`, a Storage
 // `resize=cover`) or a source-rect `drawImage` (a crop on a canvas) anywhere but frames.ts and the
 // allow-list below, one reason per entry, so a later change can't bring cropping back quietly. The
@@ -24,6 +26,20 @@ type Allow = { file: string; match: RegExp; count?: number; reason: string };
  * small identifying thumbnail beside text (like the profile tile), a read that posts nothing, not
  * a post, or a rollback flag's old surface kept as it was.
  */
+/**
+ * Home's cover, the one cut on a viewer the owner chose (1 Nov 2026, after #40 reached production,
+ * "B Instagram 4:5": "Every card fills the width at Instagram's height, no black space. A tall photo
+ * or video shows its middle; the top and bottom are trimmed in the feed only ... Tapping Full or the
+ * post shows all of it"): ContentCard's one fit for every Home photo, carousel slide and video, in a
+ * card of frames.ts `homeFrame`'s 4:5 to 1.91:1. Grid cards keep contain. Allowed once, by name.
+ */
+const HOME_COVER: Allow = {
+  file: "components/ContentCard.tsx",
+  match: /^const singleMediaFit = isFeed \? "object-cover object-center" : "object-contain";$/,
+  reason:
+    "Home's feed card (owner, 1 Nov 2026, B Instagram 4:5): the media fills its 4:5 to 1.91:1 card, trimmed past it; the post sheet, a tap or Full away, shows all of it. Grid cards contain.",
+};
+
 const ALLOW: Allow[] = [
   // ---- the owner's choices ----
   {
@@ -31,45 +47,15 @@ const ALLOW: Allow[] = [
     match: /object-cover object-center/,
     reason: "The profile tile: a 4:5 thumbnail of the cover (OD-1); the post opens whole.",
   },
-  {
-    file: "components/ContentCard.tsx",
-    match: /isFeed \? "object-cover object-center" : "object-contain"/,
-    reason:
-      "Home: a Reel's 4:5 window with the Full chip, and a photo file within 1 % of its box (viewFit, nothing to cut); grid cards contain.",
-  },
+  HOME_COVER,
   {
     file: "lib/create/compressImage.ts",
     match: /ctx\.drawImage\(source, s\.x, s\.y, s\.w, s\.h, 0, 0, t\.w, t\.h\)/,
     reason:
       "The bake's frame: the creator's own crop, 4:5, 1:1 or the photo's shape within 1 % of R (photoFit); a whole photo passes its full bitmap.",
   },
-  // ---- fills: a copy behind the whole photo, never the photo ----
-  {
-    file: "components/posts/PhotoFill.tsx",
-    match: /object-cover blur-2xl/,
-    reason: "The viewer's soft fill: a blurred 64 px copy behind a photo shown whole.",
-  },
-  {
-    file: "components/ContentCard.tsx",
-    match: /scale-110 object-cover opacity-60 blur-xl/,
-    reason: "The grid card's blurred backdrop behind letterboxed media.",
-  },
-  {
-    file: "lib/create/softFill.ts",
-    match: /ctx\.drawImage\(source, s\.x, s\.y, s\.w, s\.h, 0, 0, t\.w, t\.h\)/,
-    reason:
-      "The bake's soft fill: the photo's middle at R drawn 12 px, scaled up and darkened behind the whole photo.",
-  },
-  {
-    file: "lib/create/compressImage.ts",
-    match: /ctx\.drawImage\(small\.ctx\.canvas, 0, 0, size\.w, size\.h, 0, 0, dw, dh\)/,
-    reason: "The fill scaled over the JPEG: the source rect is the whole small canvas.",
-  },
-  {
-    file: "components/create/MediaStage.tsx",
-    match: /ctx\.drawImage\(small, 0, 0, size\.w, size\.h, 0, 0, canvas\.width, canvas\.height\)/,
-    reason: "SoftFill: the composer's fill scaled up as the bake's is; the whole small canvas.",
-  },
+  // (The blurred fills behind a whole photo, PhotoFill, LocalPhotoFill, SoftFill, the bake's
+  // softFill.ts and the grid card's backdrop, went on 1 Nov 2026: the matte is plain black.)
   // ---- frames.ts decides; these only apply its answer ----
   {
     file: "components/create/MediaStage.tsx",
@@ -79,8 +65,8 @@ const ALLOW: Allow[] = [
   },
   {
     file: "components/create/MediaStage.tsx",
-    match: /!whole && "inset-0 h-full w-full object-cover"/,
-    reason: "A GIF within 1 % of R (photoFit): nothing to cut.",
+    match: /!inBox && "inset-0 h-full w-full object-cover"/,
+    reason: "A GIF within 1 % of the stage's box (postedRatio): nothing to cut.",
   },
   {
     file: "components/create/MediaStage.tsx",
@@ -175,7 +161,14 @@ const ALLOW: Allow[] = [
     match: /className="h-full w-full object-cover"/,
     count: 2,
     reason:
-      "A story's 80×96 bubble in the rail (Stories are a separate feature); the viewer shows it whole.",
+      "A story's 76×104 tray tile (Stories are not posts): its <img> and its <video>'s first frame; the viewer shows it whole.",
+  },
+  {
+    file: "components/chat/StoryComposer.tsx",
+    match: /className="h-full w-full object-cover"/,
+    count: 2,
+    reason:
+      "The add-story screen's 26×40 queue thumbnails (an <img> or a <video>'s first frame), identifying thumbnails beside the queue line's words; the pick itself shows whole above them.",
   },
   {
     file: "components/settings/ProfileHero.tsx",
@@ -336,6 +329,43 @@ describe("no post media is cut outside frames.ts and the allow-list", () => {
     ).toEqual([]);
   });
 
+  it("allows Home's cover exactly once, in ContentCard, for the feed only", () => {
+    const card = readFileSync(join(SRC, HOME_COVER.file), "utf8");
+    const hits = hitsIn(join(SRC, HOME_COVER.file));
+    // One cover fit in the card, and it is Home's: grid cards contain.
+    expect(hits.map((h) => h.text)).toEqual([
+      'const singleMediaFit = isFeed ? "object-cover object-center" : "object-contain";',
+    ]);
+    expect(card.match(/object-cover/g)).toHaveLength(1);
+    // Only one entry names ContentCard: no second Home cover can ride on it.
+    expect(ALLOW.filter((a) => a.file === HOME_COVER.file)).toEqual([HOME_COVER]);
+    expect(HOME_COVER.count ?? 1).toBe(1);
+  });
+
+  it("would refuse any other new cover fit or canvas crop, on Home or elsewhere", () => {
+    // The guard's own test, on lines that try: each is a hit no entry for its file allows.
+    const tries: Array<[string, string]> = [
+      [
+        "components/FeedPost.tsx",
+        '<img className="h-full w-full object-cover" src={post.cover_url} />',
+      ],
+      ["components/ContentCard.tsx", '<video style={{ objectFit: "cover" }} />'],
+      ["components/ContentCard.tsx", "ctx.drawImage(img, 0, 10, 100, 80, 0, 0, 100, 80);"],
+      [
+        "components/ContentCard.tsx",
+        'const slideFit = isFeed ? "object-cover" : "object-contain";',
+      ],
+      ["components/PostDetailSheet.tsx", 'className="h-full w-full object-cover object-center"'],
+    ];
+    for (const [file, text] of tries) {
+      const hit =
+        COVER.some(({ re }) => new RegExp(re.source).test(text)) || /drawImage\(/.test(text);
+      expect(hit, text).toBe(true);
+      const allowed = ALLOW.some((a) => a.file === file && a.match.test(text.trim()));
+      expect(allowed, `${file}: ${text}`).toBe(false);
+    }
+  });
+
   it("a new draft opens at Original, the aspect that cuts nothing", () => {
     const machine = readFileSync(join(SRC, "components/create/createMachine.ts"), "utf8");
     const draft = machine.slice(machine.indexOf("export function newDraft("));
@@ -346,5 +376,19 @@ describe("no post media is cut outside frames.ts and the allow-list", () => {
   it("Storage thumbnails keep the file's shape", () => {
     const thumb = readFileSync(join(SRC, "lib/media/thumb.ts"), "utf8");
     expect(thumb).toMatch(/searchParams\.set\("resize", "contain"\)/);
+  });
+
+  it("the story viewer shows every story whole, its box from storyPlace, on black", () => {
+    // creators-social SPEC §8.1 (Q8: whole, until the owner says a trim is ever acceptable): the
+    // viewer has no allow-list entry; only the tray tile and the add screen's queue cover.
+    const viewer = readFileSync(join(SRC, "components/chat/StoryViewer.tsx"), "utf8");
+    expect(viewer).toMatch(/import \{[^}]*\bstoryPlace\b[^}]*\} from "@\/lib\/media\/frames"/);
+    expect(viewer).toMatch(/const place = storyPlace\(/);
+    expect(viewer).toContain("PHOTO_MATTE");
+    expect(viewer).toMatch(/pointer-events-none absolute select-none object-contain/);
+    expect(viewer).not.toMatch(/object-cover|objectFit|bg-cover/);
+    expect(
+      ALLOW.some((a) => a.file.includes("StoryViewer") || a.file.includes("StoryOwnSheets")),
+    ).toBe(false);
   });
 });

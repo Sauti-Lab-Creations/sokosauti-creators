@@ -16,9 +16,12 @@
 //   asset.save     {asset_id, deliverable_id, booking_id, source_post_id | null, legacy_paths?,
 //                   creator_external_id, brand_user_id, kind}
 //                  -> 200 {ok, status: 'ready', media_kind, files: [{role, index, path}]} | {ok, status: 'copying'}
-//                     409 not_a_booked_post | files_gone | moderated | creator_suspended
+//                     409 not_a_booked_post | not_approved | files_gone | moderated | creator_suspended
 //                  A post with no post_bookings row is bound first by the Collabs reconcile for its
 //                  creator; 'copying' while SokoSauti can't be asked, legacy_paths for one that's gone.
+//                  Only a version the brand approved is copied (licence v2): a row whose review
+//                  status lags is reconciled first, a legacy delivery is checked in bookings.list,
+//                  and anything else is 409 not_approved (SokoSauti retries an unknown 409).
 //   asset.delete   {asset_id, reason: brand_deleted | refunded | expired | admin}
 //                  -> 200 {ok, status: 'purged' | 'absent'}; 409 held_for_report
 //   asset.preview  {asset_ids: [<= 60], poster_only?}  -> 200 {ok, assets: {id: {poster, files: [{role, index, url}]}}}
@@ -77,8 +80,16 @@ export type CopyStatus = "copying" | "ready" | "failed" | "purged";
 /** One file of a copy's plan: where it comes from in creator-media and goes to in brand-ads. */
 export type PlannedFile = { role: CopyRole; index: number; path: string; source: string };
 
-/** Why asset.save refuses (SokoSauti's copyAnswer maps each one). */
-export type SaveRefusal = "not_a_booked_post" | "files_gone" | "moderated" | "creator_suspended";
+/**
+ * Why asset.save refuses (SokoSauti's copyAnswer maps each one; not_approved, which it doesn't know,
+ * it answers as a retry, so a row that lags here never fails a legitimate Save for good).
+ */
+export type SaveRefusal =
+  | "not_a_booked_post"
+  | "not_approved"
+  | "files_gone"
+  | "moderated"
+  | "creator_suspended";
 
 /** Why a copy is purged (the CHECK on brand_ad_copies.purged_reason). */
 export type PurgeReason =
@@ -754,8 +765,8 @@ export interface AdsDeps {
   admin: SupabaseClient;
   /** The suspended accounts among these; throws when it can't tell. */
   suspended(ids: string[]): Promise<Set<string>>;
-  /** The Collabs reconcile for one creator (listBookingsForUser). */
-  reconcile(creatorId: string): Promise<void>;
+  /** The Collabs reconcile for one creator (listBookingsForUser); resolves with bookings.list. */
+  reconcile(creatorId: string): Promise<unknown>;
   /** asset.save's copy budget (SAVE_BUDGET_MS unless a test shortens it). */
   saveBudgetMs?: number;
 }
@@ -804,6 +815,7 @@ type BookedSourceRow = {
   brand_user_id: string | null;
   files_by_role: unknown;
   removed_reason: string | null;
+  review_status: string | null;
 };
 
 async function bookedSourceRow(
@@ -813,7 +825,7 @@ async function bookedSourceRow(
   const { data, error } = await admin
     .from("post_bookings")
     .select(
-      "post_id,creator_id,booking_id,deliverable_id,brand_user_id,files_by_role,removed_reason",
+      "post_id,creator_id,booking_id,deliverable_id,brand_user_id,files_by_role,removed_reason,review_status",
     )
     .eq("post_id", postId)
     .maybeSingle();
@@ -822,22 +834,70 @@ async function bookedSourceRow(
 }
 
 /**
- * A delivered post with no post_bookings row yet (delivered by an older build, or before 0021, and
- * not bound by a Collabs visit): the Collabs reconcile for its creator binds it, within what is
- * left of asset.save's budget. True when the reconcile ran to the end.
+ * The review states a brand can save a copy of (licence v2): a version it approved. A version it
+ * sent back, one replaced or withdrawn, or one still in review is never copied.
  */
-async function reconcileFor(deps: AdsDeps, creatorId: string, deadline: number): Promise<boolean> {
+const SAVEABLE = new Set(["approved", "launched"]);
+
+/** The Collabs reconcile's outcome: whether it ran to the end, and bookings.list's answer. */
+type Asked = { done: boolean; answer: unknown };
+
+/**
+ * The Collabs reconcile for the post's creator (listBookingsForUser), within what is left of
+ * asset.save's budget: it binds a delivered post with no post_bookings row yet (delivered by an
+ * older build, or before 0021, and not bound by a Collabs visit) and brings a row's review status up
+ * to SokoSauti's. `done` is true when it ran to the end.
+ */
+async function reconcileFor(deps: AdsDeps, creatorId: string, deadline: number): Promise<Asked> {
   try {
-    return (await within(deps.reconcile(creatorId), deadline - Date.now())) !== "timeout";
+    const answer = await within(deps.reconcile(creatorId), deadline - Date.now());
+    return answer === "timeout" ? { done: false, answer: null } : { done: true, answer };
   } catch (e) {
     console.warn("[brand-ads] asset.save reconcile failed", creatorId, errorText(e));
-    return false;
+    return { done: false, answer: null };
   }
 }
 
 /**
+ * Whether bookings.list lists the deliverable as approved (or launched) for this booking: the only
+ * word on a legacy delivery's review, which has no post_bookings row here.
+ */
+function listedApproved(answer: unknown, input: Input<"asset.save">): boolean {
+  const bookings =
+    answer && typeof answer === "object" ? (answer as { bookings?: unknown }).bookings : null;
+  if (!Array.isArray(bookings)) return false;
+  const booking = bookings.find(
+    (b): b is { delivered_posts?: unknown } =>
+      !!b &&
+      typeof b === "object" &&
+      String((b as { id?: unknown }).id ?? "").toLowerCase() === input.booking_id.toLowerCase(),
+  );
+  const delivered = Array.isArray(booking?.delivered_posts) ? booking.delivered_posts : [];
+  return delivered.some(
+    (d: unknown) =>
+      !!d &&
+      typeof d === "object" &&
+      String((d as { deliverable_id?: unknown }).deliverable_id ?? "").toLowerCase() ===
+        input.deliverable_id.toLowerCase() &&
+      SAVEABLE.has(String((d as { status?: unknown }).status)),
+  );
+}
+
+/** A booked row that isn't the one SokoSauti names. */
+function otherDelivery(row: BookedSourceRow, creatorId: string, input: Input<"asset.save">) {
+  return (
+    row.creator_id !== creatorId ||
+    row.booking_id !== input.booking_id.toLowerCase() ||
+    (!!row.deliverable_id && row.deliverable_id !== input.deliverable_id.toLowerCase()) ||
+    (!!row.brand_user_id && row.brand_user_id.toLowerCase() !== input.brand_user_id.toLowerCase())
+  );
+}
+
+/**
  * The files asset.save copies: the booked post's, or a legacy delivery's paths (also for a post
- * that is gone and was never bound, when SokoSauti sends them).
+ * that is gone and was never bound, when SokoSauti sends them). Only a version the brand approved
+ * (licence v2): SokoSauti's Save gate is the first check, this the second. A row still in review
+ * here (the reconcile hadn't run since the brand approved) is reconciled before it is refused.
  */
 async function sourceFor(
   deps: AdsDeps,
@@ -847,11 +907,13 @@ async function sourceFor(
   const { admin } = deps;
   const creatorId = input.creator_external_id?.toLowerCase() ?? null;
   if (!creatorId) return { refusal: "not_a_booked_post" };
+  let asked: Asked | null = null;
+  const ask = async (): Promise<Asked> => (asked ??= await reconcileFor(deps, creatorId, deadline));
   if (input.source_post_id) {
     const postId = input.source_post_id.toLowerCase();
     let row = await bookedSourceRow(admin, postId);
     if (!row) {
-      const reconciled = await reconcileFor(deps, creatorId, deadline);
+      const { done } = await ask();
       row = await bookedSourceRow(admin, postId);
       if (!row) {
         const { data: post, error } = await admin
@@ -862,36 +924,44 @@ async function sourceFor(
         if (error) throw error;
         const mine = (post as { creator_id?: string } | null)?.creator_id === creatorId;
         // SokoSauti couldn't be asked just now: the post is there, so it is asked again later.
-        if (mine && !reconciled) return { pending: true };
+        if (mine && !done) return { pending: true };
         if (!input.legacy_paths?.length) return { refusal: "not_a_booked_post" };
       }
     }
-    if (!row) return await legacySource(admin, creatorId, input.legacy_paths ?? []);
-    if (
-      row.creator_id !== creatorId ||
-      row.booking_id !== input.booking_id.toLowerCase() ||
-      (row.deliverable_id && row.deliverable_id !== input.deliverable_id.toLowerCase()) ||
-      (row.brand_user_id && row.brand_user_id.toLowerCase() !== input.brand_user_id.toLowerCase())
-    ) {
-      return { refusal: "not_a_booked_post" };
-    }
+    if (!row) return await legacySource(admin, creatorId, input, ask);
+    if (otherDelivery(row, creatorId, input)) return { refusal: "not_a_booked_post" };
     if (row.removed_reason === "moderation" || row.removed_reason === "child_safety") {
       return { refusal: "moderated", childSafety: row.removed_reason === "child_safety" };
+    }
+    if (!SAVEABLE.has(String(row.review_status))) {
+      // The brand's approval reaches this app only through the Collabs reconcile.
+      const ran = asked !== null;
+      const { done } = await ask();
+      if (!ran) row = (await bookedSourceRow(admin, postId)) ?? row;
+      if (otherDelivery(row, creatorId, input)) return { refusal: "not_a_booked_post" };
+      if (!SAVEABLE.has(String(row.review_status))) {
+        return done ? { refusal: "not_approved" } : { pending: true };
+      }
     }
     const { files, mediaKind } = filesFromRoles(creatorId, row.files_by_role);
     if (!files.length) return { refusal: "files_gone" };
     return { creatorId, postId, files, mediaKind };
   }
-  return await legacySource(admin, creatorId, input.legacy_paths ?? []);
+  return await legacySource(admin, creatorId, input, ask);
 }
 
-/** A legacy delivery's paths, each in the creator's own folder, for a creator who still exists. */
+/**
+ * A legacy delivery's paths, each in the creator's own folder, for a creator who still exists, of a
+ * deliverable bookings.list lists as approved for the booking ('copying' while SokoSauti can't be
+ * asked).
+ */
 async function legacySource(
   admin: SupabaseClient,
   creatorId: string,
-  paths: string[],
+  input: Input<"asset.save">,
+  ask: () => Promise<Asked>,
 ): Promise<Source> {
-  const { files, mediaKind } = filesFromLegacy(creatorId, paths);
+  const { files, mediaKind } = filesFromLegacy(creatorId, input.legacy_paths ?? []);
   if (!files.length) return { refusal: "not_a_booked_post" };
   const { data: profile, error } = await admin
     .from("profiles")
@@ -900,6 +970,9 @@ async function legacySource(
     .maybeSingle();
   if (error) throw error;
   if (!profile) return { refusal: "not_a_booked_post" };
+  const { done, answer } = await ask();
+  if (!done) return { pending: true };
+  if (!listedApproved(answer, input)) return { refusal: "not_approved" };
   return { creatorId, postId: null, files, mediaKind };
 }
 

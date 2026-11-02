@@ -117,13 +117,22 @@ describe("the in-app paths the page names exist", () => {
     expect(detail).toContain('aria-label="Report"');
   });
 
-  it("videos have Report in the left-hand buttons", () => {
-    // The Videos page draws its overlays with VideoSlideChrome (create-v3 1.5), rail included.
-    expect(source("src/routes/videos.tsx")).toContain("<VideoSlideChrome");
+  it("reels have Report in their buttons on the left of the screen", () => {
+    // The page says where (reels-fix 6: one chrome for every reel, so one place).
+    expect(text(page())).toContain(
+      "On a reel, tap Report in its buttons on the left of the screen.",
+    );
+    expect(text(page())).not.toContain("under a wide reel");
+    // The Reels page draws its chrome with VideoSlideChrome (create-v3 1.5), one for every reel.
+    const reels = source("src/components/reels/ReelsPage.tsx");
+    expect(reels).toContain("<VideoSlideChrome");
+    expect(reels).not.toContain("layout=");
     const chrome = source("src/components/videos/VideoSlideChrome.tsx");
-    expect(chrome).toContain('label="Report"');
-    expect(chrome).toContain("function SlideRail");
-    expect(chrome).toMatch(/const RAIL\s*=\s*\n?\s*"absolute left-1/);
+    // The rail down the left has Report (rendered in tests/reels/reelsPage.test.tsx).
+    const rail = chrome.slice(chrome.indexOf("function SlideRail"));
+    expect(rail).toContain('label="Report"');
+    expect(rail).toContain("data-reel-rail=");
+    expect(chrome).not.toContain("function ActionsRow");
   });
 
   it("comments have Report under them", () => {
@@ -133,8 +142,32 @@ describe("the in-app paths the page names exist", () => {
 
   it("profiles, stories and chats have a flag at the top", () => {
     expect(source("src/routes/c.$handle.tsx")).toContain('aria-label="Report account"');
-    expect(source("src/components/chat/StoryRail.tsx")).toContain('aria-label="Report story"');
+    // The story viewer moved out of the tray (creators-social SPEC §12); the flag went with it.
+    const viewer = source("src/components/chat/StoryViewer.tsx");
+    expect(viewer).toContain('aria-label="Report story"');
+    // In the top row with Close (SPEC §8.2), on someone else's story, for the story and the account.
+    const flag = viewer.indexOf('aria-label="Report story"');
+    expect(flag).toBeGreaterThan(viewer.indexOf('role="progressbar"'));
+    expect(flag).toBeLessThan(viewer.indexOf('t("viewer.close")'));
+    expect(viewer).toMatch(/\{!own && \(\s*<button[\s\S]{0,200}?setSheet\("report"\)/);
+    expect(viewer).toContain('type: "story"');
+    expect(viewer).toContain('type: "profile"');
     expect(source("src/routes/chat.$conversationId.tsx")).toContain('aria-label="Report chat"');
+  });
+
+  it("a chat can be reported from the Chat list's row sheet as well as the conversation", () => {
+    // The row sheet (long press, right click or the context-menu key) ends in Report chat, with
+    // the same subjects as the conversation's flag.
+    expect(source("src/routes/chat.index.tsx")).toContain('aria-label="Report chat"');
+    expect(source("src/routes/chat.index.tsx")).toContain("chatReportSubjects(");
+    expect(source("src/routes/chat.$conversationId.tsx")).toContain("chatReportSubjects(");
+  });
+
+  it("a message can be reported from its long-press sheet", () => {
+    const convo = source("src/routes/chat.$conversationId.tsx");
+    expect(convo).toContain('aria-label="Report message"');
+    expect(convo).toContain("messageReportSubjects(");
+    expect(source("src/components/chat/reportSubjects.ts")).toContain('type: "message"');
   });
 
   it("Account settings has Report a safety concern and links these standards", () => {

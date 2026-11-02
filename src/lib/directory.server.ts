@@ -3,6 +3,7 @@
 // directory-webhook.server.ts.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { AccountKind } from "@/lib/account-kind";
 import { listingGaps, listingGapsText } from "@/lib/billing/listing-readiness";
 import {
   SECRET_NOT_CONFIGURED,
@@ -61,7 +62,13 @@ export function premiumMirror(
   };
 }
 
-async function loadCreatorPayload(creatorId: string) {
+/**
+ * The listing body for one account. `kind` is the account's kind as `pushToDirectory` read it
+ * (`accountKind`), stamped as `account_type` so SokoSauti can refuse a brand's upsert on its own
+ * (its `isBrandListing`); null (an event that didn't read the kind: "deleted", "hidden") sends no
+ * `account_type`, as before the rule.
+ */
+export async function loadCreatorPayload(creatorId: string, kind: AccountKind | null) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: p } = await supabaseAdmin
     .from("profiles")
@@ -146,6 +153,8 @@ async function loadCreatorPayload(creatorId: string) {
     sokosauti_posts: posts ?? 0,
     platforms,
     availability_status: (p as { availability_status?: string }).availability_status ?? "available",
+    // The kind read for this push, never a constant: SokoSauti deletes an upsert that says "brand".
+    ...(kind ? { account_type: kind } : {}),
   };
 }
 
@@ -154,15 +163,25 @@ async function loadCreatorPayload(creatorId: string) {
 // logCreatorId: false the log rows carry no creator_id: account deletion
 // pushes "deleted" after the account's rows are gone, and must not write new
 // rows keyed to it. `reason` goes with "hidden" only.
+//
+// Only a creator account is ever listed (owner, 2 Nov 2026: "when a brand is upgrading to premium
+// do not LIST brand in the creator directory"). Every "upserted" asks the account's kind first
+// (src/lib/account-kind.server.ts) and fails closed: when it can't be read nothing is sent. A brand
+// account never gets "upserted": it gets "deleted", which SokoSauti's live route already handles
+// (it deletes the listing, or hides it when bookings keep it), so a brand listed before this rule
+// is de-listed by its own next push (a Premium payment or renewal, a profile save, an
+// availability change), and a brand never listed is left as it is. It returns false: the account
+// is not listed.
 export async function pushToDirectory(
   creatorId: string,
-  event: DirectoryEvent,
+  requested: DirectoryEvent,
   opts: { logCreatorId?: boolean; reason?: HiddenReason } = {},
 ): Promise<boolean> {
   const url = listingUrl();
   const secret = directorySecret();
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const logCreatorId = opts.logCreatorId === false ? null : creatorId;
+  let event: DirectoryEvent = requested;
 
   if (!secret) {
     console.warn(`[directory] ${SECRET_NOT_CONFIGURED} — skipping push`);
@@ -177,11 +196,36 @@ export async function pushToDirectory(
     return false;
   }
 
-  // "hidden" names the creator only: nothing of the cleared or suspended profile is sent.
-  let creator: Awaited<ReturnType<typeof loadCreatorPayload>> = null;
-  if (event !== "hidden") {
+  let kind: AccountKind | null = null;
+  if (event === "upserted") {
     try {
-      creator = await loadCreatorPayload(creatorId);
+      const { accountKind } = await import("@/lib/account-kind.server");
+      kind = await accountKind(supabaseAdmin as unknown as SupabaseClient, creatorId);
+    } catch (e: unknown) {
+      console.error(`[directory] account kind unknown for ${creatorId} — nothing sent`, e);
+      await supabaseAdmin.from("directory_sync_log").insert({
+        creator_id: logCreatorId,
+        event,
+        status_code: 0,
+        response_body: "skipped: account kind unknown (brand accounts are never listed)",
+        attempt: 0,
+        error: e instanceof Error ? e.message : String(e),
+      });
+      return false;
+    }
+  }
+  const brand = kind === "brand";
+  if (brand) {
+    console.warn(`[directory] ${creatorId} is a brand account: never listed — sending "deleted"`);
+    event = "deleted";
+  }
+
+  // "hidden" names the creator only: nothing of the cleared or suspended profile is sent; nor
+  // does a brand's "deleted".
+  let creator: Awaited<ReturnType<typeof loadCreatorPayload>> = null;
+  if (event !== "hidden" && !brand) {
+    try {
+      creator = await loadCreatorPayload(creatorId, kind);
     } catch (e: unknown) {
       console.error(`[directory] couldn't build the payload for ${creatorId} — skipping`, e);
       return false;
@@ -219,7 +263,9 @@ export async function pushToDirectory(
   const body = JSON.stringify({
     event,
     timestamp: Date.now(),
-    creator: creator ?? { external_id: creatorId },
+    creator: brand
+      ? { external_id: creatorId, account_type: "brand" }
+      : (creator ?? { external_id: creatorId }),
     ...(event === "hidden" && opts.reason ? { reason: opts.reason } : {}),
   });
   const sig = await hmacSha256Hex(secret, body);
@@ -255,7 +301,8 @@ export async function pushToDirectory(
         error: ignored ? "ignored by SokoSauti" : res.ok ? null : `HTTP ${res.status}`,
       });
       if (ignored) return false;
-      if (res.ok) return true;
+      // A brand's "deleted" went through, but the account is not listed.
+      if (res.ok) return !brand;
     } catch (e: unknown) {
       await supabaseAdmin.from("directory_sync_log").insert({
         creator_id: logCreatorId,

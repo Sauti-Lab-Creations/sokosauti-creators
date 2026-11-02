@@ -45,12 +45,12 @@ describe("the posting row (S13)", () => {
   const up = job({ status: "uploading", sentBytes: 12.4 * MB, totalBytes: 31 * MB });
 
   it("titles the post, or the delivery", () => {
-    expect(rowTitle(up)).toBe("Posting your reel");
+    expect(rowTitle(up)).toBe("Posting your video");
     const c = job({ collab: collab() });
     expect(rowTitle(c)).toBe("Delivering to Safaricom");
     const four = job({}, draft({ media: [photo(), photo(), photo(), photo()] }));
     expect(rowTitle(four)).toBe("Posting your 4 photos");
-    expect(rowTitle({ ...up, status: "live" })).toBe("Your reel is live");
+    expect(rowTitle({ ...up, status: "live" })).toBe("Your video is live");
     expect(rowTitle({ ...four, status: "live" })).toBe("Your 4 photos are live");
   });
 
@@ -148,8 +148,8 @@ describe("the tray (S15)", () => {
       etaSeconds: 100,
     });
     expect(trayHeader(c)).toEqual({
-      title: "Posting your reel",
-      description: "Reel for Safaricom",
+      title: "Posting your video",
+      description: "Video for Safaricom",
     });
     expect(trayMeta(c)).toBe("42% · 18.4 of 43.8 MB · about 2 min left");
     expect(trayMeta({ ...c, etaSeconds: null })).toBe("42% · 18.4 of 43.8 MB");
@@ -162,14 +162,14 @@ describe("the Live card (S16-b)", () => {
   it("each variant says the right thing and goes to the right place", () => {
     expect(liveCard(job({ status: "live" }))).toEqual({
       title: "You're live",
-      sub: "Your reel is on the home feed",
+      sub: "Your video is on the home feed",
       view: { to: "/" },
       sendAgain: false,
     });
     const vid = job({ status: "live", kind: "Video", postId: "p1" });
     expect(liveCard(vid)).toMatchObject({
-      sub: "Your video is in Videos",
-      view: { to: "/videos", postId: "p1" },
+      sub: "Your reel is in Reels",
+      view: { to: "/reels", postId: "p1" },
     });
     expect(liveCard(job({ status: "live", collab: collab() }))).toEqual({
       title: "Delivered to Safaricom",
@@ -192,7 +192,9 @@ describe("the Live card (S16-b)", () => {
     expect(rateNudgeShown({ ...base, rates: { reel_rate: 1500 } })).toBe(false);
     expect(rateNudgeShown({ ...base, due: false })).toBe(false);
     expect(rateNudgeShown({ ...base, rates: null })).toBe(false);
-    expect(rateNudgeText("Reel")).toBe("Brands can book you for reels. Set your reel rate.");
+    // Owner, 1 Nov 2026: stored Reel is a "video"; its rate field is still reel_rate.
+    expect(rateNudgeText("Reel")).toBe("Brands can book you for videos. Set your video rate.");
+    expect(rateNudgeText("Video")).toBe("Brands can book you for reels. Set your reel rate.");
   });
 });
 

@@ -14,7 +14,9 @@
 //
 // release_booked_files queues a settled booked post's files here, and purge_brand_ad_copy a purged
 // copy's (runBookedPostSteps, which also sends the withdraw outbox and runs the brand-ad upkeep); the
-// route runs it before each pass.
+// route runs it before each pass. From migration 0026 (owner decision D7) the release also lets go of
+// an approved post the creator deleted once the brand's 12-month rights window is over or its licence
+// ended early, and keeps any file a report or a brand copy being made still needs.
 //
 // STORAGE_CLEANUP_BUCKETS must match the CHECK on storage_cleanup_queue (0016, widened by 0023), and
 // ACCOUNT_STORAGE_BUCKETS the bucket list in queue_account_storage (an account's own files: never
@@ -24,8 +26,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
   frozenPaths,
+  noRelease,
   releaseBookedFiles,
   runWithdrawOutbox,
+  type ReleaseResult,
   type Withdraw,
 } from "@/lib/booked-posts.server";
 import { brandAdPathsInUse, type BrandAdUpkeepResult } from "@/lib/brand-ads.server";
@@ -228,8 +232,10 @@ export interface BookedPostStepsResult {
   /** Withdraws SokoSauti confirmed, and those that failed (tried again in 10 minutes). */
   withdrawn: number;
   withdrawFailed: number;
-  /** Settled deliveries whose files were queued. */
+  /** Deliveries whose files were queued (release.released). */
   released: number;
+  /** The release step's counts: why it released, and what it held or kept for the brand (0026). */
+  release: ReleaseResult;
   /** The brand-ad upkeep (asset.blocked outbox, assets.known, O2 backstop), when it ran. */
   brandAds: BrandAdUpkeepResult | null;
 }
@@ -249,6 +255,7 @@ export async function runBookedPostSteps(
     withdrawn: 0,
     withdrawFailed: 0,
     released: 0,
+    release: noRelease(),
     brandAds: null,
   };
   try {
@@ -266,7 +273,8 @@ export async function runBookedPostSteps(
     }
   }
   try {
-    result.released = await releaseBookedFiles(admin);
+    result.release = await releaseBookedFiles(admin);
+    result.released = result.release.released;
   } catch (e) {
     console.error("[storage-cleanup] release failed", errorText(e));
   }

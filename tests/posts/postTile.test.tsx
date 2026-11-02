@@ -30,19 +30,19 @@ const render = (post: TilePost) =>
   );
 
 describe("the tile's words", () => {
-  it("names the kind: Photo, Post for a carousel or Write, Reel, Video", () => {
+  it("names the kind: Photo, Post for a carousel or Write, Video (stored Reel), Reel (stored Video)", () => {
     expect(tileKind(base)).toBe("Photo");
     expect(tileKind({ ...base, slideCount: 3 })).toBe("Post");
     expect(tileKind({ ...base, type: "Write" })).toBe("Post");
-    expect(tileKind({ ...base, type: "Reel" })).toBe("Reel");
-    expect(tileKind({ ...base, type: "Video" })).toBe("Video");
+    expect(tileKind({ ...base, type: "Reel" })).toBe("Video");
+    expect(tileKind({ ...base, type: "Video" })).toBe("Reel");
   });
 
   it("is spoken with its date and, when booked, its partnership", () => {
     expect(tileDate("2026-11-03T09:00:00Z")).toBe("3 Nov");
     expect(tileA11y(base)).toBe("Photo, 3 Nov. Open");
     expect(tileA11y({ ...base, type: "Reel", paid: BOOKED })).toBe(
-      "Reel, 3 Nov, paid partnership. Open",
+      "Video, 3 Nov, paid partnership. Open",
     );
     // A Brand deal is the creator's own words: the chip shows it, the name doesn't claim it.
     expect(tileA11y({ ...base, paid: { kind: "deal", brand: "Tusker" } })).toBe(
@@ -63,8 +63,9 @@ describe("the tile", () => {
 
   it("shows the kind's badge and the paid chip, never a trash icon of its own", () => {
     expect(render({ ...base, slideCount: 4 })).toContain("lucide-layers");
-    expect(render({ ...base, type: "Reel" })).toContain("lucide-clapperboard");
-    expect(render({ ...base, type: "Video" })).toContain("lucide-play");
+    // A video (stored Reel, on Home) plays; a reel (stored Video, the Reels tab) is a clapperboard.
+    expect(render({ ...base, type: "Reel" })).toContain("lucide-play");
+    expect(render({ ...base, type: "Video" })).toContain("lucide-clapperboard");
     const booked = render({ ...base, paid: BOOKED });
     expect(booked).toContain("Paid");
     expect(render(base)).not.toMatch(/lucide-trash/);

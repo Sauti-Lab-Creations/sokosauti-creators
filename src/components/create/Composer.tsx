@@ -14,7 +14,7 @@ import {
   type DraftSeed,
 } from "@/lib/create/persist";
 import { linkMatch } from "@/lib/create/postFields";
-import { postRatio, ratioName } from "@/lib/media/frames";
+import { draftPhotoRatio, postRatio, ratioName } from "@/lib/media/frames";
 import {
   mediaUrls,
   pickNoteText,
@@ -48,7 +48,6 @@ import {
   readingPostLabel,
   readingTitle,
   slideFit,
-  stageRatio,
   titleA11y,
   titleText,
   type TypedWhileReading,
@@ -172,8 +171,9 @@ function flightSource(stage: HTMLElement | null, draft: Draft) {
     first?.type === "photo" && !first.gif ? opsFor(draft.edit) : { ops: [], vignette: 0 };
   const shade = vignetteBackground(vignette);
   const el = document.createElement(url && !shade ? "img" : "div");
-  // A photo 1 the stage shows whole (past Home's limits at Original) flies whole too.
-  const whole = first?.type === "photo" && slideFit(draft, first, stageRatio(draft)) === "contain";
+  // A photo 1 that posts whole (past Home's limits at Original) flies whole, as the stage shows it.
+  const whole =
+    first?.type === "photo" && slideFit(draft, first, draftPhotoRatio(draft)) === "contain";
   const fit = whole ? "contain" : "cover";
   if (url && !shade) (el as HTMLImageElement).src = url;
   else if (url) {
@@ -954,7 +954,9 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
               >
                 <Info className="mt-px h-4 w-4 shrink-0" aria-hidden />
                 <span className="min-w-0">
-                  <span className="line-clamp-2">{note.text}</span>
+                  {/* Three lines: Home's carousel note (where Home's frame is, the post, Crop) needs
+                      them at 360 px; two cut its "Tap Crop to choose the part." */}
+                  <span className="line-clamp-3">{note.text}</span>
                   {note.trimToReel && canTrim && (
                     // A text button inline with the note; the pseudo-element makes its hit area
                     // 48 px tall without moving the line.
@@ -1003,7 +1005,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
             <SlideStrip
               photos={photos}
               draft={draft}
-              ratio={stageRatio(draft)}
+              ratio={draftPhotoRatio(draft)}
               selected={shownSlide}
               adding={reading?.intent === "append"}
               lowTier={lowTier}

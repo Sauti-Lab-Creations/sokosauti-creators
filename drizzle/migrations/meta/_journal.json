@@ -169,6 +169,13 @@
       "when": 1792417084287,
       "tag": "0025_posts_media_shape",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1792417085287,
+      "tag": "0026_booked_rights_release",
+      "breakpoints": true
     }
   ]
 }

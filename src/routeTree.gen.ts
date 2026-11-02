@@ -18,6 +18,7 @@ import { Route as ChildSafetyRouteImport } from './routes/child-safety'
 import { Route as CollaborationsRouteImport } from './routes/collaborations'
 import { Route as DeleteAccountRouteImport } from './routes/delete-account'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as ReelsRouteImport } from './routes/reels'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -84,6 +85,11 @@ const DeleteAccountRoute = DeleteAccountRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReelsRoute = ReelsRouteImport.update({
+  id: '/reels',
+  path: '/reels',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -219,6 +225,7 @@ export interface FileRoutesByFullPath {
   '/collaborations': typeof CollaborationsRoute
   '/delete-account': typeof DeleteAccountRoute
   '/privacy': typeof PrivacyRoute
+  '/reels': typeof ReelsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
@@ -252,6 +259,7 @@ export interface FileRoutesByTo {
   '/collaborations': typeof CollaborationsRoute
   '/delete-account': typeof DeleteAccountRoute
   '/privacy': typeof PrivacyRoute
+  '/reels': typeof ReelsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
@@ -287,6 +295,7 @@ export interface FileRoutesById {
   '/collaborations': typeof CollaborationsRoute
   '/delete-account': typeof DeleteAccountRoute
   '/privacy': typeof PrivacyRoute
+  '/reels': typeof ReelsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
@@ -322,6 +331,7 @@ export interface FileRouteTypes {
     | '/collaborations'
     | '/delete-account'
     | '/privacy'
+    | '/reels'
     | '/reset-password'
     | '/search'
     | '/settings'
@@ -355,6 +365,7 @@ export interface FileRouteTypes {
     | '/collaborations'
     | '/delete-account'
     | '/privacy'
+    | '/reels'
     | '/reset-password'
     | '/search'
     | '/settings'
@@ -389,6 +400,7 @@ export interface FileRouteTypes {
     | '/collaborations'
     | '/delete-account'
     | '/privacy'
+    | '/reels'
     | '/reset-password'
     | '/search'
     | '/settings'
@@ -424,6 +436,7 @@ export interface RootRouteChildren {
   CollaborationsRoute: typeof CollaborationsRoute
   DeleteAccountRoute: typeof DeleteAccountRoute
   PrivacyRoute: typeof PrivacyRoute
+  ReelsRoute: typeof ReelsRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SearchRoute: typeof SearchRoute
   SettingsRoute: typeof SettingsRoute
@@ -510,6 +523,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reels': {
+      id: '/reels'
+      path: '/reels'
+      fullPath: '/reels'
+      preLoaderRoute: typeof ReelsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -699,6 +719,7 @@ const rootRouteChildren: RootRouteChildren = {
   CollaborationsRoute: CollaborationsRoute,
   DeleteAccountRoute: DeleteAccountRoute,
   PrivacyRoute: PrivacyRoute,
+  ReelsRoute: ReelsRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SearchRoute: SearchRoute,
   SettingsRoute: SettingsRoute,

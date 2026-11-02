@@ -43,6 +43,10 @@ describe("flags (owner decisions, 29 and 30 Oct 2026)", () => {
       COMMUNITY_GATE: true,
       FEED_FRAMES: true,
       GRID_45: true,
+      // No TALL_PHOTOS: Home's card is 4:5 to 1.91:1 for photos and videos, media whole (owner,
+      // 1 Nov 2026, after #39's 9:16 photos in production).
+      // The Reels tab's layout: each reel at its shape above a solid dock (owner, 1 Nov 2026).
+      REELS_LAYOUT: true,
       POST_MENU: true,
       // Edit caption (v3b, 3.7); its "Edited" mark waits for MEDIA_SHAPE_ENABLED.
       CAPTION_EDIT: true,
@@ -112,11 +116,12 @@ describe("migration 0020", () => {
 });
 
 describe("reads name location only behind the flag", () => {
-  // The three feed selects as they were before migration 0020.
+  // The three feed selects as they were before migration 0020, with is_premium on the creator
+  // since the badge became Premium's (src/lib/verifiedBadge.ts, 2 Nov 2026).
   const CARD =
-    "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)";
+    "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified,is_premium)";
   const LIST =
-    "id,type,title,caption,category,industry,is_hd,views,watch_sessions,watch_ms,watch_completions,watch_skips,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)";
+    "id,type,title,caption,category,industry,is_hd,views,watch_sessions,watch_ms,watch_completions,watch_skips,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified,is_premium)";
 
   afterEach(() => {
     vi.doUnmock("@/components/create/flags");

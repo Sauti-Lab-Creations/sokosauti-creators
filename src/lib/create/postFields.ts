@@ -87,7 +87,8 @@ function cut(text: string, max = TITLE_MAX): string {
 
 /**
  * The hidden title (4.4): the first non-empty caption line, trimmed and cut to 140 characters;
- * otherwise "Reel by Amina Wanjiru". It shows as a heading in PostDetailSheet, so it never says
+ * otherwise "{Kind} by Amina Wanjiru" in today's words (src/lib/vocabulary.ts: "Video by Amina
+ * Wanjiru" for a Home video). It shows as a heading in PostDetailSheet, so it never says
  * "by you".
  */
 export function deriveTitle(

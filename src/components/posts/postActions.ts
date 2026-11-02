@@ -1,6 +1,6 @@
 // Which post sheet is open (create-v3 3.2, 3.3, 3.7): Post options, the Delete sheet or Edit
 // caption, for one post, from one surface. Any surface opens them with `openPostOptions`;
-// PostActionsHost, mounted once by AppShell and by /videos, draws them. A post that was deleted is
+// PostActionsHost, mounted once by AppShell and by /reels, draws them. A post that was deleted is
 // announced with `postDeleted`, so an open post sheet closes and a grid lets its tile go; a caption
 // that was edited with `postEdited`, so every surface holding the post shows the new words.
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";

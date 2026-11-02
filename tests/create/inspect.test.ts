@@ -264,7 +264,7 @@ describe("the validation table (4.5)", () => {
     expect(heic).toMatchObject({ ok: true, media: { type: "photo", gif: false } });
   });
 
-  it("a video the phone can't read in time posts as a Video with no preview", async () => {
+  it("a video the phone can't read in time opens as a Video on Home (stored Reel), no preview", async () => {
     const out = await inspectFile(
       fakeFile("hevc.mp4", "video/mp4", 38 * MB, FIXTURES.MP4),
       env({ probe: "throw" }),
@@ -277,7 +277,7 @@ describe("the validation table (4.5)", () => {
     if (!out.ok) return;
     expect(validatePicked([out], { intent: "upload", collab: null })).toMatchObject({
       status: "ok",
-      kind: "Video",
+      kind: "Reel",
     });
   });
 

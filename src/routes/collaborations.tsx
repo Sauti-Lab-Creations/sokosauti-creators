@@ -12,7 +12,7 @@ import { useServerFn } from "@tanstack/react-start";
 import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
-import { AVAILABILITY_OPTIONS, type AvailabilityStatus } from "@/components/AvailabilityBadge";
+import { availabilityText, type AvailabilityStatus } from "@/lib/collab/availability";
 import { CreatePostSheet } from "@/components/CreatePostSheet";
 import { openCreate } from "@/components/create/createStore";
 import { CREATE_V2 } from "@/components/create/flags";
@@ -53,6 +53,7 @@ import { useNow } from "@/components/collab/use-now";
 import { useEscrowState } from "@/hooks/use-escrow-state";
 import { useSession } from "@/hooks/use-session";
 import { listingGaps, type ListingProfile } from "@/lib/billing/listing-readiness";
+import { whoseCollabs } from "@/lib/collab/whoseCollabs";
 import {
   getAvailability,
   getRateCard,
@@ -64,11 +65,19 @@ import {
 } from "@/lib/collab.functions";
 import {
   acceptSheetView,
+  brandWordOf,
   needsAgreement,
   termsMissing,
+  termsOutdated,
+  termsUnsupported,
   TERMS_UNAVAILABLE,
 } from "@/lib/collab/acceptTerms";
-import { LICENCE_REQUIRED } from "@/lib/collab.shared";
+import {
+  LICENCE_REQUIRED,
+  SHEET_CHANGED,
+  TERMS_OUTDATED,
+  TERMS_UNSUPPORTED,
+} from "@/lib/collab.shared";
 import { accountLabel, formatMoney, relativeUpdated } from "@/lib/collab/format";
 import {
   EMPTY_RATE_ROW,
@@ -155,19 +164,19 @@ function CollabsPage() {
     enabled: !!user,
   });
   const prof = profileQuery.data;
-  const isPremium = !!(prof?.profile as { is_premium?: boolean } | undefined)?.is_premium;
+  // A brand gets the brand line, Free or Premium: it is never listed, so nothing of Premium
+  // Collabs would be true for it (src/lib/collab/whoseCollabs.ts).
+  const whose = prof
+    ? whoseCollabs(prof.profile as { is_premium?: boolean; is_brand?: boolean })
+    : null;
 
   // One AppShell for every state, so the shell (and its background video worker)
   // never remounts when the profile arrives. No "Collaborations" title next to
   // the logo in any state: "Your Collabs" is the page's title.
   return (
     <AppShell backgroundTask="inline">
-      {user && prof && isPremium ? (
-        <PremiumCollabs
-          user={user}
-          profile={prof.profile as CreatorProfile}
-          isPremium={isPremium}
-        />
+      {user && prof && whose === "premium" ? (
+        <PremiumCollabs user={user} profile={prof.profile as CreatorProfile} isPremium />
       ) : loading || (user && profileQuery.isPending) ? (
         <CollabsSkeleton />
       ) : !user ? (
@@ -175,7 +184,7 @@ function CollabsPage() {
       ) : !prof ? (
         <ProfileLoadError onRetry={() => void profileQuery.refetch()} />
       ) : (
-        <CollabsNotPremium />
+        <CollabsNotPremium isBrand={whose === "brand"} />
       )}
     </AppShell>
   );
@@ -359,10 +368,8 @@ function PremiumCollabs({
     },
     onSuccess: (res) => {
       qc.setQueryData(["availability"], { status: res.status });
-      qc.invalidateQueries({ queryKey: ["creator-preview"] });
-      const label = AVAILABILITY_OPTIONS.find((o) => o.value === res.status)?.label;
-      if (res.synced) toast.success(`Saved: ${label}`);
-      else toast.success(`Saved: ${label}. SokoSauti will update shortly.`);
+      // Shown only on the SokoSauti Creator Directory profile, never in this app.
+      toast.success(availabilityText(res.synced ? "saved" : "savedLater", res.status));
     },
     onError: (e: Error, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["availability"], ctx.prev);
@@ -404,18 +411,20 @@ function PremiumCollabs({
   const account = payoutAcct.data?.account ?? null;
 
   // Accept / decline: moved from the old BookingCard (same server call and invalidation). An accept
-  // from the Accept sheet carries the licence version it showed ("Accept and agree").
+  // from the Accept sheet carries the booking's licence version and the version whose bullets it
+  // showed ("Accept and agree"); the server refuses the two apart (SHEET_CHANGED).
   const statusMut = useMutation({
     mutationFn: async (v: {
       booking: Booking;
       status: "accepted" | "declined";
       adTerms?: string;
+      adSheet?: string;
     }) =>
       statusFn({
         data: {
           booking_id: v.booking.id,
           status: v.status,
-          ...(v.adTerms ? { ad_terms: v.adTerms } : {}),
+          ...(v.adTerms ? { ad_terms: v.adTerms, ad_sheet: v.adSheet ?? v.adTerms } : {}),
         },
       }),
     onSuccess: (_r, v) => {
@@ -430,9 +439,16 @@ function PremiumCollabs({
       } else toast.success(`Invite accepted. Uploads open once ${name} pays in.`);
     },
     onError: (e: Error, v) => {
-      toast.error(e.message);
-      // The terms may have changed (licence_changed): the sheet shows the booking's current ones.
-      if (v.adTerms) qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
+      // The booking's licence is no longer the newest in force (licence_outdated): said with the
+      // brand's name, and the sheet closes; the reload shows the booking can't be accepted.
+      const outdated = e.message === TERMS_OUTDATED();
+      toast.error(outdated ? TERMS_OUTDATED(brandWordOf(v.booking)) : e.message);
+      if (outdated) setSheet((s) => (s?.kind === "accept" && s.id === v.booking.id ? null : s));
+      // The terms may have changed (licence_changed, licence_outdated, or a sheet of another
+      // version, SHEET_CHANGED): the sheet shows the booking's current ones after the reload.
+      if (v.adTerms || outdated || e.message === SHEET_CHANGED) {
+        qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
+      }
       // A one-tap accept of a booking that carries the licence (licence_required): reloaded, and
       // the Accept sheet opens once its terms are there.
       if (!v.adTerms && e.message === LICENCE_REQUIRED) {
@@ -466,7 +482,12 @@ function PremiumCollabs({
   const groups = groupCollabs(items);
   const money = moneySummary(items);
   const activeTab = tab ?? defaultTab(groups);
-  const viewCtx: ViewCtx = { now, acct, account };
+  const viewCtx: ViewCtx = {
+    now,
+    acct,
+    account,
+    creatorName: (profile as { display_name?: string | null }).display_name ?? null,
+  };
 
   // The default tab is chosen once, on the first load; after that it is the creator's choice.
   useEffect(() => {
@@ -501,10 +522,23 @@ function PremiumCollabs({
   useEffect(() => {
     if (detailGone) setSheet(null);
   }, [detailGone]);
-  // The Accept sheet closes once its invite has no terms left to agree to (accepted, gone).
+  // The Accept sheet closes once its invite has no terms left to agree to (accepted, gone), or
+  // terms that can't be agreed to here (replaced since the brand sent them, or a version this build
+  // has no bullets for).
   const acceptItem =
     sheet?.kind === "accept"
-      ? (items.find((i) => i.b.id === sheet.id && needsAgreement(i.b)) ?? null)
+      ? (items.find(
+          (i) =>
+            i.b.id === sheet.id &&
+            needsAgreement(i.b) &&
+            !termsOutdated(i.b) &&
+            !termsUnsupported(i.b),
+        ) ?? null)
+      : null;
+  // The bullets of the booking's own licence version.
+  const acceptView =
+    acceptItem && needsAgreement(acceptItem.b)
+      ? acceptSheetView(acceptItem.b, profile.handle)
       : null;
   const acceptGone = sheet?.kind === "accept" && !acceptItem && dataReady;
   useEffect(() => {
@@ -585,8 +619,12 @@ function PremiumCollabs({
     switch (action) {
       case "accept":
         // A booking with the brand ad licence opens the Accept sheet; any other is one tap. One
-        // whose licence terms didn't load is neither: reloaded, so it can be agreed to.
-        if (needsAgreement(b)) setSheet({ kind: "accept", id: b.id });
+        // whose licence terms didn't load is neither: reloaded, so it can be agreed to. Nor is one
+        // sent under a licence that has since been replaced (the brand sends it again), or one
+        // whose version this build has no bullets for (a newer build shows them).
+        if (termsOutdated(b)) toast.error(TERMS_OUTDATED(brandWordOf(b)));
+        else if (termsUnsupported(b)) toast.error(TERMS_UNSUPPORTED);
+        else if (needsAgreement(b)) setSheet({ kind: "accept", id: b.id });
         else if (termsMissing(b)) {
           toast.error(TERMS_UNAVAILABLE);
           qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
@@ -912,21 +950,19 @@ function PremiumCollabs({
       <AcceptSheet
         open={!!acceptItem}
         onOpenChange={(o) => !o && setSheet(null)}
-        view={
-          acceptItem && needsAgreement(acceptItem.b)
-            ? acceptSheetView(acceptItem.b, profile.handle)
-            : null
-        }
+        view={acceptView}
         logo={acceptItem ? cardView(acceptItem, viewCtx) : null}
         pending={
           !!acceptItem && statusMut.isPending && statusMut.variables?.booking.id === acceptItem.b.id
         }
         onAccept={() => {
-          if (!acceptItem || !needsAgreement(acceptItem.b) || statusMut.isPending) return;
+          if (!acceptItem || !needsAgreement(acceptItem.b) || !acceptView) return;
+          if (statusMut.isPending || termsOutdated(acceptItem.b)) return;
           statusMut.mutate({
             booking: acceptItem.b,
             status: "accepted",
             adTerms: acceptItem.b.ad_terms.version,
+            adSheet: acceptView.licence.version,
           });
         }}
       />

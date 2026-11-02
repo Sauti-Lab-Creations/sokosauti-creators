@@ -1,16 +1,12 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { moderateText, sanitizeText } from "@/lib/moderation";
+import { groupStories, type StoryRow } from "@/lib/chat/storyOrder";
+import type { ChatPeer, StoryGroup } from "@/lib/chat/types";
 
-export type ChatPeer = {
-  id: string;
-  handle: string;
-  display_name: string;
-  avatar_url: string | null;
-  verified: boolean;
-  is_premium: boolean;
-};
+export type { ChatPeer, StoryGroup, StoryItem } from "@/lib/chat/types";
 
 export type ConversationSummary = {
   id: string;
@@ -31,12 +27,6 @@ export type ChatMessage = {
   created_at: string;
 };
 
-export type StoryGroup = {
-  user: ChatPeer;
-  stories: { id: string; media_url: string; media_type: string; caption: string | null; created_at: string }[];
-  seen: boolean;
-};
-
 const PROFILE_COLS = "id,handle,display_name,avatar_url,verified,is_premium";
 
 function toPeer(p: Record<string, unknown>): ChatPeer {
@@ -47,6 +37,7 @@ function toPeer(p: Record<string, unknown>): ChatPeer {
     avatar_url: (p.avatar_url as string | null) ?? null,
     verified: !!p.verified,
     is_premium: !!p.is_premium,
+    is_brand: false,
   };
 }
 
@@ -58,6 +49,33 @@ async function fetchPeers(
   if (!unique.length) return new Map();
   const { data } = await supabase.from("profiles").select(PROFILE_COLS).in("id", unique);
   return new Map(((data ?? []) as Record<string, unknown>[]).map((p) => [String(p.id), toPeer(p)]));
+}
+
+/**
+ * Which of these accounts are SokoSauti brands (`brand_identities`, service role): the batched
+ * `isBrandAccount`, one query for a whole list. A failed read names nobody a brand.
+ */
+async function brandIdsAmong(ids: string[]): Promise<Set<string>> {
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  if (!unique.length) return new Set();
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data } = await supabaseAdmin
+      .from("brand_identities")
+      .select("user_id")
+      .in("user_id", unique);
+    return new Set(((data ?? []) as { user_id: string }[]).map((r) => r.user_id));
+  } catch (error) {
+    console.error("[chat brandIdsAmong]", error);
+    return new Set();
+  }
+}
+
+/** Marks the brands among these people (`ChatPeer.is_brand`), in place. */
+async function markBrands(peers: Iterable<ChatPeer>): Promise<void> {
+  const list = Array.from(peers);
+  const brands = await brandIdsAmong(list.map((p) => p.id));
+  for (const p of list) p.is_brand = brands.has(p.id);
 }
 
 export const listConversations = createServerFn({ method: "POST" })
@@ -102,6 +120,9 @@ export const listConversations = createServerFn({ method: "POST" })
     ]);
 
     const profileMap = await fetchPeers(supabase, ((parts ?? []) as Record<string, any>[]).map((r) => r.user_id));
+    // Brand rows get a Brand tag and the Brands chip (creators-social SPEC §5.1, §11 item 5).
+    profileMap.delete(userId);
+    await markBrands(profileMap.values());
     const peersBy = new Map<string, ChatPeer[]>();
     for (const row of (parts ?? []) as Record<string, any>[]) {
       if (row.user_id === userId) continue;
@@ -193,6 +214,8 @@ export const getConversation = createServerFn({ method: "POST" })
       .filter((p) => p.user_id !== userId)
       .map((p) => profileMap.get(p.user_id))
       .filter((p): p is ChatPeer => !!p);
+    // A brand's thread says its messages also reach SokoSauti's inbox (SPEC §5.4).
+    await markBrands(peers);
 
     return {
       id: conv.id,
@@ -369,44 +392,69 @@ export const listStories = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<StoryGroup[]> => {
     const { supabase, userId } = context;
-    const { data: rows } = await supabase
+    const { data } = await supabase
       .from("stories")
-      .select("id,user_id,media_url,media_type,caption,created_at")
+      .select("id,user_id,media_url,media_type,caption,created_at,expires_at")
       .gt("expires_at", new Date().toISOString())
       .order("created_at", { ascending: false })
       .limit(200);
+    const rows = (data ?? []) as StoryRow[];
+    if (!rows.length) return [];
 
-    const storyIds = (rows ?? []).map((r) => r.id);
-    const { data: views } = storyIds.length
-      ? await supabase.from("story_views").select("story_id").eq("viewer_id", userId).in("story_id", storyIds)
-      : { data: [] as { story_id: string }[] };
-    const seenSet = new Set((views ?? []).map((v) => v.story_id));
+    const storyIds = rows.map((r) => r.id);
+    const ownIds = rows.filter((r) => r.user_id === userId).map((r) => r.id);
+    const otherIds = Array.from(new Set(rows.map((r) => r.user_id).filter((id) => id !== userId)));
 
-    const storyProfiles = await fetchPeers(supabase, ((rows ?? []) as Record<string, any>[]).map((r) => r.user_id));
-    const groups = new Map<string, StoryGroup>();
-    for (const r of (rows ?? []) as Record<string, any>[]) {
-      const key = r.user_id as string;
-      const profile = storyProfiles.get(key);
-      if (!profile) continue;
-      const g = groups.get(key) ?? { user: profile, stories: [], seen: true };
-      g.stories.push({
-        id: r.id,
-        media_url: r.media_url,
-        media_type: r.media_type,
-        caption: r.caption,
-        created_at: r.created_at,
-      });
-      if (!seenSet.has(r.id) && key !== userId) g.seen = false;
-      groups.set(key, g);
+    // Views of your own live stories, your own view left out (RLS `story_views_select` lets a
+    // story's owner read its views). One exact count per story: a select of the rows would stop at
+    // PostgREST's 1,000-row cap and undercount a popular story. A failed count reads 0.
+    const countViews = async (id: string) => {
+      const { count } = await supabase
+        .from("story_views")
+        .select("story_id", { count: "exact", head: true })
+        .eq("story_id", id)
+        .neq("viewer_id", userId);
+      return [id, count ?? 0] as const;
+    };
+
+    const [{ data: views }, profiles, { data: follows }, brands, viewerCounts] = await Promise.all([
+      supabase
+        .from("story_views")
+        .select("story_id")
+        .eq("viewer_id", userId)
+        .in("story_id", storyIds),
+      fetchPeers(
+        supabase,
+        rows.map((r) => r.user_id),
+      ),
+      // "Message {first}" shows only where a chat may be opened (startDirectConversation's rule):
+      // a brand, or someone you follow. Two batched reads, not one per person.
+      otherIds.length
+        ? supabase
+            .from("follows")
+            .select("following_id")
+            .eq("follower_id", userId)
+            .in("following_id", otherIds)
+        : Promise.resolve({ data: [] as { following_id: string }[] }),
+      brandIdsAmong(otherIds),
+      Promise.all(ownIds.map(countViews)).then((counts) => new Map(counts)),
+    ]);
+
+    for (const id of brands) {
+      const p = profiles.get(id);
+      if (p) p.is_brand = true;
     }
-
-    const list = Array.from(groups.values());
-    // Own story first, then unseen, then seen.
-    list.sort((a, b) => {
-      const rank = (g: StoryGroup) => (g.user.id === userId ? 0 : g.seen ? 2 : 1);
-      return rank(a) - rank(b);
+    const canMessage = new Set<string>([
+      ...brands,
+      ...((follows ?? []) as { following_id: string }[]).map((f) => f.following_id),
+    ]);
+    return groupStories(rows, {
+      me: userId,
+      profiles,
+      seen: new Set(((views ?? []) as { story_id: string }[]).map((v) => v.story_id)),
+      canMessage,
+      viewerCounts,
     });
-    return list;
   });
 
 export const createStory = createServerFn({ method: "POST" })
@@ -442,8 +490,201 @@ export const markStorySeen = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ story_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    // ON CONFLICT DO NOTHING: a repeat view needs no UPDATE policy (story_views has none), so it is
+    // never refused; the first view is the one kept (creators-social SPEC §11 item 4).
     await supabase
       .from("story_views")
-      .upsert({ story_id: data.story_id, viewer_id: userId }, { onConflict: "story_id,viewer_id" });
+      .upsert(
+        { story_id: data.story_id, viewer_id: userId },
+        { onConflict: "story_id,viewer_id", ignoreDuplicates: true },
+      );
     return { ok: true };
+  });
+
+// ---- your own story: who viewed it, and delete it (creators-social SPEC §8.4, §11 items 2-3) ----
+// Both act on the caller's OWN live story only, and the server decides that, never the screen: the
+// story is read with the caller's own client by its id AND `user_id = caller`, and its owner is
+// checked again before anything else is read or changed. Someone else's story (which RLS
+// `stories_select_connected` may well show the caller) answers exactly like a story that doesn't
+// exist, and nothing of it is read or deleted. Same tables, same storage paths: no migration.
+
+export type StoryViewerRow = { peer: ChatPeer; seen_at: string };
+export type StoryViewers = { count: number; viewers: StoryViewerRow[] };
+
+/** The most viewers listed, newest first; `count` is exact. */
+export const STORY_VIEWERS_LIMIT = 200;
+
+/** The caller's own live story, or null (gone, expired, or someone else's). Throws on a failed read. */
+async function ownStory(
+  supabase: SupabaseClient,
+  userId: string,
+  storyId: string,
+): Promise<{ id: string; user_id: string; media_url: string } | null> {
+  const { data, error } = await supabase
+    .from("stories")
+    .select("id,user_id,media_url")
+    .eq("id", storyId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error("Couldn't read the story");
+  const row = data as { id: string; user_id: string; media_url: string } | null;
+  return row && row.id === storyId && row.user_id === userId ? row : null;
+}
+
+/**
+ * Who viewed one of your stories (Q3: the list), your own view left out, newest first. Owner only
+ * ("Story not found" otherwise, the same as no story); RLS `story_views_select` also limits the
+ * rows to a story's owner.
+ */
+export const listStoryViewers = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ story_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<StoryViewers> => {
+    const { supabase, userId } = context;
+    const story = await ownStory(supabase, userId, data.story_id);
+    if (!story) throw new Error("Story not found");
+
+    const [counted, listed] = await Promise.all([
+      supabase
+        .from("story_views")
+        .select("story_id", { count: "exact", head: true })
+        .eq("story_id", story.id)
+        .neq("viewer_id", userId),
+      supabase
+        .from("story_views")
+        .select("viewer_id,created_at")
+        .eq("story_id", story.id)
+        .neq("viewer_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(STORY_VIEWERS_LIMIT),
+    ]);
+    if (counted.error || listed.error) throw new Error("Couldn't load who viewed your story");
+    const rows = (listed.data ?? []) as { viewer_id: string; created_at: string }[];
+    const peers = await fetchPeers(
+      supabase,
+      rows.map((r) => r.viewer_id),
+    );
+    const viewers: StoryViewerRow[] = [];
+    for (const r of rows) {
+      const peer = peers.get(r.viewer_id);
+      if (peer && peer.id !== userId) viewers.push({ peer, seen_at: r.created_at });
+    }
+    return { count: Math.max(counted.count ?? 0, viewers.length), viewers };
+  });
+
+export type DeleteStoryResult =
+  | { ok: true; file: "removed" | "queued" | "kept" | "failed" }
+  | { ok: false; reason: "gone" | "refused" };
+
+/** 0019's guard on a suspended account's own deletes (`reject_suspended_delete`, 42501). */
+function suspendedRefusal(error: { code?: string; message?: string } | null): boolean {
+  return !!error && (error.code === "42501" || /account_suspended/.test(error.message ?? ""));
+}
+
+/**
+ * A path in the caller's own stories folder, as storyShare.ts names it (`<uid>/stories/<time>.<ext>`)
+ * and nothing that could reach another folder.
+ */
+export function ownStoryPath(userId: string, path: string | null): path is string {
+  if (!path || path.includes("..") || path.includes("//")) return false;
+  const prefix = `${userId}/stories/`;
+  return path.startsWith(prefix) && /^[\w.-]{1,200}$/.test(path.slice(prefix.length));
+}
+
+/**
+ * Whether a report may still need this story's file (the post delete's rule, posts.server.ts
+ * `heldPaths`): an open report about the story, or a report that isn't dismissed and lists the path
+ * as evidence when it is open or for child safety. A report copies its evidence when it is made;
+ * this keeps the file while that copy may still be running. Throws when it can't be read (the file
+ * then stays: never the unsafe side).
+ */
+async function storyFileHeld(storyId: string, path: string): Promise<boolean> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const about = await supabaseAdmin
+    .from("content_reports")
+    .select("id")
+    .eq("target_type", "story")
+    .eq("target_id", storyId)
+    .eq("status", "open")
+    .limit(1);
+  if (about.error) throw about.error;
+  if ((about.data ?? []).length) return true;
+  const listing = await supabaseAdmin
+    .from("content_reports")
+    .select("reason,status")
+    .contains("evidence_paths", [path])
+    .neq("status", "dismissed");
+  if (listing.error) throw listing.error;
+  return ((listing.data ?? []) as { reason: string; status: string }[]).some(
+    (r) => r.reason === "child_safety" || r.status === "open",
+  );
+}
+
+/**
+ * Storage refused to remove a deleted story's file although no report holds it: the storage cleanup
+ * worker removes it later (the post delete's queue, posts.server.ts `queueDeletedPostFiles`). Never
+ * for a suspended account, or when that can't be checked: its files are evidence until the
+ * suspension has copied them, and the worker doesn't ask. False when it wasn't queued.
+ */
+async function queueStoryFile(userId: string, path: string): Promise<boolean> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { PUBLIC_BUCKET, refuseIfSuspended } = await import("@/lib/reports.server");
+    await refuseIfSuspended(supabaseAdmin as never, userId);
+    const { error } = await supabaseAdmin
+      .from("storage_cleanup_queue")
+      .upsert([{ bucket_id: PUBLIC_BUCKET, path }], {
+        onConflict: "bucket_id,path",
+        ignoreDuplicates: true,
+      });
+    if (error) throw error;
+    return true;
+  } catch (e) {
+    console.warn("[deleteStory] file not queued", path, e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
+/**
+ * Deletes one of your stories (Q4: the row and its file). The row goes with the caller's own client
+ * by id and owner (RLS `stories_delete_own`; its views go with it, ON DELETE CASCADE); a suspended
+ * account is refused by 0019 ("refused"); someone else's story, or one already gone, answers "gone"
+ * with nothing deleted. Then the file, only in the caller's own `<uid>/stories/` folder, with the
+ * caller's client (`creator_media_delete_own`; 0019 refuses a suspended account), unless a report may
+ * still need it ("kept"). A file storage refuses to remove goes to the storage cleanup queue
+ * ("queued"); one whose holds can't be read, or that can't be queued, stays reachable by its URL like
+ * an expired story's (Q5). A file never fails the delete.
+ */
+export const deleteStory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ story_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<DeleteStoryResult> => {
+    const { supabase, userId } = context;
+    const story = await ownStory(supabase, userId, data.story_id);
+    if (!story) return { ok: false, reason: "gone" };
+
+    const { count, error } = await supabase
+      .from("stories")
+      .delete({ count: "exact" })
+      .eq("id", story.id)
+      .eq("user_id", userId);
+    if (suspendedRefusal(error)) return { ok: false, reason: "refused" };
+    if (error) throw new Error("Couldn't delete the story");
+    if (count === 0) return { ok: false, reason: "gone" };
+
+    const { PUBLIC_BUCKET, storagePath } = await import("@/lib/reports.server");
+    const path = storagePath(story.media_url);
+    if (!ownStoryPath(userId, path)) return { ok: true, file: "kept" };
+    try {
+      if (await storyFileHeld(story.id, path)) return { ok: true, file: "kept" };
+      const removed = await supabase.storage.from(PUBLIC_BUCKET).remove([path]);
+      if (removed.error) {
+        console.warn("[deleteStory] remove refused", story.id, removed.error.message);
+        return { ok: true, file: (await queueStoryFile(userId, path)) ? "queued" : "failed" };
+      }
+      return { ok: true, file: "removed" };
+    } catch (e) {
+      console.warn("[deleteStory] file kept", story.id, e instanceof Error ? e.message : e);
+      return { ok: true, file: "failed" };
+    }
   });

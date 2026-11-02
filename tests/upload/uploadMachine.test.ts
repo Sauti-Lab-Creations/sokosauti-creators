@@ -245,6 +245,8 @@ function harness() {
   const sleeps: number[] = [];
   const compressed: string[] = [];
   const ratios: number[] = [];
+  /** Each placeholder cover asked for: the creator's name and the clip's size. */
+  const placeholders: Array<[string, { width: number; height: number } | null | undefined]> = [];
   const timers: Array<{ fn: () => void; at: number; done: boolean }> = [];
   const storage = memoryStorage();
   let online = true;
@@ -338,7 +340,10 @@ function harness() {
         height: Math.round(1440 / ratio),
       };
     },
-    placeholderCover: async () => new Blob([new Uint8Array(300)], { type: "image/jpeg" }),
+    placeholderCover: async (name, clip) => {
+      placeholders.push([name, clip]);
+      return new Blob([new Uint8Array(300)], { type: "image/jpeg" });
+    },
     net,
     clock: {
       now: () => now,
@@ -396,6 +401,7 @@ function harness() {
     sleeps,
     compressed,
     ratios,
+    placeholders,
     storage,
     events,
     setOnline: (v: boolean) => (online = v),
@@ -485,6 +491,30 @@ describe("the upload manager", () => {
     await until(() => h.manager.getJob(id)?.status === "live");
     expect(h.created[0].cover_url).toMatch(/-cover\.jpg$/);
     expect(h.puts[0].blob.size).toBe(300);
+    // Drawn at the clip's shape, so a Home card's first box (from the poster) is the clip's.
+    expect(h.placeholders).toEqual([["Amina", { width: 1080, height: 1920 }]]);
+  });
+
+  it("a wide clip's placeholder is asked for at its own 16:9 shape; a captured cover needs none", async () => {
+    const h = harness();
+    const id = h.manager.enqueue({
+      draft: reelDraft({
+        coverBlob: null,
+        media: [video({ key: "w", width: 1920, height: 1080 })],
+      }),
+      wasFirstPost: false,
+      creatorName: "Amina",
+    });
+    await until(() => h.manager.getJob(id)?.status === "live");
+    expect(h.placeholders).toEqual([["Amina", { width: 1920, height: 1080 }]]);
+    const g = harness();
+    const id2 = g.manager.enqueue({
+      draft: reelDraft(),
+      wasFirstPost: false,
+      creatorName: "Amina",
+    });
+    await until(() => g.manager.getJob(id2)?.status === "live");
+    expect(g.placeholders).toEqual([]);
   });
 
   it("a carousel compresses each photo, sends them in order, GIFs as they are", async () => {
@@ -1404,7 +1434,7 @@ describe("closed while creating, and the answer never came", () => {
       cellular: false,
       sent: job.createSent,
     });
-    expect(copy.title).toBe("Checking whether your reel posted…");
+    expect(copy.title).toBe("Checking whether your video posted…");
     expect(copy.actions).toEqual(["discard"]);
     // The phone is back: asked again, and the post is live.
     h.setFound({ title: "Reel by A", caption: "Sunday market" });

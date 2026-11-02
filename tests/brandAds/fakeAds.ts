@@ -243,6 +243,7 @@ export function fakeAds(): FakeAds {
       slides: [],
     },
     removed_reason: null,
+    review_status: "approved",
   });
   installCopyFunctions(db);
   const storage = fakeStorage();

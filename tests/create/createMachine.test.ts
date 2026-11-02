@@ -417,11 +417,22 @@ describe("editing", () => {
       event: "type_overridden",
       props: { from: "Reel", to: "Video" },
     });
+    // No length cap (owner, 1 Nov 2026): a 2:14 reel switches back to a Home video.
     const long = composingFrom({
       draft: draft({ kind: "Video", media: [video({ duration: 134 })] }),
     });
     const toReel = run(long, [{ type: "EDIT", patch: { kind: "Reel" } }]);
-    expect((toReel.flow as ComposingFlow).draft.kind).toBe("Video");
+    expect((toReel.flow as ComposingFlow).draft.kind).toBe("Reel");
+    // A kind the booking doesn't take is still ignored.
+    const booked = composingFrom({
+      draft: draft({
+        kind: "Video",
+        media: [video({ duration: 30 })],
+        collab: collab({ contentType: "video", allowedTypes: ["Video"] }),
+      }),
+    });
+    const refused = run(booked, [{ type: "EDIT", patch: { kind: "Reel" } }]);
+    expect((refused.flow as ComposingFlow).draft.kind).toBe("Video");
   });
 
   describe("one shape per carousel (create-v3 1.4 item 3)", () => {
@@ -454,6 +465,7 @@ describe("editing", () => {
       const { flow, effects } = run(at("original"), [
         { type: "EDIT", patch: { media: [tall, wide, square] } },
       ]);
+      // R is the 9:16 photo's shape kept within Home's 4:5 to 1.91:1 now: 4:5.
       expect(after(flow).crops.w.w / after(flow).crops.w.h).toBeCloseTo(0.8, 1);
       expect(effects).toContainEqual({ type: "shapeSnack" });
     });
@@ -789,7 +801,7 @@ describe("the Edit layer (create-v3 5.3 to 5.6)", () => {
         crops: { b: { x: 0, y: 1000, w: 3000, h: 2000 } },
       }),
     });
-    // Photo 1 was 3:2 (R 1.5); turned it is 2:3, so R becomes 0.8 (Home's tallest).
+    // Photo 1 was 3:2 (R 1.5); turned it is 2:3, so R becomes 4:5 (2:3 kept within Home's 4:5).
     const { flow, effects } = run(start, [
       {
         type: "ROTATE",

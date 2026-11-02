@@ -30,10 +30,11 @@ describe("automatic switch to a sibling", () => {
     }
   });
 
-  it("Video to Reel works at 90 s or less, or an unknown length", () => {
+  it("Video to Reel (stored) works at any length: no 90 s cap", () => {
     const c = collab({ allowedTypes: ["Reel"] });
-    expect(fitCollab("Video", 90, c)).toMatchObject({ ok: true, kind: "Reel", switched: true });
-    expect(fitCollab("Video", null, c)).toMatchObject({ ok: true, kind: "Reel", switched: true });
+    for (const d of [90, 134, 3600, null]) {
+      expect(fitCollab("Video", d, c)).toMatchObject({ ok: true, kind: "Reel", switched: true });
+    }
   });
 
   it("an allowed kind stays as it is", () => {
@@ -48,23 +49,29 @@ describe("automatic switch to a sibling", () => {
 });
 
 describe("no legal type: the mismatch card", () => {
-  it("a 2:14 video for a Reel-only booking asks for 90 seconds or less", () => {
+  it("a 2:14 video for a key `reel` booking (a Home video) fits as it is", () => {
     const c = collab({ allowedTypes: ["Reel"] });
-    expect(fitCollab("Video", 134, c)).toEqual({ ok: false, want: "reel" });
     const out = validatePicked([okVideo({ duration: 134 })], { intent: "brand", collab: c });
+    expect(out).toMatchObject({ status: "ok", kind: "Reel", contentType: "reel" });
+  });
+
+  it("photos for a key `reel` booking ask for a video, with no length", () => {
+    const c = collab({ contentType: "reel", allowedTypes: ["Reel"] });
+    const out = validatePicked([okPhoto()], { intent: "brand", collab: c });
     if (out.status !== "rejected") throw new Error(out.status);
     expect(rejectionCopy(out.card)).toEqual({
-      title: "Safaricom booked a reel",
-      body: "Choose a video of 90 seconds or less, or trim it in your editor app.",
+      // Stored Reel is a Home "video" since 1 Nov 2026.
+      title: "Safaricom booked a video",
+      body: "Choose a video.",
     });
   });
 
-  it("photos for a Video-only booking ask for a video", () => {
+  it("photos for a Video-only booking (a Reels-tab reel) ask for a video file", () => {
     const c = collab({ contentType: "video", allowedTypes: ["Video"] });
     const out = validatePicked([okPhoto()], { intent: "brand", collab: c });
     if (out.status !== "rejected") throw new Error(out.status);
     expect(rejectionCopy(out.card)).toEqual({
-      title: "Safaricom booked a video",
+      title: "Safaricom booked a reel",
       body: "Choose a video.",
     });
   });

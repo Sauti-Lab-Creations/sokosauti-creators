@@ -1,5 +1,5 @@
 // Draws Post options, the Delete sheet and Edit caption for whichever post a surface opened them
-// for (postActions.ts). Mounted once by AppShell and by /videos, which has no AppShell. Delete and
+// for (postActions.ts). Mounted once by AppShell and by /reels, which has no AppShell. Delete and
 // Edit caption close Post options (200 ms, a 120 ms fade on the low tier) and then open their own
 // sheet, so each sheet has its own history entry and Back from it returns to the page.
 import { useEffect, useRef } from "react";

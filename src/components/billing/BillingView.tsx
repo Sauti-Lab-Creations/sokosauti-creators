@@ -23,35 +23,11 @@ import {
   type StatusInfo,
 } from "./premium-status";
 import { ListingReadinessCard } from "./ListingReadinessCard";
+import { planCards } from "./copy";
 import { appModeStatus } from "@/lib/appModeText";
+import type { AccountKind } from "@/lib/account-kind";
 
 export const PLAN_GRID_ID = "plan-grid";
-
-type PlanCard = { key: PlanKey; name: string; desc: string; points: string[] };
-
-const PLAN_CARDS: PlanCard[] = [
-  {
-    key: "free",
-    name: "Free",
-    desc: "Post your work and grow your audience.",
-    points: [
-      "Post photos, reels and videos",
-      "Your public creator profile",
-      "Followers, likes and comments",
-    ],
-  },
-  {
-    key: "premium",
-    name: "Premium",
-    desc: "Get verified and get booked by brands.",
-    points: [
-      "Verified blue tick",
-      "Brand collab briefs in your Collabs tab",
-      "A booking link to share with brands",
-      "Listed in the SokoSauti creator directory",
-    ],
-  },
-];
 
 export interface BillingViewProps {
   subscription: PremiumRow | null;
@@ -89,6 +65,11 @@ export interface BillingViewProps {
   /** The checklist's link to Settings (a router Link on the page). */
   completeProfile?: ReactNode;
   /**
+   * Creator or brand (myPremiumBilling): the plan cards list what Premium gives this kind
+   * (./copy.ts). Null or missing: only what both kinds get.
+   */
+  accountKind?: AccountKind | null;
+  /**
    * The Android app under Play Billing (`APP_PURCHASES = "play_billing"`,
    * src/lib/appPurchases.ts): the status is read-only, with no button, no
    * checklist for a checkout and no plan cards. The page passes
@@ -115,7 +96,7 @@ export function BillingView(props: BillingViewProps) {
   // The read-only status (the app under Play Billing): its line only, with no action.
   const status: StatusInfo = readOnly
     ? { ...appModeStatus(subscription, now), actions: [] }
-    : describeStatus(subscription, now, currency);
+    : describeStatus(subscription, now, currency, props.accountKind ?? null);
   const gaps = readOnly ? [] : (props.listingGaps ?? []);
   const blocked = gaps.length > 0;
   /** A renewal with gaps: nothing is held, but the listing is not being sent. */
@@ -186,7 +167,9 @@ export function BillingView(props: BillingViewProps) {
             </p>
             <h2 className="mt-1 flex items-center gap-2 font-display text-2xl font-bold">
               {isPremium ? "Premium" : "Free"}
-              {isPremium && <VerifiedBadge className="h-6 w-6" />}
+              {isPremium && (
+                <VerifiedBadge className="h-6 w-6" kind={props.accountKind ?? undefined} />
+              )}
             </h2>
             {isPremium && subscription && (
               <p className="mt-0.5 text-xs font-semibold opacity-80">
@@ -295,7 +278,7 @@ export function BillingView(props: BillingViewProps) {
 
           {/* One column: the app shell is at most 480px wide on every screen. */}
           <div id={PLAN_GRID_ID} className="grid scroll-mt-24 gap-3">
-            {PLAN_CARDS.map((card) => {
+            {planCards(props.accountKind).map((card) => {
               const state = describeCard(card.key, subscription, billing, now);
               const minor = card.key === "premium" ? PRICING[currency].premium[billing] : 0;
               const isCurrent = state.badge?.label === "Current plan";
@@ -312,7 +295,9 @@ export function BillingView(props: BillingViewProps) {
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                     <h3 className="flex items-center gap-1.5 font-display text-lg font-bold">
                       {card.name}
-                      {card.key === "premium" && <VerifiedBadge className="h-4 w-4" />}
+                      {card.key === "premium" && (
+                        <VerifiedBadge className="h-4 w-4" kind={props.accountKind ?? undefined} />
+                      )}
                     </h3>
                     {state.badge && (
                       <span className="max-w-full rounded-full bg-primary/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-primary">
@@ -378,6 +363,11 @@ export function BillingView(props: BillingViewProps) {
                       </li>
                     ))}
                   </ul>
+                  {card.note && (
+                    <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                      {card.note}
+                    </p>
+                  )}
                 </article>
               );
             })}

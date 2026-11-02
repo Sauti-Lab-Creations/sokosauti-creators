@@ -4,7 +4,12 @@ import { ChevronRight, Copy, Globe, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { KiteShareIcon } from "@/components/KiteShareIcon";
-import { AVAILABILITY_OPTIONS, type AvailabilityStatus } from "@/components/AvailabilityBadge";
+import {
+  AVAILABILITY_OPTIONS,
+  availabilityOption,
+  availabilityText,
+  type AvailabilityStatus,
+} from "@/lib/collab/availability";
 import type { ListingGap } from "@/lib/billing/listing-readiness";
 import type { ShareLink } from "@/lib/collab/share";
 import {
@@ -39,18 +44,6 @@ export type LinkView =
   | { state: "no_rates"; kind: ShareLink["kind"] }
   | { state: "no_handle" };
 
-const SEGMENT_LABEL: Record<AvailabilityStatus, string> = {
-  available: "Available",
-  busy: "Limited",
-  unavailable: "Unavailable",
-};
-
-const CAPTION: Record<AvailabilityStatus, string> = {
-  available: "Brands see a green Available tag on your directory card.",
-  busy: "Brands see “Limited availability” on your profile.",
-  unavailable: "Brands see “Unavailable” on your profile.",
-};
-
 function DirectoryLine({ directory }: { directory: DirectoryView }) {
   if (directory.state === "hidden") return null;
   if (directory.state === "loading") {
@@ -58,7 +51,7 @@ function DirectoryLine({ directory }: { directory: DirectoryView }) {
   }
   const [dot, text, extra] =
     directory.state === "live"
-      ? ["bg-success", "Live in the SokoSauti creator directory", null]
+      ? ["bg-success", "Live in the SokoSauti Creator Directory", null]
       : directory.state === "pending"
         ? ["bg-foreground/70", "Your listing is updating. Check back soon.", null]
         : [
@@ -82,7 +75,10 @@ function DirectoryLine({ directory }: { directory: DirectoryView }) {
   );
 }
 
-/** One control for one choice: how brands see your availability. */
+/**
+ * One control for one choice: the availability brands see on your SokoSauti Creator Directory
+ * profile. Only there: this app shows nobody's availability (src/lib/collab/availability.ts).
+ */
 export function AvailabilitySegment({
   availability,
   onChange,
@@ -96,7 +92,7 @@ export function AvailabilitySegment({
     return <span aria-hidden className={cn(SKELETON, "block h-14 rounded-2xl")} />;
   }
   const value = availability.state === "ready" ? availability.value : null;
-  const option = AVAILABILITY_OPTIONS.find((o) => o.value === value) ?? null;
+  const option = availabilityOption(value);
   return (
     <div>
       <RadioGroup
@@ -121,7 +117,7 @@ export function AvailabilitySegment({
                 selected ? SEGMENT_ON : "text-muted-foreground",
               )}
             >
-              <span className="truncate">{SEGMENT_LABEL[o.value]}</span>
+              <span className="truncate">{o.label}</span>
             </RadioGroupPrimitive.Item>
           );
         })}
@@ -144,9 +140,9 @@ export function AvailabilitySegment({
           Saving…
         </p>
       ) : option ? (
-        <p className="mt-2.5 flex items-center gap-2 text-[13px] leading-[18px] text-muted-foreground">
-          <span aria-hidden className={cn(DOT, option.dot)} />
-          {CAPTION[option.value]}
+        <p className="mt-2.5 flex items-start gap-2 text-[13px] leading-[18px] text-muted-foreground">
+          <span aria-hidden className={cn(DOT, option.dot, "mt-[5px]")} />
+          {availabilityText("caption", option.value)}
         </p>
       ) : null}
     </div>
@@ -224,7 +220,7 @@ export function BookingPageCard({
               className="mt-2 block min-h-12 w-full truncate rounded-2xl bg-surface-elevated px-4 text-base text-foreground/90 ring-1 ring-inset ring-border/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
             {unavailable && (
-              // The caption above already says brands see "Unavailable"; this is the fix.
+              // The caption above says what brands see in the directory; this is the fix.
               <button
                 type="button"
                 onClick={() => onAvailability("available")}

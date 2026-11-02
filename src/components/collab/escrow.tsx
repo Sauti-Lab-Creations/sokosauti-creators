@@ -2,6 +2,7 @@
 // All values come from the shared backend via the collab relay — no mock data.
 import { useEffect, useState } from "react";
 import { ShieldCheck, Clock, Loader2, Upload } from "lucide-react";
+import { deliverableName } from "@/lib/collab/format";
 
 export type EscrowStatus =
   | "awaiting_funding"
@@ -163,7 +164,7 @@ export function DeliverableList({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="truncate font-medium text-foreground">
-                {item.title || item.content_type || "Deliverable"}
+                {deliverableName(item)}
               </span>
               <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${badge.cls}`}>
                 {badge.label}

@@ -15,6 +15,7 @@ const DIRS = [
   "src/components/upload",
   "src/components/posts",
   "src/components/videos",
+  "src/components/reels",
   "src/lib/create",
   "src/lib/upload",
   "src/routes",
@@ -217,7 +218,7 @@ describe("the strings", () => {
     expect(odd).toEqual([]);
   });
 
-  it("are shaped { en, sw }: English shown, v3b's Swahili drafts waiting for the translator", () => {
+  it("are shaped { en, sw }: English shown, Swahili drafts waiting for the translator", () => {
     expect(Object.keys(createCopy)).toEqual(["en", "sw"]);
     expect(Object.keys(uploadCopy)).toEqual(["en", "sw"]);
     expect(Object.keys(postsCopy)).toEqual(["en", "sw"]);
@@ -283,6 +284,25 @@ describe("the strings", () => {
     expect(captionKeys.length).toBeGreaterThan(10);
     expect(captionKeys.filter((k) => !(k in sw))).toEqual([]);
     expect(Object.values(sw).filter((text) => !text?.trim() || text.includes("—"))).toEqual([]);
+  });
+
+  it("each Swahili draft is for a key that exists, with the same placeholders", () => {
+    const wrong = (
+      [
+        [createCopy.sw ?? {}, MODULES.create],
+        [uploadCopy.sw ?? {}, MODULES.upload],
+        [postsCopy.sw ?? {}, MODULES.posts],
+      ] as Array<[Record<string, string | undefined>, Record<string, string>]>
+    ).flatMap(([sw, en]) =>
+      Object.entries(sw).flatMap(([key, text]) => {
+        if (!(key in en)) return [`${key}: no English`];
+        const want = [...new Set(placeholders(en[key]!))].sort().join();
+        const got = [...new Set(placeholders(text ?? ""))].sort().join();
+        if (!text?.trim() || text.includes("—")) return [`${key}: empty or em-dash`];
+        return want === got ? [] : [`${key}: {${got}} but English has {${want}}`];
+      }),
+    );
+    expect(wrong).toEqual([]);
   });
 
   it("fill formats numbers for en-KE and leaves unknown placeholders", () => {

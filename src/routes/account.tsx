@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Grid3X3, Loader2, Plus, Settings } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { showsVerifiedBadge } from "@/lib/verifiedBadge";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 
@@ -23,6 +24,7 @@ import { LEAVE_LOW_MS, LEAVE_MS } from "@/components/posts/usePostActions";
 import { cn } from "@/lib/utils";
 
 import { myEngagement } from "@/lib/account.functions";
+import { myDirectoryListingStatus } from "@/lib/paystack.functions";
 import { formatCount } from "@/lib/creator-data";
 import { VerifyAndPremium } from "@/components/account/VerifyAndPremium";
 import { NormalizerRow } from "@/components/VideoNormalizerWorker";
@@ -77,6 +79,17 @@ function AccountPage() {
     queryFn: () => engFn(),
     enabled: !!user,
   });
+  // The booking link opens the Creator Directory profile, so it waits for a live listing (the same
+  // key and function Collabs and Settings' Premium card use).
+  const listingFn = useServerFn(myDirectoryListingStatus);
+  const ownProfile = prof?.profile;
+  const bookable = !!ownProfile?.verified && !!ownProfile?.is_premium && !ownProfile?.is_brand;
+  const listingQuery = useQuery({
+    queryKey: ["directory-listing"],
+    queryFn: () => listingFn(),
+    enabled: !!user && bookable,
+  });
+  const listing = listingQuery.data?.status ?? (listingQuery.isError ? null : undefined);
   const [filter, setFilter] = useState<"all" | "brand">("all");
   const lowTier = useLowTier();
 
@@ -110,11 +123,16 @@ function AccountPage() {
     };
   }, [leaveMs]);
 
-  if (loading) return <AppShell title="Profile"><Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" /></AppShell>;
+  if (loading)
+    return (
+      <AppShell>
+        <Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" />
+      </AppShell>
+    );
 
   if (!user) {
     return (
-      <AppShell title="Profile">
+      <AppShell>
         <div className="space-y-6 pt-10 text-center">
           <h1 className="font-display text-2xl font-bold">Join SokoSauti Creators</h1>
           <p className="text-sm text-muted-foreground">Sign in to publish work, track engagement and earn from brand collabs.</p>
@@ -154,7 +172,9 @@ function AccountPage() {
           </div>
           <h1 className="mt-4 flex items-center gap-1.5 font-display text-2xl font-bold">
             {profile?.display_name ?? "Creator"}
-            {profile?.verified && <VerifiedBadge className="h-5 w-5" />}
+            {showsVerifiedBadge(profile) && (
+              <VerifiedBadge className="h-5 w-5" kind={profile?.is_brand ? "brand" : "creator"} />
+            )}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">@{profile?.handle ?? "—"}</p>
           {profile?.bio && <p className="mt-3 max-w-sm text-sm leading-relaxed text-foreground/80">{profile.bio}</p>}
@@ -166,7 +186,7 @@ function AccountPage() {
           </div>
 
           <div className="mt-6 w-full">
-            <VerifyAndPremium profile={profile} />
+            <VerifyAndPremium profile={profile} listing={listing} />
           </div>
         </section>
 

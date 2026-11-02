@@ -14,6 +14,10 @@ const h = vi.hoisted(() => ({
   frozen: null as Set<string> | "fails" | null,
   // brand_ad_paths_in_use (migration 0023): null = not applied, "fails", or the paths live copies list.
   inUse: null as Set<string> | "fails" | null,
+  // release_booked_files_detail (migration 0026): null = not applied, "fails", or its jsonb answer;
+  // oldRelease: release_booked_files's count (0021/0023), null = not applied.
+  release: null as Record<string, number> | "fails" | null,
+  oldRelease: null as number | null,
   removeCalls: [] as Array<{ bucket: string; paths: string[] }>,
   stored: new Map<string, Set<string>>(),
   flags: {
@@ -277,6 +281,8 @@ function setup(
   h.rpcFails = false;
   h.frozen = null;
   h.inUse = null;
+  h.release = null;
+  h.oldRelease = null;
   h.admin = Object.assign(db.client(), { storage: fakeStorage(), rpc: tokenCheck });
   return db;
 }
@@ -291,6 +297,13 @@ async function tokenCheck(fn: string, args: { _token?: string; p_names?: string[
       data: (args.p_names ?? []).filter((p) => (h.frozen as Set<string>).has(p)),
       error: null,
     };
+  }
+  if (fn === "release_booked_files_detail" && h.release !== null) {
+    if (h.release === "fails") return { data: null, error: { message: "db down" } };
+    return { data: h.release, error: null };
+  }
+  if (fn === "release_booked_files" && h.oldRelease !== null) {
+    return { data: h.oldRelease, error: null };
   }
   if (fn === "brand_ad_paths_in_use" && h.inUse !== null) {
     if (h.inUse === "fails") return { data: null, error: { message: "db down" } };
@@ -827,9 +840,57 @@ describe("storage cleanup worker: a booked post's files (migration 0021)", () =>
     expect(db.tables.storage_cleanup_queue).toEqual([]);
     expect(h.rpcCalls).toEqual([
       "storage_cleanup_token_valid",
+      "release_booked_files_detail",
       "release_booked_files",
       "frozen_booked_media",
     ]);
+  });
+});
+
+describe("storage cleanup worker: the release step's counts (owner decision D7, migration 0026)", () => {
+  const loose = `${CREATOR}/posts/a.jpg`;
+
+  it("logs why the release let files go, and what it held or keeps for a brand, once a run", async () => {
+    setup([row("q1", "creator-media", loose, DUE)], [["creator-media", loose]]);
+    h.release = {
+      released: 3,
+      settled: 1,
+      licence_ended: 1,
+      rights_ended: 1,
+      held: 2,
+      waiting: 4,
+      backlog: 0,
+    };
+    const res = await POST({ request: request(SECRET) });
+    expect(res.status).toBe(200);
+    expect(h.rpcCalls).toContain("release_booked_files_detail");
+    expect(h.rpcCalls).not.toContain("release_booked_files");
+    const lines = vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
+    expect(lines.filter((l) => l.startsWith("[storage-cleanup] scanned="))).toEqual([
+      expect.stringContaining(
+        "released=3 released_rights_ended=1 released_licence_ended=1 release_held=2 release_waiting=4 release_backlog=0",
+      ),
+    ]);
+  });
+
+  it("before 0026 the line says what the older step released, and zero for the rest", async () => {
+    setup([row("q1", "creator-media", loose, DUE)], [["creator-media", loose]]);
+    h.oldRelease = 2;
+    await POST({ request: request(SECRET) });
+    const lines = vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
+    expect(lines.join("\n")).toContain(
+      "released=2 released_rights_ended=0 released_licence_ended=0 release_held=0 release_waiting=0 release_backlog=0",
+    );
+  });
+
+  it("a failed release is logged and the pass goes on to empty the queue", async () => {
+    const db = setup([row("q1", "creator-media", loose, DUE)], [["creator-media", loose]]);
+    h.release = "fails";
+    const res = await POST({ request: request(SECRET) });
+    await expect(res.json()).resolves.toMatchObject({ ok: true, removed: 1 });
+    expect(db.tables.storage_cleanup_queue).toEqual([]);
+    expect(log.error).toHaveBeenCalledWith("[storage-cleanup] release failed", "db down");
+    expect(h.rpcCalls).not.toContain("release_booked_files");
   });
 });
 
