@@ -117,23 +117,22 @@ describe("the in-app paths the page names exist", () => {
     expect(detail).toContain('aria-label="Report"');
   });
 
-  it("reels have Report in their buttons: on the left of the screen, or under a wide reel", () => {
-    // The page says where (reels-rename 7.5).
+  it("reels have Report in their buttons on the left of the screen", () => {
+    // The page says where (reels-fix 6: one chrome for every reel, so one place).
     expect(text(page())).toContain(
-      "On a reel, tap Report in its buttons: on the left of the screen, or under a wide reel.",
+      "On a reel, tap Report in its buttons on the left of the screen.",
     );
-    // The Reels page draws its chrome with VideoSlideChrome (create-v3 1.5) in both layouts.
+    expect(text(page())).not.toContain("under a wide reel");
+    // The Reels page draws its chrome with VideoSlideChrome (create-v3 1.5), one for every reel.
     const reels = source("src/components/reels/ReelsPage.tsx");
     expect(reels).toContain("<VideoSlideChrome");
-    expect(reels).toContain('layout="stacked"');
+    expect(reels).not.toContain("layout=");
     const chrome = source("src/components/videos/VideoSlideChrome.tsx");
-    // Overlay: the rail down the left has Report.
-    expect(chrome).toContain('label="Report"');
-    expect(chrome).toContain("function SlideRail");
-    expect(chrome).toMatch(/const RAIL\s*=\s*\n?\s*"absolute left-1/);
-    // Stacked: the row of actions under the reel has Report (rendered in tests/reels/reelsPage.test.tsx).
-    const row = chrome.slice(chrome.indexOf("function ActionsRow"));
-    expect(row).toContain('aria-label={t("reels.report.a11y")}');
+    // The rail down the left has Report (rendered in tests/reels/reelsPage.test.tsx).
+    const rail = chrome.slice(chrome.indexOf("function SlideRail"));
+    expect(rail).toContain('label="Report"');
+    expect(rail).toContain("data-reel-rail=");
+    expect(chrome).not.toContain("function ActionsRow");
   });
 
   it("comments have Report under them", () => {
