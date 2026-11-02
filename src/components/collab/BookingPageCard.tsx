@@ -51,7 +51,7 @@ function DirectoryLine({ directory }: { directory: DirectoryView }) {
   }
   const [dot, text, extra] =
     directory.state === "live"
-      ? ["bg-success", "Live in the SokoSauti creator directory", null]
+      ? ["bg-success", "Live in the SokoSauti Creator Directory", null]
       : directory.state === "pending"
         ? ["bg-foreground/70", "Your listing is updating. Check back soon.", null]
         : [

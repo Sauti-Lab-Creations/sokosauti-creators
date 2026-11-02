@@ -167,7 +167,7 @@ export function ProfileHero({
               <CircleCheck className="h-4 w-4 shrink-0 text-success" aria-hidden />
               {unsaved
                 ? "Brands will see your full profile once you save."
-                : "Brands in the SokoSauti creator directory can see your full profile."}
+                : "Brands in the SokoSauti Creator Directory can see your full profile."}
             </p>
           ) : (
             <ul className="mt-3 flex flex-wrap gap-2">

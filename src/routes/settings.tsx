@@ -63,9 +63,9 @@ const GAP_TARGET: Record<ListingGapKey, string> = {
  * drops the Premium sync clause (no purchase steering); today the app reads the web's.
  */
 const PROFILE_DESCRIPTION =
-  "What brands see in the SokoSauti creator directory. Changes sync automatically once you're premium, and only complete profiles are listed.";
+  "What brands see in the SokoSauti Creator Directory. Changes sync automatically once you're premium, and only complete profiles are listed.";
 const APP_PROFILE_DESCRIPTION =
-  "What brands see in the SokoSauti creator directory. Only complete profiles are listed.";
+  "What brands see in the SokoSauti Creator Directory. Only complete profiles are listed.";
 /** A brand account's line: it is never listed in the Creator Directory, Premium or not. */
 const BRAND_PROFILE_DESCRIPTION =
   "Your public brand profile on SokoSauti Creators. Brand accounts aren't listed in the Creator Directory.";

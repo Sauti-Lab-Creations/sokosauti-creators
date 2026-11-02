@@ -103,7 +103,7 @@ export function PaystackUpgradeCard() {
               <p className="flex items-center gap-2 text-xs font-semibold opacity-90">
                 <Check className="h-3.5 w-3.5" aria-hidden />
                 {listing.status === "listed"
-                  ? "Live in the SokoSauti creator directory"
+                  ? "Live in the SokoSauti Creator Directory"
                   : "Directory listing: pending"}
               </p>
             )

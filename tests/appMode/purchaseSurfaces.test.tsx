@@ -455,7 +455,7 @@ describe("settings profile line (settings.tsx)", () => {
       "Changes sync automatically once you're premium",
     );
     const app = literal("APP_PROFILE_DESCRIPTION");
-    expect(app).toContain("What brands see in the SokoSauti creator directory.");
+    expect(app).toContain("What brands see in the SokoSauti Creator Directory.");
     expect(app).not.toMatch(/premium|upgrade|\bpay|sync/i);
     expect(src).toMatch(
       /isBrand\s*\?\s*BRAND_PROFILE_DESCRIPTION\s*:\s*readOnly\s*\?\s*APP_PROFILE_DESCRIPTION\s*:\s*PROFILE_DESCRIPTION/,
