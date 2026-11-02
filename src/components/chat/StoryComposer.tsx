@@ -146,9 +146,12 @@ export function StoryComposer({
                 onClick={() => setMuted((m) => !m)}
                 aria-pressed={!muted}
                 aria-label={muted ? t("add.soundOff") : t("add.soundOn")}
-                className="absolute bottom-3 right-3 grid h-11 w-11 place-items-center rounded-full bg-black/55"
+                className="absolute bottom-3 right-3 grid h-11 w-11 place-items-center rounded-full"
               >
-                <SoundBars muted={muted} />
+                {/* The viewer's sound button: a 38 px glass circle, so it shows on black too. */}
+                <span className="story-glass grid h-[38px] w-[38px] place-items-center rounded-full">
+                  <SoundBars muted={muted} speaking={!muted} />
+                </span>
               </button>
             </>
           ) : (
