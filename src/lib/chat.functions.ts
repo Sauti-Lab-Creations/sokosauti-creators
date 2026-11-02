@@ -404,16 +404,39 @@ export const listStories = createServerFn({ method: "POST" })
     const ownIds = rows.filter((r) => r.user_id === userId).map((r) => r.id);
     const otherIds = Array.from(new Set(rows.map((r) => r.user_id).filter((id) => id !== userId)));
 
+    // Views of your own live stories, your own view left out (RLS `story_views_select` lets a
+    // story's owner read its views). One exact count per story: a select of the rows would stop at
+    // PostgREST's 1,000-row cap and undercount a popular story. A failed count reads 0.
+    const countViews = async (id: string) => {
+      const { count } = await supabase
+        .from("story_views")
+        .select("story_id", { count: "exact", head: true })
+        .eq("story_id", id)
+        .neq("viewer_id", userId);
+      return [id, count ?? 0] as const;
+    };
+
     const [{ data: views }, profiles, { data: follows }, brands, viewerCounts] = await Promise.all([
-      supabase.from("story_views").select("story_id").eq("viewer_id", userId).in("story_id", storyIds),
-      fetchPeers(supabase, rows.map((r) => r.user_id)),
+      supabase
+        .from("story_views")
+        .select("story_id")
+        .eq("viewer_id", userId)
+        .in("story_id", storyIds),
+      fetchPeers(
+        supabase,
+        rows.map((r) => r.user_id),
+      ),
       // "Message {first}" shows only where a chat may be opened (startDirectConversation's rule):
       // a brand, or someone you follow. Two batched reads, not one per person.
       otherIds.length
-        ? supabase.from("follows").select("following_id").eq("follower_id", userId).in("following_id", otherIds)
+        ? supabase
+            .from("follows")
+            .select("following_id")
+            .eq("follower_id", userId)
+            .in("following_id", otherIds)
         : Promise.resolve({ data: [] as { following_id: string }[] }),
       brandIdsAmong(otherIds),
-      ownViewerCounts(supabase, ownIds, userId),
+      Promise.all(ownIds.map(countViews)).then((counts) => new Map(counts)),
     ]);
 
     for (const id of brands) {
@@ -432,29 +455,6 @@ export const listStories = createServerFn({ method: "POST" })
       viewerCounts,
     });
   });
-
-/**
- * Views of your own live stories, your own view left out (RLS `story_views_select` lets a story's
- * owner read its views). One exact count per story: a select of the rows would stop at
- * PostgREST's 1,000-row cap and undercount a popular story. A failed count reads 0.
- */
-async function ownViewerCounts(
-  supabase: { from: (t: string) => any },
-  ownIds: string[],
-  userId: string,
-): Promise<Map<string, number>> {
-  const counts = await Promise.all(
-    ownIds.map(async (id) => {
-      const { count } = await supabase
-        .from("story_views")
-        .select("story_id", { count: "exact", head: true })
-        .eq("story_id", id)
-        .neq("viewer_id", userId);
-      return [id, count ?? 0] as const;
-    }),
-  );
-  return new Map(counts);
-}
 
 export const createStory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
