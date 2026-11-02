@@ -198,6 +198,7 @@ export type Database = {
           funded_at: string | null
           payout_amount: number | null
           payout_failure_reason: string | null
+          payout_paid_at: string | null
           payout_receipt: string | null
           payout_status: string | null
           rail: string | null
@@ -224,6 +225,7 @@ export type Database = {
           funded_at?: string | null
           payout_amount?: number | null
           payout_failure_reason?: string | null
+          payout_paid_at?: string | null
           payout_receipt?: string | null
           payout_status?: string | null
           rail?: string | null
@@ -250,6 +252,7 @@ export type Database = {
           funded_at?: string | null
           payout_amount?: number | null
           payout_failure_reason?: string | null
+          payout_paid_at?: string | null
           payout_receipt?: string | null
           payout_status?: string | null
           rail?: string | null
@@ -1678,6 +1681,26 @@ export type Database = {
         }
         Returns: Json
       }
+      booked_files_held: {
+        Args: {
+          p_creator: string
+          p_deliverable: string
+          p_files: string[]
+          p_post: string
+        }
+        Returns: boolean
+      }
+      booked_release_reason: {
+        Args: {
+          b: Database["public"]["Tables"]["post_bookings"]["Row"]
+          p_now?: string
+        }
+        Returns: string
+      }
+      booked_rights_end: {
+        Args: { p_approved_at: string; p_paid_at: string }
+        Returns: string
+      }
       brand_ad_paths_in_use: { Args: { p_names: string[] }; Returns: string[] }
       cancel_premium: { Args: { _user_id: string }; Returns: boolean }
       claim_beta50_slot: { Args: { _user_id: string }; Returns: string }
@@ -1816,6 +1839,7 @@ export type Database = {
         Returns: undefined
       }
       release_booked_files: { Args: { p_limit?: number }; Returns: number }
+      release_booked_files_detail: { Args: { p_limit?: number }; Returns: Json }
       release_report_action: {
         Args: { _report_id: string; _token: string }
         Returns: undefined

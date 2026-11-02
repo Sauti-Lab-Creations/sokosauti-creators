@@ -598,6 +598,7 @@ function EmptyChats() {
       </p>
       <Link
         to="/search"
+        search={{ q: "" }}
         className="inline-flex h-[52px] items-center gap-2 rounded-full bg-primary-cta px-[26px] text-base font-bold text-white shadow-[0_10px_30px_-12px_rgb(219_51_0/0.7)] active:bg-primary-cta-press"
       >
         <Search aria-hidden className="h-[18px] w-[18px]" />
