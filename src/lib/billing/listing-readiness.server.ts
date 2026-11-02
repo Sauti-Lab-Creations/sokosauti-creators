@@ -26,7 +26,10 @@ export async function readListingProfile(
     .select(LISTING_PROFILE_SELECT)
     .eq("id", userId)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("[billing] listing profile read failed", error);
+    throw new Error("listing profile read failed");
+  }
   return (data as ListingProfile | null) ?? null;
 }
 

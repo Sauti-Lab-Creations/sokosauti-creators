@@ -13,7 +13,11 @@ import {
   type DowngradeTarget,
 } from "@/components/billing/premium-status";
 import { usePremiumBilling } from "@/hooks/usePremiumBilling";
-import { usePaystackCheckout, type VerifiedCheckout } from "@/hooks/usePaystackCheckout";
+import {
+  UNCONFIRMED,
+  usePaystackCheckout,
+  type VerifiedCheckout,
+} from "@/hooks/usePaystackCheckout";
 import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 import { useBillingCurrency } from "@/lib/billing-currency";
 import {
@@ -29,6 +33,7 @@ import {
 } from "@/lib/billing/checkout-return";
 import { periodEnd } from "@/lib/billing/plan-lifecycle";
 import { YEARLY_ENABLED, type Billing } from "@/lib/billing/pricing";
+import { userFacingMessage } from "@/lib/userFacingError";
 
 type BillingSearch = {
   reference?: string;
@@ -310,7 +315,7 @@ function BillingPage() {
           return { ok: verified.ok, verified, error: null };
         } catch (e) {
           console.error("[billing] verify after redirect failed", e);
-          return { ok: false, verified: null, error: e instanceof Error ? e.message : null };
+          return { ok: false, verified: null, error: userFacingMessage(e, UNCONFIRMED) };
         }
       };
       let result = await verify();

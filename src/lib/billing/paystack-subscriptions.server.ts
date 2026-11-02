@@ -100,7 +100,10 @@ export async function loadLiveSubscription(
     .eq("user_id", userId)
     .eq("environment", "live")
     .maybeSingle();
-  if (error) throw error;
+  if (error) {
+    console.error("[billing] live subscription read failed", error);
+    throw new Error("live subscription read failed");
+  }
   return (data as unknown as SubscriptionRow | null) ?? null;
 }
 

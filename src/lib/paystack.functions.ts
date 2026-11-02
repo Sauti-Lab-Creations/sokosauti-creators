@@ -49,7 +49,10 @@ export const cancelPremium = createServerFn({ method: "POST" })
       .eq("user_id", context.userId)
       .eq("environment", "live")
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) {
+      console.error("[billing] cancelPremium read failed", error);
+      throw new Error("premium row read failed");
+    }
     const row = data as { plan?: string | null; auto_renew?: boolean | null } | null;
     if (row?.plan !== "premium" || !row.auto_renew) return { ok: true };
     const result = await changePremium({ data: { action: "schedule_downgrade", plan: "free" } });

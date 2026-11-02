@@ -121,7 +121,11 @@ async function readPremiumRow(db: SupabaseClient, userId: string): Promise<Premi
     .eq("user_id", userId)
     .eq("environment", ENV)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) {
+    // Logged here; the person reads the plain sentence the server-function boundary gives it.
+    console.error("[billing] premium row read failed", error);
+    throw new Error("premium row read failed");
+  }
   if (!data) return null;
   const row = data as unknown as PremiumRow;
   return { ...row, amount_paid: row.amount_paid == null ? null : Number(row.amount_paid) };
@@ -382,9 +386,19 @@ export const verifyPremiumPayment = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<VerifyPremiumResult> => {
     const { paystackRequest } = await import("@/lib/paystack.server");
-    const verify = await paystackRequest<VerifyData>(
-      `/transaction/verify/${encodeURIComponent(data.reference)}`,
-    );
+    let verify: Awaited<ReturnType<typeof paystackRequest<VerifyData>>>;
+    try {
+      verify = await paystackRequest<VerifyData>(
+        `/transaction/verify/${encodeURIComponent(data.reference)}`,
+      );
+    } catch (e) {
+      // A missing key or a network failure: logged, never named to the person (C23).
+      console.error("[billing] paystack verify unreachable", data.reference, e);
+      throw new UserFacingError(
+        "We couldn't confirm this payment yet. Check back in a few minutes.",
+        "unavailable",
+      );
+    }
     if (!verify.ok || !verify.data) {
       console.warn("[billing] paystack verify failed", {
         reference: data.reference,
@@ -625,7 +639,10 @@ async function replaceFutureSubscription(
       : write.is("paystack_subscription_code", null);
   }
   const { error } = await write;
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("[billing] auto-renew write failed", error);
+    throw new Error("auto-renew write failed");
+  }
   return { ok: true, autoRenew };
 }
 
@@ -711,7 +728,10 @@ export const changePremium = createServerFn({ method: "POST" })
         })
         .eq("user_id", userId)
         .eq("environment", ENV);
-      if (intentErr) throw new Error(intentErr.message);
+      if (intentErr) {
+        console.error("[billing] pending change write failed", intentErr);
+        throw new Error("pending change write failed");
+      }
 
       // Paystack would keep charging a plan the page calls cancelled: on any
       // failure, refused or thrown, put the row back as it was.
@@ -780,7 +800,10 @@ export const changePremium = createServerFn({ method: "POST" })
       })
       .eq("user_id", userId)
       .eq("environment", ENV);
-    if (clearErr) throw new Error(clearErr.message);
+    if (clearErr) {
+      console.error("[billing] pending change clear failed", clearErr);
+      throw new Error("pending change clear failed");
+    }
     return { ok: true, pending: null, autoRenew: replaced.autoRenew };
   });
 

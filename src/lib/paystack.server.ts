@@ -4,7 +4,11 @@ const PAYSTACK_BASE = "https://api.paystack.co";
 
 function secretKey(): string {
   const k = (process.env.PAYSTACK_SECRET_KEY ?? "").trim();
-  if (!k) throw new Error("PAYSTACK_SECRET_KEY is not configured");
+  if (!k) {
+    // Named in the log only; callers show their own sentence (user-safe-errors R3, C23).
+    console.error("[config] PAYSTACK_SECRET_KEY is not set");
+    throw new Error("PAYSTACK_SECRET_KEY is not configured");
+  }
   return k;
 }
 
