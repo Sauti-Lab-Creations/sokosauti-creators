@@ -3,7 +3,11 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Route as AuthRoute } from "../../src/routes/auth";
+import {
+  AuthPage as AuthScreens,
+  Route as AuthRoute,
+  type AuthPreset,
+} from "../../src/routes/auth";
 import { Route as TermsRoute } from "../../src/routes/terms";
 import { Route as PrivacyRoute } from "../../src/routes/privacy";
 import { Route as RootRoute } from "../../src/routes/__root";
@@ -17,7 +21,7 @@ import type { AppPurchases } from "../../src/lib/appPurchases";
 const h = vi.hoisted(() => ({
   appMode: false,
   purchases: "web_checkout" as AppPurchases,
-  search: {} as { mode?: "signin" | "signup" },
+  search: {} as { mode?: "signin" | "signup"; step?: "account" },
 }));
 
 vi.mock("@/lib/appMode", async (importOriginal) => {
@@ -51,6 +55,8 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
     Link: ({ to, hash, children, ...rest }: { to: string; hash?: string; children?: unknown }) =>
       createElement("a", { href: `${to}${hash ? `#${hash}` : ""}`, ...rest }, children as never),
     useNavigate: () => () => undefined,
+    // /auth reads the history entry's state (Forgot opened from /reset-password).
+    useLocation: () => ({ pathname: "/auth", state: {} }),
   };
 });
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
@@ -87,6 +93,12 @@ function renderRoute(component: unknown) {
   return renderToStaticMarkup(createElement(component as never));
 }
 
+/** /auth with values in memory: sign-up step 2 (`?step=account`) or step 1 with the Google sheet. */
+const STEP2: AuthPreset = { name: "Ian Kamau", handle: "ian_creates", email: "ian@example.com" };
+function renderAuth(preset: AuthPreset) {
+  return renderToStaticMarkup(createElement(AuthScreens, { preset }));
+}
+
 // The page reads ?mode through its route; rendered without a router, the search is stubbed.
 vi.spyOn(AuthRoute, "useSearch").mockImplementation((() => h.search) as never);
 beforeEach(() => {
@@ -104,6 +116,26 @@ describe("sign-in page (/auth)", () => {
     expect(validate({ mode: "signup" })).toEqual({ mode: "signup" });
     expect(validate({ mode: "forgot" })).toEqual({ mode: undefined });
     expect(validate({})).toEqual({ mode: undefined });
+  });
+
+  it("validates ?step: only sign-up's second step, account, is kept", () => {
+    const validate = AuthRoute.options.validateSearch as (s: Record<string, unknown>) => unknown;
+    expect(validate({ step: "account" })).toEqual({ step: "account" });
+    expect(validate({ mode: "signin", step: "account" })).toEqual({
+      mode: "signin",
+      step: "account",
+    });
+    for (const step of ["profile", "2", "", 1, null]) {
+      expect((validate({ step }) as { step?: string }).step).toBeUndefined();
+    }
+  });
+
+  it("?step=account with nothing typed in memory shows step 1, never an empty step 2", () => {
+    h.search = { step: "account" };
+    const page = text(renderRoute(AuthRoute.options.component));
+    expect(page).toContain("Become a creator");
+    expect(page).toContain("Step 1 of 2");
+    expect(page).not.toContain("I agree to the");
   });
 
   it("on the web opens on sign-in for ?mode=signin, with Forgot password? and the sign-up toggle", () => {
@@ -127,14 +159,23 @@ describe("sign-in page (/auth)", () => {
 
   it("in the app today is the web's page: sign-up by default, ?mode=signin on sign-in", () => {
     webCheckoutApp();
+    // Step 1: who you are.
     const signup = renderRoute(AuthPage);
     expect(text(signup)).toContain("Become a creator");
     expect(signup).toContain('placeholder="Display name"');
-    expect(text(signup)).toContain("I agree to the");
-    expect(text(signup)).toContain("Create account");
+    expect(text(signup)).toContain("Continue with Google");
     expect(text(signup)).toContain("Already a creator?");
     expect(signup).not.toContain("intent://");
     expect(text(signup)).not.toContain("Opens in your browser");
+    // Step 2: how you sign in, and the two unticked boxes.
+    h.search = { step: "account" };
+    const account = renderAuth(STEP2);
+    expect(text(account)).toContain("Last step, Ian.");
+    expect(text(account)).toContain("I agree to the Privacy Policy");
+    expect(text(account)).toContain("I agree to the Terms & Conditions");
+    expect(text(account)).toContain("Create account");
+    expect(account).not.toContain("intent://");
+    h.search = {};
 
     h.search = { mode: "signin" };
     const signin = text(renderRoute(AuthPage));
@@ -151,6 +192,56 @@ describe("sign-in page (/auth)", () => {
       const web = renderRoute(AuthPage);
       webCheckoutApp();
       expect(renderRoute(AuthPage)).toBe(web);
+    }
+  });
+
+  it("in the app today renders exactly the web's markup for step 2 and the Google sheet", () => {
+    const cases: Array<[typeof h.search, AuthPreset]> = [
+      [{ step: "account" }, STEP2],
+      [{}, { sheet: true }],
+      [{}, { name: "Ian Kamau", handle: "ian_creates", sheet: true }],
+    ];
+    for (const [search, preset] of cases) {
+      h.search = search;
+      h.appMode = false;
+      h.purchases = "web_checkout";
+      const web = renderAuth(preset);
+      webCheckoutApp();
+      expect(renderAuth(preset)).toBe(web);
+    }
+  });
+
+  it("the agreement: two separate unticked boxes, links in a new tab, on step 2 and in the Google sheet", () => {
+    h.search = { step: "account" };
+    const account = renderAuth(STEP2);
+    h.search = {};
+    const sheet = renderAuth({ sheet: true });
+    expect(text(sheet)).toContain("One thing first");
+    for (const html of [account, sheet]) {
+      const boxes = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
+      expect(boxes).toHaveLength(2);
+      for (const box of boxes) expect(box).not.toMatch(/\bchecked\b/);
+      expect(html).toMatch(
+        /<a href="\/privacy" target="_blank" rel="noopener noreferrer"[^>]*>Privacy Policy<\/a>/,
+      );
+      expect(html).toMatch(
+        /<a href="\/terms" target="_blank" rel="noopener noreferrer"[^>]*>Terms &amp; Conditions<\/a>/,
+      );
+    }
+  });
+
+  it("under Play Billing a preset never shows sign-up: step 2 and the sheet stay hidden", () => {
+    playBillingApp();
+    for (const [search, preset] of [
+      [{ step: "account" as const }, STEP2],
+      [{}, { sheet: true }],
+    ] as const) {
+      h.search = search;
+      const page = text(renderAuth(preset));
+      expect(page).toContain("Welcome back");
+      expect(page).not.toContain("I agree to the");
+      expect(page).not.toContain("One thing first");
+      expect(page).not.toContain("Create account");
     }
   });
 
@@ -171,10 +262,12 @@ describe("sign-in page (/auth)", () => {
     const page = text(html);
     expect(page).toContain("Become a creator");
     expect(html).toContain('placeholder="Display name"');
-    expect(page).toContain("Create account");
+    expect(page).toContain("Continue");
     expect(page).toContain("Already a creator?");
     expect(page).toContain("Continue with Google");
     expect(html).not.toContain("intent://");
+    // Google comes first, before the email fields.
+    expect(page.indexOf("Continue with Google")).toBeLessThan(page.indexOf("Display name"));
   });
 
   it("in the app under Play Billing opens on sign-in only, with sign-up as a button to the web", () => {
@@ -338,12 +431,33 @@ describe("sign-up hiding before hydration (styles.css)", () => {
   it("the server's markup (the web's sign-up layout) carries the markers", () => {
     h.appMode = false;
     const html = renderRoute(AuthRoute.options.component);
-    expect(html).toMatch(/<h1[^>]*data-web-only=""[^>]*>Become a creator<\/h1>/);
+    expect(html).toMatch(/<h1[^>]*data-web-only=""[^>]*>Become a creator\.<\/h1>/);
+    // The step rail, the Google pill, the form with the Display name field, the switch line.
     expect(html).toMatch(
-      /placeholder="Display name"[^>]*data-web-only=""|data-web-only=""[^>]*placeholder="Display name"/,
+      /<span[^>]*data-web-only=""[^>]*>(?:(?!<\/span>\s*<\/div>).)*Step 1 of 2/s,
     );
-    expect(html).toMatch(/data-web-only=""[^>]*>Create account<\/button>/);
-    expect(html).toMatch(/data-web-only=""[^>]*>[^<]*Already a creator\?|Already a creator\?/);
+    expect(html).toMatch(
+      /<button[^>]*data-web-only=""[^>]*>(?:(?!<\/button>).)*Continue with Google/s,
+    );
+    expect(html).toMatch(
+      /<form[^>]*data-web-only=""[^>]*>(?:(?!<\/form>).)*placeholder="Display name"/s,
+    );
+    expect(html).toMatch(/<p[^>]*data-web-only=""[^>]*>Already a creator\?/);
     expect(html).not.toContain("intent://");
+  });
+
+  it("step 2's markup carries the markers too (title, lede, chip, form)", () => {
+    h.appMode = false;
+    h.search = { step: "account" };
+    const html = renderAuth(STEP2);
+    expect(html).toMatch(/<h1[^>]*data-web-only=""[^>]*>Last step, Ian\.<\/h1>/);
+    expect(html).toMatch(/<p[^>]*data-web-only=""[^>]*>You&#x27;ll sign in with these\./);
+    expect(html).toMatch(
+      /<button[^>]*aria-label="Profile: Ian Kamau, @ian_creates\. Change"[^>]*data-web-only=""/,
+    );
+    expect(html).toMatch(/<form[^>]*data-web-only=""[^>]*>(?:(?!<\/form>).)*I agree to the/s);
+    expect(html).toMatch(
+      /<form[^>]*data-web-only=""[^>]*>(?:(?!<\/form>).)*Create account<\/button>/s,
+    );
   });
 });

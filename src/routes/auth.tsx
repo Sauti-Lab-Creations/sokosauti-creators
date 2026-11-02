@@ -1,8 +1,7 @@
 import { forgetAfterSignIn, rememberAfterSignIn, safeRedirect } from "@/lib/afterSignIn";
-import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
-import { Loader2, Check, X } from "lucide-react";
+import { createFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Globe } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { useSession } from "@/hooks/use-session";
@@ -10,12 +9,28 @@ import { recordLegalConsent } from "@/lib/auth.functions";
 import { checkHandleAvailable } from "@/lib/posts.functions";
 import { unifiedSignIn } from "@/lib/brand-auth.functions";
 import { useServerFn } from "@tanstack/react-start";
-import { Checkbox } from "@/components/ui/checkbox";
 import { OpenOnWebLink } from "@/components/app/OpenOnWebLink";
 import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 import { APP_SIGNUP_NOTE } from "@/lib/appModeText";
-import logo from "@/assets/sokosauti-logo.png.asset.json";
-
+import { isEmailIdentifier, signInIdentifier } from "@/lib/auth/identifier";
+import { cn } from "@/lib/utils";
+import { AuthFrame } from "@/components/auth/AuthFrame";
+import { CheckEmail } from "@/components/auth/CheckEmail";
+import { ForgotForm } from "@/components/auth/ForgotForm";
+import { GoogleAgreementSheet } from "@/components/auth/GoogleAgreementSheet";
+import { SignInForm } from "@/components/auth/SignInForm";
+import { SignUpAccount, type AccountProblem } from "@/components/auth/SignUpAccount";
+import { SignUpProfile } from "@/components/auth/SignUpProfile";
+import { StepRail, SwitchLine } from "@/components/auth/parts";
+import {
+  forgotProblem,
+  signInProblem,
+  signUpProblem,
+  type SignInProblem,
+} from "@/components/auth/authErrors";
+import { useHandleCheck } from "@/components/auth/useHandleCheck";
+import { t } from "@/components/auth/copy";
+import "@/components/auth/authHistory";
 
 /**
  * Marks sign-up markup (`data-web-only`). The Android app under Play Billing
@@ -23,21 +38,26 @@ import logo from "@/assets/sokosauti-logo.png.asset.json";
  * `html[data-app-mode="android"][data-app-purchases="play_billing"] [data-web-only]`
  * in styles.css, from the first paint: server-rendered markup is sign-up, and
  * that app's sign-in replaces it after hydration. Only the marker is added; it
- * styles nothing on the web, nor in the app today ("web_checkout").
+ * styles nothing on the web, nor in the app today ("web_checkout"). Each sign-up
+ * screen's content is marked as a whole here, and its parts (the step rail, the
+ * Google pill, the forms, the switch line, the Google sheet) carry it too.
  */
 const signupOnly = (mode: "signin" | "signup" | "forgot") => (mode === "signup" ? "" : undefined);
 
 /**
  * `?mode=signin` opens the page on sign-in (the delete-account page links there);
  * anything else keeps the sign-up default, in the app too. Under "play_billing"
- * the app opens on sign-in either way.
+ * the app opens on sign-in either way. `?step=account` is sign-up's second step,
+ * pushed by Continue so Back (Android's too) returns to the first with everything
+ * typed kept in memory; nothing typed is ever put in the URL.
  */
-type AuthSearch = { mode?: "signin" | "signup"; redirect?: string };
+type AuthSearch = { mode?: "signin" | "signup"; redirect?: string; step?: "account" };
 
 export const Route = createFileRoute("/auth")({
   validateSearch: (s: Record<string, unknown>): AuthSearch => ({
     mode: s.mode === "signin" || s.mode === "signup" ? s.mode : undefined,
     redirect: safeRedirect(s.redirect),
+    step: s.step === "account" ? "account" : undefined,
   }),
   head: () => ({
     meta: [
@@ -56,7 +76,28 @@ export const Route = createFileRoute("/auth")({
   component: AuthPage,
 });
 
-function AuthPage() {
+type Screen = "signin" | "forgot" | "forgotSent" | "up1" | "up2" | "sent";
+
+/** Which way a screen change slides: deeper screens come in from the right. */
+const DEPTH: Record<Screen, number> = {
+  signin: 0,
+  up1: 0,
+  forgot: 1,
+  up2: 1,
+  forgotSent: 2,
+  sent: 2,
+};
+
+/** Values a test renders the page with (step 2, the Google sheet). Never set by the app. */
+export type AuthPreset = {
+  name?: string;
+  /** Rendered as already available. */
+  handle?: string;
+  email?: string;
+  sheet?: boolean;
+};
+
+export function AuthPage({ preset }: { preset?: AuthPreset } = {}) {
   const navigate = useNavigate();
   const { user, loading } = useSession();
   // Sign-up in the Android app follows APP_PURCHASES (src/lib/appPurchases.ts): today
@@ -64,21 +105,56 @@ function AuthPage() {
   // sign-up is a button to the web (see below).
   const signupOnWeb = useAppHidesPurchases();
   const search = Route.useSearch();
-  const [pageMode, setMode] = useState<"signin" | "signup" | "forgot">(
-    search.mode === "signin" ? "signin" : "signup",
+  // /reset-password's "Send a new link" arrives on sign-in with Forgot password open.
+  const location = useLocation();
+  const [pageMode, setMode] = useState<"signin" | "signup" | "forgot">(() =>
+    search.mode === "signin" ? (location.state?.authForgot ? "forgot" : "signin") : "signup",
   );
   const mode = signupOnWeb && pageMode === "signup" ? "signin" : pageMode;
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [handle, setHandle] = useState("");
-  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
-  const [acceptTerms, setAcceptTerms] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [sentTo, setSentTo] = useState<string | null>(null);
-  const [handleStatus, setHandleStatus] = useState<"idle" | "checking" | "available" | "taken" | "invalid">("idle");
+
   const checkFn = useServerFn(checkHandleAvailable);
   const unifiedSignInFn = useServerFn(unifiedSignIn);
+
+  // Sign in and Forgot password.
+  const [identifier, setIdentifier] = useState("");
+  const [forgotFrom, setForgotFrom] = useState<{ email: string; handle: string | null }>({
+    email: "",
+    handle: null,
+  });
+  // Sign-up: both steps' values live here, so Back, Change and the Google sheet keep them.
+  const [name, setName] = useState(preset?.name ?? "");
+  const handleCheck = useHandleCheck(
+    useCallback(
+      async (handle: string) => (await checkFn({ data: { handle } })).available,
+      [checkFn],
+    ),
+    preset?.handle ? { handle: preset.handle, status: "available" } : undefined,
+  );
+  const [email, setEmail] = useState(preset?.email ?? "");
+  const [password, setPassword] = useState("");
+  const [agree, setAgree] = useState({ privacy: false, terms: false });
+  const [sheetOpen, setSheetOpen] = useState(preset?.sheet ?? false);
+  const [sheetError, setSheetError] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleFailed, setGoogleFailed] = useState(false);
+  const googleRef = useRef<HTMLButtonElement>(null);
+  // Step 2 was pushed in this visit, so "Change" can go back through history.
+  const pushedStep = useRef(false);
+  const [sent, setSent] = useState<{ kind: "signup" | "forgot"; email: string } | null>(null);
+
+  const profileReady = handleCheck.status === "available";
+  const screen: Screen =
+    mode === "forgot"
+      ? sent?.kind === "forgot"
+        ? "forgotSent"
+        : "forgot"
+      : mode === "signin"
+        ? "signin"
+        : sent?.kind === "signup"
+          ? "sent"
+          : search.step === "account" && profileReady
+            ? "up2"
+            : "up1";
 
   // After sign-in: the page that sent the person here, else their account.
   const done = () => {
@@ -91,309 +167,294 @@ function AuthPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, loading]);
 
-  const normalizeHandle = (v: string) =>
-    v.replace(/^@+/, "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 24);
-
-  // Debounced username availability check
+  const stepSearch = (step?: "account") => ({ mode: search.mode, redirect: search.redirect, step });
+  // `?step=account` with nothing in memory (a reload, a shared link, a username lost in a race):
+  // back to step 1 in place, so Back doesn't return to an empty step 2.
+  const staleStep = mode === "signup" && !sent && search.step === "account" && !profileReady;
   useEffect(() => {
-    if (mode !== "signup") return;
-    const h = normalizeHandle(handle);
-    if (!h) { setHandleStatus("idle"); return; }
-    if (h.length < 3) { setHandleStatus("invalid"); return; }
-    setHandleStatus("checking");
-    const t = setTimeout(async () => {
-      try {
-        const res = await checkFn({ data: { handle: h } });
-        setHandleStatus(res.available ? "available" : "taken");
-      } catch { setHandleStatus("idle"); }
-    }, 400);
-    return () => clearTimeout(t);
-  }, [handle, mode, checkFn]);
+    if (staleStep) navigate({ to: "/auth", search: stepSearch(), replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staleStep]);
 
-  const submit = async () => {
-    setBusy(true);
-    try {
-      if (mode === "forgot") {
-        if (!email) throw new Error("Enter the email on your account");
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined,
-        });
-        if (error) throw error;
-        setSentTo(email);
-        toast.success("Password reset link sent");
-        return;
-      }
-      if (mode === "signup") {
-        if (!acceptPrivacy || !acceptTerms) {
-          throw new Error("You must agree to the Privacy Policy and Terms & Conditions to sign up.");
-        }
-        const cleanHandle = normalizeHandle(handle);
-        if (!cleanHandle || cleanHandle.length < 3) {
-          throw new Error("Username must be at least 3 characters (letters, numbers, _)");
-        }
-        // Re-check availability at submit time to avoid races
-        const avail = await checkFn({ data: { handle: cleanHandle } });
-        if (!avail.available) {
-          setHandleStatus("taken");
-          throw new Error(`Username @${cleanHandle} is already taken. Please pick another.`);
-        }
-
-        const { data, error } = await supabase.auth.signUp({
-          email, password,
-          options: {
-            emailRedirectTo: typeof window !== "undefined" ? window.location.origin : undefined,
-            data: {
-              display_name: displayName || cleanHandle,
-              handle: cleanHandle,
-            },
-          },
-        });
-        if (error) throw error;
-        // If email confirmation is required, no session yet — show "check your inbox" state.
-        if (!data.session) {
-          setSentTo(email);
-          toast.success("Verification email sent");
-          return;
-        }
-        toast.success(`Welcome @${cleanHandle}!`);
-        await recordLegalConsent({ data: {} });
-      } else {
-        const result = await unifiedSignInFn({ data: { identifier: email, password } });
-        if (result.kind === "creator") {
-          const { error } = await supabase.auth.setSession({
-            access_token: result.access_token,
-            refresh_token: result.refresh_token,
-          });
-          if (error) throw error;
-        } else {
-          const { error } = await supabase.auth.verifyOtp({
-            type: "magiclink",
-            token_hash: result.token_hash,
-          });
-          if (error) throw error;
-        }
-        toast.success("Welcome back");
-      }
-      done();
-    } catch (e: any) {
-      toast.error(e?.message ?? "Auth failed");
-    } finally { setBusy(false); }
-  };
-
-  const google = async () => {
-    if (mode === "signup" && (!acceptPrivacy || !acceptTerms)) {
-      toast.error("You must agree to the Privacy Policy and Terms & Conditions to sign up.");
-      return;
-    }
-    setBusy(true);
-    rememberAfterSignIn(search.redirect);
-    const res = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
-    if (res.error) { forgetAfterSignIn(); toast.error(res.error.message ?? "Google sign-in failed"); setBusy(false); }
-  };
-
-  // After signup, show a "check your email" confirmation screen
-  if (sentTo && mode !== "forgot") {
-    return (
-      <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-background px-6 pt-16">
-        <img src={logo.url} alt="" className="h-12 w-12" />
-        <h1 className="mt-6 font-display text-3xl font-bold">Check your email</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          We sent a verification link to <span className="font-semibold text-foreground">{sentTo}</span> from{" "}
-          <span className="font-semibold text-foreground">no-reply@sokosauti.com</span>. Tap it to activate your account.
-        </p>
-        <p className="mt-3 text-xs text-muted-foreground">
-          Didn't get it? Check spam, or wait a minute and try again.
-        </p>
-        <button
-          onClick={() => { setSentTo(null); setMode("signin"); }}
-          className="mt-8 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground"
-        >
-          Back to sign in
-        </button>
-      </div>
-    );
+  // The slide between screens, chosen while rendering so the new screen never paints unmoved first.
+  const [slide, setSlide] = useState<{ screen: Screen; dir: "fwd" | "back" | null }>({
+    screen,
+    dir: null,
+  });
+  if (slide.screen !== screen) {
+    setSlide({ screen, dir: DEPTH[screen] >= DEPTH[slide.screen] ? "fwd" : "back" });
   }
 
+  // Focus on each screen: a fine pointer gets the first field; touch gets the title (its keyboard
+  // would cover the page). On first load, only a fine pointer's empty first field.
+  const firstScreen = useRef(true);
+  useEffect(() => {
+    const fine = window.matchMedia?.("(pointer: fine)").matches ?? false;
+    const field = fine ? document.querySelector<HTMLInputElement>("[data-autofocus]") : null;
+    if (firstScreen.current) {
+      firstScreen.current = false;
+      if (field && !field.value) field.focus();
+      return;
+    }
+    if (field) field.focus();
+    else document.getElementById("auth-title")?.focus({ preventScroll: true });
+  }, [screen]);
+  // The username went between step 1 and Create account: step 1 says so under the field.
+  useEffect(() => {
+    if (handleCheck.status === "race") document.getElementById("auth-handle")?.focus();
+  }, [handleCheck.status]);
+
+  // ---- Google (sign-in, and sign-up once both boxes are ticked) ----
+  const startGoogle = async (): Promise<boolean> => {
+    rememberAfterSignIn(search.redirect);
+    try {
+      const res = await lovable.auth.signInWithOAuth("google", {
+        redirect_uri: window.location.origin,
+      });
+      if (!res.error) return true;
+    } catch {
+      /* shown as Google's failure below */
+    }
+    forgetAfterSignIn();
+    return false;
+  };
+  const signUpWithGoogle = async () => {
+    if (googleBusy) return;
+    setGoogleFailed(false);
+    setGoogleBusy(true);
+    if (await startGoogle()) return;
+    setGoogleBusy(false);
+    setSheetOpen(false);
+    setGoogleFailed(true);
+  };
+  // Step 1's Google: the boxes first, in the sheet, unless both are already ticked (back from step 2).
+  const onSignUpGoogle = () => {
+    if (agree.privacy && agree.terms) return void signUpWithGoogle();
+    setSheetError(false);
+    setSheetOpen(true);
+  };
+  const onAgree = (which: "privacy" | "terms", value: boolean) => {
+    const next = { ...agree, [which]: value };
+    setAgree(next);
+    if (next.privacy && next.terms) setSheetError(false);
+  };
+
+  // ---- Sign in ----
+  const signIn = async (typed: string, pass: string): Promise<SignInProblem | null> => {
+    // A username typed as "@iam_ian" is a username: one leading "@" goes before the server sees it.
+    const id = signInIdentifier(typed);
+    // Nothing that short or that long is an account (the server's limits); same words, no request.
+    if (id.length < 2 || id.length > 254 || pass.length > 256) return "creds";
+    try {
+      const result = await unifiedSignInFn({ data: { identifier: id, password: pass } });
+      if (result.kind === "creator") {
+        const { error } = await supabase.auth.setSession({
+          access_token: result.access_token,
+          refresh_token: result.refresh_token,
+        });
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.auth.verifyOtp({
+          type: "magiclink",
+          token_hash: result.token_hash,
+        });
+        if (error) throw error;
+      }
+    } catch (e) {
+      return signInProblem(e);
+    }
+    done();
+    return null;
+  };
+
+  const openForgot = () => {
+    const id = signInIdentifier(identifier);
+    setForgotFrom(
+      isEmailIdentifier(id) ? { email: id, handle: null } : { email: "", handle: id || null },
+    );
+    setSent(null);
+    setMode("forgot");
+  };
+  const sendReset = async (address: string): Promise<"network" | null> => {
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(address, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (error && forgotProblem(error)) return "network";
+    } catch (e) {
+      if (forgotProblem(e)) return "network";
+    }
+    // The same answer whether or not the address has an account.
+    setSent({ kind: "forgot", email: address });
+    return null;
+  };
+  const backToSignIn = () => {
+    setSent(null);
+    setMode("signin");
+    if (search.step) navigate({ to: "/auth", search: stepSearch(), replace: true });
+  };
+
+  // ---- Sign up ----
+  const toAccountStep = () => {
+    pushedStep.current = true;
+    navigate({ to: "/auth", search: stepSearch("account") });
+  };
+  const toProfileStep = () => {
+    if (pushedStep.current) {
+      pushedStep.current = false;
+      window.history.back();
+    } else {
+      navigate({ to: "/auth", search: stepSearch(), replace: true });
+    }
+  };
+  const createAccount = async (): Promise<AccountProblem | null> => {
+    const handle = handleCheck.handle;
+    // Re-checked just before (another sign-up may have taken it since step 1).
+    try {
+      if (!(await handleCheck.confirmFree())) {
+        // Step 1 says so, with free names; the stale step effect takes the page there.
+        void handleCheck.lost();
+        return null;
+      }
+    } catch {
+      return "failed";
+    }
+    const address = email.trim();
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: address,
+        password,
+        options: {
+          emailRedirectTo: window.location.origin,
+          data: {
+            display_name: name.trim() || handle,
+            handle,
+          },
+        },
+      });
+      if (error) throw error;
+      // If email confirmation is required, no session yet: "Check your email".
+      if (!data.session) {
+        setSent({ kind: "signup", email: address });
+        return null;
+      }
+    } catch (e) {
+      const problem = signUpProblem(e);
+      // An address that already has an account gets the same result as a new one.
+      if (problem !== "exists") return problem;
+      setSent({ kind: "signup", email: address });
+      return null;
+    }
+    try {
+      await recordLegalConsent({ data: {} });
+    } catch {
+      /* the session is open; the page moves on as it always has */
+    }
+    done();
+    return null;
+  };
+
+  const railStep = screen === "up1" ? 1 : screen === "up2" ? 2 : screen === "sent" ? 3 : null;
+  const rail = railStep ? <StepRail step={railStep} /> : undefined;
+
+  const signInFooter = signupOnWeb ? (
+    <div className="mt-4 text-center">
+      <p className="mb-2.5 text-[14.5px] text-muted-foreground">{t("app.new")}</p>
+      <OpenOnWebLink
+        target={{ kind: "signup" }}
+        className="flex h-[52px] w-full items-center justify-center gap-2 rounded-full text-[15.5px] font-semibold text-foreground shadow-[inset_0_0_0_1px_var(--hairline-strong)]"
+      >
+        <Globe aria-hidden className="h-[19px] w-[19px]" />
+        {t("app.cta")}
+      </OpenOnWebLink>
+      <p className="mt-2.5 text-[12.5px] leading-[1.45] text-quiet-foreground">{APP_SIGNUP_NOTE}</p>
+    </div>
+  ) : (
+    <SwitchLine text={t("switch.new")} onPress={() => setMode("signup")} data-web-only="" />
+  );
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-background px-6 pt-16">
-      <img src={logo.url} alt="" className="h-12 w-12" />
-      <h1 className="mt-6 font-display text-3xl font-bold" data-web-only={signupOnly(mode)}>
-        {mode === "signup" ? "Become a creator" : mode === "forgot" ? "Reset your password" : "Welcome back"}
-      </h1>
-      <p className="mt-1 text-sm text-muted-foreground" data-web-only={signupOnly(mode)}>
-        {mode === "signup"
-          ? "Showcase your work. Earn from brand collabs."
-          : mode === "forgot"
-            ? "Enter your email and we'll send you a reset link from sokosauti.com."
-            : "Sign in to keep creating."}
-      </p>
-
-      {mode !== "forgot" && (
-        <>
-          <button
-            onClick={google}
-            disabled={busy}
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-white py-3 text-sm font-semibold text-black disabled:opacity-60"
-          >
-            <GoogleIcon /> Continue with Google
-          </button>
-
-          <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-muted-foreground">
-            <span className="h-px flex-1 bg-border" /> or email <span className="h-px flex-1 bg-border" />
-          </div>
-        </>
-      )}
-
-      <div className="space-y-3">
-        {mode === "signup" && (
-          <>
-            <input
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Display name"
-              data-web-only=""
-              className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary"
-            />
-            <div
-              data-web-only=""
-              className="flex items-center rounded-xl bg-surface-elevated px-4 focus-within:ring-2 focus-within:ring-primary"
-            >
-              <span className="text-sm font-semibold text-primary">@</span>
-              <input
-                value={handle}
-                onChange={(e) => setHandle(normalizeHandle(e.target.value))}
-                placeholder="username"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                className="w-full bg-transparent py-3 pl-1 text-sm outline-none"
-              />
-              {handleStatus === "checking" && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-              {handleStatus === "available" && <Check className="h-4 w-4 text-emerald-500" />}
-              {handleStatus === "taken" && <X className="h-4 w-4 text-destructive" />}
-            </div>
-            <p
-              data-web-only=""
-              className={`-mt-1 px-1 text-[11px] ${handleStatus === "taken" || handleStatus === "invalid" ? "text-destructive" : "text-muted-foreground"}`}
-            >
-              {handleStatus === "taken"
-                ? `@${normalizeHandle(handle)} is already taken — try another.`
-                : handleStatus === "available"
-                  ? `@${normalizeHandle(handle)} is available!`
-                  : handleStatus === "invalid"
-                    ? "Username must be at least 3 characters."
-                    : "Pick a unique username — this is how other creators will find you."}
-            </p>
-
-          </>
+    <AuthFrame rail={rail} screen={screen}>
+      <div
+        key={screen}
+        data-web-only={signupOnly(mode)}
+        className={cn(
+          "flex flex-col",
+          slide.dir === "fwd" && "auth-step-fwd",
+          slide.dir === "back" && "auth-step-back",
         )}
-        <label htmlFor="auth-identifier" className="sr-only">
-          {mode === "signin" ? "Creator Username / Brand Username" : "Email"}
-        </label>
-        <input id="auth-identifier" value={email} onChange={(e) => setEmail(e.target.value)} type={mode === "signin" ? "text" : "email"} placeholder={mode === "signin" ? "Creator Username / Brand Username" : "Email"}
-          className={mode === "forgot" ? "mt-6 w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" : "w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary"} />
-        {mode !== "forgot" && (
-          <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password"
-            className="w-full rounded-xl bg-surface-elevated px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
-        )}
-
-        {mode === "signin" && (
-          <div className="flex justify-end">
-            <button onClick={() => { setMode("forgot"); setSentTo(null); }} className="text-xs font-semibold text-primary">
-              Forgot password?
-            </button>
-          </div>
-        )}
-
-        {mode === "signup" && (
-          <div data-web-only="" className="space-y-2 rounded-xl bg-surface-elevated p-4">
-            <label className="flex items-start gap-2.5 cursor-pointer">
-              <Checkbox
-                checked={acceptPrivacy}
-                onCheckedChange={(v) => setAcceptPrivacy(v === true)}
-                className="mt-0.5"
-              />
-              <span className="text-xs text-muted-foreground leading-relaxed">
-                I agree to the{" "}
-                <Link to="/privacy" className="font-semibold text-primary underline">
-                  Privacy Policy
-                </Link>
-              </span>
-            </label>
-            <label className="flex items-start gap-2.5 cursor-pointer">
-              <Checkbox
-                checked={acceptTerms}
-                onCheckedChange={(v) => setAcceptTerms(v === true)}
-                className="mt-0.5"
-              />
-              <span className="text-xs text-muted-foreground leading-relaxed">
-                I agree to the{" "}
-                <Link to="/terms" className="font-semibold text-primary underline">
-                  Terms & Conditions
-                </Link>
-              </span>
-            </label>
-          </div>
-        )}
-
-        <button
-          onClick={submit}
-          disabled={busy}
-          data-web-only={signupOnly(mode)}
-          className="flex w-full items-center justify-center gap-2 rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-        >
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-          {mode === "signup" ? "Create account" : mode === "forgot" ? "Send reset link" : "Sign in"}
-        </button>
-
-        {mode === "forgot" && sentTo && (
-          <p className="rounded-xl bg-surface-elevated p-3 text-xs text-muted-foreground">
-            Reset link sent to <span className="font-semibold text-foreground">{sentTo}</span> from{" "}
-            <span className="font-semibold text-foreground">no-reply@sokosauti.com</span>. Check your inbox.
-          </p>
+      >
+        {screen === "signin" ? (
+          <SignInForm
+            identifier={identifier}
+            onIdentifier={setIdentifier}
+            onSubmit={signIn}
+            onGoogle={startGoogle}
+            onForgot={openForgot}
+            footer={signInFooter}
+          />
+        ) : screen === "forgot" ? (
+          <ForgotForm
+            initialEmail={forgotFrom.email}
+            fromHandle={forgotFrom.handle}
+            onSend={sendReset}
+            onBack={backToSignIn}
+          />
+        ) : screen === "forgotSent" || screen === "sent" ? (
+          <CheckEmail
+            kind={screen === "sent" ? "signup" : "forgot"}
+            email={sent?.email ?? ""}
+            onBack={backToSignIn}
+          />
+        ) : screen === "up2" ? (
+          <SignUpAccount
+            name={name}
+            handle={handleCheck.handle}
+            email={email}
+            onEmail={setEmail}
+            password={password}
+            onPassword={setPassword}
+            privacy={agree.privacy}
+            terms={agree.terms}
+            onAgree={onAgree}
+            onChange={toProfileStep}
+            onCreate={createAccount}
+          />
+        ) : (
+          <SignUpProfile
+            name={name}
+            onName={setName}
+            handle={handleCheck.handle}
+            status={handleCheck.status}
+            suggestions={handleCheck.suggestions}
+            onHandle={handleCheck.setHandle}
+            onPick={handleCheck.pick}
+            onRecheck={handleCheck.recheck}
+            onEmpty={handleCheck.flagEmpty}
+            onNext={toAccountStep}
+            onGoogle={onSignUpGoogle}
+            googleBusy={googleBusy}
+            googleFailed={googleFailed}
+            googleRef={googleRef}
+            onSignIn={() => setMode("signin")}
+          />
         )}
       </div>
-
-      {signupOnWeb && mode === "signin" ? (
-        <div className="mt-6 space-y-2 text-center">
-          <p className="text-sm text-muted-foreground">New to SokoSauti Creators?</p>
-          <OpenOnWebLink
-            target={{ kind: "signup" }}
-            className="flex w-full items-center justify-center rounded-full border border-border bg-surface-elevated py-3 text-sm font-semibold text-foreground"
-          >
-            Create your account
-          </OpenOnWebLink>
-          <p className="text-xs text-muted-foreground">{APP_SIGNUP_NOTE}</p>
-        </div>
-      ) : (
-        <p
-          className="mt-5 text-center text-sm text-muted-foreground"
-          data-web-only={mode !== "forgot" ? "" : undefined}
-        >
-          {mode === "forgot" ? (
-            <>
-              Remembered it?{" "}
-              <button onClick={() => { setMode("signin"); setSentTo(null); }} className="font-semibold text-primary">
-                Back to sign in
-              </button>
-            </>
-          ) : (
-            <>
-              {mode === "signup" ? "Already a creator? " : "New here? "}
-              <button onClick={() => setMode(mode === "signup" ? "signin" : "signup")} className="font-semibold text-primary">
-                {mode === "signup" ? "Sign in" : "Create account"}
-              </button>
-            </>
-          )}
-        </p>
+      {screen === "up1" && sheetOpen && (
+        <GoogleAgreementSheet
+          privacy={agree.privacy}
+          terms={agree.terms}
+          onAgree={onAgree}
+          error={sheetError}
+          busy={googleBusy}
+          onContinue={() => {
+            if (agree.privacy && agree.terms) void signUpWithGoogle();
+            else setSheetError(true);
+          }}
+          onClose={() => setSheetOpen(false)}
+          returnFocus={googleRef}
+        />
       )}
-    </div>
-  );
-}
-
-function GoogleIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.84 14.1c-.22-.66-.35-1.36-.35-2.1s.13-1.44.35-2.1V7.07H2.18A11 11 0 0 0 1 12c0 1.77.42 3.45 1.18 4.93l3.66-2.83z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z"/></svg>
+    </AuthFrame>
   );
 }

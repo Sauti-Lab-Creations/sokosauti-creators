@@ -288,9 +288,15 @@ describe("the labels the page names exist in the app", () => {
   });
 
   it("the sign-in page has Forgot password?, Continue with Google and Sign in", () => {
-    const src = source("src/routes/auth.tsx");
-    expect(src).toContain("Forgot password?");
-    expect(src).toContain("Continue with Google");
-    expect(src).toContain('"Sign in"');
+    // /auth draws its words from src/components/auth/copy.ts (creators-social SPEC §4.6).
+    const copy = source("src/components/auth/copy.ts");
+    expect(copy).toContain('"forgot.link": "Forgot password?"');
+    expect(copy).toContain('google: "Continue with Google"');
+    expect(copy).toContain('"in.cta": "Sign in"');
+    const form = source("src/components/auth/SignInForm.tsx");
+    expect(form).toContain('t("forgot.link")');
+    expect(form).toContain('t("in.cta")');
+    expect(form).toContain("<GoogleButton");
+    expect(source("src/routes/auth.tsx")).toContain("<SignInForm");
   });
 });
