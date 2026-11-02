@@ -499,3 +499,162 @@ export const markStorySeen = createServerFn({ method: "POST" })
       );
     return { ok: true };
   });
+
+// ---- your own story: who viewed it, and delete it (creators-social SPEC §8.4, §11 items 2-3) ----
+// Both act on the caller's OWN live story only, and the server decides that, never the screen: the
+// story is read with the caller's own client by its id AND `user_id = caller`, and its owner is
+// checked again before anything else is read or changed. Someone else's story (which RLS
+// `stories_select_connected` may well show the caller) answers exactly like a story that doesn't
+// exist, and nothing of it is read or deleted. Same tables, same storage paths: no migration.
+
+export type StoryViewerRow = { peer: ChatPeer; seen_at: string };
+export type StoryViewers = { count: number; viewers: StoryViewerRow[] };
+
+/** The most viewers listed, newest first; `count` is exact. */
+export const STORY_VIEWERS_LIMIT = 200;
+
+/** The caller's own live story, or null (gone, expired, or someone else's). Throws on a failed read. */
+async function ownStory(
+  supabase: { from: (t: string) => any },
+  userId: string,
+  storyId: string,
+): Promise<{ id: string; user_id: string; media_url: string } | null> {
+  const { data, error } = await supabase
+    .from("stories")
+    .select("id,user_id,media_url")
+    .eq("id", storyId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error("Couldn't read the story");
+  const row = data as { id: string; user_id: string; media_url: string } | null;
+  return row && row.id === storyId && row.user_id === userId ? row : null;
+}
+
+/**
+ * Who viewed one of your stories (Q3: the list), your own view left out, newest first. Owner only
+ * ("Story not found" otherwise, the same as no story); RLS `story_views_select` also limits the
+ * rows to a story's owner.
+ */
+export const listStoryViewers = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ story_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<StoryViewers> => {
+    const { supabase, userId } = context;
+    const story = await ownStory(supabase, userId, data.story_id);
+    if (!story) throw new Error("Story not found");
+
+    const [counted, listed] = await Promise.all([
+      supabase
+        .from("story_views")
+        .select("story_id", { count: "exact", head: true })
+        .eq("story_id", story.id)
+        .neq("viewer_id", userId),
+      supabase
+        .from("story_views")
+        .select("viewer_id,created_at")
+        .eq("story_id", story.id)
+        .neq("viewer_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(STORY_VIEWERS_LIMIT),
+    ]);
+    if (counted.error || listed.error) throw new Error("Couldn't load who viewed your story");
+    const rows = (listed.data ?? []) as { viewer_id: string; created_at: string }[];
+    const peers = await fetchPeers(
+      supabase,
+      rows.map((r) => r.viewer_id),
+    );
+    const viewers: StoryViewerRow[] = [];
+    for (const r of rows) {
+      const peer = peers.get(r.viewer_id);
+      if (peer && peer.id !== userId) viewers.push({ peer, seen_at: r.created_at });
+    }
+    return { count: Math.max(counted.count ?? 0, viewers.length), viewers };
+  });
+
+export type DeleteStoryResult =
+  | { ok: true; file: "removed" | "kept" | "failed" }
+  | { ok: false; reason: "gone" | "refused" };
+
+/** 0019's guard on a suspended account's own deletes (`reject_suspended_delete`, 42501). */
+function suspendedRefusal(error: { code?: string; message?: string } | null): boolean {
+  return !!error && (error.code === "42501" || /account_suspended/.test(error.message ?? ""));
+}
+
+/**
+ * A path in the caller's own stories folder, as storyShare.ts names it (`<uid>/stories/<time>.<ext>`)
+ * and nothing that could reach another folder.
+ */
+export function ownStoryPath(userId: string, path: string | null): path is string {
+  if (!path || path.includes("..") || path.includes("//")) return false;
+  const prefix = `${userId}/stories/`;
+  return path.startsWith(prefix) && /^[\w.-]{1,200}$/.test(path.slice(prefix.length));
+}
+
+/**
+ * Whether a report may still need this story's file (the post delete's rule, posts.server.ts
+ * `heldPaths`): an open report about the story, or a report that isn't dismissed and lists the path
+ * as evidence when it is open or for child safety. A report copies its evidence when it is made;
+ * this keeps the file while that copy may still be running. Throws when it can't be read (the file
+ * then stays: never the unsafe side).
+ */
+async function storyFileHeld(storyId: string, path: string): Promise<boolean> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const about = await supabaseAdmin
+    .from("content_reports")
+    .select("id")
+    .eq("target_type", "story")
+    .eq("target_id", storyId)
+    .eq("status", "open")
+    .limit(1);
+  if (about.error) throw about.error;
+  if ((about.data ?? []).length) return true;
+  const listing = await supabaseAdmin
+    .from("content_reports")
+    .select("reason,status")
+    .contains("evidence_paths", [path])
+    .neq("status", "dismissed");
+  if (listing.error) throw listing.error;
+  return ((listing.data ?? []) as { reason: string; status: string }[]).some(
+    (r) => r.reason === "child_safety" || r.status === "open",
+  );
+}
+
+/**
+ * Deletes one of your stories (Q4: the row and its file). The row goes with the caller's own client
+ * by id and owner (RLS `stories_delete_own`; its views go with it, ON DELETE CASCADE); a suspended
+ * account is refused by 0019 ("refused"); someone else's story, or one already gone, answers "gone"
+ * with nothing deleted. Then the file, only in the caller's own `<uid>/stories/` folder, with the
+ * caller's client (`creator_media_delete_own`; 0019 refuses a suspended account), unless a report may
+ * still need it ("kept"). A file that can't be removed stays reachable by its URL like an expired
+ * story's (Q5) and never fails the delete ("failed").
+ */
+export const deleteStory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ story_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<DeleteStoryResult> => {
+    const { supabase, userId } = context;
+    const story = await ownStory(supabase, userId, data.story_id);
+    if (!story) return { ok: false, reason: "gone" };
+
+    const { count, error } = await supabase
+      .from("stories")
+      .delete({ count: "exact" })
+      .eq("id", story.id)
+      .eq("user_id", userId);
+    if (suspendedRefusal(error)) return { ok: false, reason: "refused" };
+    if (error) throw new Error("Couldn't delete the story");
+    if (count === 0) return { ok: false, reason: "gone" };
+
+    const { PUBLIC_BUCKET, storagePath } = await import("@/lib/reports.server");
+    const path = storagePath(story.media_url);
+    if (!ownStoryPath(userId, path)) return { ok: true, file: "kept" };
+    try {
+      if (await storyFileHeld(story.id, path)) return { ok: true, file: "kept" };
+      const removed = await supabase.storage.from(PUBLIC_BUCKET).remove([path]);
+      if (removed.error) throw removed.error;
+      return { ok: true, file: "removed" };
+    } catch (e) {
+      console.warn("[deleteStory] file kept", story.id, e instanceof Error ? e.message : e);
+      return { ok: true, file: "failed" };
+    }
+  });
