@@ -326,3 +326,11 @@ describe("the app's own refusals pass the boundary word for word", () => {
   });
 });
 
+describe("src/start.ts", () => {
+  it("registers the sanitiser after the auth attacher and the adapter", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../../src/start.ts", import.meta.url), "utf8");
+    expect(src).toMatch(/functionMiddleware:\s*\[attachSupabaseAuth,\s*sanitizeServerFnErrors\]/);
+    expect(src).toMatch(/serializationAdapters:\s*\[userFacingErrorAdapter\]/);
+  });
+});
