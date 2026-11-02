@@ -518,21 +518,6 @@ function ReelSlide({
               </div>
             )}
 
-            {offerFull && !full && !commentsOpen && (
-              // A wide reel's Full screen, on the picture's lower right corner, 8 px in: clear of the
-              // rail (left) and the caption's text (it keeps 64 px free on the right).
-              <button
-                type="button"
-                onClick={goFull}
-                aria-label={t("reels.fullscreen.a11y")}
-                title={t("reels.fullscreen")}
-                {...{ [FULLSCREEN_BUTTON]: "" }}
-                className={cn(ROUND, "absolute bottom-2 right-2 z-10 bg-black/50")}
-              >
-                <Maximize2 className="h-5 w-5" aria-hidden />
-              </button>
-            )}
-
             {full && (
               // In full screen: the reel on black, an exit button and the sound, nothing else.
               <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -586,6 +571,27 @@ function ReelSlide({
             onToggleCaption={() => setCaptionExpanded((v) => !v)}
             onMore={POST_MENU ? () => openOptions(post, metrics) : undefined}
           />
+        )}
+
+        {offerFull && !full && framed && (
+          // A wide reel's Full screen, on the picture's lower right corner, 8 px in: clear of the
+          // rail (left) and the caption's text (it keeps 64 px free on the right). Drawn in a copy
+          // of the area and the picture's box after the chrome, so it comes after the creator and
+          // the caption in reading and Tab order (SPEC 8) and sits exactly where it did.
+          <div className="pointer-events-none absolute grid place-items-center" style={areaBox}>
+            <div className="relative" style={mediaBox}>
+              <button
+                type="button"
+                onClick={goFull}
+                aria-label={t("reels.fullscreen.a11y")}
+                title={t("reels.fullscreen")}
+                {...{ [FULLSCREEN_BUTTON]: "" }}
+                className={cn(ROUND, "absolute bottom-2 right-2 bg-black/50")}
+              >
+                <Maximize2 className="h-5 w-5" aria-hidden />
+              </button>
+            </div>
+          </div>
         )}
       </div>
 

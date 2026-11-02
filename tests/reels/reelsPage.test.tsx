@@ -510,14 +510,23 @@ describe("full screen", () => {
     expect(offersFullscreen(false, true)).toBe(false);
   });
 
-  it("puts Full screen on a wide reel's picture, never in the rail", () => {
+  it("puts Full screen on a wide reel's picture, never in the rail, after the chrome (IA-3)", () => {
     const src = read("src/components/reels/ReelsPage.tsx");
-    const media = src.slice(src.indexOf("data-reel-media={framed"), src.indexOf("{full && ("));
-    expect(media).toContain("{offerFull && !full && !commentsOpen && (");
+    // Not in the media box any more: in a copy of the area and the picture's box drawn after the
+    // chrome, so it comes after the creator and the caption in Tab and reading order.
+    expect(
+      src.slice(src.indexOf("data-reel-media={framed"), src.indexOf("{full && (")),
+    ).not.toContain("FULLSCREEN_BUTTON");
+    const media = src.slice(src.indexOf("<VideoSlideChrome"), src.indexOf("{commentsOpen && ("));
+    expect(media).toContain("{offerFull && !full && framed && (");
+    expect(media).toContain(
+      '<div className="pointer-events-none absolute grid place-items-center" style={areaBox}>',
+    );
+    expect(media).toContain('<div className="relative" style={mediaBox}>');
     expect(media).toContain('{...{ [FULLSCREEN_BUTTON]: "" }}');
     expect(media).toContain('aria-label={t("reels.fullscreen.a11y")}');
     expect(media).toContain('title={t("reels.fullscreen")}');
-    expect(media).toContain('"absolute bottom-2 right-2 z-10 bg-black/50"');
+    expect(media).toContain('"absolute bottom-2 right-2 bg-black/50"');
     expect(src).toContain("offersFullscreen(ratio !== null && ratio >= REEL_WIDE, canFull)");
     expect(FULLSCREEN_BUTTON).toBe("data-reel-fullscreen");
     // Not in the rail, for any reel.
