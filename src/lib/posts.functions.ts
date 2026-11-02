@@ -1055,18 +1055,21 @@ export const myProfile = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data, error } = await supabaseAdmin.from("profiles").select("*").eq("id", userId).single();
     if (error) throw error;
-    const { data: brandIdentity } = await supabaseAdmin
-      .from("brand_identities")
-      .select("brand_username")
-      .eq("user_id", userId)
-      .maybeSingle();
+    // One definition of a brand for every surface (AGENTS.md): the rule /billing and the listing
+    // push use, `brand_identities` or the `user_roles` role `brand`. A failed read labels the
+    // account a creator, as before.
+    const { accountKind } = await import("@/lib/account-kind.server");
+    const isBrand = await accountKind(supabaseAdmin as unknown as SupabaseClient, userId).then(
+      (kind) => kind === "brand",
+      () => false,
+    );
     const [{ count: postCount }, { count: subCount }, { count: followerCount }] = await Promise.all([
       supabase.from("posts").select("id", { count: "exact", head: true }).eq("creator_id", userId),
       supabase.from("subscriptions").select("creator_id", { count: "exact", head: true }).eq("creator_id", userId),
       supabase.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", userId),
     ]);
     return {
-      profile: { ...data, is_brand: !!brandIdentity },
+      profile: { ...data, is_brand: isBrand },
       postCount: postCount ?? 0,
       subscriberCount: subCount ?? 0,
       followerCount: followerCount ?? 0,
