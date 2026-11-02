@@ -168,7 +168,7 @@ describe("the dock hides like Home's", () => {
     expect(page()).toContain('data-dark="true" data-solid="true" data-hidden="false"');
   });
 
-  it("slides it Home's way: 177 px down in 300 ms, none with reduced motion, inert while hidden", () => {
+  it("slides it Home's way: 177 px down in 300 ms, none with reduced motion, reachable while hidden", () => {
     const shell = read("src/components/AppShell.tsx");
     const nav = shell.slice(shell.indexOf("export function BottomNav"));
     expect(nav).toContain("hidden = false");
@@ -176,7 +176,9 @@ describe("the dock hides like Home's", () => {
     expect(nav).toContain(
       'className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] transition-transform duration-300 motion-reduce:transition-none"',
     );
-    expect(nav).toContain("inert={hidden}");
+    // Hidden, it stays in the tab order and the accessibility tree (IA-1): the page shows it as
+    // soon as focus moves into it.
+    expect(nav).not.toContain("inert");
     expect(nav).toContain('data-dock-hidden={hidden ? "" : undefined}');
     // The solid row, as before.
     expect(nav).toContain('data-dock={dark && solid ? "solid" : undefined}');
@@ -191,6 +193,17 @@ describe("the dock hides like Home's", () => {
     expect(src).toContain("<BottomNav dark solid={LAYOUT_ON} hidden={LAYOUT_ON && !dock.shown} />");
     expect(src).toMatch(
       /if \(at && dockRef\.current\?\.contains\(at\)\) backRef\.current\?\.focus\(\{ preventScroll: true \}\);/,
+    );
+    // Focus moving into the hidden dock shows it over the reel at rest, laid out above it and
+    // easing in the dock's time; a scrolling key's landing moves focus to the landed reel (IA-1).
+    expect(src).toContain('<div ref={dockRef} className="contents" onFocus={showDockForFocus}>');
+    expect(src).toContain("setEased(dock.rest.index);\n    dock.show();");
+    expect(src).toContain("ease={eased === i && dock.rest.index === i}");
+    expect(src).toContain(
+      '"transition-[bottom] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"',
+    );
+    expect(src).toMatch(
+      /if \(!pager \|\| !slide \|\| !at \|\| !pager\.contains\(at\) \|\| slide\.contains\(at\)\) return;/,
     );
     // Reels draws no compose +, and doesn't write Home's --dock-shift.
     expect(src).not.toContain("data-create-fab");
@@ -244,7 +257,9 @@ describe("each reel's box in its area", () => {
     expect(src).toContain(
       "{ aspectRatio: String(ratio), width: `min(100cqw, ${ratio} * 100cqh)` }",
     );
-    expect(src).toContain('className="absolute grid place-items-center" style={areaBox}');
+    const box = src.slice(src.indexOf("data-reel-area-box"), src.indexOf("ref={mediaRef}"));
+    expect(box).toContain('"absolute grid place-items-center",');
+    expect(box).toContain("style={areaBox}");
     // The picture is drawn the same way in both: contained.
     expect(src.match(/absolute inset-0 h-full w-full bg-black object-contain/g)?.length).toBe(2);
     // Comments open: the panel ends above the shown dock or at the screen's bottom.

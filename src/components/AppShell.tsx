@@ -335,9 +335,10 @@ function useDockHeight(navRef: { current: HTMLElement | null }) {
  * Standalone bottom nav for fullscreen pages (the Reels tab) that don't use AppShell. It writes
  * `--dock-h` too, so the page's own RootSnackbar sits above it. `solid` (the Reels tab's layout,
  * reels-rename 7.4): plain black with its top hairline; without it the dark dock is translucent over
- * the page. Reels' dock: solid black, hides like Home's (`hidden`; inert while hidden; reels-fix 3):
- * the same 177 px slide, 300 ms and easing as Home's nav, and none with reduced motion. Without
- * `hidden` it never moves.
+ * the page. Reels' dock: solid black, hides like Home's (`hidden`; reels-fix 3): the same 177 px
+ * slide, 300 ms and easing as Home's nav, and none with reduced motion. Hidden, it stays in the tab
+ * order and the accessibility tree, as Home's does; the Reels page shows it as soon as focus moves
+ * into it. Without `hidden` it never moves.
  */
 export function BottomNav({
   dark = false,
@@ -363,8 +364,6 @@ export function BottomNav({
     <nav
       ref={navRef}
       data-dock-hidden={hidden ? "" : undefined}
-      // Hidden, it is off screen: out of the tab order and the accessibility tree too.
-      inert={hidden}
       style={{
         paddingBottom: "env(safe-area-inset-bottom)",
         transform: `translateX(-50%) translateY(${hidden ? "calc(100% + 7rem)" : "0px"})`,

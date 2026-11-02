@@ -19,7 +19,7 @@
 //
 // Home's own code stays in AppShell untouched (this job must not change Home); the shared values are
 // pinned equal to Home's source by tests/reels/reelsDock.test.ts.
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 /** Moves smaller than this add up before they count (Home: `Math.abs(delta) < 8`). */
 export const DOCK_STEP = 8;
@@ -178,32 +178,63 @@ export function dockTracker(startY = 0) {
 }
 
 /**
- * The Reels dock on the pager `pager`: `shown` (the dock now) and `rest` (what the slides are laid
- * out for). `onHide` runs just before the dock hides, so focus inside it can move first (it turns
- * inert). Off (`enabled` false, the pre-REELS_LAYOUT rollback): always shown, never moves.
+ * The rest when something other than a swipe shows the dock over the reel at rest (keyboard focus
+ * moving into the dock): the same reel, now laid out above the dock, so nothing of it is ever under
+ * the shown dock. The same object comes back when the dock is already shown there.
+ */
+export function restShown(prev: ReelRest): ReelRest {
+  return prev.shown ? prev : { index: prev.index, shown: true };
+}
+
+/**
+ * The Reels dock on the pager `pager`: `shown` (the dock now), `rest` (what the slides are laid out
+ * for) and `show` (show it without a swipe: focus moved into it). `onHide` runs just before the
+ * dock hides, so focus inside it can move first. `onKeyLanding` runs when a scrolling key brought
+ * the pager to rest on another reel, so focus can follow the reel on screen. Off (`enabled` false,
+ * the pre-REELS_LAYOUT rollback): always shown, never moves.
  */
 export function useReelsDock(
   pager: RefObject<HTMLElement | null>,
   onHide: () => void,
   enabled = true,
-): { shown: boolean; rest: ReelRest } {
+  onKeyLanding?: (index: number) => void,
+): { shown: boolean; rest: ReelRest; show: () => void } {
   const [shown, setShown] = useState(true);
   const [rest, setRest] = useState<ReelRest>(REST_START);
   const hideRef = useRef(onHide);
   hideRef.current = onHide;
+  const keyLandingRef = useRef(onKeyLanding);
+  keyLandingRef.current = onKeyLanding;
+  // The live state and the rest, read by the listeners and by `show`.
+  const live = useRef(true);
+  const atRest = useRef<ReelRest>(REST_START);
+
+  const show = useCallback(() => {
+    if (!enabled) return;
+    const next = restShown(atRest.current);
+    if (next !== atRest.current) {
+      atRest.current = next;
+      setRest(next);
+    }
+    if (!live.current) {
+      live.current = true;
+      setShown(true);
+    }
+  }, [enabled]);
 
   useEffect(() => {
     const el = pager.current;
     if (!enabled || !el) return;
-    let live = true;
-    let atRest = REST_START;
     const tracker = dockTracker(el.scrollTop);
     const set = (next: boolean) => {
-      if (next === live) return;
+      if (next === live.current) return;
       if (!next) hideRef.current();
-      live = next;
+      live.current = next;
       setShown(next);
     };
+    // The last input, so a landing a scrolling key caused can move focus with it.
+    let lastKey = -Infinity;
+    let lastOther = -Infinity;
     // A slide is the pager's height, fractional on a phone: `clientHeight` would round it and
     // drift a pixel a reel.
     const height = () => el.getBoundingClientRect().height;
@@ -211,29 +242,51 @@ export function useReelsDock(
       const y = el.scrollTop;
       const index = landedIndex(y, height());
       if (index === null) return;
-      const next = restAfter(atRest, index);
-      if (next !== atRest) {
-        atRest = next;
+      const prev = atRest.current;
+      const next = restAfter(prev, index);
+      if (next !== prev) {
+        atRest.current = next;
         setRest(next);
       }
       set(next.shown);
       tracker.land(y);
+      const at = performance.now();
+      if (index !== prev.index && lastKey > lastOther && at - lastKey <= DOCK_INPUT_MS) {
+        keyLandingRef.current?.(index);
+      }
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onScroll = () => {
-      const v = tracker.scroll(el.scrollTop, performance.now(), { ...atRest, height: height() });
+      const v = tracker.scroll(el.scrollTop, performance.now(), {
+        ...atRest.current,
+        height: height(),
+      });
       if (v !== null) set(v);
       clearTimeout(timer);
       timer = setTimeout(settle, DOCK_SETTLE_MS);
     };
     const now = () => performance.now();
-    const onTouchStart = () => tracker.input({ kind: "touchstart" }, now(), el.scrollTop);
-    const onTouchMove = () => tracker.input({ kind: "touchmove" }, now(), el.scrollTop);
+    const other = () => {
+      lastOther = now();
+    };
+    const onTouchStart = () => {
+      other();
+      tracker.input({ kind: "touchstart" }, now(), el.scrollTop);
+    };
+    const onTouchMove = () => {
+      other();
+      tracker.input({ kind: "touchmove" }, now(), el.scrollTop);
+    };
     const onTouchEnd = (e: TouchEvent) =>
       tracker.input({ kind: "touchend", touchesLeft: e.touches.length }, now(), el.scrollTop);
-    const onWheel = () => tracker.input({ kind: "wheel" }, now(), el.scrollTop);
-    const onKey = (e: KeyboardEvent) =>
+    const onWheel = () => {
+      other();
+      tracker.input({ kind: "wheel" }, now(), el.scrollTop);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (DOCK_SCROLL_KEYS.has(e.key)) lastKey = now();
       tracker.input({ kind: "key", key: e.key }, now(), el.scrollTop);
+    };
     const passive = { passive: true } as const;
     el.addEventListener("scroll", onScroll, passive);
     el.addEventListener("scrollend", settle);
@@ -256,5 +309,5 @@ export function useReelsDock(
     };
   }, [pager, enabled]);
 
-  return { shown, rest };
+  return { shown, rest, show };
 }

@@ -78,8 +78,10 @@ export function ReelsPage({ sharedPostId }: { sharedPostId?: string }) {
   const pagerRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
-  // The dock hides like Home's (reels-fix 1.4, 3). If it hides with focus inside it (it turns
-  // inert), focus goes to Back first, never to the page itself.
+  // The dock hides like Home's (reels-fix 1.4, 3). If it hides with focus inside it, focus goes to
+  // Back first, never to a link off screen. A scrolling key pressed on a reel's button that brings
+  // another reel to rest moves focus to that reel's first control, so the next Tab goes on from
+  // the reel on screen (IA-1).
   const dock = useReelsDock(
     pagerRef,
     () => {
@@ -87,7 +89,27 @@ export function ReelsPage({ sharedPostId }: { sharedPostId?: string }) {
       if (at && dockRef.current?.contains(at)) backRef.current?.focus({ preventScroll: true });
     },
     LAYOUT_ON,
+    (index) => {
+      const pager = pagerRef.current;
+      const at = document.activeElement;
+      const slide = pager?.querySelectorAll<HTMLElement>(":scope > section")[index];
+      if (!pager || !slide || !at || !pager.contains(at) || slide.contains(at)) return;
+      const first = [...slide.querySelectorAll<HTMLElement>("button, a[href]")].find(
+        (b) => b.getClientRects().length > 0,
+      );
+      first?.focus({ preventScroll: true });
+    },
   );
+  // Keyboard focus moving into the hidden dock (Tab past the last reel, a screen reader's jump to
+  // the navigation) shows it, and the reel at rest is laid out above it, easing in the dock's time
+  // (none with reduced motion), so nothing of it is under the dock (IA-1).
+  const [eased, setEased] = useState<number | null>(null);
+  useEffect(() => setEased(null), [dock.rest.index]);
+  const showDockForFocus = () => {
+    if (!LAYOUT_ON || dock.shown) return;
+    setEased(dock.rest.index);
+    dock.show();
+  };
   const toggleMute = useCallback(() => setMuted((m) => !m), []);
 
   const ranked = useMemo(() => {
@@ -228,11 +250,12 @@ export function ReelsPage({ sharedPostId }: { sharedPostId?: string }) {
               nextSrc={list[i + 1]?.trailer_url ?? undefined}
               onActive={() => markReached(i)}
               area={LAYOUT_ON ? slideArea(i, dock.rest) : "full-screen"}
+              ease={eased === i && dock.rest.index === i}
             />
           ))
         )}
       </div>
-      <div ref={dockRef} className="contents">
+      <div ref={dockRef} className="contents" onFocus={showDockForFocus}>
         <BottomNav dark solid={LAYOUT_ON} hidden={LAYOUT_ON && !dock.shown} />
       </div>
       {/* /reels has no AppShell: the page mounts the snackbar and the post sheets itself. */}
@@ -259,6 +282,7 @@ function ReelSlide({
   nextSrc,
   onActive,
   area,
+  ease = false,
 }: {
   post: FeedPost;
   muted: boolean;
@@ -268,6 +292,8 @@ function ReelSlide({
   onActive: () => void;
   /** Where this slide's reel is laid out: above the dock, or on the whole screen (dock.ts). */
   area: "above-dock" | "full-screen";
+  /** The dock was shown over this reel at rest by keyboard focus: its area eases to the dock's. */
+  ease?: boolean;
 }) {
   const recordView = useServerFn(recordPostView);
   const ref = useRef<HTMLElement>(null);
@@ -470,7 +496,16 @@ function ReelSlide({
           commentsOpen ? "h-[45dvh] shrink-0" : "h-full",
         )}
       >
-        <div data-reel-area-box className="absolute grid place-items-center" style={areaBox}>
+        <div
+          data-reel-area-box
+          className={cn(
+            "absolute grid place-items-center",
+            ease &&
+              !commentsOpen &&
+              "transition-[bottom] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none",
+          )}
+          style={areaBox}
+        >
           <div
             ref={mediaRef}
             data-reel-media={framed ? "framed" : "fill"}

@@ -16,6 +16,7 @@ import {
   landedIndex,
   liveDock,
   restAfter,
+  restShown,
   slideArea,
   snapTarget,
   type ReelRest,
@@ -100,6 +101,22 @@ describe("slideArea: where each slide is laid out", () => {
       else expect(next.shown).toBe(true);
       rest = next;
     }
+  });
+});
+
+describe("restShown: the dock shown over the reel at rest without a swipe (keyboard focus)", () => {
+  it("lays the resting reel out above the dock, and changes nothing when it already is", () => {
+    const hidden = { index: 5, shown: false };
+    expect(restShown(hidden)).toEqual({ index: 5, shown: true });
+    expect(slideArea(5, restShown(hidden))).toBe("above-dock");
+    // Only the resting slide changes area; every other slide stays where it was.
+    for (const i of [3, 4, 6, 7])
+      expect(slideArea(i, restShown(hidden))).toBe(slideArea(i, hidden));
+    const shown = { index: 5, shown: true };
+    expect(restShown(shown)).toBe(shown);
+    // The next landing goes on from there as usual.
+    expect(restAfter(restShown(hidden), 6)).toEqual({ index: 6, shown: false });
+    expect(restAfter(restShown(hidden), 5)).toEqual({ index: 5, shown: true });
   });
 });
 
