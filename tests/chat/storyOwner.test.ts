@@ -291,13 +291,41 @@ describe("deleteStory: your own story only, the row and its file", () => {
     expect(has(listing, "neq", "status", "dismissed")).toBe(true);
   });
 
-  it("keeps the file when the holds can't be read, or storage refuses, and still deletes", async () => {
+  it("keeps the file when the holds can't be read, and still deletes", async () => {
     world((c) => (c.table === "content_reports" ? { error: { message: "down" } } : undefined));
     expect(await call(chat.deleteStory, { story_id: MINE })).toEqual({ ok: true, file: "failed" });
     expect(removed).toHaveLength(0);
-    world();
+    // Nothing is queued while a hold can't be ruled out: the worker doesn't ask about reports.
+    expect(calls.filter((c) => c.table === "storage_cleanup_queue")).toHaveLength(0);
+  });
+
+  it("queues a file storage refused for the cleanup worker, never for a suspended account", async () => {
+    const PATH = `${ME}/stories/1730000000000.jpg`;
+    const queued = () => calls.filter((c) => c.table === "storage_cleanup_queue");
     removeAnswer = { error: { message: "denied" } };
-    expect(await call(chat.deleteStory, { story_id: MINE })).toEqual({ ok: true, file: "failed" });
+    expect(await call(chat.deleteStory, { story_id: MINE })).toEqual({ ok: true, file: "queued" });
+    const [row] = queued();
+    expect(row!.admin).toBe(true);
+    expect(
+      has(row!, "upsert", [{ bucket_id: "creator-media", path: PATH }], {
+        onConflict: "bucket_id,path",
+        ignoreDuplicates: true,
+      }),
+    ).toBe(true);
+    const asked = calls.find((c) => c.table === "account_suspensions")!;
+    expect(asked.admin).toBe(true);
+    expect(has(asked, "in", "user_id", [ME])).toBe(true);
+
+    // Suspended (or the check fails): the file stays where it is, as evidence.
+    for (const answer of [{ data: [{ user_id: ME }] }, { error: { message: "down" } }]) {
+      calls.length = 0;
+      world((c) => (c.table === "account_suspensions" ? answer : undefined));
+      expect(await call(chat.deleteStory, { story_id: MINE })).toEqual({
+        ok: true,
+        file: "failed",
+      });
+      expect(queued()).toHaveLength(0);
+    }
   });
 });
 

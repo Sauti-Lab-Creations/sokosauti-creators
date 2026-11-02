@@ -573,7 +573,7 @@ export const listStoryViewers = createServerFn({ method: "POST" })
   });
 
 export type DeleteStoryResult =
-  | { ok: true; file: "removed" | "kept" | "failed" }
+  | { ok: true; file: "removed" | "queued" | "kept" | "failed" }
   | { ok: false; reason: "gone" | "refused" };
 
 /** 0019's guard on a suspended account's own deletes (`reject_suspended_delete`, 42501). */
@@ -621,13 +621,39 @@ async function storyFileHeld(storyId: string, path: string): Promise<boolean> {
 }
 
 /**
+ * Storage refused to remove a deleted story's file although no report holds it: the storage cleanup
+ * worker removes it later (the post delete's queue, posts.server.ts `queueDeletedPostFiles`). Never
+ * for a suspended account, or when that can't be checked: its files are evidence until the
+ * suspension has copied them, and the worker doesn't ask. False when it wasn't queued.
+ */
+async function queueStoryFile(userId: string, path: string): Promise<boolean> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { PUBLIC_BUCKET, refuseIfSuspended } = await import("@/lib/reports.server");
+    await refuseIfSuspended(supabaseAdmin as never, userId);
+    const { error } = await supabaseAdmin
+      .from("storage_cleanup_queue")
+      .upsert([{ bucket_id: PUBLIC_BUCKET, path }], {
+        onConflict: "bucket_id,path",
+        ignoreDuplicates: true,
+      });
+    if (error) throw error;
+    return true;
+  } catch (e) {
+    console.warn("[deleteStory] file not queued", path, e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
+/**
  * Deletes one of your stories (Q4: the row and its file). The row goes with the caller's own client
  * by id and owner (RLS `stories_delete_own`; its views go with it, ON DELETE CASCADE); a suspended
  * account is refused by 0019 ("refused"); someone else's story, or one already gone, answers "gone"
  * with nothing deleted. Then the file, only in the caller's own `<uid>/stories/` folder, with the
  * caller's client (`creator_media_delete_own`; 0019 refuses a suspended account), unless a report may
- * still need it ("kept"). A file that can't be removed stays reachable by its URL like an expired
- * story's (Q5) and never fails the delete ("failed").
+ * still need it ("kept"). A file storage refuses to remove goes to the storage cleanup queue
+ * ("queued"); one whose holds can't be read, or that can't be queued, stays reachable by its URL like
+ * an expired story's (Q5). A file never fails the delete.
  */
 export const deleteStory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -652,7 +678,10 @@ export const deleteStory = createServerFn({ method: "POST" })
     try {
       if (await storyFileHeld(story.id, path)) return { ok: true, file: "kept" };
       const removed = await supabase.storage.from(PUBLIC_BUCKET).remove([path]);
-      if (removed.error) throw removed.error;
+      if (removed.error) {
+        console.warn("[deleteStory] remove refused", story.id, removed.error.message);
+        return { ok: true, file: (await queueStoryFile(userId, path)) ? "queued" : "failed" };
+      }
       return { ok: true, file: "removed" };
     } catch (e) {
       console.warn("[deleteStory] file kept", story.id, e instanceof Error ? e.message : e);
