@@ -6,17 +6,30 @@ import { UserFacingError } from "@/lib/userFacingError";
 
 const PATH = "/api/public/creators/payout";
 
-const FRIENDLY: Record<string, string> = {
+/** SokoSauti's answer codes, in words (user-safe-errors C15: no supplier is named). */
+export const FRIENDLY: Record<string, string> = {
   invalid_body: "Some details are missing or invalid. Please check and try again.",
   creator_not_found: "Your creator account isn't linked on SokoSauti yet. Please contact support.",
   unsupported_type_for_currency: "That payout type isn't available for this country.",
   invalid_account_number: "That account number doesn't look right. Check it and try again.",
   account_not_resolved: "We couldn't find this account. Check the number and bank.",
   account_name_required: "Enter the exact name on the account.",
-  recipient_create_failed: "Paystack couldn't verify these details.",
+  recipient_create_failed: "We couldn't verify these details. Check them and try again.",
   providers_unavailable: "We couldn't load the list right now. Try again in a moment.",
   payout_in_progress: "A payout is being sent right now. You can change or remove this account once it finishes.",
   server_error: "Something went wrong on our side. Try again shortly.",
+};
+
+/**
+ * Why SokoSauti couldn't create the transfer recipient (its `reason`, S75), in words. SokoSauti
+ * classifies the payment provider's answer and keeps it in its own log; nothing of that answer is
+ * shown here (user-safe-errors C14).
+ */
+export const RECIPIENT_WORDS: Record<string, string> = {
+  invalid_account:
+    "We couldn't verify this account. Check the number and the bank or provider, then try again.",
+  name_mismatch: "The name doesn't match the account. Enter the exact name on the account.",
+  unsupported_bank: "Payouts can't go to this bank or provider yet. Choose another.",
 };
 
 export async function callPayout<T = Record<string, unknown>>(payload: Record<string, unknown>): Promise<T> {
@@ -39,8 +52,13 @@ export async function callPayout<T = Record<string, unknown>>(payload: Record<st
   if (!res.ok) {
     const code = typeof json.error === "string" ? json.error : "";
     console.warn(`[payout] action=${String(payload.action)} status=${res.status} error=${code || "-"}`);
-    if (code === "recipient_create_failed" && typeof json.message === "string" && json.message) {
-      throw new Error(`Paystack couldn't verify these details: ${json.message.slice(0, 200)}`);
+    if (code === "recipient_create_failed") {
+      // An older SokoSauti also sends the provider's own `message`: never shown, never logged here.
+      const reason = typeof json.reason === "string" ? json.reason : "";
+      throw new UserFacingError(
+        RECIPIENT_WORDS[reason] ?? FRIENDLY.recipient_create_failed,
+        "refused",
+      );
     }
     if (res.status === 401 || res.status === 403 || (res.status === 404 && !code)) {
       throw new UserFacingError(
