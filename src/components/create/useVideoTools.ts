@@ -43,7 +43,7 @@ function whenIdle(run: () => void): () => void {
   return () => clearTimeout(timer);
 }
 
-/** The video tools for `clip` (the composer's video, or the one a Reel-only booking's card kept). */
+/** The video tools for `clip`, the composer's video (a booking's card keeps no clip since 1 Nov 2026). */
 export function useVideoTools(clip: PickedVideo | null): VideoTools {
   const usable = VIDEO_TRIM && EDIT_TOOLS && !!clip && clip.previewable;
   const [result, setResult] = useState<{ key: string; tools: VideoTools } | null>(null);

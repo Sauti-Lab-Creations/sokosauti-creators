@@ -89,12 +89,13 @@ export const PHOTO_LOOKS: boolean = true;
 export const PHOTO_ROTATE: boolean = true;
 
 /**
- * Trim and Sound for a Reel or a Video (create-v3 5.7, v3b), and "Trim to 1:30" on a clip over
- * 90 s: a copy-only cut whose start lands on a keyframe, and Sound off, made with mediabunny into
- * the phone's private storage (OPFS) after Post and uploaded in place of the original. Phones that
- * can't (no OPFS, too little space, a format mediabunny can't copy) get Cover and Preview and the
- * "Why are some video tools missing?" sheet. A kill switch: off, the video row is Cover and
- * Preview. Ships off until the owner's real-phone check D6 passes in the installed TWA.
+ * Trim and Sound for a video or a reel (create-v3 5.7, v3b; stored Reel and Video), at any length
+ * (no kind has a length limit since 1 Nov 2026): a copy-only cut whose start lands on a keyframe,
+ * and Sound off, made with mediabunny into the phone's private storage (OPFS) after Post and
+ * uploaded in place of the original. Phones that can't (no OPFS, too little space, a format
+ * mediabunny can't copy) get Cover and Preview and the "Why are some video tools missing?" sheet.
+ * A kill switch: off, the video row is Cover and Preview. Ships off until the owner's real-phone
+ * check D6 passes in the installed TWA.
  */
 export const VIDEO_TRIM: boolean = false;
 

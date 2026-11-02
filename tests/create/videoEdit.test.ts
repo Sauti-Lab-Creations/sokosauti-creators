@@ -1,6 +1,7 @@
 // Trim and Sound (create-v3 5.7 and 5.11): the support check's decisions, the range rules, the
 // filmstrip's handles, the size that posts, and the OPFS sweep. Pure, so in node; the copy itself
 // is checked on real MP4s in Chromium (scratchpad create-v3/v3b/trim) and in videoCopy.test.ts.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   EDIT_CHUNK_BYTES,
@@ -280,5 +281,21 @@ describe("files in OPFS (5.11)", () => {
 describe("as shipped", () => {
   it("VIDEO_TRIM is off until the real-phone check D6 passes", () => {
     expect(VIDEO_TRIM).toBe(false);
+  });
+
+  // Catch-up with main (2 Nov 2026): the switch's own description and the tools hook said what the
+  // switch did before main lifted the 90 s cap ("Trim to 1:30", a booking card's kept clip).
+  it("the switch's description names no length cap and no kept clip", () => {
+    const read = (path: string) =>
+      readFileSync(new URL(`../../src/components/create/${path}`, import.meta.url), "utf8");
+    const flags = read("flags.ts");
+    const doc = flags.slice(
+      flags.lastIndexOf("/**", flags.indexOf("export const VIDEO_TRIM")),
+      flags.indexOf("export const VIDEO_TRIM"),
+    );
+    expect(doc).toMatch(/Trim and Sound/);
+    expect(doc).toMatch(/any length/);
+    expect(doc).not.toMatch(/1:30|\b90 ?(s|seconds)\b/);
+    expect(read("useVideoTools.ts")).not.toMatch(/card kept|Reel-only booking's card/);
   });
 });
