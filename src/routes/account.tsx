@@ -110,11 +110,11 @@ function AccountPage() {
     };
   }, [leaveMs]);
 
-  if (loading) return <AppShell title="Profile"><Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" /></AppShell>;
+  if (loading) return <AppShell><Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" /></AppShell>;
 
   if (!user) {
     return (
-      <AppShell title="Profile">
+      <AppShell>
         <div className="space-y-6 pt-10 text-center">
           <h1 className="font-display text-2xl font-bold">Join SokoSauti Creators</h1>
           <p className="text-sm text-muted-foreground">Sign in to publish work, track engagement and earn from brand collabs.</p>

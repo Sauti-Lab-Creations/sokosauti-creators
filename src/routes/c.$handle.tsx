@@ -168,7 +168,7 @@ function CreatorProfilePage() {
 
   if (previewLoading) {
     return (
-      <AppShell title="Creator">
+      <AppShell>
         <Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" />
       </AppShell>
     );
@@ -176,7 +176,7 @@ function CreatorProfilePage() {
 
   if (!preview) {
     return (
-      <AppShell title="Creator">
+      <AppShell>
         <div className="pt-10 text-center">
           <p className="text-sm font-semibold">No creator with handle @{handle}</p>
           <Link to="/" className="mt-3 inline-block text-xs text-primary underline">Back to feed</Link>
