@@ -42,9 +42,9 @@ describe("sign-in", () => {
 
 describe("sign-up", () => {
   it("treats an address that already has an account as the normal Check your email result", () => {
-    expect(signUpProblem(supabaseError("User already registered", 422, "user_already_exists"))).toBe(
-      "exists",
-    );
+    expect(
+      signUpProblem(supabaseError("User already registered", 422, "user_already_exists")),
+    ).toBe("exists");
     expect(signUpProblem(supabaseError("Email address already exists", 422, "email_exists"))).toBe(
       "exists",
     );
@@ -81,15 +81,38 @@ describe("forgot password", () => {
   it("shows only a network failure; every answer from Supabase reads as sent", () => {
     expect(forgotProblem(new TypeError("Failed to fetch"))).toBe("network");
     expect(forgotProblem(supabaseError("User not found", 400))).toBeNull();
-    expect(forgotProblem(supabaseError("For security purposes, you can only request this after 30 seconds.", 429))).toBeNull();
+    expect(
+      forgotProblem(
+        supabaseError("For security purposes, you can only request this after 30 seconds.", 429),
+      ),
+    ).toBeNull();
   });
 });
 
 describe("reset password", () => {
   it("maps updateUser's failures", () => {
-    expect(resetProblem(supabaseError("Password should be at least 8 characters.", 422, "weak_password"))).toBe("weak");
-    expect(resetProblem(supabaseError("New password should be different from the old password.", 422, "same_password"))).toBe("same");
-    expect(resetProblem(Object.assign(new Error("Auth session missing!"), { status: 400, name: "AuthSessionMissingError" }))).toBe("expired");
+    expect(
+      resetProblem(
+        supabaseError("Password should be at least 8 characters.", 422, "weak_password"),
+      ),
+    ).toBe("weak");
+    expect(
+      resetProblem(
+        supabaseError(
+          "New password should be different from the old password.",
+          422,
+          "same_password",
+        ),
+      ),
+    ).toBe("same");
+    expect(
+      resetProblem(
+        Object.assign(new Error("Auth session missing!"), {
+          status: 400,
+          name: "AuthSessionMissingError",
+        }),
+      ),
+    ).toBe("expired");
     expect(resetProblem(new TypeError("Failed to fetch"))).toBe("network");
     expect(resetProblem(supabaseError("Unexpected failure", 500))).toBe("internal");
   });

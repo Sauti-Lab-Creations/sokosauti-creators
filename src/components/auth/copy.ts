@@ -122,8 +122,7 @@ const en = {
   "forgot.cta": "Send reset link",
   "forgot.busy": "Sending…",
   "forgot.fromUser": "Reset links go to the email on your account, not to @{h}.",
-  "forgot.brand":
-    "Brand account? Your password is your SokoSauti password. Reset it on {site}.",
+  "forgot.brand": "Brand account? Your password is your SokoSauti password. Reset it on {site}.",
   "forgot.switch": "Remembered it? [Back to sign in]",
   "forgot.sent": "If an account uses {email}, a reset link is on its way from {sender}.",
   "forgot.s1": "Open the email",
@@ -250,8 +249,7 @@ const sw: Partial<Record<AuthCopyKey, string>> = {
   "sent.3sub": "Kwa barua pepe hii au @jina lako, na nenosiri uliloweka sasa hivi.",
   back: "Rudi kuingia",
   "forgot.title": "Weka upya nenosiri lako.",
-  "forgot.lede":
-    "Weka barua pepe ya akaunti yako. Tutakutumia kiungo cha kuweka nenosiri jipya.",
+  "forgot.lede": "Weka barua pepe ya akaunti yako. Tutakutumia kiungo cha kuweka nenosiri jipya.",
   "forgot.cta": "Tuma kiungo",
   "forgot.busy": "Inatuma…",
   "forgot.fromUser":

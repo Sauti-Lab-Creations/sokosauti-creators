@@ -21,7 +21,8 @@ describe("escapeLike", () => {
 });
 
 describe("username lookups by ilike", () => {
-  const lookups = (src: string) => [...src.matchAll(/\.ilike\(\s*"handle",\s*([^)]*\)?)\s*\)/g)].map((m) => m[1]);
+  const lookups = (src: string) =>
+    [...src.matchAll(/\.ilike\(\s*"handle",\s*([^)]*\)?)\s*\)/g)].map((m) => m[1]);
 
   it("checkHandleAvailable escapes the handle", () => {
     const src = read("lib/posts.functions.ts");
