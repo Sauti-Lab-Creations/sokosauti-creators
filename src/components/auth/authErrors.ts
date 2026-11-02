@@ -1,0 +1,97 @@
+// What a failed auth call means for the page (creators-social SPEC §4.4). Supabase's and the server's
+// own English never reach the page: each failure becomes a key whose words live in ./copy.ts. Every
+// credential failure is one key, so nothing says whether an account exists (MAP 4.2 #7).
+
+type Shape = { message?: unknown; status?: unknown; code?: unknown; name?: unknown };
+
+function read(e: unknown) {
+  const o = (e && typeof e === "object" ? e : {}) as Shape;
+  return {
+    message: typeof o.message === "string" ? o.message : typeof e === "string" ? e : "",
+    status: typeof o.status === "number" ? o.status : undefined,
+    code: typeof o.code === "string" ? o.code : undefined,
+  };
+}
+
+/** The request never reached the server: offline, DNS, a dropped connection (Supabase: status 0). */
+export function isNetworkError(e: unknown): boolean {
+  const { message, status } = read(e);
+  if (status === 0) return true;
+  return /failed to fetch|networkerror|network request failed|load failed|fetch failed/i.test(
+    message,
+  );
+}
+
+/** Sign-in (`unifiedSignIn`, then `setSession` or `verifyOtp`). */
+export type SignInProblem = "creds" | "rate" | "network" | "internal";
+
+export function signInProblem(e: unknown): SignInProblem {
+  const { message, status } = read(e);
+  // A wrong password and an unknown name (creator or brand) end in the same words on the server.
+  if (/incorrect username or password/i.test(message)) return "creds";
+  if (status === 429 || /too many attempts/i.test(message)) return "rate";
+  if (isNetworkError(e)) return "network";
+  return "internal";
+}
+
+/**
+ * Sign-up (`supabase.auth.signUp`). "exists" shows the normal Check your email result, never words
+ * that say the address has an account.
+ */
+export type SignUpProblem = "exists" | "weak" | "limit" | "email" | "failed";
+
+export function signUpProblem(e: unknown): SignUpProblem {
+  const { message, status, code } = read(e);
+  if (
+    code === "user_already_exists" ||
+    code === "email_exists" ||
+    /already (been )?registered|already exists/i.test(message)
+  ) {
+    return "exists";
+  }
+  if (code === "weak_password" || /password should|password is too weak/i.test(message)) {
+    return "weak";
+  }
+  if (
+    code === "over_email_send_rate_limit" ||
+    code === "over_request_rate_limit" ||
+    status === 429
+  ) {
+    return "limit";
+  }
+  if (code === "email_address_invalid" || /invalid.*email|email.*invalid/i.test(message)) {
+    return "email";
+  }
+  return "failed";
+}
+
+/**
+ * Forgot password (`resetPasswordForEmail`). Supabase answers the same for an unknown address, so
+ * only a request that never arrived is shown; anything else shows the neutral "If an account uses…".
+ */
+export function forgotProblem(e: unknown): "network" | null {
+  return isNetworkError(e) ? "network" : null;
+}
+
+/** Saving a new password on /reset-password (`updateUser`). */
+export type ResetProblem = "weak" | "same" | "expired" | "network" | "internal";
+
+export function resetProblem(e: unknown): ResetProblem {
+  const { message, status, code } = read(e);
+  // "New password should be different…" also says "password should": test it first.
+  if (code === "same_password" || /different from the old password/i.test(message)) return "same";
+  if (code === "weak_password" || /password should|password is too weak/i.test(message)) {
+    return "weak";
+  }
+  if (
+    code === "session_not_found" ||
+    code === "session_expired" ||
+    /auth session missing|session not found|session expired/i.test(message) ||
+    status === 401 ||
+    status === 403
+  ) {
+    return "expired";
+  }
+  if (isNetworkError(e)) return "network";
+  return "internal";
+}
