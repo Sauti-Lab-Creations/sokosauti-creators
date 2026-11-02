@@ -1,29 +1,39 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { inertOthers } from "./layer";
+import { useBackLayer } from "./useBackLayer";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea, [tabindex]:not([tabindex="-1"])';
 
 /**
- * Chat's sheets (a row's actions, your story tile's, a failed share's, a message's): radius 24 on
- * top, over a scrim, above the dock. A dialog: focus starts on its first control, stays inside,
- * Escape or the scrim closes it, and focus goes back where it was.
+ * Chat's sheets (a row's actions, your story tile's, a failed share's, a message's, Seen by): radius
+ * 24 on top, over a scrim, above the dock. A dialog: focus starts on its first control, stays inside,
+ * the rest of the page (a viewer under it too) is inert, Escape, the scrim or Android Back closes
+ * it, and focus goes back where it was. `ownBack={false}` when the layer under it already handles
+ * Back for it (the story viewer closes its own sheets first).
  */
 export function BottomSheet({
   label,
   onClose,
   children,
+  ownBack = true,
 }: {
   label: string;
   onClose: () => void;
   children: ReactNode;
+  ownBack?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
+  useBackLayer(ownBack, onClose);
 
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
+    const release = inertOthers(layerRef.current);
     ref.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     return () => {
+      release();
       if (back?.isConnected) back.focus();
     };
   }, []);
@@ -50,7 +60,7 @@ export function BottomSheet({
 
   if (typeof document === "undefined") return null;
   return createPortal(
-    <div onKeyDown={onKeyDown}>
+    <div ref={layerRef} onKeyDown={onKeyDown}>
       <div aria-hidden onClick={onClose} className="chat-scrim fixed inset-0 z-[80] bg-black/60" />
       <div
         ref={ref}

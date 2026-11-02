@@ -26,7 +26,7 @@ export function ViewersSheet({
   const n = q.data?.count ?? story.viewer_count ?? 0;
   const titleId = useId();
   return (
-    <BottomSheet label={t("own.seenBy", { n })} onClose={onClose}>
+    <BottomSheet label={t("own.seenBy", { n })} onClose={onClose} ownBack={false}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 id={titleId} className="font-display text-[19px] font-bold tracking-[-0.02em]">
           {t("own.seenBy", { n })}
