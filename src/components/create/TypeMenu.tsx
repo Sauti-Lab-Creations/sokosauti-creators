@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { Check } from "lucide-react";
 import { haptic } from "@/lib/android/haptics";
 import { typeOptions } from "@/lib/create/inferType";
-import { postedSeconds } from "@/lib/create/videoEdit";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
 import { t } from "./copy";
@@ -21,11 +20,6 @@ export type MenuItem = {
   disabled?: boolean;
   /** A plain action after the divider (not a choice). */
   action?: boolean;
-  /**
-   * A 48 px text button at the row's end, its own menu item (create-v3 5.7: the disabled Reel row's
-   * "Trim to 1:30").
-   */
-  trailing?: { label: string; a11y: string; onSelect: () => void };
   onSelect: () => void;
 };
 
@@ -94,11 +88,7 @@ export function M3Menu({
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    // In the order they are drawn: a row's trailing action ("Trim to 1:30") comes right after its
-    // row, not after the last row (WCAG 2.4.3). `rows` only finds the checked row to start on.
-    const live = [
-      ...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? []),
-    ];
+    const live = rows.current.filter((r): r is HTMLButtonElement => !!r);
     const at = live.indexOf(document.activeElement as HTMLButtonElement);
     live[(at + step + live.length) % live.length]?.focus();
   };
@@ -130,80 +120,49 @@ export function M3Menu({
         )}
         style={{ left: place.left, top: place.top, width, maxHeight: place.maxHeight }}
       >
-        {items.flatMap((item, i) => {
-          const row = (
-            <button
-              key={item.key}
-              ref={(el) => {
-                rows.current[i] = el;
-              }}
-              type="button"
-              role={item.action ? "menuitem" : "menuitemradio"}
-              aria-checked={item.action ? undefined : !!item.checked}
-              aria-disabled={item.disabled || undefined}
-              tabIndex={-1}
-              onClick={() => {
-                if (item.disabled) return;
-                item.onSelect();
-              }}
-              className={cn(
-                "relative flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left outline-none hover:bg-white/[0.04] focus-visible:bg-white/[0.08]",
-                STATE_LAYER,
-                FOCUS,
-              )}
-            >
-              <span className="min-w-0 flex-1">
-                {/* Only the title dims: the reason under a disabled kind stays readable (4.5:1). */}
-                <span
-                  className={cn(
-                    "block text-[15px] font-semibold leading-5",
-                    item.disabled && "opacity-[0.38]",
-                  )}
-                >
-                  {item.title}
-                </span>
-                {item.sub && (
-                  <span className="block text-[13px] leading-[18px] text-muted-foreground">
-                    {item.sub}
-                  </span>
+        {items.flatMap((item, i) => [
+          ...(i === firstAction && i > 0
+            ? [<div key="divider" aria-hidden className="my-2 h-px bg-hairline" />]
+            : []),
+          <button
+            key={item.key}
+            ref={(el) => {
+              rows.current[i] = el;
+            }}
+            type="button"
+            role={item.action ? "menuitem" : "menuitemradio"}
+            aria-checked={item.action ? undefined : !!item.checked}
+            aria-disabled={item.disabled || undefined}
+            tabIndex={-1}
+            onClick={() => {
+              if (item.disabled) return;
+              item.onSelect();
+            }}
+            className={cn(
+              "relative flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left outline-none hover:bg-white/[0.04] focus-visible:bg-white/[0.08]",
+              STATE_LAYER,
+              FOCUS,
+            )}
+          >
+            <span className="min-w-0 flex-1">
+              {/* Only the title dims: the reason under a disabled kind stays readable (4.5:1). */}
+              <span
+                className={cn(
+                  "block text-[15px] font-semibold leading-5",
+                  item.disabled && "opacity-[0.38]",
                 )}
+              >
+                {item.title}
               </span>
-              {item.checked && <Check className="h-[18px] w-[18px] shrink-0" aria-hidden />}
-            </button>
-          );
-          const trailing = item.trailing;
-          return [
-            ...(i === firstAction && i > 0
-              ? [<div key="divider" aria-hidden className="my-2 h-px bg-hairline" />]
-              : []),
-            trailing ? (
-              <div key={item.key} role="none" className="flex items-center pr-2">
-                <div role="none" className="min-w-0 flex-1">
-                  {row}
-                </div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  tabIndex={-1}
-                  aria-label={trailing.a11y}
-                  ref={(el) => {
-                    rows.current[items.length + i] = el;
-                  }}
-                  onClick={trailing.onSelect}
-                  className={cn(
-                    "relative h-12 shrink-0 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold text-primary outline-none focus-visible:bg-white/[0.08]",
-                    STATE_LAYER,
-                    FOCUS,
-                  )}
-                >
-                  {trailing.label}
-                </button>
-              </div>
-            ) : (
-              row
-            ),
-          ];
-        })}
+              {item.sub && (
+                <span className="block text-[13px] leading-[18px] text-muted-foreground">
+                  {item.sub}
+                </span>
+              )}
+            </span>
+            {item.checked && <Check className="h-[18px] w-[18px] shrink-0" aria-hidden />}
+          </button>,
+        ])}
       </div>
     </>
   );
@@ -222,7 +181,6 @@ export function TypeMenu({
   lowTier,
   onPick,
   onReplace,
-  onTrimToReel,
   onClose,
 }: {
   open: boolean;
@@ -232,16 +190,12 @@ export function TypeMenu({
   onPick: (kind: PostKind) => void;
   /** Opens the same kind of picker for different media (inside the tap). */
   onReplace: () => void;
-  /** "Trim to 1:30" on the disabled Reel row, where this phone can trim (create-v3 5.7). */
-  onTrimToReel?: () => void;
   onClose: () => void;
 }) {
   const first = draft.media[0];
-  // The length that posts: a trim decides whether a Reel is allowed (create-v3 5.7).
-  const duration = first?.type === "video" ? postedSeconds(draft) : null;
   const options = typeOptions({
     media: first?.type === "video" ? "video" : "photos",
-    duration,
+    duration: first?.type === "video" ? first.duration : null,
     collab: draft.collab,
   });
   const items: MenuItem[] = options.map((o) => ({
@@ -256,18 +210,6 @@ export function TypeMenu({
           : t("type.photo.sub"),
     checked: o.kind === draft.kind,
     disabled: !o.enabled,
-    ...(!o.enabled && o.disabledReason === "overReel" && onTrimToReel
-      ? {
-          trailing: {
-            label: t("type.reel.trim"),
-            a11y: t("type.reel.trim.a11y"),
-            onSelect: () => {
-              haptic("tick");
-              onTrimToReel();
-            },
-          },
-        }
-      : {}),
     onSelect: () => {
       haptic("tick");
       onPick(o.kind);

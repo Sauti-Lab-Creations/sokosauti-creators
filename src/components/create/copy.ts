@@ -115,10 +115,6 @@ const en = {
   // shows all of the crop; what is lost is the rest of the photo, in the post itself.
   "note.photoCut":
     "You cropped this photo: the post keeps only this part. Tap Reset in Crop to post all of it.",
-  // create-v3 5.7 (VIDEO_TRIM): the over-90 s note's action, and a trim that made a Reel.
-  "note.trimToReel": "Trim to 1:30",
-  "note.trimToReel.a11y": "Trim to 1:30 so it posts as a Reel",
-  "note.trimmedReel": "Trimmed to {duration}, so this posts as a Reel on Home.",
   "note.partial": "{n} files couldn't be used ({reason}).",
   "note.partial.one": "One file couldn't be used ({reason}).",
   "note.max10": "Up to 10 photos per post. We kept the first 10.",
@@ -198,9 +194,6 @@ const en = {
   "type.menu.a11y": "Post type",
   "type.reel": "Video",
   "type.reel.sub": "Home feed · any length",
-  // create-v3 5.7: the disabled Reel row's trailing button.
-  "type.reel.trim": "Trim to 1:30",
-  "type.reel.trim.a11y": "Trim to 1:30 so it posts as a Reel",
   "type.video": "Reel",
   "type.video.sub": "Reels tab · full screen",
   "type.photo": "Photo",
@@ -339,7 +332,6 @@ const en = {
   "trim.endLater.a11y": "End 0.1 seconds later",
   "trim.snapped": "Starts at {time}, the nearest clean cut.",
   "trim.min": "Keep at least 1 second.",
-  "trim.reelMax": "Reels are 90 seconds or less.",
   "trim.reset": "Reset",
 
   // create-v3 5.7. Sound
@@ -469,12 +461,7 @@ const sw: Partial<Record<CreateCopyKey, string>> = {
   "mismatch.body.reel": "Chagua video.",
   "mismatch.body.video": "Chagua video.",
   "stage.muted": "Sauti imezimwa",
-  "note.trimToReel": "Kata hadi 1:30",
-  "note.trimToReel.a11y": "Kata hadi 1:30 ili ichapishwe kama Reel",
-  "note.trimmedReel": "Imekatwa hadi {duration}, kwa hivyo itachapishwa kama Reel kwenye Home.",
   "data.line.about": "Takriban {size} · inatumia data ya simu",
-  "type.reel.trim": "Kata hadi 1:30",
-  "type.reel.trim.a11y": "Kata hadi 1:30 ili ichapishwe kama Reel",
   "tools.trim": "Kata",
   "tools.sound": "Sauti",
   "tools.fewer.a11y": "Kwa nini baadhi ya zana za video hazipo?",
@@ -505,7 +492,6 @@ const sw: Partial<Record<CreateCopyKey, string>> = {
   "trim.endLater.a11y": "Maliza sekunde 0.1 baadaye",
   "trim.snapped": "Inaanza {time}, kato safi lililo karibu zaidi.",
   "trim.min": "Acha angalau sekunde 1.",
-  "trim.reelMax": "Reels ni sekunde 90 au chini.",
   "trim.reset": "Weka upya",
   "sound.original": "Sauti asili",
   "sound.on": "Video yako itachapishwa pamoja na sauti yake.",

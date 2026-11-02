@@ -46,14 +46,14 @@ const FINE = cn(
  * with a Start and an End handle (sliders for TalkBack and keys), the range bright and the rest
  * dimmed, a playhead looping inside the range, and the fine-tune row: Start's earlier and later
  * cut, End ∓0.1 s, Reset. Start always lands on a keyframe: let go, it moves forward to the next
- * one (120 ms, instant with reduced motion), ticks, and says where it starts. At least 1 s; at most
- * 90 s as a Reel (the handle stops, ticks and says why).
+ * one (120 ms, instant with reduced motion), ticks, and says where it starts. At least 1 s (the
+ * handle stops, ticks and says why); no longest trim, since no kind has a length limit (owner,
+ * 1 Nov 2026).
  */
 export function TrimPanel({
   range,
   duration,
   keyframes,
-  cap,
   dest,
   frames,
   count,
@@ -68,9 +68,7 @@ export function TrimPanel({
   range: Trim;
   duration: number;
   keyframes: readonly number[];
-  /** The longest the range may be. */
-  cap: number;
-  /** Where the post goes at this length. */
+  /** Where the post goes: Home (stored Reel) or the Reels tab (stored Video). */
   dest: "reel" | "video";
   /** The filmstrip's frames made so far, in order ("" for one that couldn't be drawn). */
   frames: string[];
@@ -119,12 +117,12 @@ export function TrimPanel({
   const hit = (limit: TrimLimit) => {
     if (!limit) return;
     haptic("tick");
-    announce(limit === "min" ? t("trim.min") : t("trim.reelMax"));
+    announce(t("trim.min"));
   };
 
   /** Commits a range; Start is snapped to its keyframe first, spoken if it moved there. */
   const commitStart = (want: number, base: Trim) => {
-    const next = releaseStart(want, base, keyframes, duration, cap);
+    const next = releaseStart(want, base, keyframes, duration);
     if (Math.abs(next.start - want) > 0.001) setSnapping(true);
     haptic("tick");
     announce(t("trim.snapped", { time: formatTrimTime(next.start) }));
@@ -155,7 +153,7 @@ export function TrimPanel({
     if (!d || d.id !== e.pointerId) return;
     const at = timeAtPointer(e.clientX, d.dx);
     const moved =
-      d.handle === "start" ? dragStart(at, range, cap) : dragEnd(at, range, duration, cap);
+      d.handle === "start" ? dragStart(at, range) : dragEnd(at, range, duration);
     if (moved.limit !== d.limit) {
       hit(moved.limit);
       d.limit = moved.limit;
@@ -192,9 +190,7 @@ export function TrimPanel({
 
   const onKey = (handle: Handle) => (e: KeyboardEvent<HTMLDivElement>) => {
     const moved =
-      handle === "start"
-        ? startKey(e.key, range, keyframes, cap)
-        : endKey(e.key, range, duration, cap);
+      handle === "start" ? startKey(e.key, range, keyframes) : endKey(e.key, range, duration);
     if (!moved) return;
     e.preventDefault();
     hit(moved.limit);
@@ -209,9 +205,9 @@ export function TrimPanel({
 
   const earlier = prevKeyframe(range.start, keyframes);
   const later = nextKeyframe(range.start, keyframes);
-  const atWhole = range.start <= 0.001 && range.end >= Math.min(duration, cap) - 0.001;
+  const atWhole = range.start <= 0.001 && range.end >= duration - 0.001;
   const fineEnd = (step: number) => {
-    const moved = dragEnd(tenth(range.end + step), range, duration, cap);
+    const moved = dragEnd(tenth(range.end + step), range, duration);
     hit(moved.limit);
     if (Math.abs(moved.value - range.end) < 0.001) return;
     const next = { start: range.start, end: moved.value };
@@ -220,7 +216,7 @@ export function TrimPanel({
   };
   const fineStart = (k: number | null) => {
     if (k === null) return;
-    const moved = startKey(k < range.start ? "ArrowLeft" : "ArrowRight", range, keyframes, cap);
+    const moved = startKey(k < range.start ? "ArrowLeft" : "ArrowRight", range, keyframes);
     if (!moved) return;
     hit(moved.limit);
     if (!moved.limit) commitStart(moved.value, range);
@@ -377,7 +373,7 @@ export function TrimPanel({
           disabled={atWhole}
           onClick={() => {
             haptic("tick");
-            const next = { start: 0, end: Math.min(duration, cap) };
+            const next = { start: 0, end: duration };
             onRange(next);
             onCommit(next);
           }}

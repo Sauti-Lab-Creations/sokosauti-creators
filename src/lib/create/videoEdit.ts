@@ -5,8 +5,7 @@
 // the file, lists its keyframes and, after Post, copies the chosen range (and the sound, unless it
 // is off) into the phone's private storage (OPFS), `create-edits/{jobId}.mp4`, as a fragmented MP4
 // written in order in 16 MiB chunks, so memory stays flat however long the clip is.
-import type { CollabContext, Draft, PickedVideo, PostKind, Trim } from "@/components/create/types";
-import { REEL_MAX_SECONDS, collabAccepts } from "./inferType";
+import type { Draft, PickedVideo, Trim } from "@/components/create/types";
 
 /** The shortest trim, in seconds (`trim.min`). */
 export const TRIM_MIN_SECONDS = 1;
@@ -108,50 +107,21 @@ export function nextKeyframe(start: number, keyframes: readonly number[]): numbe
   return keyframes.find((k) => k > start + SAME_TIME) ?? null;
 }
 
-/** A booking that takes a Reel and not a Video (its trim is capped at 90 s). */
-export function collabReelOnly(collab: CollabContext | null | undefined): boolean {
-  return !!collab && collabAccepts(collab, "Reel") && !collabAccepts(collab, "Video");
-}
-
-/**
- * Whether the kind no longer follows the trimmed length (spec 5.7): chosen in the type menu or by
- * "Trim to 1:30", or a booking that takes only one of Reel and Video.
- */
-export function kindFixed(draft: Pick<Draft, "kindLocked" | "collab">): boolean {
-  if (draft.kindLocked) return true;
-  const c = draft.collab;
-  if (!c) return false;
-  return collabAccepts(c, "Reel") !== collabAccepts(c, "Video");
-}
-
-/**
- * The longest the trim may be: 90.0 s as a Reel the creator chose (or "Trim to 1:30"), or in a
- * Reel-only booking; otherwise the whole clip (a longer trim makes it a Video).
- */
-export function trimCap(
-  draft: Pick<Draft, "kind" | "kindLocked" | "collab">,
-  duration: number,
-): number {
-  const reel = collabReelOnly(draft.collab) || (draft.kind === "Reel" && kindFixed(draft));
-  return reel ? Math.min(duration, REEL_MAX_SECONDS) : duration;
-}
-
 /** A tenth of a second, as the end handle moves and the readout shows. */
 export function tenth(t: number): number {
   return Math.round(t * 10) / 10;
 }
 
 /**
- * The range kept inside the clip: start ≥ 0, end ≤ duration, at least 1 s long and at most `cap`.
- * The end moves to keep it legal; the start is never moved off the keyframe it was given unless
+ * The range kept inside the clip: start ≥ 0, end ≤ duration and at least 1 s long. There is no
+ * longest trim: no kind has a length limit (owner, 1 Nov 2026; the 90-second Reel is gone). The
+ * end moves to keep it legal; the start is never moved off the keyframe it was given unless
  * nothing else fits.
  */
-export function clampTrim(trim: Trim, duration: number, cap: number = duration): Trim {
+export function clampTrim(trim: Trim, duration: number): Trim {
   const d = Math.max(0, duration);
-  const max = Math.max(Math.min(cap, d), Math.min(TRIM_MIN_SECONDS, d));
   let start = Math.min(Math.max(0, trim.start), Math.max(0, d - Math.min(TRIM_MIN_SECONDS, d)));
-  let end = Math.min(Math.max(trim.end, start + Math.min(TRIM_MIN_SECONDS, d)), d);
-  if (end - start > max) end = start + max;
+  const end = Math.min(Math.max(trim.end, start + Math.min(TRIM_MIN_SECONDS, d)), d);
   if (end - start < Math.min(TRIM_MIN_SECONDS, d)) start = Math.max(0, end - TRIM_MIN_SECONDS);
   return { start, end };
 }
@@ -227,11 +197,6 @@ export function rangeSampleTimes(range: Trim): number[] {
   const lo = range.start + Math.min(0.2, len / 4);
   const hi = Math.max(lo, range.end - 0.1);
   return [0.1, 0.3, 0.5].map((f) => Math.min(hi, Math.max(lo, range.start + len * f)));
-}
-
-/** The kind a trimmed length makes when the kind follows it: a Reel up to 90.0 s, else a Video. */
-export function kindForLength(seconds: number): PostKind {
-  return seconds <= REEL_MAX_SECONDS + SAME_TIME ? "Reel" : "Video";
 }
 
 // ---- files in OPFS ----

@@ -7,15 +7,12 @@ import {
   KEYFRAME_LIMIT,
   STALE_EDIT_MS,
   clampTrim,
-  collabReelOnly,
   coverInRange,
   editErrorCode,
   editFileName,
   editableMime,
   editedBytes,
   formatTrimTime,
-  kindFixed,
-  kindForLength,
   nextKeyframe,
   normalizeTrim,
   postedRange,
@@ -26,7 +23,6 @@ import {
   spaceNeeded,
   staleEdits,
   storageCheck,
-  trimCap,
   videoEdited,
 } from "../../src/lib/create/videoEdit";
 import {
@@ -40,7 +36,8 @@ import {
   stripX,
 } from "../../src/components/create/edit/trimLogic";
 import { VIDEO_TRIM } from "../../src/components/create/flags";
-import { collab, draft, video } from "./fixtures";
+import * as videoEditModule from "../../src/lib/create/videoEdit";
+import { draft, video } from "./fixtures";
 
 /** Keyframes every 1.5 s, as the test clip has, and one 0.53 s in like the spec's. */
 const KF = [0, 1.5, 3, 4.5, 6, 7.5, 9, 10.5, 12, 13.5, 15, 16.5, 18, 19.5];
@@ -111,10 +108,10 @@ describe("where a copy-only cut starts (a keyframe)", () => {
 });
 
 describe("the range", () => {
-  it("is at least 1 s, inside the clip, at most the cap", () => {
+  it("is at least 1 s and inside the clip, with no longest trim", () => {
     expect(clampTrim({ start: 5, end: 5.4 }, 47)).toEqual({ start: 5, end: 6 });
     expect(clampTrim({ start: -2, end: 60 }, 47)).toEqual({ start: 0, end: 47 });
-    expect(clampTrim({ start: 0, end: 120 }, 134, 90)).toEqual({ start: 0, end: 90 });
+    expect(clampTrim({ start: 0, end: 120 }, 134)).toEqual({ start: 0, end: 120 });
     expect(clampTrim({ start: 46.8, end: 47 }, 47)).toEqual({ start: 46, end: 47 });
   });
 
@@ -125,27 +122,10 @@ describe("the range", () => {
     expect(normalizeTrim(null, 47)).toBeNull();
   });
 
-  it("caps at 90 s as a Reel the creator chose, or in a Reel-only booking; else the clip", () => {
-    const d = (over = {}) => draft({ kind: "Reel", media: [video({ duration: 134 })], ...over });
-    expect(trimCap(d(), 134)).toBe(134);
-    expect(trimCap(d({ kindLocked: true }), 134)).toBe(90);
-    expect(trimCap(d({ kind: "Video", kindLocked: true }), 134)).toBe(134);
-    expect(trimCap(d({ collab: collab({ allowedTypes: ["Reel"] }) }), 134)).toBe(90);
-    expect(trimCap(d({ collab: collab({ allowedTypes: ["Reel", "Video"] }) }), 134)).toBe(134);
-    expect(collabReelOnly(collab({ allowedTypes: ["Reel"] }))).toBe(true);
-    expect(collabReelOnly(collab({ allowedTypes: ["Video"] }))).toBe(false);
-  });
-
-  it("the kind follows the trimmed length unless it is fixed", () => {
-    expect(kindForLength(90)).toBe("Reel");
-    expect(kindForLength(90.0004)).toBe("Reel");
-    expect(kindForLength(90.1)).toBe("Video");
-    expect(kindFixed(draft({ kindLocked: true }))).toBe(true);
-    expect(kindFixed(draft({ collab: collab({ allowedTypes: ["Reel"] }) }))).toBe(true);
-    expect(kindFixed(draft({ collab: collab({ allowedTypes: ["Video"] }) }))).toBe(true);
-    expect(kindFixed(draft({ collab: collab({ allowedTypes: ["Reel", "Video"] }) }))).toBe(false);
-    expect(kindFixed(draft({ collab: collab({ allowedTypes: undefined }) }))).toBe(false);
-    expect(kindFixed(draft())).toBe(false);
+  it("has no 90 s cap and no kind by length (owner, 1 Nov 2026: no kind has a length limit)", () => {
+    for (const gone of ["trimCap", "kindForLength", "kindFixed", "collabReelOnly"]) {
+      expect(gone in videoEditModule).toBe(false);
+    }
   });
 
   it("the posted range and length: the trim, else the clip, unknown when the clip's is", () => {
@@ -213,34 +193,36 @@ describe("the Trim panel's handles", () => {
     expect(stripX(90, 310, 60)).toBe(310);
   });
 
-  it("Start stops 1 s before the end, and within the Reel cap of it", () => {
+  it("Start stops 1 s before the end and at the clip's start", () => {
     const r = { start: 10, end: 40 };
-    expect(dragStart(39.5, r, 134)).toEqual({ value: 39, limit: "min" });
-    expect(dragStart(5, r, 134)).toEqual({ value: 5, limit: null });
-    expect(dragStart(5, { start: 100, end: 120 }, 90)).toEqual({ value: 30, limit: "cap" });
+    expect(dragStart(39.5, r)).toEqual({ value: 39, limit: "min" });
+    expect(dragStart(5, r)).toEqual({ value: 5, limit: null });
+    // However long the range gets: no cap.
+    expect(dragStart(5, { start: 100, end: 120 })).toEqual({ value: 5, limit: null });
+    expect(dragStart(-3, r)).toEqual({ value: 0, limit: null });
   });
 
-  it("End stops 1 s after the start, at the cap (ticking) and at the clip's end", () => {
+  it("End stops 1 s after the start (ticking) and at the clip's end", () => {
     const r = { start: 10, end: 40 };
-    expect(dragEnd(10.2, r, 134, 134)).toEqual({ value: 11, limit: "min" });
-    expect(dragEnd(120, r, 134, 90)).toEqual({ value: 100, limit: "cap" });
-    expect(dragEnd(200, r, 134, 134)).toEqual({ value: 134, limit: null });
+    expect(dragEnd(10.2, r, 134)).toEqual({ value: 11, limit: "min" });
+    expect(dragEnd(120, r, 134)).toEqual({ value: 120, limit: null });
+    expect(dragEnd(200, r, 134)).toEqual({ value: 134, limit: null });
   });
 
   it("Start let go lands on the next keyframe, or the last that keeps 1 s", () => {
-    expect(releaseStart(10.47, { start: 10.47, end: 40 }, KF, 47, 47)).toEqual({
+    expect(releaseStart(10.47, { start: 10.47, end: 40 }, KF, 47)).toEqual({
       start: 10.5,
       end: 40,
     });
     // The next cut would leave 0.5 s: the one before it.
-    expect(releaseStart(12.4, { start: 12.4, end: 13 }, KF, 20, 20)).toEqual({
+    expect(releaseStart(12.4, { start: 12.4, end: 13 }, KF, 20)).toEqual({
       start: 12,
       end: 13,
     });
     // Only an earlier cut keeps 1 s: that one.
-    expect(releaseStart(0.2, { start: 0.2, end: 1 }, [0, 1.5], 3, 3)).toEqual({ start: 0, end: 1 });
+    expect(releaseStart(0.2, { start: 0.2, end: 1 }, [0, 1.5], 3)).toEqual({ start: 0, end: 1 });
     // No cut keeps 1 s before the end: the end moves out.
-    expect(releaseStart(0.2, { start: 0.2, end: 1 }, [0.5, 1.5], 3, 3)).toEqual({
+    expect(releaseStart(0.2, { start: 0.2, end: 1 }, [0.5, 1.5], 3)).toEqual({
       start: 0.5,
       end: 1.5,
     });
@@ -248,25 +230,24 @@ describe("the Trim panel's handles", () => {
 
   it("keys: Start steps cut to cut, End 0.1 s (1 s with Page keys), Home and End", () => {
     const r = { start: 10.5, end: 40 };
-    expect(startKey("ArrowLeft", r, KF, 134)).toEqual({ value: 9, limit: null });
-    expect(startKey("ArrowRight", r, KF, 134)).toEqual({ value: 12, limit: null });
-    expect(startKey("Home", r, KF, 134)).toEqual({ value: 0, limit: null });
+    expect(startKey("ArrowLeft", r, KF)).toEqual({ value: 9, limit: null });
+    expect(startKey("ArrowRight", r, KF)).toEqual({ value: 12, limit: null });
+    expect(startKey("Home", r, KF)).toEqual({ value: 0, limit: null });
     // The last cut that leaves at least 1 s.
-    expect(startKey("End", r, KF, 134)).toEqual({ value: 19.5, limit: null });
-    expect(startKey("ArrowRight", { start: 18, end: 19.4 }, KF, 134)).toEqual({
+    expect(startKey("End", r, KF)).toEqual({ value: 19.5, limit: null });
+    expect(startKey("ArrowRight", { start: 18, end: 19.4 }, KF)).toEqual({
       value: 18,
       limit: "min",
     });
-    expect(startKey("x", r, KF, 134)).toBeNull();
-    expect(endKey("ArrowRight", r, 47, 47)).toEqual({ value: 40.1, limit: null });
-    expect(endKey("ArrowLeft", r, 47, 47)).toEqual({ value: 39.9, limit: null });
-    expect(endKey("PageUp", r, 47, 47)).toEqual({ value: 41, limit: null });
-    expect(endKey("Home", r, 47, 47)).toEqual({ value: 11.5, limit: null });
-    expect(endKey("End", r, 47, 47)).toEqual({ value: 47, limit: null });
-    expect(endKey("ArrowRight", { start: 0, end: 90 }, 134, 90)).toEqual({
-      value: 90,
-      limit: "cap",
-    });
+    expect(startKey("x", r, KF)).toBeNull();
+    expect(endKey("ArrowRight", r, 47)).toEqual({ value: 40.1, limit: null });
+    expect(endKey("ArrowLeft", r, 47)).toEqual({ value: 39.9, limit: null });
+    expect(endKey("PageUp", r, 47)).toEqual({ value: 41, limit: null });
+    expect(endKey("Home", r, 47)).toEqual({ value: 11.5, limit: null });
+    expect(endKey("End", r, 47)).toEqual({ value: 47, limit: null });
+    // No cap: End steps on past 90 s.
+    expect(endKey("ArrowRight", { start: 0, end: 90 }, 134)).toEqual({ value: 90.1, limit: null });
+    expect(endKey("End", { start: 0, end: 90 }, 134)).toEqual({ value: 134, limit: null });
   });
 });
 

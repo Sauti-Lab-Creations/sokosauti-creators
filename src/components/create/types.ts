@@ -164,16 +164,7 @@ export type Rejection =
   | { reason: "format"; ext: "3GP" | "MKV" | "AVI" }
   | { reason: "bigVideo"; bytes: number }
   /** Nothing picked fits the booking; `want` is what it asks for (the mismatch card). */
-  | {
-      reason: "mismatch";
-      collab: CollabContext;
-      want: "reel" | "video" | "photo";
-      /**
-       * A Reel-only booking and a video over 90 s: the clip is kept, so the card can offer "Trim to
-       * 1:30" (create-v3 5.7) where this phone can trim.
-       */
-      video?: PickedVideo;
-    };
+  | { reason: "mismatch"; collab: CollabContext; want: "reel" | "video" | "photo" };
 
 export type RejectReason = Rejection["reason"];
 
@@ -218,11 +209,6 @@ export type Draft = {
   trim?: Trim | null;
   /** Sound off (5.7): the posted file has no audio track. Absent is sound on. */
   mute?: boolean;
-  /**
-   * The kind was chosen in the type menu or by "Trim to 1:30": it no longer follows the trimmed
-   * length (a booking that takes only a Reel or only a Video fixes it too, collabFixesKind).
-   */
-  kindLocked?: boolean;
   /** The chosen cover time in seconds (video), or null for the default. */
   coverAt: number | null;
   /** The captured cover JPEG (video), or null until it is captured. */

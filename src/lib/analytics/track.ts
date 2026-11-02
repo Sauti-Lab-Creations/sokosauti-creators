@@ -50,12 +50,10 @@ export type TrackEvents = {
   bake_done: { kind: string; ms: number; path: string };
   /** The copy path failed (create-v3 5.11): edit_failed or edit_space. */
   bake_fail: { code: string };
-  /** A trim committed (create-v3 5.7): seconds kept before and after, and whether the kind moved. */
-  trim_set: { before_s: number; after_s: number; kind_change: boolean };
+  /** A trim committed (create-v3 5.7): seconds kept before and after (the kind never moves). */
+  trim_set: { before_s: number; after_s: number };
   /** Sound turned off. */
   mute_on: Record<string, never>;
-  /** "Trim to 1:30" (from a note, the type menu or the booking's card). */
-  trim_to_reel: { from: string };
   /** What the video support check found (create-v3 5.7): ok, noStorage, lowSpace or unsupported. */
   video_edit_support: { result: string };
 };

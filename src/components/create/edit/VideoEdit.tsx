@@ -11,13 +11,7 @@ import {
   filmstripFrame,
   filmstripTimes,
 } from "@/lib/create/cover";
-import {
-  draftVideo,
-  kindFixed,
-  kindForLength,
-  trimCap,
-  type VideoFacts,
-} from "@/lib/create/videoEdit";
+import { draftVideo, type VideoFacts } from "@/lib/create/videoEdit";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
 import { fitWindow, stageRatio } from "@/components/create/composerLogic";
@@ -79,15 +73,8 @@ export function VideoEditScreen({
   const range = live ?? committed;
   const current: "trim" | "sound" = tab === "sound" ? "sound" : "trim";
   const count = lowTier ? FILMSTRIP_FRAMES_LOW : FILMSTRIP_FRAMES;
-  const cap = trimCap(draft, duration);
-  const length = range.end - range.start;
-  const dest = kindFixed(draft)
-    ? draft.kind === "Reel"
-      ? "reel"
-      : "video"
-    : kindForLength(length) === "Reel"
-      ? "reel"
-      : "video";
+  // Where it posts: the kind chosen, whatever the trimmed length (no kind has a length limit).
+  const dest = draft.kind === "Reel" ? "reel" : "video";
 
   const titleRef = useRef<HTMLHeadingElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -347,7 +334,6 @@ export function VideoEditScreen({
             range={range}
             duration={duration}
             keyframes={facts.keyframes}
-            cap={cap}
             dest={dest}
             frames={frames}
             count={count}

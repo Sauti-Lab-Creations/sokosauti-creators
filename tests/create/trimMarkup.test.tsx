@@ -133,13 +133,12 @@ describe("the Sound panel", () => {
 });
 
 describe("the Trim panel", () => {
-  const panel = (range: { start: number; end: number }, cap = 20) =>
+  const panel = (range: { start: number; end: number }) =>
     renderToStaticMarkup(
       createElement(TrimPanel, {
         range,
         duration: 20,
         keyframes: facts.keyframes,
-        cap,
         dest: "reel",
         frames: [],
         count: 8,
@@ -171,7 +170,7 @@ describe("the Trim panel", () => {
     const whole = panel({ start: 0, end: 20 });
     expect(whole).toMatch(/<button[^>]*disabled=""[^>]*>Earlier cut<\/button>/);
     expect(whole).toMatch(/<button[^>]*disabled=""[^>]*>Reset<\/button>/);
-    // A Reel capped at 90 s: the whole of a 2-minute clip is 0 to 90.
+    // Something cut: Reset is on.
     expect(panel({ start: 4.5, end: 15 })).not.toMatch(/disabled=""[^>]*>Reset/);
   });
 });

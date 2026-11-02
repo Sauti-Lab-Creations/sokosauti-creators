@@ -20,7 +20,7 @@ import {
 } from "../../src/components/create/createMachine";
 import type { ComposingFlow, Flow } from "../../src/components/create/types";
 import { THEME_COLORS } from "../../src/lib/android/themeColor";
-import { stageNoteRows, validatePicked } from "../../src/lib/create/validatePicked";
+import { stageNotes, validatePicked } from "../../src/lib/create/validatePicked";
 import { ME, collab, draft, okVideo, video } from "./fixtures";
 
 const ENV: MachineEnv = { me: ME, holdToUpload: true };
@@ -79,33 +79,26 @@ describe("SET_TRIM", () => {
     expect(effects.map((e) => e.type)).toContain("armGuard");
     expect(tracked(effects)).toEqual(["trim_set"]);
     expect(effects.find((e) => e.type === "track")).toMatchObject({
-      props: { before_s: 134, after_s: 89.5, kind_change: true },
+      props: { before_s: 134, after_s: 89.5 },
     });
   });
 
-  it("the kind follows the trimmed length: 90 s or less is a Reel, longer a Video", () => {
-    const reel = run(composing(), [{ type: "SET_TRIM", start: 0, end: 80 }]).flow;
-    expect(reel.draft.kind).toBe("Reel");
-    const back = run(reel, [{ type: "SET_TRIM", start: 0, end: 120 }]).flow;
-    expect(back.draft.kind).toBe("Video");
+  it("the kind never follows the trimmed length (no kind has a length limit, 1 Nov 2026)", () => {
+    // A reel (stored Video) trimmed short stays a reel; a Home video (stored Reel) trimmed long
+    // stays a video.
+    const reel = run(composing(), [{ type: "SET_TRIM", start: 0, end: 30 }]).flow;
+    expect(reel.draft.kind).toBe("Video");
+    const video = run(composing({ kind: "Reel" }), [{ type: "SET_TRIM", start: 0, end: 130 }]).flow;
+    expect([video.draft.kind, video.draft.trim]).toEqual(["Reel", { start: 0, end: 130 }]);
   });
 
-  it("a kind chosen in the type menu stays, and a chosen Reel caps the trim at 90 s", () => {
-    const locked = run(composing({ kind: "Reel", kindLocked: true }), [
-      { type: "SET_TRIM", start: 0, end: 130 },
-    ]).flow;
-    expect(locked.draft.kind).toBe("Reel");
-    expect(locked.draft.trim).toEqual({ start: 0, end: 90 });
-    const video = run(composing({ kindLocked: true }), [{ type: "SET_TRIM", start: 0, end: 40 }]);
-    expect(video.flow.draft.kind).toBe("Video");
-  });
-
-  it("a Reel-only booking caps it and keeps the kind; content type follows a moving kind", () => {
+  it("a booking's kind and content type stay whatever the length; nothing caps the trim", () => {
     const reelOnly = run(
       composing({ kind: "Reel", collab: collab({ allowedTypes: ["Reel"] }), contentType: "reel" }),
       [{ type: "SET_TRIM", start: 0, end: 130 }],
     ).flow;
-    expect(reelOnly.draft.trim).toEqual({ start: 0, end: 90 });
+    expect([reelOnly.draft.kind, reelOnly.draft.contentType]).toEqual(["Reel", "reel"]);
+    expect(reelOnly.draft.trim).toEqual({ start: 0, end: 130 });
     const both = run(
       composing({
         collab: collab({ allowedTypes: ["Reel", "Video"] }),
@@ -113,7 +106,7 @@ describe("SET_TRIM", () => {
       }),
       [{ type: "SET_TRIM", start: 0, end: 60 }],
     ).flow;
-    expect([both.draft.kind, both.draft.contentType]).toEqual(["Reel", "reel"]);
+    expect([both.draft.kind, both.draft.contentType]).toEqual(["Video", "video"]);
   });
 
   it("at least 1 s, inside the clip; the whole clip is no trim", () => {
@@ -155,87 +148,14 @@ describe("SET_MUTE", () => {
   });
 });
 
-describe("Trim to 1:30", () => {
-  it("from the note: a Reel of the first 90 s, its kind fixed, on Edit › Trim", () => {
-    const { flow, effects } = run(composing(), [{ type: "TRIM_TO_REEL", from: "note" }]);
-    expect(flow.draft).toMatchObject({
-      kind: "Reel",
-      kindLocked: true,
-      trim: { start: 0, end: 90 },
-    });
-    expect([flow.layer, flow.editTab]).toEqual(["edit", "trim"]);
-    expect(tracked(effects)).toEqual(["trim_to_reel", "edit_open"]);
-    // The cover at 60 s is inside.
-    expect(flow.draft.coverBlob).toBe(cover);
-  });
-
-  it("from the type menu, over the open menu", () => {
-    const { flow } = run(composing({}, { layer: "typeMenu" }), [
-      { type: "TRIM_TO_REEL", from: "typeMenu" },
-    ]);
-    expect([flow.layer, flow.draft.kind]).toEqual(["edit", "Reel"]);
-  });
-
-  it("from a Reel-only booking's card: the kept clip becomes the draft", () => {
-    const clip = video({ key: "long", duration: 134 });
-    const booking = collab({ allowedTypes: ["Reel"], contentType: "reel" });
-    const empty = composing(
-      {
-        media: [],
-        kind: "Reel",
-        collab: booking,
-        contentType: "reel",
-        coverAt: null,
-        coverBlob: null,
-      },
-      {
-        from: "collab",
-        empty: true,
-        card: { reason: "mismatch", collab: booking, want: "reel", video: clip },
-      },
-    );
-    const { flow, effects } = run(empty, [{ type: "TRIM_TO_REEL", from: "card" }]);
-    expect(flow.empty).toBe(false);
-    expect(flow.card).toBeNull();
-    expect(flow.draft.media).toEqual([clip]);
-    expect(flow.draft).toMatchObject({
-      kind: "Reel",
-      contentType: "reel",
-      trim: { start: 0, end: 90 },
-    });
-    expect(flow.layer).toBe("edit");
-    expect(effects.map((e) => e.type)).toContain("armGuard");
-  });
-
-  it("the card's clip goes when another pick replaces the card", () => {
-    const clip = video({ key: "long", duration: 134, url: "blob:long" });
-    const booking = collab({ allowedTypes: ["Reel"] });
-    const empty = composing(
-      { media: [], collab: booking },
-      {
-        from: "collab",
-        empty: true,
-        card: { reason: "mismatch", collab: booking, want: "reel", video: clip },
-      },
-    );
-    const { effects } = run(empty, [{ type: "PICK", intent: "brand" }]);
-    expect(effects).toContainEqual({ type: "revoke", urls: ["blob:long"] });
-  });
-});
-
-describe("the type menu's choice fixes the kind", () => {
-  it("a Video chosen stays a Video when trimmed short; Reel is allowed by the trimmed length", () => {
-    const chosen = run(composing({ kind: "Reel", media: [video({ duration: 60 })] }), [
-      { type: "EDIT", patch: { kind: "Video" } },
-    ]).flow;
-    expect(chosen.draft.kindLocked).toBe(true);
-    const short = run(chosen, [{ type: "SET_TRIM", start: 0, end: 30 }]).flow;
-    expect(short.draft.kind).toBe("Video");
-    // A 134 s clip trimmed to 80 s may become a Reel from the menu.
-    const trimmed = composing({ kindLocked: true, trim: { start: 0, end: 80 } });
-    expect(run(trimmed, [{ type: "EDIT", patch: { kind: "Reel" } }]).flow.draft.kind).toBe("Reel");
-    const long = composing({ kindLocked: true });
-    expect(run(long, [{ type: "EDIT", patch: { kind: "Reel" } }]).flow.draft.kind).toBe("Video");
+describe("the type menu at any trimmed length", () => {
+  it("switches the kind either way, and the trim stays", () => {
+    const trimmed = composing({ trim: { start: 0, end: 80 } });
+    const video = run(trimmed, [{ type: "EDIT", patch: { kind: "Reel" } }]).flow;
+    expect([video.draft.kind, video.draft.trim]).toEqual(["Reel", { start: 0, end: 80 }]);
+    const reel = run(video, [{ type: "EDIT", patch: { kind: "Video" } }]).flow;
+    expect(reel.draft.kind).toBe("Video");
+    expect("kindLocked" in reel.draft).toBe(false);
   });
 });
 
@@ -253,39 +173,25 @@ describe("Why are some video tools missing?", () => {
 });
 
 describe("notes under the stage (5.7)", () => {
-  it("a Video over 90 s offers Trim to 1:30; a trim to 90 s or less says it posts as a Reel", () => {
-    const over = stageNoteRows(composing().draft);
-    expect(over).toContainEqual({
-      text: "Over 90 seconds, so this posts as a Video in the Videos tab.",
-      trimToReel: true,
-    });
-    const trimmed = stageNoteRows(composing({ kind: "Reel", trim: { start: 0, end: 80 } }).draft);
-    expect(trimmed.map((n) => n.text)).toContain(
-      "Trimmed to 1:20, so this posts as a Reel on Home.",
-    );
-    expect(trimmed.some((n) => n.trimToReel)).toBe(false);
-    // A Video locked as one, trimmed to 80 s: no over-90 note.
-    const lockedShort = stageNoteRows(
-      composing({ kindLocked: true, trim: { start: 0, end: 80 } }).draft,
-    );
-    expect(lockedShort.some((n) => n.text.startsWith("Over 90"))).toBe(false);
+  it("say nothing about 90 s: no over-90 note, no Trim to 1:30, no trimmed-to-a-Reel note", () => {
+    for (const d of [
+      composing().draft,
+      composing({ kind: "Reel", trim: { start: 0, end: 80 } }).draft,
+      composing({ trim: { start: 0, end: 80 } }).draft,
+    ]) {
+      expect(stageNotes(d).filter((n) => /90|1:30|Trimmed to/.test(n))).toEqual([]);
+    }
   });
 });
 
 describe("a Reel-only booking and a clip over 90 s", () => {
-  it("keeps the clip on the card for Trim to 1:30 (the booking check is unchanged)", () => {
+  it("takes the clip as it is (no card, nothing kept for a trim)", () => {
     const booking = collab({ allowedTypes: ["Reel"] });
     const out = validatePicked([okVideo({ key: "x", duration: 134 })], {
       intent: "brand",
       collab: booking,
     });
-    expect(out.status).toBe("rejected");
-    expect(out.status === "rejected" && out.card).toMatchObject({
-      reason: "mismatch",
-      want: "reel",
-      video: { key: "x" },
-    });
-    const short = validatePicked([okVideo({ duration: 40 })], { intent: "brand", collab: booking });
-    expect(short.status).toBe("ok");
+    expect(out.status).toBe("ok");
+    expect(out.status === "ok" && out.kind).toBe("Reel");
   });
 });

@@ -14,8 +14,11 @@ import type { Trim } from "@/components/create/types";
 /** A handle: 24 px wide, outside the range it bounds (with a 48 px hit area). */
 export const HANDLE_W = 24;
 
-/** Which limit a move ran into: the 1 s minimum or the 90 s Reel cap. */
-export type TrimLimit = "min" | "cap" | null;
+/**
+ * Which limit a move ran into: the 1 s minimum. The clip's own ends stop a handle without one, and
+ * there is no longest trim (no kind has a length limit since 1 Nov 2026).
+ */
+export type TrimLimit = "min" | null;
 
 const near = (a: number, b: number) => Math.abs(a - b) < 0.001;
 
@@ -31,44 +34,34 @@ export function stripX(t: number, inner: number, duration: number): number {
   return Math.max(0, Math.min(inner, (t / duration) * inner));
 }
 
-/** Start being dragged to `t`: at least 1 s before the end, and within the cap of it. */
-export function dragStart(
-  t: number,
-  range: Trim,
-  cap: number,
-): { value: number; limit: TrimLimit } {
-  const lo = Math.max(0, range.end - cap);
+/** Start being dragged to `t`: at least 1 s before the end, and not before the clip. */
+export function dragStart(t: number, range: Trim): { value: number; limit: TrimLimit } {
   const hi = Math.max(0, range.end - TRIM_MIN_SECONDS);
-  if (t < lo && !near(t, lo)) return { value: lo, limit: lo > 0 ? "cap" : null };
   if (t > hi) return { value: hi, limit: "min" };
   return { value: Math.max(0, t), limit: null };
 }
 
-/** End being dragged to `t`: at least 1 s after the start, within the cap and the clip. */
+/** End being dragged to `t`: at least 1 s after the start, and within the clip. */
 export function dragEnd(
   t: number,
   range: Trim,
   duration: number,
-  cap: number,
 ): { value: number; limit: TrimLimit } {
   const lo = Math.min(duration, range.start + TRIM_MIN_SECONDS);
-  const hi = Math.min(duration, range.start + cap);
   if (t < lo) return { value: lo, limit: "min" };
-  if (t > hi && !near(t, hi)) return { value: hi, limit: hi < duration ? "cap" : null };
   return { value: Math.min(duration, t), limit: null };
 }
 
 /**
  * Start let go at `t` (5.7): it moves forward to the first keyframe at or after it, so a
  * copy-only cut never shows anything before the range. When that leaves less than 1 s, the last
- * keyframe that leaves 1 s is used instead (or the end moves out); the cap trims the end.
+ * keyframe that leaves 1 s is used instead (or the end moves out).
  */
 export function releaseStart(
   t: number,
   range: Trim,
   keyframes: readonly number[],
   duration: number,
-  cap: number,
 ): Trim {
   let start = snapStart(t, keyframes);
   let end = range.end;
@@ -77,7 +70,6 @@ export function releaseStart(
     if (back !== null) start = back;
     else end = Math.min(duration, start + TRIM_MIN_SECONDS);
   }
-  if (end - start > cap) end = start + cap;
   return { start, end };
 }
 
@@ -86,17 +78,14 @@ export function startKey(
   key: string,
   range: Trim,
   keyframes: readonly number[],
-  cap: number,
 ): { value: number; limit: TrimLimit } | null {
-  const fits = (k: number) =>
-    range.end - k >= TRIM_MIN_SECONDS - 0.0005 && range.end - k <= cap + 0.0005;
+  const fits = (k: number) => range.end - k >= TRIM_MIN_SECONDS - 0.0005;
   switch (key) {
     case "ArrowLeft":
     case "ArrowDown":
     case "PageDown": {
       const k = prevKeyframe(range.start, keyframes);
-      if (k === null) return null;
-      return fits(k) ? { value: k, limit: null } : { value: range.start, limit: "cap" };
+      return k === null ? null : { value: k, limit: null };
     }
     case "ArrowRight":
     case "ArrowUp":
@@ -123,7 +112,6 @@ export function endKey(
   key: string,
   range: Trim,
   duration: number,
-  cap: number,
 ): { value: number; limit: TrimLimit } | null {
   const step =
     key === "ArrowRight" || key === "ArrowUp"
@@ -135,9 +123,9 @@ export function endKey(
           : key === "PageDown"
             ? -1
             : 0;
-  if (key === "Home") return dragEnd(range.start + TRIM_MIN_SECONDS, range, duration, cap);
-  if (key === "End") return dragEnd(Math.min(duration, range.start + cap), range, duration, cap);
+  if (key === "Home") return dragEnd(range.start + TRIM_MIN_SECONDS, range, duration);
+  if (key === "End") return dragEnd(duration, range, duration);
   if (!step) return null;
-  const moved = dragEnd(tenth(range.end + step), range, duration, cap);
+  const moved = dragEnd(tenth(range.end + step), range, duration);
   return near(moved.value, range.end) && moved.limit === null ? null : moved;
 }

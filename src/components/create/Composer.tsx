@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ChevronDown, Globe2, Info, Lock, Scissors } from "lucide-react";
+import { ArrowLeft, ChevronDown, Globe2, Info, Lock } from "lucide-react";
 import { typeMenuOffered } from "@/lib/create/inferType";
 import { decodePreview } from "@/lib/create/compressImage";
 import { browserInspectEnv, inspectFiles } from "@/lib/create/inspect";
@@ -19,7 +19,7 @@ import {
   mediaUrls,
   pickNoteText,
   rejectionCopy,
-  stageNoteRows,
+  stageNotes,
   validatePicked,
   type PickOutcome,
 } from "@/lib/create/validatePicked";
@@ -113,15 +113,10 @@ function revokeAll(urls: string[]) {
   }
 }
 
-/**
- * The object URLs an outcome keeps (the rest of what inspect made is dropped). A Reel-only
- * booking's own stage keeps a refused clip over 90 s for "Trim to 1:30" (create-v3 5.7).
- */
-function keptUrls(outcome: PickOutcome, cardKeepsClip = false): string[] {
+/** The object URLs an outcome keeps (the rest of what inspect made is dropped). */
+function keptUrls(outcome: PickOutcome): string[] {
   if (outcome.status === "ok") return mediaUrls(outcome.media);
   if (outcome.status === "mixed") return mediaUrls([...outcome.photos, ...outcome.videos]);
-  const card = outcome.card;
-  if (cardKeepsClip && card.reason === "mismatch" && card.video) return [card.video.url];
   return [];
 }
 
@@ -288,10 +283,8 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
   const media = draft?.media ?? [];
   const first = media[0];
   const clip = first?.type === "video" ? first : null;
-  // A Reel-only booking's card that kept a clip over 90 s, for "Trim to 1:30" (create-v3 5.7).
-  const cardClip = composer?.card?.reason === "mismatch" ? (composer.card.video ?? null) : null;
   // Whether this phone can trim the video (Trim and Sound, or why not), asked in idle time.
-  const videoTools = useVideoTools(clip ?? cardClip);
+  const videoTools = useVideoTools(clip);
   const photos = media.filter((m): m is PickedPhoto => m.type === "photo");
   const video = useFlowVideo(clip?.previewable ? clip.url : null);
   const meRef = useLatest(me);
@@ -319,7 +312,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         revokeAll(made);
         return;
       }
-      const kept = new Set(keptUrls(outcome, !!r.composer?.empty));
+      const kept = new Set(keptUrls(outcome));
       revokeAll(made.filter((u) => !kept.has(u)));
       const edits = bufferRef.current;
       const seed =
@@ -628,7 +621,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
       : draft
         ? postLabel(draft)
         : "";
-  const notes = draft && first && !reading ? stageNoteRows(draft, shownSlide) : [];
+  const notes = draft && first && !reading ? stageNotes(draft, shownSlide) : [];
   const canTrim = videoTools.state === "ok";
   const blocked = !!draft?.collab && typeof draft.preflight === "object";
   const restoredShown =
@@ -683,12 +676,6 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
     dispatchCreate({ type: "OPEN_LAYER", layer: l });
   };
   const closeLayer = () => dispatchCreate({ type: "CLOSE_LAYER" });
-  /** "Trim to 1:30" (create-v3 5.7): a Reel of the first 90 s, on Edit › Trim. */
-  const trimToReel = (from: "note" | "typeMenu" | "card") => {
-    if (clip && preparing) return;
-    rememberOpener();
-    dispatchCreate({ type: "TRIM_TO_REEL", from });
-  };
   const pickForStage = () =>
     dispatchCreate({ type: "PICK", intent: draft?.collab ? "brand" : "upload" });
 
@@ -933,7 +920,6 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
             onOpen={openLayer}
             onPick={pickForStage}
             onGifShape={() => showSnack(t("aspect.gif"))}
-            onTrimToReel={canTrim && cardClip ? () => trimToReel("card") : undefined}
           />
         </div>
 
@@ -949,31 +935,13 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
           <ul inert={menuOpen} className={cn("mx-4 mt-2 space-y-1", asideWhen(menuOpen))}>
             {notes.map((note) => (
               <li
-                key={note.text}
+                key={note}
                 className="flex gap-1.5 text-[13px] leading-[18px] text-muted-foreground"
               >
                 <Info className="mt-px h-4 w-4 shrink-0" aria-hidden />
-                <span className="min-w-0">
-                  {/* Three lines: Home's carousel note (where Home's frame is, the post, Crop) needs
-                      them at 360 px; two cut its "Tap Crop to choose the part." */}
-                  <span className="line-clamp-3">{note.text}</span>
-                  {note.trimToReel && canTrim && (
-                    // A text button inline with the note; the pseudo-element makes its hit area
-                    // 48 px tall without moving the line.
-                    <button
-                      type="button"
-                      aria-label={t("note.trimToReel.a11y")}
-                      onClick={() => trimToReel("note")}
-                      className={cn(
-                        "relative mt-0.5 inline-flex items-center gap-1 font-semibold text-primary before:absolute before:-inset-x-2 before:-inset-y-[15px] before:content-['']",
-                        FOCUS,
-                      )}
-                    >
-                      <Scissors className="h-3.5 w-3.5" aria-hidden />
-                      {t("note.trimToReel")}
-                    </button>
-                  )}
-                </span>
+                {/* Three lines: Home's carousel note (where Home's frame is, the post, Crop) needs
+                    them at 360 px; two cut its "Tap Crop to choose the part." */}
+                <span className="line-clamp-3">{note}</span>
               </li>
             ))}
           </ul>
@@ -1107,7 +1075,6 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
           if (kind !== draft.kind) edit({ kind });
           closeLayer();
         }}
-        onTrimToReel={canTrim ? () => trimToReel("typeMenu") : undefined}
         onReplace={() => dispatchCreate({ type: "PICK", intent: "replace" })}
         onClose={closeLayer}
       />

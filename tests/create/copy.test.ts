@@ -242,7 +242,7 @@ describe("the strings", () => {
     expect(wrong).toEqual([]);
     // Every v3b Trim and Sound line has a draft (spec 8.1 and 8.2 mark them [sw]).
     const v3b = Object.keys(MODULES.create).filter((k) =>
-      /^(trim\.|sound\.|tools\.(trim|sound|fewer)|edit\.tab\.(trim|sound)|edit\.title\.(reel|video)|note\.trim|type\.reel\.trim|stage\.muted|data\.line\.about)/.test(
+      /^(trim\.|sound\.|tools\.(trim|sound|fewer)|edit\.tab\.(trim|sound)|edit\.title\.(reel|video)|stage\.muted|data\.line\.about)/.test(
         k,
       ),
     );
@@ -260,8 +260,17 @@ describe("the strings", () => {
   it("keep the spec's Trim and Sound wording (create-v3 8.1 and 8.2)", () => {
     expect(MODULES.create["trim.range"]).toBe("{start} – {end} · {length} selected");
     expect(MODULES.create["trim.snapped"]).toBe("Starts at {time}, the nearest clean cut.");
-    expect(MODULES.create["trim.reelMax"]).toBe("Reels are 90 seconds or less.");
-    expect(MODULES.create["note.trimToReel"]).toBe("Trim to 1:30");
+    // No kind has a length limit (owner, 1 Nov 2026): "Trim to 1:30" and the 90 s cap are gone.
+    for (const gone of [
+      "trim.reelMax",
+      "note.trimToReel",
+      "note.trimToReel.a11y",
+      "note.trimmedReel",
+      "type.reel.trim",
+      "type.reel.trim.a11y",
+    ]) {
+      expect(gone in MODULES.create).toBe(false);
+    }
     expect(MODULES.create["tools.fewer.title"]).toBe("Video tools on this phone");
     expect(MODULES.create["sound.off"]).toBe("Your video posts with no sound.");
     expect(MODULES.upload["row.preparing.video"]).toBe("Preparing video · {n}%");

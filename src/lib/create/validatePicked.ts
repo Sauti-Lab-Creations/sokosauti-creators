@@ -2,7 +2,7 @@
 // is a card, some rejected is a note, photos with a video go to the mixed dialog, then the kind is
 // inferred and fitted to the booking. Pure; the copy for cards and notes comes from create/copy.
 import { collabMismatchTitle, collabSwitched } from "@/components/create/collabLabels";
-import { formatDuration, formatSize, t } from "@/components/create/copy";
+import { formatSize, t } from "@/components/create/copy";
 import type {
   CollabContext,
   DeliverableType,
@@ -15,13 +15,12 @@ import type {
   PostKind,
   Rejection,
 } from "@/components/create/types";
-import { FEED_FRAMES, VIDEO_TRIM } from "@/components/create/flags";
+import { FEED_FRAMES } from "@/components/create/flags";
 import { MAX_RATIO, MIN_RATIO } from "@/lib/media/feedRatio";
 import { differs, draftPhotoRatio, homeFrame, photoFit, ratioName } from "@/lib/media/frames";
 import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
 import { MAX_PHOTOS, collabAccepts, fitCollab, videoKind, wantedKind } from "./inferType";
 import type { Inspected } from "./inspect";
-import { postedSeconds } from "./videoEdit";
 
 /** The result of a pick, for the flow machine's INSPECTED event. */
 export type PickOutcome =
@@ -57,24 +56,7 @@ function fitted(
   if (!ctx.collab) return { status: "ok", kind, media, notes, contentType: null };
   const fit = fitCollab(kind, duration, ctx.collab);
   if (!fit.ok) {
-    // A Reel-only booking and a clip over 90 s: the card keeps the clip for "Trim to 1:30"
-    // (create-v3 5.7). The booking checks are unchanged.
-    const clip = media[0];
-    const keep =
-      VIDEO_TRIM &&
-      fit.want === "reel" &&
-      clip?.type === "video" &&
-      clip.duration !== null &&
-      clip.duration > REEL_MAX_SECONDS;
-    return {
-      status: "rejected",
-      card: {
-        reason: "mismatch",
-        collab: ctx.collab,
-        want: fit.want,
-        ...(keep ? { video: clip } : {}),
-      },
-    };
+    return { status: "rejected", card: { reason: "mismatch", collab: ctx.collab, want: fit.want } };
   }
   const out: PickNote[] = fit.switched
     ? [...notes, { key: "note.switched", kind: fit.kind, collab: ctx.collab }]
@@ -233,25 +215,6 @@ function outsideFeed(p: PickedPhoto): boolean {
  * middle in a carousel of another shape, or its part when, alone, it is past 4:5 to 1.91:1).
  */
 export function stageNotes(draft: Draft, slide = 0): string[] {
-  return stageNoteRows(draft, slide).map((n) => n.text);
-}
-
-/** A note under the stage; `trimToReel`: it can carry "Trim to 1:30" (create-v3 5.7). */
-export type StageNote = { text: string; trimToReel?: boolean };
-
-/**
- * The notes under the stage, as `stageNotes`, with the one that offers "Trim to 1:30" marked: a
- * Video over 90 s (by its trimmed length) while VIDEO_TRIM is on. The composer shows the action
- * only where this phone can trim. A clip trimmed to 90 s or less that posts as a Reel says so.
- */
-export function stageNoteRows(draft: Draft, slide = 0): StageNote[] {
-  const rows = stageNotesOf(draft, slide);
-  return rows.map((text) =>
-    text === t("note.overReel") && VIDEO_TRIM ? { text, trimToReel: true } : { text },
-  );
-}
-
-function stageNotesOf(draft: Draft, slide: number): string[] {
   const out = draft.notes.map(pickNoteText);
   const first = draft.media[0];
   if (first?.type === "video") {
