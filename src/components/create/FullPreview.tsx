@@ -1,19 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Volume2, VolumeX, X } from "lucide-react";
+import { Maximize2, Volume2, VolumeX, X } from "lucide-react";
 import { THEME_COLORS, pushThemeColor } from "@/lib/android/themeColor";
 import { MIN_RATIO } from "@/lib/media/feedRatio";
-import {
-  REEL_DOCK_H,
-  REEL_INFO,
-  REEL_TOP_BAR,
-  clampHome,
-  draftPhotoRatio,
-  homePartIn,
-  reelPlace,
-} from "@/lib/media/frames";
+import { REEL_DOCK_H, clampHome, draftPhotoRatio, homePartIn, reelPlace } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS } from "@/components/collab/ui";
-import { VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
+import { ReelGradient, VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
 import { t } from "./copy";
 import { draftLabel, stageRatio, swipeCloses } from "./composerLogic";
 import { EASE_ACCEL, LOW_TIER_MS, STATE_LAYER, usePresence } from "./composerHooks";
@@ -41,9 +33,9 @@ const VIEW_CHIP = cn(
  * are swiped as they will post, each in the stage's box, and a video (stored Reel) fills the screen
  * whole; both with the part Home's 4:5 to 1.91:1 card shows framed on them, as the stage frames it
  * (owner, 1 Nov 2026, "B Instagram 4:5"). A reel (stored Video) opens in Reels view, laid out
- * exactly as the Reels tab lays it out (reels-rename 7: `reelPlace` in the preview's box above a
- * dock-high strip, the chrome over a tall reel or under a wide one), with Clean to see the frame
- * alone in the same place.
+ * exactly as the Reels tab lays it out resting with the dock shown (reels-fix 7: `reelPlace` above
+ * a dock-high strip, whole and centred, with the one chrome over it whatever its shape), with Clean
+ * to see the frame alone in the same place.
  * A video plays with sound (the creator tapped) with a sound button. Back, the X or a swipe down
  * (past 120 px or faster than 0.5 px/ms) closes it, sliding down as it fades.
  */
@@ -117,9 +109,6 @@ function PreviewScreen({
   // Reels view starts with the Reels tab's overlays; Clean shows the frame alone.
   const [chrome, setChrome] = useState(true);
   const [area, setArea] = useState({ w: 0, h: 0, font: 16 });
-  // The stacked block's drawn height, which centres it with the reel as the Reels tab does.
-  const [infoHeight, setInfoHeight] = useState<number | null>(null);
-  const infoRef = useRef<HTMLDivElement>(null);
   const [dy, setDy] = useState(0);
   const areaRef = useRef<HTMLDivElement>(null);
   const slidesRef = useRef<HTMLDivElement>(null);
@@ -214,32 +203,15 @@ function PreviewScreen({
         : { w: Math.min(box.w, box.h * windowRatio), h: box.h }
       : null;
 
-  // Reels view: the reel where the Reels tab puts it. The tab's column ends at the dock, so the
-  // preview keeps a dock-high strip at the bottom; sizes follow the text size as the tab's do.
+  // Reels view: the reel where the Reels tab puts it when it rests with the dock shown (a shared
+  // link opens it so, and it is the smallest it is ever drawn): whole, centred above a dock-high
+  // strip, which follows the text size as the tab's dock does.
   const scale = area.font / 16;
+  const strip = Math.round(REEL_DOCK_H * scale);
   const reel =
     videosView && REELS_LAYOUT && area.w > 0 && area.h > 0
-      ? reelPlace(
-          nativeRatio,
-          { w: area.w, h: area.h - Math.round(REEL_DOCK_H * scale) },
-          {
-            topBar: Math.round(REEL_TOP_BAR * scale),
-            info: Math.round(REEL_INFO * scale),
-            infoHeight: infoHeight ?? undefined,
-          },
-        )
+      ? reelPlace(nativeRatio, { vw: area.w, vh: area.h, dock: strip }, "above-dock")
       : null;
-  const stackedChrome = reel?.layout === "stacked" && chrome;
-  useEffect(() => {
-    const el = infoRef.current;
-    if (!stackedChrome || !el) return;
-    const measure = () => setInfoHeight(el.offsetHeight || null);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [stackedChrome]);
 
   const photos = draft.media.filter((m): m is PickedPhoto => m.type === "photo");
   const ratio = stageRatio(draft);
@@ -329,45 +301,57 @@ function PreviewScreen({
               <div
                 aria-hidden
                 className="pointer-events-none absolute inset-x-0 border-t border-white/10"
-                style={{ top: reel.stage.h }}
+                style={{ top: reel.area.h }}
               />
             )}
-            {videosView && chrome && (
+            {videosView && chrome && reel && (
+              // The tab's area above the dock: its gradient, a wide reel's Full screen on the
+              // picture's lower right corner, and the one chrome, as the tab draws them.
               <div
-                data-reel-preview={reel ? reel.layout : "legacy"}
+                data-reel-preview="overlay"
                 className="pointer-events-none absolute inset-x-0 top-0 [&_*]:pointer-events-none"
-                style={reel ? { height: reel.stage.h } : { bottom: 0 }}
+                style={{ height: reel.area.h, containerType: "size" }}
               >
-                {reel?.layout === "stacked" ? (
-                  <div
-                    ref={infoRef}
-                    className="absolute inset-x-0"
-                    style={{ top: reel.media.y + reel.media.h }}
+                <ReelGradient ratio={nativeRatio} />
+                {reel.wide && (
+                  <span
+                    aria-hidden
+                    className="absolute z-10 grid h-12 w-12 place-items-center rounded-full bg-black/50 text-white backdrop-blur-md"
+                    style={{
+                      left: reel.media.x + reel.media.w - 8 - 48,
+                      top: reel.media.y + reel.media.h - 8 - 48,
+                    }}
                   >
-                    <VideoSlideChrome
-                      preview
-                      layout="stacked"
-                      post={previewPost(draft, me)}
-                      caption={draft.caption}
-                      emptyCaption={t("preview.noCaption")}
-                      label={draftLabel(draft)}
-                      ratio={nativeRatio}
-                      onFullscreen={reel.wide ? noop : undefined}
-                    />
-                  </div>
-                ) : (
-                  <VideoSlideChrome
-                    preview
-                    layout={reel ? "overlay" : undefined}
-                    onFullscreen={reel?.wide ? noop : undefined}
-                    post={previewPost(draft, me)}
-                    caption={draft.caption}
-                    emptyCaption={t("preview.noCaption")}
-                    label={draftLabel(draft)}
-                    ratio={nativeRatio}
-                    width={reel ? `${reel.stage.w}px` : "min(100vw, 480px)"}
-                  />
+                    <Maximize2 className="h-5 w-5" />
+                  </span>
                 )}
+                <VideoSlideChrome
+                  preview
+                  post={previewPost(draft, me)}
+                  caption={draft.caption}
+                  emptyCaption={t("preview.noCaption")}
+                  label={draftLabel(draft)}
+                  ratio={nativeRatio}
+                />
+              </div>
+            )}
+            {videosView && chrome && !REELS_LAYOUT && (
+              // Before REELS_LAYOUT: the old offsets from the screen's bottom.
+              <div
+                data-reel-preview="legacy"
+                className="pointer-events-none absolute inset-x-0 top-0 [&_*]:pointer-events-none"
+                style={{ bottom: 0 }}
+              >
+                <VideoSlideChrome
+                  preview
+                  legacy
+                  post={previewPost(draft, me)}
+                  caption={draft.caption}
+                  emptyCaption={t("preview.noCaption")}
+                  label={draftLabel(draft)}
+                  ratio={nativeRatio}
+                  width="min(100vw, 480px)"
+                />
               </div>
             )}
           </>
@@ -474,9 +458,6 @@ function previewPost(draft: Draft, me: CreateMe) {
     },
   };
 }
-
-/** The preview's icons do nothing; a function only says a wide reel shows Full screen. */
-const noop = () => {};
 
 type ViewChoice = { label: string; a11y?: string; on: boolean; pick: () => void };
 

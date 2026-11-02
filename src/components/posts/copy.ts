@@ -104,13 +104,12 @@ const en = {
   "reels.tab.following": "Following",
   "reels.soundOn.a11y": "Unmute",
   "reels.soundOff.a11y": "Mute",
-  // The stacked reel's row of actions (7.3): each button's spoken name, with its count.
+  // The rail's spoken names, one chrome for every reel (reels-fix 4): with its count. Share and
+  // Report are named by their visible text.
   "reels.like.a11y": "Like, {count}",
   "reels.unlike.a11y": "Unlike, {count}",
   "reels.comments.a11y": "Comments, {count}",
   "reels.views.a11y": "{count} views",
-  "reels.share.a11y": "Share",
-  "reels.report.a11y": "Report",
   "reels.follow.a11y": "Follow {handle}",
 } as const;
 

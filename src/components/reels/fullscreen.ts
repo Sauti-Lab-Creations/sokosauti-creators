@@ -59,7 +59,7 @@ export function exitFullscreen(): void {
 type Focusable = { isConnected: boolean; focus: (o?: FocusOptions) => void };
 type Slide = { querySelector: (selector: string) => unknown };
 
-/** Marks a Full screen button (the stacked row's and the rail's), so focus can come back to it. */
+/** Marks the Full screen button on the picture, so focus can come back to it. */
 export const FULLSCREEN_BUTTON = "data-reel-fullscreen";
 
 /**
@@ -75,8 +75,8 @@ export function focusOpener(
 
 /**
  * After full screen (WCAG 2.4.3): focus goes back to the button that opened it, or, when the slide
- * redrew it (a turn to landscape can switch the stacked row for the rail and back), to the slide's
- * own Full screen button, never to the top of the page. Returns what got focus.
+ * redrew it (the shape arrived, or the reel was redrawn), to the slide's own Full screen button,
+ * never to the top of the page. Returns what got focus.
  */
 export function focusBack(opener: Focusable | null, slide: Slide | null): Focusable | null {
   const own = slide?.querySelector(`[${FULLSCREEN_BUTTON}]`) as Focusable | null | undefined;

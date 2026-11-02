@@ -58,7 +58,14 @@ describe("video notes", () => {
     }
   });
 
-  it("a Reel (stored Video) of 1:1 or wider says Reels shows it across the width, caption under it", () => {
+  it("a Reel (stored Video) of 1:1 or wider says Reels shows it whole, across the width", () => {
+    // One layout for every reel (reels-fix 6): nothing goes under a wide reel any more.
+    expect(createCopy.en["note.videoLandscape"]).toBe(
+      "Reels shows a wide reel whole, across the width of the screen.",
+    );
+    expect(createCopy.sw!["note.videoLandscape"]).toBe(
+      "Reels inaonyesha reel pana yote, kwa upana wote wa skrini.",
+    );
     for (const [w, h] of [
       [1080, 1080],
       [1920, 1080],

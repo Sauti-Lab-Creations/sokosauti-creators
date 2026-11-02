@@ -2,25 +2,20 @@
 // 'Video' (src/lib/vocabulary.ts). The route (src/routes/reels.tsx) is thin: head, search, loader;
 // /videos redirects there (src/routes/videos.tsx), so old links keep working.
 //
-// The layout (reels-rename 7, REELS_LAYOUT): full screen and edge to edge, each reel whole at its own
-// shape in a column between the top of the screen and a solid dock (`reelPlace` in frames.ts). A tall
-// reel carries its chrome over it ("overlay"); a wide, square or, on a tall phone, 4:5 or 3:4 reel
-// has it underneath on black ("stacked"), the two centred under the top bar. A wide reel (r ≥ 1.2)
-// can go full screen. A slide's height never changes, so its layout settling moves nothing outside it.
+// The layout (owner, 1 Nov 2026: "It should be like the rest ... the content fits well inside the
+// phone screens ... the bottom navigation was not disappear as it should be when a user starts to
+// scroll down just as in home feed"; reels-fix/SPEC.md, REELS_LAYOUT): one layout for every reel.
+// Each slide is the whole screen; its reel is drawn whole (contain), centred on black in an area of
+// a column at most 480 px wide, with the same chrome over it whatever its shape. The dock hides like
+// Home's (dock.ts): a slide is laid out above the dock when it is behind the reel at rest or is that
+// reel with the dock shown, else on the whole screen, so every reel arrives laid out for the dock
+// state it rests with and never moves when the dock does. The chrome lifts with the dock
+// (`--reels-lift`). A wide reel (r ≥ 1.2) can go full screen.
 import { useNavigate } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from "react";
-import { Volume2, VolumeX, ChevronLeft, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Volume2, VolumeX, ChevronLeft, Maximize2, X } from "lucide-react";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { recordPostView } from "@/lib/postViews.functions";
 import { type FeedPost } from "@/lib/posts.functions";
@@ -40,11 +35,13 @@ import { t } from "@/components/posts/copy";
 import { openPostOptions } from "@/components/posts/postActions";
 import { PostActionsHost } from "@/components/posts/PostActionsHost";
 import { targetFromFeed } from "@/components/posts/postOptions";
-import { VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
-import { REEL_INFO, REEL_STAGE_MAX_W, REEL_TOP_BAR } from "@/lib/media/frames";
+import { ReelGradient, VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
+import { REEL_WIDE } from "@/lib/media/frames";
 import { labelOf } from "@/lib/paidLabel";
 import { cn } from "@/lib/utils";
+import { slideArea, useReelsDock } from "./dock";
 import {
+  FULLSCREEN_BUTTON,
   enterFullscreen,
   exitFullscreen,
   focusBack,
@@ -53,14 +50,10 @@ import {
   offersFullscreen,
   unlockOrientation,
 } from "./fullscreen";
-import { LAYOUT_ON, REELS_PAGER_HEIGHT, captionRoom, slidePlace, type ReelStage } from "./layout";
+import { LAYOUT_ON, REELS_DOCK, REELS_DOCK_AREA, REELS_LIFT_VAR } from "./layout";
 import { watchQuery } from "./watchQuery";
 
 type Tab = "explore" | "foryou" | "following";
-
-/** The layout settling into a reel's real shape: 120 ms, none with reduced motion or on the low tier. */
-const SETTLE =
-  "transition-[left,top,width,height] duration-[120ms] ease-out motion-reduce:transition-none";
 
 /** A 48 px round control over a reel. */
 const ROUND = cn(
@@ -73,50 +66,6 @@ function isPlayableVideoUrl(value: string | null | undefined) {
   return !!value && /\.(mp4|m4v|mov|webm|m3u8)(\?|$)/i.test(value);
 }
 
-const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
-
-/**
- * The column every reel is laid out in: the pager's size (the screen above the dock, at most 480
- * wide), where the top bar's controls end, and the stacked block's budget at this text size (184 px
- * at 16 px; Android's font scale grows it). Null until measured (the server's render).
- */
-function useReelStage(
-  pager: RefObject<HTMLDivElement | null>,
-  bar: RefObject<HTMLDivElement | null>,
-): ReelStage | null {
-  const [stage, setStage] = useState<ReelStage | null>(null);
-  useIsoLayoutEffect(() => {
-    const el = pager.current;
-    if (!LAYOUT_ON || !el) return;
-    const measure = () => {
-      const top = el.getBoundingClientRect().top;
-      const row = bar.current?.getBoundingClientRect();
-      const font = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      const next: ReelStage = {
-        w: Math.min(el.clientWidth, REEL_STAGE_MAX_W),
-        h: el.clientHeight,
-        topBar: row ? Math.round(row.bottom - top) : REEL_TOP_BAR,
-        info: Math.round((REEL_INFO * font) / 16),
-      };
-      setStage((s) =>
-        s && s.w === next.w && s.h === next.h && s.topBar === next.topBar && s.info === next.info
-          ? s
-          : next,
-      );
-    };
-    measure();
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    ro?.observe(el);
-    if (bar.current) ro?.observe(bar.current);
-    window.addEventListener("resize", measure);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [pager, bar]);
-  return stage;
-}
-
 /** The page. `sharedPostId` (`?p=`) puts that reel first. */
 export function ReelsPage({ sharedPostId }: { sharedPostId?: string }) {
   const { data } = useSuspenseQuery(watchQuery);
@@ -127,8 +76,40 @@ export function ReelsPage({ sharedPostId }: { sharedPostId?: string }) {
   const [muted, setMuted] = useState(true);
   const lowTier = useLowTier();
   const pagerRef = useRef<HTMLDivElement>(null);
-  const barRef = useRef<HTMLDivElement>(null);
-  const stage = useReelStage(pagerRef, barRef);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  // The dock hides like Home's (reels-fix 1.4, 3). If it hides with focus inside it, focus goes to
+  // Back first, never to a link off screen. A scrolling key pressed on a reel's button that brings
+  // another reel to rest moves focus to that reel's first control, so the next Tab goes on from
+  // the reel on screen (IA-1).
+  const dock = useReelsDock(
+    pagerRef,
+    () => {
+      const at = document.activeElement;
+      if (at && dockRef.current?.contains(at)) backRef.current?.focus({ preventScroll: true });
+    },
+    LAYOUT_ON,
+    (index) => {
+      const pager = pagerRef.current;
+      const at = document.activeElement;
+      const slide = pager?.querySelectorAll<HTMLElement>(":scope > section")[index];
+      if (!pager || !slide || !at || !pager.contains(at) || slide.contains(at)) return;
+      const first = [...slide.querySelectorAll<HTMLElement>("button, a[href]")].find(
+        (b) => b.getClientRects().length > 0,
+      );
+      first?.focus({ preventScroll: true });
+    },
+  );
+  // Keyboard focus moving into the hidden dock (Tab past the last reel, a screen reader's jump to
+  // the navigation) shows it, and the reel at rest is laid out above it, easing in the dock's time
+  // (none with reduced motion), so nothing of it is under the dock (IA-1).
+  const [eased, setEased] = useState<number | null>(null);
+  useEffect(() => setEased(null), [dock.rest.index]);
+  const showDockForFocus = () => {
+    if (!LAYOUT_ON || dock.shown) return;
+    setEased(dock.rest.index);
+    dock.show();
+  };
   const toggleMute = useCallback(() => setMuted((m) => !m), []);
 
   const ranked = useMemo(() => {
@@ -156,7 +137,16 @@ export function ReelsPage({ sharedPostId }: { sharedPostId?: string }) {
   };
 
   return (
-    <main className="fixed inset-0 z-40 bg-black text-white">
+    <main
+      className="fixed inset-0 z-40 bg-black text-white"
+      data-reels-dock={LAYOUT_ON ? (dock.shown ? "shown" : "hidden") : undefined}
+      // The chrome lifts above the shown dock by this much (the server renders it shown).
+      style={
+        LAYOUT_ON
+          ? ({ [REELS_LIFT_VAR]: dock.shown ? REELS_DOCK : "0px" } as CSSProperties)
+          : undefined
+      }
+    >
       <h1 className="sr-only">{t("videos.h1")}</h1>
       {/* Top bar: Back, the tabs, the sound. 24 px of padding and 48 px controls (7.4). */}
       <div
@@ -168,8 +158,9 @@ export function ReelsPage({ sharedPostId }: { sharedPostId?: string }) {
           LAYOUT_ON ? { paddingTop: "calc(1.5rem + env(safe-area-inset-top, 0px))" } : undefined
         }
       >
-        <div ref={barRef} className="flex items-center justify-between">
+        <div className="flex items-center justify-between">
           <button
+            ref={backRef}
             type="button"
             onClick={() => navigate({ to: "/" })}
             aria-label={t("reels.back.a11y")}
@@ -225,15 +216,12 @@ export function ReelsPage({ sharedPostId }: { sharedPostId?: string }) {
         </div>
       </div>
 
-      {/* Snap-scroll pager: above the dock with the layout, the whole screen without it. */}
+      {/* Snap-scroll pager: the whole screen; each slide is one screen tall. */}
       <div
         ref={pagerRef}
         data-reels-pager
-        className={cn(
-          "w-full snap-y snap-mandatory overflow-y-auto overscroll-none",
-          !LAYOUT_ON && "h-[100dvh]",
-        )}
-        style={LAYOUT_ON ? { height: REELS_PAGER_HEIGHT } : undefined}
+        className="w-full snap-y snap-mandatory overflow-y-auto overscroll-none"
+        style={{ height: "100dvh" }}
       >
         {list.length === 0 ? (
           <div className="grid h-full w-full place-items-center px-6 text-center text-sm text-white/70">
@@ -261,13 +249,15 @@ export function ReelsPage({ sharedPostId }: { sharedPostId?: string }) {
               priority={i === 0}
               nextSrc={list[i + 1]?.trailer_url ?? undefined}
               onActive={() => markReached(i)}
-              stage={stage}
-              lowTier={lowTier}
+              area={LAYOUT_ON ? slideArea(i, dock.rest) : "full-screen"}
+              ease={eased === i && dock.rest.index === i}
             />
           ))
         )}
       </div>
-      <BottomNav dark solid={LAYOUT_ON} />
+      <div ref={dockRef} className="contents" onFocus={showDockForFocus}>
+        <BottomNav dark solid={LAYOUT_ON} hidden={LAYOUT_ON && !dock.shown} />
+      </div>
       {/* /reels has no AppShell: the page mounts the snackbar and the post sheets itself. */}
       <RootSnackbar lowTier={lowTier} />
       <PostActionsHost />
@@ -291,8 +281,8 @@ function ReelSlide({
   priority,
   nextSrc,
   onActive,
-  stage,
-  lowTier,
+  area,
+  ease = false,
 }: {
   post: FeedPost;
   muted: boolean;
@@ -300,14 +290,15 @@ function ReelSlide({
   priority: boolean;
   nextSrc?: string;
   onActive: () => void;
-  stage: ReelStage | null;
-  lowTier: boolean;
+  /** Where this slide's reel is laid out: above the dock, or on the whole screen (dock.ts). */
+  area: "above-dock" | "full-screen";
+  /** The dock was shown over this reel at rest by keyboard focus: its area eases to the dock's. */
+  ease?: boolean;
 }) {
   const recordView = useServerFn(recordPostView);
   const ref = useRef<HTMLElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
   const mediaRef = useRef<HTMLDivElement>(null);
-  const infoRef = useRef<HTMLDivElement>(null);
   const viewed = useRef(false);
   const { flush: flushWatch } = useWatchTracker(post.id, vref, { post, inGrid: false });
   const onActiveRef = useRef(onActive);
@@ -328,19 +319,18 @@ function ReelSlide({
   const [posterRatio, setPosterRatio] = useState<number | null>(null);
   const [videoRatio, setVideoRatio] = useState<number | null>(null);
   const ratio = videoRatio ?? posterRatio;
-  const [infoHeight, setInfoHeight] = useState<number | null>(null);
   const [canFull, setCanFull] = useState(false);
   const [full, setFull] = useState(false);
   const fullRef = useRef(false);
-  const [settled, setSettled] = useState(false);
   const src = post.trailer_url ?? undefined;
   const poster = post.cover_url || undefined;
   const posterIsVideo = !!poster && /\.(mp4|m4v|mov|webm)(\?|$)/i.test(poster);
   const shouldMountVideo = !!src && active;
 
-  const place = slidePlace(ratio, stage, infoHeight);
-  const stacked = !commentsOpen && place?.layout === "stacked";
-  const offerFull = !!place && offersFullscreen(place.wide, canFull);
+  // Once the shape is known the media box takes it, contained in the area (the picture is drawn in
+  // the same place before and after: the video and poster are object-contain either way).
+  const framed = LAYOUT_ON && !commentsOpen && ratio !== null;
+  const offerFull = LAYOUT_ON && offersFullscreen(ratio !== null && ratio >= REEL_WIDE, canFull);
 
   const recordVisibleView = useCallback(async () => {
     try {
@@ -431,25 +421,6 @@ function ReelSlide({
     };
   }, [poster, posterIsVideo]);
 
-  // The stacked block's drawn height centres it with the reel.
-  useEffect(() => {
-    const el = infoRef.current;
-    if (!stacked || !el) return;
-    const measure = () => setInfoHeight(el.offsetHeight || null);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [stacked]);
-
-  // The settle animates only changes after the first placement, never the first paint.
-  useEffect(() => {
-    if (!place || settled) return;
-    const id = requestAnimationFrame(() => setSettled(true));
-    return () => cancelAnimationFrame(id);
-  }, [place, settled]);
-
   // Full screen (7.3): offered where the browser can; leaving it by any path unlocks the
   // orientation and comes back to this slide. Focus follows (WCAG 2.4.3): in, to "Exit full
   // screen"; out, back to the Full screen button that opened it.
@@ -489,158 +460,174 @@ function ReelSlide({
     });
   }, []);
 
+  // The area the reel is contained in: above the dock (it ends at the dock's top, safe area
+  // included), the whole slide, or the 45dvh stage while comments are open.
+  const areaBox: CSSProperties = {
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: LAYOUT_ON && !commentsOpen && area === "above-dock" ? REELS_DOCK_AREA : 0,
+    containerType: "size",
+  };
   const mediaBox: CSSProperties | undefined =
-    place && !commentsOpen
-      ? { left: place.media.x, top: place.media.y, width: place.media.w, height: place.media.h }
+    framed && ratio !== null
+      ? { aspectRatio: String(ratio), width: `min(100cqw, ${ratio} * 100cqh)` }
       : undefined;
 
   return (
     <section
       ref={ref}
-      className={cn(
-        "relative flex w-full snap-start snap-always flex-col overflow-hidden bg-black",
-        LAYOUT_ON ? "h-full" : "h-[100dvh]",
-      )}
+      data-reel-area={LAYOUT_ON ? area : undefined}
+      className="relative flex h-full w-full snap-start snap-always flex-col overflow-hidden bg-black"
+      // Comments open: the panel ends above the shown dock, or at the screen's bottom.
+      style={
+        LAYOUT_ON && commentsOpen
+          ? {
+              paddingBottom: `calc(var(${REELS_LIFT_VAR}, 0px) + env(safe-area-inset-bottom, 0px))`,
+            }
+          : undefined
+      }
     >
       {/* The stage: the column the reel lives in. It shrinks to the top 45dvh when comments open. */}
       <div
         className={cn(
-          "relative w-full overflow-hidden bg-black transition-[height] duration-300",
+          "relative w-full overflow-hidden bg-black transition-[height] duration-300 motion-reduce:transition-none",
           LAYOUT_ON && "mx-auto max-w-[480px]",
-          commentsOpen ? "h-[45dvh]" : LAYOUT_ON ? "h-full" : "h-[100dvh]",
+          commentsOpen ? "h-[45dvh] shrink-0" : "h-full",
         )}
       >
         <div
-          ref={mediaRef}
-          data-reel-media={place && !commentsOpen ? place.layout : "fill"}
+          data-reel-area-box
           className={cn(
-            "absolute bg-black",
-            mediaBox ? null : "inset-0",
-            settled && !lowTier && mediaBox && SETTLE,
+            "absolute grid place-items-center",
+            ease &&
+              !commentsOpen &&
+              "transition-[bottom] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none",
           )}
-          style={mediaBox}
+          style={areaBox}
         >
-          {shouldMountVideo ? (
-            <AdaptiveVideo
-              ref={vref}
-              src={src}
-              poster={!posterIsVideo ? poster : undefined}
-              data-feed="1"
-              autoPlay={active}
-              loop
-              playsInline
-              muted={muted}
-              preload={active ? "auto" : "metadata"}
-              disablePictureInPicture
-              disableRemotePlayback
-              controlsList="nodownload noremoteplayback noplaybackrate"
-              className="absolute inset-0 h-full w-full bg-black object-contain"
-              onPlay={(e) => pauseAllExcept(e.currentTarget)}
-              onLoadedMetadata={(e) => {
-                const v = e.currentTarget;
-                if (v.videoWidth && v.videoHeight) setVideoRatio(v.videoWidth / v.videoHeight);
-              }}
-              onContextMenu={(e) => e.preventDefault()}
-            />
-          ) : poster && !posterIsVideo ? (
-            <img
-              src={poster}
-              alt=""
-              aria-hidden="true"
-              className="absolute inset-0 h-full w-full bg-black object-contain"
-              onLoad={(e) => {
-                const img = e.currentTarget;
-                if (img.naturalWidth && img.naturalHeight) {
-                  setPosterRatio((r) => r ?? img.naturalWidth / img.naturalHeight);
-                }
-              }}
-            />
-          ) : (
-            <div className="absolute inset-0 grid place-items-center text-xs text-white/60">
-              {t("reels.loading")}
-            </div>
-          )}
+          <div
+            ref={mediaRef}
+            data-reel-media={framed ? "framed" : "fill"}
+            className={framed ? "relative bg-black" : "absolute inset-0 bg-black"}
+            style={mediaBox}
+          >
+            {shouldMountVideo ? (
+              <AdaptiveVideo
+                ref={vref}
+                src={src}
+                poster={!posterIsVideo ? poster : undefined}
+                data-feed="1"
+                autoPlay={active}
+                loop
+                playsInline
+                muted={muted}
+                preload={active ? "auto" : "metadata"}
+                disablePictureInPicture
+                disableRemotePlayback
+                controlsList="nodownload noremoteplayback noplaybackrate"
+                className="absolute inset-0 h-full w-full bg-black object-contain"
+                onPlay={(e) => pauseAllExcept(e.currentTarget)}
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  if (v.videoWidth && v.videoHeight) setVideoRatio(v.videoWidth / v.videoHeight);
+                }}
+                onContextMenu={(e) => e.preventDefault()}
+              />
+            ) : poster && !posterIsVideo ? (
+              <img
+                src={poster}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 h-full w-full bg-black object-contain"
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  if (img.naturalWidth && img.naturalHeight) {
+                    setPosterRatio((r) => r ?? img.naturalWidth / img.naturalHeight);
+                  }
+                }}
+              />
+            ) : (
+              <div className="absolute inset-0 grid place-items-center text-xs text-white/60">
+                {t("reels.loading")}
+              </div>
+            )}
 
-          {full && (
-            // In full screen: the reel on black, an exit button and the sound, nothing else.
-            <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-              <button
-                ref={exitRef}
-                type="button"
-                onClick={exitFullscreen}
-                aria-label={t("reels.exitFullscreen.a11y")}
-                className={cn(ROUND, "h-12 w-12 bg-black/50")}
-              >
-                <X className="h-6 w-6" aria-hidden />
-              </button>
-              <button
-                type="button"
-                onClick={onToggleMute}
-                aria-label={muted ? t("reels.soundOn.a11y") : t("reels.soundOff.a11y")}
-                className={cn(ROUND, "h-12 w-12 bg-black/50")}
-              >
-                {muted ? (
-                  <VolumeX className="h-6 w-6" aria-hidden />
-                ) : (
-                  <Volume2 className="h-6 w-6" aria-hidden />
-                )}
-              </button>
-            </div>
-          )}
+            {full && (
+              // In full screen: the reel on black, an exit button and the sound, nothing else.
+              <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+                <button
+                  ref={exitRef}
+                  type="button"
+                  onClick={exitFullscreen}
+                  aria-label={t("reels.exitFullscreen.a11y")}
+                  className={cn(ROUND, "h-12 w-12 bg-black/50")}
+                >
+                  <X className="h-6 w-6" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  aria-label={muted ? t("reels.soundOn.a11y") : t("reels.soundOff.a11y")}
+                  className={cn(ROUND, "h-12 w-12 bg-black/50")}
+                >
+                  {muted ? (
+                    <VolumeX className="h-6 w-6" aria-hidden />
+                  ) : (
+                    <Volume2 className="h-6 w-6" aria-hidden />
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+          {/* Over the picture, under the chrome: laid out for this area. */}
+          {LAYOUT_ON && !commentsOpen && <ReelGradient ratio={ratio} />}
         </div>
 
         {active && canWarmNext && nextSrc && /\.m3u8(\?|$)/i.test(nextSrc) && (
           <link rel="prefetch" as="fetch" href={nextSrc} crossOrigin="anonymous" />
         )}
 
-        {!commentsOpen &&
-          (stacked && place && stage ? (
-            <div
-              ref={infoRef}
-              data-reel-stacked
-              className={cn("absolute inset-x-0 z-20", settled && !lowTier && SETTLE)}
-              style={{ top: place.media.y + place.media.h }}
-            >
-              <VideoSlideChrome
-                layout="stacked"
-                post={post}
-                caption={feedCaption(post)}
-                label={labelOf(post)}
-                ratio={ratio}
-                metrics={metrics}
-                onOpenComments={() => {
-                  noteAttention(post, SIGNAL.open);
-                  setCommentsOpen(true);
-                }}
-                captionExpanded={captionExpanded}
-                onToggleCaption={() => setCaptionExpanded((v) => !v)}
-                captionMax={captionRoom(place, stage)}
-                onMore={POST_MENU ? () => openOptions(post, metrics) : undefined}
-                onFullscreen={offerFull ? goFull : undefined}
-              />
+        {!commentsOpen && (
+          // One chrome for every reel, your own included (reels-fix 4). Before REELS_LAYOUT
+          // (`legacy`): the old offsets from the screen's bottom.
+          <VideoSlideChrome
+            legacy={!LAYOUT_ON}
+            post={post}
+            caption={feedCaption(post)}
+            label={labelOf(post)}
+            ratio={ratio}
+            metrics={metrics}
+            onOpenComments={() => {
+              noteAttention(post, SIGNAL.open);
+              setCommentsOpen(true);
+            }}
+            captionExpanded={captionExpanded}
+            onToggleCaption={() => setCaptionExpanded((v) => !v)}
+            onMore={POST_MENU ? () => openOptions(post, metrics) : undefined}
+          />
+        )}
+
+        {offerFull && !full && framed && (
+          // A wide reel's Full screen, on the picture's lower right corner, 8 px in: clear of the
+          // rail (left) and the caption's text (it keeps 64 px free on the right). Drawn in a copy
+          // of the area and the picture's box after the chrome, so it comes after the creator and
+          // the caption in reading and Tab order (SPEC 8) and sits exactly where it did.
+          <div className="pointer-events-none absolute grid place-items-center" style={areaBox}>
+            <div className="relative" style={mediaBox}>
+              <button
+                type="button"
+                onClick={goFull}
+                aria-label={t("reels.fullscreen.a11y")}
+                title={t("reels.fullscreen")}
+                {...{ [FULLSCREEN_BUTTON]: "" }}
+                className={cn(ROUND, "absolute bottom-2 right-2 bg-black/50")}
+              >
+                <Maximize2 className="h-5 w-5" aria-hidden />
+              </button>
             </div>
-          ) : (
-            <VideoSlideChrome
-              // Overlay offsets count from the slide's bottom, the dock's top, which holds before
-              // the column is measured too (the server's render, the first paint of a shared link),
-              // so the caption and rail don't jump 64 px when the page hydrates.
-              layout={LAYOUT_ON ? "overlay" : undefined}
-              width={place ? `${place.stage.w}px` : undefined}
-              post={post}
-              caption={feedCaption(post)}
-              label={labelOf(post)}
-              ratio={ratio}
-              metrics={metrics}
-              onOpenComments={() => {
-                noteAttention(post, SIGNAL.open);
-                setCommentsOpen(true);
-              }}
-              captionExpanded={captionExpanded}
-              onToggleCaption={() => setCaptionExpanded((v) => !v)}
-              onMore={POST_MENU ? () => openOptions(post, metrics) : undefined}
-              onFullscreen={offerFull ? goFull : undefined}
-            />
-          ))}
+          </div>
+        )}
       </div>
 
       {commentsOpen && (
