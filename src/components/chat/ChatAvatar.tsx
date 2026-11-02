@@ -21,12 +21,12 @@ export function ChatAvatar({
   photo: string | null | undefined;
   brand?: boolean;
   group?: boolean;
-  size: 36 | 42 | 44 | 54 | 80;
+  size: 26 | 34 | 36 | 42 | 44 | 54 | 80;
   ring?: StoryRing;
 }) {
   const inset = ring ? (size >= 80 ? 5 : size >= 54 ? 4 : 3) : 0;
   const inner = size - inset * 2;
-  const font = size >= 80 ? 26 : size >= 54 ? 19 : 14;
+  const font = size >= 80 ? 26 : size >= 54 ? 19 : size >= 34 ? 14 : 11;
   const box = { width: inner, height: inner, top: inset, left: inset };
   let picture;
   if (photo) {

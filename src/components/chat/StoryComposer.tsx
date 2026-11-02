@@ -5,6 +5,7 @@ import { moderateText, sanitizeText } from "@/lib/moderation";
 import type { StoryItem } from "@/lib/chat/types";
 import { PHOTO_MATTE } from "@/lib/media/frames";
 import { t } from "./copy";
+import { SoundBars } from "./SoundBars";
 
 const CAPTION_MAX = 300;
 const COUNT_FROM = 260;
@@ -292,26 +293,5 @@ function QueueThumb({ url, video }: { url: string; video: boolean }) {
     />
   ) : (
     <img src={url} alt="" className="h-full w-full object-cover" />
-  );
-}
-
-/** The sound toggle's voice bars: five, the middle one orange; flat with a slash when muted. */
-function SoundBars({ muted }: { muted: boolean }) {
-  const heights = muted ? [2, 2, 2, 2, 2] : [6, 10, 14, 10, 6];
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className="h-5 w-5">
-      {heights.map((h, i) => (
-        <rect
-          key={i}
-          x={3 + i * 4}
-          y={12 - h / 2}
-          width={2}
-          height={h}
-          rx={1}
-          fill={i === 2 ? "var(--primary)" : "#fff"}
-        />
-      ))}
-      {muted && <path d="M4 20 20 4" stroke="#fff" strokeWidth={2} strokeLinecap="round" />}
-    </svg>
   );
 }
