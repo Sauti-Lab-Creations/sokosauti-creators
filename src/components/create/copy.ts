@@ -103,8 +103,7 @@ const en = {
     "GIFs post as they are, so Home shows the middle of photo {i} in photo 1's shape.",
   // A GIF alone taller than 4:5 or wider than 1.91:1: Home trims it too, and it can't be cropped.
   "note.gifPart": "GIFs post as they are. Home shows this part. Tap the post to see all of it.",
-  "note.videoLandscape":
-    "Reels shows a wide reel across the full width, with your caption under it.",
+  "note.videoLandscape": "Reels shows a wide reel whole, across the width of the screen.",
   "note.photoBlack":
     "This photo looks completely black. If that's not right, choose another photo.",
   // FEED_FRAMES off (the rollback): Original cuts a photo past Home's limits to them.
@@ -403,8 +402,7 @@ const sw: Partial<Record<CreateCopyKey, string>> = {
     "GIF huchapishwa kama zilivyo, kwa hivyo Home inaonyesha katikati ya picha {i} kwa umbo la picha ya 1.",
   "note.gifPart":
     "GIF huchapishwa kama zilivyo. Home inaonyesha sehemu hii. Gusa chapisho kuiona yote.",
-  "note.videoLandscape":
-    "Reels inaonyesha reel pana kwa upana wote wa skrini, na maelezo yako chini yake.",
+  "note.videoLandscape": "Reels inaonyesha reel pana yote, kwa upana wote wa skrini.",
   "post.reel": "Chapisha video",
   "post.video": "Chapisha reel",
   "type.reel": "Video",

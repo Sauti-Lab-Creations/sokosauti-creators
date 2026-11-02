@@ -37,11 +37,10 @@ export const COMMUNITY_GATE: boolean = true;
 export const FEED_FRAMES: boolean = true;
 
 /**
- * The Reels tab's layout (owner, 1 Nov 2026; reels-rename 7, `reelLayout` in frames.ts): each reel
- * whole at its own shape between the top of the screen and a solid dock, its chrome over a tall reel
- * (overlay) or under a wide or square one (stacked), and Full screen for a wide reel. Off: the
- * pre-1 Nov slide (every reel on the whole screen, the translucent dock over its bottom) under the
- * new names. Only with FEED_FRAMES on.
+ * The Reels tab's layout (owner, 1 Nov 2026; `reelPlace` in frames.ts): each reel whole at its own
+ * shape, centred, with one chrome over it for every shape, and Full screen for a wide reel; the dock
+ * hides as you swipe on (reels-fix/SPEC.md 1). Off: the pre-1 Nov slide (every reel on the whole
+ * screen, the translucent dock over its bottom) under the new names. Only with FEED_FRAMES on.
  */
 export const REELS_LAYOUT: boolean = true;
 
