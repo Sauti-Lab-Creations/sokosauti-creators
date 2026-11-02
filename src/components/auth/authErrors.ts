@@ -22,14 +22,20 @@ export function isNetworkError(e: unknown): boolean {
   );
 }
 
-/** Sign-in (`unifiedSignIn`, then `setSession` or `verifyOtp`). */
-export type SignInProblem = "creds" | "rate" | "network" | "internal";
+/**
+ * Sign-in (`unifiedSignIn`, then `setSession` or `verifyOtp`). "suspended" and "brandTaken" come
+ * only from the brand path after SokoSauti has accepted the brand's password, so they say nothing
+ * to anyone who doesn't know it (a suspended creator's sign-in is refused as "creds").
+ */
+export type SignInProblem = "creds" | "rate" | "network" | "suspended" | "brandTaken" | "internal";
 
 export function signInProblem(e: unknown): SignInProblem {
   const { message, status } = read(e);
   // A wrong password and an unknown name (creator or brand) end in the same words on the server.
   if (/incorrect username or password/i.test(message)) return "creds";
   if (status === 429 || /too many attempts/i.test(message)) return "rate";
+  if (/this account is suspended/i.test(message)) return "suspended";
+  if (/brand username is already used/i.test(message)) return "brandTaken";
   if (isNetworkError(e)) return "network";
   return "internal";
 }

@@ -1,8 +1,9 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import { t } from "./copy";
+import { HELP_EMAIL, t } from "./copy";
 import { rich } from "./rich";
 import type { SignInProblem } from "./authErrors";
 import {
+  Address,
   AuthTitle,
   Banner,
   GoogleButton,
@@ -96,6 +97,16 @@ export function SignInForm({
       <Banner title={t("err.rate.title")} body={t("err.rate.body")} />
     ) : problem === "network" ? (
       <Banner title={t("err.network.title")} body={t("err.network.body")} />
+    ) : problem === "suspended" ? (
+      <Banner
+        title={t("err.suspended.title")}
+        body={rich(t("err.suspended.body"), { email: <Address>{HELP_EMAIL}</Address> })}
+      />
+    ) : problem === "brandTaken" ? (
+      <Banner
+        title={t("err.brandTaken.title")}
+        body={rich(t("err.brandTaken.body"), { email: <Address>{HELP_EMAIL}</Address> })}
+      />
     ) : problem === "internal" ? (
       <Banner title={t("err.internal.title")} body={t("err.internal.body")} />
     ) : null;

@@ -33,6 +33,25 @@ describe("sign-in", () => {
     expect(isNetworkError(new TypeError("Load failed"))).toBe(true);
   });
 
+  it("a brand whose SokoSauti password was accepted reads its suspension and a username clash", () => {
+    // Thrown only after SokoSauti accepted the brand's password (brand-auth.functions.ts and
+    // refuseIfSuspended); a suspended creator's own sign-in is refused as a wrong password.
+    expect(
+      signInProblem(new Error("This account is suspended. Contact support@sokosauti.com.")),
+    ).toBe("suspended");
+    expect(
+      signInProblem(new Error("This brand username is already used by a creator account")),
+    ).toBe("brandTaken");
+    expect(signInProblem(new Error("This brand username is already used by another account"))).toBe(
+      "brandTaken",
+    );
+    // An unknown name and a wrong password still read the same.
+    expect(signInProblem(new Error("Incorrect username or password"))).toBe("creds");
+    expect(
+      signInProblem(new Error("Couldn't check this account just now. Please try again.")),
+    ).toBe("internal");
+  });
+
   it("maps anything else to internal, never echoing it", () => {
     expect(signInProblem(new Error("Sign-in is temporarily unavailable"))).toBe("internal");
     expect(signInProblem(supabaseError("Invalid token hash", 403))).toBe("internal");
