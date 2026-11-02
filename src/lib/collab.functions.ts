@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { PublishSchema, RateCardSchema, StatusSchema } from "@/lib/collab.shared";
+import { UserFacingError } from "@/lib/userFacingError";
 
 
 export { type Json } from "@/lib/collab.shared";
@@ -51,7 +52,8 @@ export const setAvailability = createServerFn({ method: "POST" })
       .eq("id", context.userId)
       .select("availability_status")
       .single();
-    if (error || row?.availability_status !== data.status) throw new Error("Couldn't save your availability");
+    if (error || row?.availability_status !== data.status)
+      throw new UserFacingError("Couldn't save your availability", "unavailable");
     // Don't make the creator wait for the retry chain: wait at most ~2.5s for the
     // first result, then return; remaining retries continue in the background.
     let synced = false;

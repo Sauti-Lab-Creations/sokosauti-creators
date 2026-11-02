@@ -35,6 +35,7 @@
 // report takes no more actions.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { UserFacingError } from "@/lib/userFacingError";
 import { LOCATION_ENABLED } from "@/components/create/flags";
 import type { HiddenReason } from "@/lib/directory.server";
 import {
@@ -77,8 +78,13 @@ export const EVIDENCE_URL_SECONDS = EVIDENCE_LINK_SECONDS;
  * destructive step), so an abandoned lease frees the report within minutes. */
 export const LEASE_SECONDS = { suspend: 180, remove: 120, other: 60, repeat: 60 } as const;
 
-/** A refusal the reporter or moderator should read as given. */
-export class ReportError extends Error {}
+/** A refusal the reporter or moderator should read as given (it crosses to the browser as written). */
+export class ReportError extends UserFacingError {
+  constructor(message: string) {
+    super(message, "refused");
+    this.name = "ReportError";
+  }
+}
 
 type Row = Record<string, unknown>;
 
@@ -987,9 +993,13 @@ export async function refuseIfSuspended(admin: SupabaseClient, userId: string): 
     suspended = (await suspendedIdsStrict(admin, [userId])).has(userId);
   } catch (e) {
     console.error("[reports] suspension check failed", userId, e);
-    throw new Error("Couldn't check this account just now. Please try again.");
+    throw new UserFacingError(
+      "Couldn't check this account just now. Please try again.",
+      "unavailable",
+    );
   }
-  if (suspended) throw new Error(`This account is suspended. Contact ${SAFETY_EMAIL}.`);
+  if (suspended)
+    throw new UserFacingError(`This account is suspended. Contact ${SAFETY_EMAIL}.`, "suspended");
 }
 
 export const REVIEW_ACTIONS = [

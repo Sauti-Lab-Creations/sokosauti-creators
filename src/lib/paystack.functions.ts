@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { changePremium, myPremiumBilling, verifyPremiumPayment } from "@/lib/billing.functions";
+import { UserFacingError } from "@/lib/userFacingError";
 
 // Premium checkout, verification and plan changes live in billing.functions.ts
 // (the /billing page). The functions below keep tabs opened before that
@@ -16,7 +17,7 @@ export const createPaystackUpgrade = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => d)
   .handler(async (): Promise<never> => {
-    throw new Error(RELOAD);
+    throw new UserFacingError(RELOAD, "refused");
   });
 
 /** @deprecated Use verifyPremiumPayment. Same old answer shape: { ok, status }. */
@@ -52,7 +53,8 @@ export const cancelPremium = createServerFn({ method: "POST" })
     const row = data as { plan?: string | null; auto_renew?: boolean | null } | null;
     if (row?.plan !== "premium" || !row.auto_renew) return { ok: true };
     const result = await changePremium({ data: { action: "schedule_downgrade", plan: "free" } });
-    if (!result.ok) throw new Error(`Couldn't cancel your renewal. ${RELOAD}`);
+    if (!result.ok)
+      throw new UserFacingError(`Couldn't cancel your renewal. ${RELOAD}`, "unavailable");
     return { ok: true };
   });
 

@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { UserFacingError } from "@/lib/userFacingError";
 
 export const recordLegalConsent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -14,6 +15,6 @@ export const recordLegalConsent = createServerFn({ method: "POST" })
         accepted_terms_at: now,
       } as any)
       .eq("id", userId);
-    if (error) throw new Error("Failed to record consent");
+    if (error) throw new UserFacingError("Failed to record consent", "unavailable");
     return { ok: true };
   });

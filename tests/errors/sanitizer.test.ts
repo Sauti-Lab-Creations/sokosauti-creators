@@ -275,3 +275,54 @@ describe("the copy", () => {
     }
   });
 });
+
+describe("the app's own refusals pass the boundary word for word", () => {
+  it("ReportError, AccountDeletionError and BookingRefusal are UserFacingErrors", async () => {
+    const { ReportError } = await import("../../src/lib/reports.server");
+    const { AccountDeletionError } = await import("../../src/lib/account-deletion.server");
+    const { BookingRefusal, REFUSAL_MESSAGE } = await import("../../src/lib/booked-posts.server");
+    const refusals: Array<[UserFacingError, string]> = [
+      [new ReportError("Choose what you are reporting."), "Choose what you are reporting."],
+      [
+        new AccountDeletionError(
+          409,
+          "Your account can't be deleted while a payout is on its way.",
+          {
+            subscriptionCancelled: false,
+            subscriptionMayHaveStopped: false,
+            dataDeleted: false,
+            accountDeleted: false,
+          },
+        ),
+        "Your account can't be deleted while a payout is on its way.",
+      ],
+      [new BookingRefusal("type_full"), REFUSAL_MESSAGE.type_full],
+    ];
+    for (const [error, words] of refusals) {
+      expect(error).toBeInstanceOf(UserFacingError);
+      expect(toPublicError(error)).toBe(error);
+      const { back } = await overTheWire(error);
+      expect((back as UserFacingError).message).toBe(words);
+      expect(userFacingMessage(back, "fallback")).toBe(words);
+    }
+    const { back } = await overTheWire(new BookingRefusal("unfunded"));
+    expect((back as UserFacingError).code).toBe("unfunded");
+  });
+
+  it("the Collabs sentences the page compares word for word", async () => {
+    const { TERMS_OUTDATED, SHEET_CHANGED, LICENCE_REQUIRED } =
+      await import("../../src/lib/collab.shared");
+    for (const words of [TERMS_OUTDATED(), SHEET_CHANGED, LICENCE_REQUIRED]) {
+      const { back } = await overTheWire(new UserFacingError(words, "refused"));
+      expect((back as Error).message).toBe(words);
+    }
+  });
+
+  it("the sign-in words the sign-in page reads", async () => {
+    const { back } = await overTheWire(
+      new UserFacingError("Incorrect username or password", "credentials"),
+    );
+    expect(back).toMatchObject({ message: "Incorrect username or password", code: "credentials" });
+  });
+});
+

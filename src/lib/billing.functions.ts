@@ -30,6 +30,7 @@ import { isDowngrade, periodEnd } from "@/lib/billing/plan-lifecycle";
 import type { AccountKind } from "@/lib/account-kind";
 import { listingGapsFor, premiumStartGaps, type ListingGap } from "@/lib/billing/listing-readiness";
 import type { SubscriptionRow } from "@/lib/billing/paystack-subscriptions.server";
+import { UserFacingError } from "@/lib/userFacingError";
 
 // Moved to plan-lifecycle.ts (pure) so the server and the page share it.
 export { renewsPremium } from "@/lib/billing/plan-lifecycle";
@@ -232,7 +233,7 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
     }
     const billing: Billing = data.billing;
     if (billing === "yearly" && !YEARLY_ENABLED)
-      throw new Error("Yearly billing isn't available yet.");
+      throw new UserFacingError("Yearly billing isn't available yet.", "refused");
 
     const admin = await adminClient();
 
@@ -257,7 +258,8 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
     let email: string | null = null;
     if (isRealEmail(authEmail)) email = authEmail;
     else if (supplied) {
-      if (!isRealEmail(supplied)) throw new Error("Enter a valid email address to continue.");
+      if (!isRealEmail(supplied))
+        throw new UserFacingError("Enter a valid email address to continue.", "invalid");
       email = supplied;
     } else if (isRealEmail(stored)) email = stored;
 
@@ -309,7 +311,10 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
       });
     } catch (e) {
       console.error("[billing] paystack init failed", e instanceof Error ? e.message : e);
-      throw new Error("Couldn't open Paystack checkout. Please try again.");
+      throw new UserFacingError(
+        "Couldn't open Paystack checkout. Please try again.",
+        "unavailable",
+      );
     }
 
     return {
@@ -386,7 +391,10 @@ export const verifyPremiumPayment = createServerFn({ method: "POST" })
         status: verify.status,
         message: verify.message,
       });
-      throw new Error("Couldn't confirm this payment with Paystack yet. Try again in a moment.");
+      throw new UserFacingError(
+        "Couldn't confirm this payment with Paystack yet. Try again in a moment.",
+        "unavailable",
+      );
     }
     const tx = verify.data;
     if (tx.status !== "success") {
@@ -423,7 +431,10 @@ export const verifyPremiumPayment = createServerFn({ method: "POST" })
       });
     } catch (e) {
       console.error("[billing] verify fulfilment failed", e);
-      throw new Error("Payment received but not applied yet. It will be retried automatically.");
+      throw new UserFacingError(
+        "Payment received but not applied yet. It will be retried automatically.",
+        "unavailable",
+      );
     }
 
     if (result.outcome === "rejected") {
@@ -431,8 +442,9 @@ export const verifyPremiumPayment = createServerFn({ method: "POST" })
         reference: data.reference,
         reason: result.reason,
       });
-      throw new Error(
+      throw new UserFacingError(
         REJECTED_MESSAGES[result.reason] ?? "This payment couldn't be applied. Contact support.",
+        "refused",
       );
     }
     if (result.outcome === "ignored") {

@@ -18,6 +18,7 @@
 // every conversation (the same chat rule as a creator, migration 0016).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { UserFacingError } from "@/lib/userFacingError";
 import type { Json } from "@/lib/collab.shared";
 import { listBookingsForUser } from "@/lib/collab.server";
 import { paystackRequest } from "@/lib/paystack.server";
@@ -54,12 +55,12 @@ const NOTHING_CHANGED: AccountDeletionOutcome = {
  * A refusal or failure of the deletion. `message` is what the person sees (the settings
  * page shows it as is); `status` and `outcome` are for logs and tests.
  */
-export class AccountDeletionError extends Error {
+export class AccountDeletionError extends UserFacingError {
   readonly status: 409 | 500 | 503;
   readonly outcome: AccountDeletionOutcome;
 
   constructor(status: 409 | 500 | 503, message: string, outcome: AccountDeletionOutcome) {
-    super(message);
+    super(message, status === 409 ? "refused" : "unavailable");
     this.name = "AccountDeletionError";
     this.status = status;
     this.outcome = outcome;

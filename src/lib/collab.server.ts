@@ -11,6 +11,7 @@ import {
 import { LICENCE_REQUIRED, SHEET_CHANGED, TERMS_OUTDATED, type Json } from "@/lib/collab.shared";
 import { SECRET_NOT_CONFIGURED, signDirectoryBody } from "@/lib/directory-webhook.server";
 import { sokosautiBaseUrl } from "@/lib/sokosauti-sync.server";
+import { UserFacingError } from "@/lib/userFacingError";
 
 // The relay, a route of the SokoSauti web app (its worker).
 export const WORKER_RELAY_PATH = "/api/public/creators/collab-relay";
@@ -345,7 +346,7 @@ export const withdrawDeliverableFor: Withdraw = async (creatorId, postId, reason
 
 async function assertFunded(userId: string, bookingId: string): Promise<void> {
   const check = await checkDeliverableForUser(userId, bookingId);
-  if (!check.ok) throw new Error(check.message);
+  if (!check.ok) throw new UserFacingError(check.message, "refused");
 }
 
 export async function getRateCardForUser(userId: string): Promise<Json> {
@@ -421,16 +422,19 @@ export async function updateBookingForUser(
   // bullets is refused before SokoSauti hears of it.
   const { ad_sheet: sheet, ...body } = data;
   if (body.ad_terms !== undefined && (sheet ?? "v1") !== body.ad_terms) {
-    throw new Error(SHEET_CHANGED);
+    throw new UserFacingError(SHEET_CHANGED, "refused");
   }
   try {
     return await callRelay("booking.update_status", userId, body);
   } catch (e) {
     // Nothing was accepted: the sheet shows the booking's current terms after a reload.
-    if (e instanceof RelayError && e.code === "licence_changed") throw new Error(LICENCE_CHANGED);
-    if (e instanceof RelayError && e.code === "licence_required") throw new Error(LICENCE_REQUIRED);
+    if (e instanceof RelayError && e.code === "licence_changed")
+      throw new UserFacingError(LICENCE_CHANGED, "conflict");
+    if (e instanceof RelayError && e.code === "licence_required")
+      throw new UserFacingError(LICENCE_REQUIRED, "refused");
     // The booking's version is no longer the newest in force: the brand has to send it again.
-    if (e instanceof RelayError && e.code === "licence_outdated") throw new Error(TERMS_OUTDATED());
+    if (e instanceof RelayError && e.code === "licence_outdated")
+      throw new UserFacingError(TERMS_OUTDATED(), "refused");
     throw e;
   }
 }
@@ -466,7 +470,7 @@ async function readDeliveredPost(userId: string, postId: string): Promise<Delive
     .maybeSingle();
   if (error) throw new Error(error.message);
   const post = row as DeliveredPost | null;
-  if (!post || post.creator_id !== userId) throw new Error(NOT_YOUR_POST);
+  if (!post || post.creator_id !== userId) throw new UserFacingError(NOT_YOUR_POST, "forbidden");
   return post;
 }
 
@@ -486,14 +490,14 @@ async function deliveryFromPost(
 ): Promise<Record<string, unknown>> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const post = await readDeliveredPost(userId, postId);
-  if (!booked && !post.collab_brand?.trim()) throw new Error(NOT_A_BRAND_POST);
+  if (!booked && !post.collab_brand?.trim()) throw new UserFacingError(NOT_A_BRAND_POST, "refused");
 
   const video = post.type === "Reel" || post.type === "Video";
   const cover = post.cover_url || post.slides?.[0] || null;
   const primary = video ? post.media_url || post.trailer_url || cover : cover;
   const { signMaybe } = await import("@/lib/sign-media.server");
   const mediaUrl = await signMaybe(primary);
-  if (!mediaUrl) throw new Error("This post has no media to deliver.");
+  if (!mediaUrl) throw new UserFacingError("This post has no media to deliver.", "refused");
   const thumbnailUrl = (await signMaybe(cover)) ?? mediaUrl;
 
   const { data: profile } = await supabaseAdmin
@@ -540,7 +544,7 @@ async function bookedRowForDelivery(
   let row = rows.get(postId) ?? null;
   if (!row) {
     const post = await readDeliveredPost(userId, postId);
-    if (!post.collab_brand?.trim()) throw new Error(NOT_A_BRAND_POST);
+    if (!post.collab_brand?.trim()) throw new UserFacingError(NOT_A_BRAND_POST, "refused");
     const booking = await bookingForPost(userId, bookingId, contentType);
     if (!booking) return null;
     const bound = await bindBookedPost(admin, {
@@ -554,9 +558,10 @@ async function bookedRowForDelivery(
     row = (await readBookedRows(admin, [postId]))?.get(postId) ?? null;
     if (!row) return null;
   }
-  if (row.creator_id !== userId) throw new Error(NOT_YOUR_POST);
-  if (row.booking_id !== bookingId.toLowerCase()) throw new Error(POST_FOR_ANOTHER_BOOKING);
-  if (row.removed_at) throw new Error(POST_DELETED);
+  if (row.creator_id !== userId) throw new UserFacingError(NOT_YOUR_POST, "forbidden");
+  if (row.booking_id !== bookingId.toLowerCase())
+    throw new UserFacingError(POST_FOR_ANOTHER_BOOKING, "refused");
+  if (row.removed_at) throw new UserFacingError(POST_DELETED, "refused");
   if (row.booking_state !== "open") throw new BookingRefusal("booking_closed");
   return row;
 }

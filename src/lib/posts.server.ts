@@ -29,6 +29,7 @@ import type {
 import { containsLink, sanitizeText } from "@/lib/moderation";
 import type { CreatePostInput } from "@/lib/posts.functions";
 import { MAX_LOCATION_LENGTH } from "@/lib/posts.shared";
+import { UserFacingError } from "@/lib/userFacingError";
 
 /** What createPost answers. `duplicate` is set when the id had already been posted. */
 export interface CreatedPost {
@@ -99,7 +100,7 @@ export async function createPostForUser(
     containsLink(data.collab_brand) ||
     containsLink(location)
   ) {
-    throw new Error(LINKS_NOT_ALLOWED);
+    throw new UserFacingError(LINKS_NOT_ALLOWED, "invalid");
   }
   // Silent sanitization for sexual and adult terms: the post still ships, with the offending
   // words scrubbed to ***.
@@ -168,7 +169,8 @@ async function createBooked(
 ): Promise<CreatedPost> {
   const contentType = data.content_type as DeliverableType;
   const { BookingRefusal } = await import("@/lib/booked-posts.server");
-  if (!FITS[data.type]?.includes(contentType)) throw new Error(WRONG_TYPE_FOR_BOOKING);
+  if (!FITS[data.type]?.includes(contentType))
+    throw new UserFacingError(WRONG_TYPE_FOR_BOOKING, "refused");
   // Every file in the creator's own folder: the brand receives these, and they are frozen.
   const files = [data.cover_url, data.media_url, data.trailer_url, ...(data.slides ?? [])].filter(
     (f): f is string => !!f,

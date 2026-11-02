@@ -6,6 +6,7 @@ import { kindNoun } from "@/components/create/copy";
 import type { CollabContext, DeliverableBlock, PostKind } from "@/components/create/types";
 import { kindPlural, t } from "@/components/upload/copy";
 import { MAX_VIDEO_LABEL } from "@/lib/media/limits";
+import { isUserFacingError } from "@/lib/userFacingError";
 
 export type UploadErrorCode =
   | "network"
@@ -167,6 +168,14 @@ export function isAbort(e: unknown): boolean {
  */
 export function classifyError(e: unknown, online = true): UploadErrorCode {
   if (e instanceof UploadError) return e.code;
+  // A server function's technical error, replaced on the server by the sentence for its kind
+  // (sanitizeServerFnErrors): the kind is what is left to read. The sentences of our own refusals
+  // keep their words, which the rules below read.
+  if (isUserFacingError(e) && !e.userFacing) {
+    if (e.code === "suspended" || e.code === "forbidden") return "suspended";
+    if (e.code === "session") return "auth";
+    if (e.code === "too_large") return "too_large";
+  }
   const msg = messageOf(e);
   const status = statusOf(e);
   if (/account_suspended/i.test(msg)) return "suspended";

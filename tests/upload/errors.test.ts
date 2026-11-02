@@ -1,7 +1,7 @@
 // Failures in the creator's terms (spec 5.8): every message, status and code we can meet maps to
 // one code, and every code has its title, body and actions. Raw RLS or `account_suspended` text is
 // never what the creator reads.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   RETRYABLE,
   UPLOAD_ERROR_CODES,
@@ -14,6 +14,7 @@ import {
   type UploadErrorCode,
 } from "../../src/lib/upload/errors";
 import { storageError } from "../../src/lib/upload/transportXhr";
+import { UserFacingError, toPublicError } from "../../src/lib/userFacingError";
 import { collab } from "../create/fixtures";
 
 const named = (name: string, message = name) => Object.assign(new Error(message), { name });
@@ -241,5 +242,51 @@ describe("every code has its copy and actions", () => {
   it("retryable: network, offline, auth and unknown; the rest need another action", () => {
     const retryable = UPLOAD_ERROR_CODES.filter((c) => RETRYABLE[c]);
     expect(retryable).toEqual(["network", "offline", "auth", "unknown"]);
+  });
+});
+
+// user-safe-errors 5B.2: a server function's technical error reaches the phone replaced by the
+// sentence for its kind (sanitizeServerFnErrors); the tray still picks the same code.
+describe("classifyError after the server replaced a technical error", () => {
+  const sanitised = (raw: unknown) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = toPublicError(raw);
+    log.mockRestore();
+    return out;
+  };
+
+  it("keeps the codes the raw errors had", () => {
+    const pg = (message: string, code: string) => Object.assign(new Error(message), { code });
+    expect(classifyError(sanitised(pg("account_suspended", "P0001")))).toBe("suspended");
+    expect(
+      classifyError(
+        sanitised(pg('new row violates row-level security policy for table "posts"', "42501")),
+      ),
+    ).toBe("suspended");
+    expect(classifyError(sanitised(new Error("Unauthorized: Invalid token")))).toBe("auth");
+    expect(
+      classifyError(sanitised(new Error("The object exceeded the maximum allowed size"))),
+    ).toBe("too_large");
+    expect(classifyError(sanitised(new Error("boom")))).toBe("unknown");
+  });
+
+  it("our own refusals keep their words, so they keep their codes", () => {
+    expect(
+      classifyError(
+        new UserFacingError(
+          "Links aren't allowed in captions. Please remove URLs and try again.",
+          "invalid",
+        ),
+      ),
+    ).toBe("moderation");
+    expect(classifyError(new UserFacingError("File is too large.", "too_large"))).toBe("too_large");
+    expect(
+      classifyError(
+        new UserFacingError(
+          "Uploads for this booking are closed. Nothing was posted.",
+          "booking_closed",
+        ),
+      ),
+    ).toBe("booking_closed");
   });
 });

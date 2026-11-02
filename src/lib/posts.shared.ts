@@ -20,8 +20,23 @@ export const MAX_LOCATION_LENGTH = 60;
  */
 export type DeleteErrorCode = "account_suspended" | "not_authorized" | "failed";
 
-/** The code of an error from deletePost, on the server (to answer with) and on the phone. */
+const DELETE_ERROR_CODES: readonly string[] = ["account_suspended", "not_authorized", "failed"];
+
+/** What deletePost's error says with its code (a UserFacingError); the sheets use their own copy. */
+export const DELETE_ERROR_MESSAGE: Record<DeleteErrorCode, string> = {
+  account_suspended: "Your account is restricted, so posts can't be deleted right now.",
+  not_authorized: "This post isn't yours to delete.",
+  failed: "Couldn't delete this post. Try again.",
+};
+
+/**
+ * The code of an error from deletePost, on the server (to answer with) and on the phone: the
+ * error's own `code` when deletePost set one, else read from the database's or an older build's
+ * words.
+ */
 export function deleteErrorCode(e: unknown): DeleteErrorCode {
+  const code = e && typeof e === "object" ? (e as { code?: unknown }).code : null;
+  if (typeof code === "string" && DELETE_ERROR_CODES.includes(code)) return code as DeleteErrorCode;
   const m =
     e instanceof Error
       ? e.message

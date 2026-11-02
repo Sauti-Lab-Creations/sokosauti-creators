@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { UserFacingError } from "@/lib/userFacingError";
 
 
 const handleRe = /^@?[a-zA-Z0-9_.]{1,40}$/;
@@ -78,7 +79,10 @@ export const updateProfile = createServerFn({ method: "POST" })
         delete patch.handle;
       } else {
         if (brandIdentity) {
-          throw new Error("Your brand username is managed on SokoSauti.com and can't be changed here.");
+          throw new UserFacingError(
+            "Your brand username is managed on SokoSauti.com and can't be changed here.",
+            "refused",
+          );
         }
 
         const last = (current as any)?.handle_updated_at as string | null | undefined;
@@ -87,7 +91,10 @@ export const updateProfile = createServerFn({ method: "POST" })
           const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
           if (diffMs < THIRTY_DAYS) {
             const daysLeft = Math.ceil((THIRTY_DAYS - diffMs) / (24 * 60 * 60 * 1000));
-            throw new Error(`You can change your username once a month. Try again in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`);
+            throw new UserFacingError(
+              `You can change your username once a month. Try again in ${daysLeft} day${daysLeft === 1 ? "" : "s"}.`,
+              "refused",
+            );
           }
         }
 
@@ -97,7 +104,7 @@ export const updateProfile = createServerFn({ method: "POST" })
           .eq("handle", nextHandle)
           .neq("id", userId)
           .maybeSingle();
-        if (clash) throw new Error("That username is taken");
+        if (clash) throw new UserFacingError("That username is taken", "conflict");
 
         patch.handle_updated_at = new Date().toISOString();
       }
@@ -136,7 +143,7 @@ export const disableAccount = createServerFn({ method: "POST" })
       .from("profiles")
       .update({ disabled: true })
       .eq("id", userId);
-    if (error) throw new Error("Couldn't disable your account");
+    if (error) throw new UserFacingError("Couldn't disable your account", "unavailable");
     return { ok: true };
   });
 

@@ -2,6 +2,7 @@
 // recipient. This app never calls Paystack and never holds a Paystack key.
 // Never log request bodies here: they can contain full account numbers.
 import { signedSokoSautiPost } from "@/lib/sokosauti-sync.server";
+import { UserFacingError } from "@/lib/userFacingError";
 
 const PATH = "/api/public/creators/payout";
 
@@ -23,7 +24,10 @@ export async function callPayout<T = Record<string, unknown>>(payload: Record<st
   try {
     res = await signedSokoSautiPost(PATH, payload, 1);
   } catch {
-    throw new Error("Payouts are temporarily unavailable. Try again shortly.");
+    throw new UserFacingError(
+      "Payouts are temporarily unavailable. Try again shortly.",
+      "unavailable",
+    );
   }
   const text = await res.text();
   let json: Record<string, unknown> = {};
@@ -39,9 +43,12 @@ export async function callPayout<T = Record<string, unknown>>(payload: Record<st
       throw new Error(`Paystack couldn't verify these details: ${json.message.slice(0, 200)}`);
     }
     if (res.status === 401 || res.status === 403 || (res.status === 404 && !code)) {
-      throw new Error("Payouts are temporarily unavailable. Try again shortly.");
+      throw new UserFacingError(
+        "Payouts are temporarily unavailable. Try again shortly.",
+        "unavailable",
+      );
     }
-    throw new Error(FRIENDLY[code] ?? FRIENDLY.server_error);
+    throw new UserFacingError(FRIENDLY[code] ?? FRIENDLY.server_error, "refused");
   }
   return json as T;
 }

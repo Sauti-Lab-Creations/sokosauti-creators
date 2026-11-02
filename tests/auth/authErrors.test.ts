@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   forgotProblem,
   isNetworkError,
@@ -7,6 +7,7 @@ import {
   signUpProblem,
 } from "../../src/components/auth/authErrors";
 import { authCopy } from "../../src/components/auth/copy";
+import { UserFacingError, toPublicError } from "../../src/lib/userFacingError";
 
 // creators-social SPEC §4.4: every failure becomes a key whose words are in the copy module, and a
 // wrong password reads exactly like an unknown name (no account enumeration).
@@ -150,5 +151,45 @@ describe("the words are the page's own", () => {
     expect(en["pw.weak"]).not.toMatch(/should be at least/);
     const all = Object.values(en).join(" ");
     expect(all).not.toMatch(/already registered|already exists|User not found/i);
+  });
+});
+
+// user-safe-errors 5B.2: unifiedSignIn's refusals cross as UserFacingErrors with a code; the code
+// decides, and a technical error the server replaced never reads as a credential problem.
+describe("sign-in after the server's error boundary", () => {
+  it("reads unifiedSignIn's codes", () => {
+    expect(
+      signInProblem(new UserFacingError("Incorrect username or password", "credentials")),
+    ).toBe("creds");
+    expect(
+      signInProblem(
+        new UserFacingError("Too many attempts. Please wait and try again.", "rate_limited"),
+      ),
+    ).toBe("rate");
+    expect(
+      signInProblem(
+        new UserFacingError(
+          "This account is suspended. Contact support@sokosauti.com.",
+          "suspended",
+        ),
+      ),
+    ).toBe("suspended");
+    expect(
+      signInProblem(
+        new UserFacingError(
+          "This brand username is already used by another account",
+          "brand_taken",
+        ),
+      ),
+    ).toBe("brandTaken");
+  });
+
+  it("a replaced technical error is internal", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const replaced = toPublicError(
+      new Error("Missing Supabase environment variable(s): SUPABASE_URL"),
+    );
+    log.mockRestore();
+    expect(signInProblem(replaced)).toBe("internal");
   });
 });

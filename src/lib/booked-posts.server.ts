@@ -13,6 +13,7 @@
 // (files_released_at), and the push receiver and the Collabs reconcile (booking_state, paid_at,
 // review_status, the brand's current names). Only with the service role: clients have no grant.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { UserFacingError } from "@/lib/userFacingError";
 
 import { paidLabel, type BookedRow, type PaidBrand, type PaidLabel } from "@/lib/paidLabel";
 
@@ -107,12 +108,12 @@ export const REFUSAL_MESSAGE: Record<BookingRefusalCode, string> = {
   bad_file: "This post uses a file that isn't yours.",
 };
 
-export class BookingRefusal extends Error {
-  readonly code: BookingRefusalCode;
+/** A booked post refused: its message crosses to the browser as written, with its code. */
+export class BookingRefusal extends UserFacingError {
+  declare readonly code: BookingRefusalCode;
   constructor(code: BookingRefusalCode, message: string = REFUSAL_MESSAGE[code]) {
-    super(message);
+    super(message, code);
     this.name = "BookingRefusal";
-    this.code = code;
   }
 }
 
@@ -712,7 +713,8 @@ export async function deleteOwnPost(
     .maybeSingle();
   if (readError) throw readError;
   if (!post) return { booked: false, gone: true };
-  if ((post as { creator_id: string }).creator_id !== userId) throw new Error("Not authorized");
+  if ((post as { creator_id: string }).creator_id !== userId)
+    throw new UserFacingError("Not authorized", "forbidden");
 
   let row = await rowForDelete(admin, postId);
   if (!row || row.removed_at) {

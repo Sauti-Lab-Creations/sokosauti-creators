@@ -9,6 +9,7 @@ import { rankFeed, type WatchStats } from "@/lib/feed-rank";
 import { cookieTops, TOPS_COOKIE } from "@/lib/feed-taste";
 import { LOCATION_ENABLED } from "@/components/create/flags";
 import {
+  DELETE_ERROR_MESSAGE,
   deleteErrorCode,
   MAX_CAPTION_LENGTH,
   MAX_LOCATION_LENGTH,
@@ -17,6 +18,7 @@ import {
 import type { PaidLabel } from "@/lib/paidLabel";
 import { badgeCreator, showsVerifiedBadge, withBadge } from "@/lib/verifiedBadge";
 import type { DeleteOutcome, OwnerBooking } from "@/lib/booked-posts.server";
+import { UserFacingError } from "@/lib/userFacingError";
 
 export type FeedPost = {
   id: string;
@@ -151,7 +153,7 @@ export const listPosts = createServerFn({ method: "GET" })
   const { data: rows, error } = await q;
   if (error) {
     console.error("listPosts failed", error);
-    throw new Error("Failed to load feed");
+    throw new UserFacingError("Failed to load feed", "unavailable");
   }
   const feedRows = (data.scope === "videos" || data.scope === "watch")
     ? (rows ?? []).filter((p: { trailer_url?: string | null }) => isPlayableVideoPath(p.trailer_url))
@@ -249,7 +251,7 @@ export const getPostById = createServerFn({ method: "GET" })
       .maybeSingle();
     if (error) {
       console.error("getPostById failed", error);
-      throw new Error("Failed to load post");
+      throw new UserFacingError("Failed to load post", "unavailable");
     }
     if (!p) return null;
     const [{ count: likes }, { count: comments }, { count: subs }, signed] = await Promise.all([
@@ -422,7 +424,8 @@ export const replaceMyPostMedia = createServerFn({ method: "POST" })
       .eq("id", data.post_id)
       .maybeSingle();
     if (gErr) throw gErr;
-    if (!post || post.creator_id !== userId) throw new Error("Not authorized");
+    if (!post || post.creator_id !== userId)
+      throw new UserFacingError("Not authorized", "forbidden");
     const { error } = await supabase
       .from("posts")
       .update({
@@ -742,7 +745,8 @@ export const deletePost = createServerFn({ method: "POST" })
     } catch (e) {
       const code = deleteErrorCode(e);
       if (code === "failed") console.error("deletePost failed", data.post_id, e);
-      throw new Error(code);
+      // The code rides on the error (the Delete sheet picks its words by it); the message is ours.
+      throw new UserFacingError(DELETE_ERROR_MESSAGE[code], code);
     }
   });
 
@@ -902,7 +906,7 @@ export const addComment = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     // Comments can't contain links — hard spam gate.
     if (containsLink(data.body)) {
-      throw new Error("Links aren't allowed in comments.");
+      throw new UserFacingError("Links aren't allowed in comments.", "invalid");
     }
     // Silent scrub of sexual/adult terms; the comment still posts.
     const cleanBody = sanitizeText(data.body);
@@ -980,7 +984,7 @@ export const listComments = createServerFn({ method: "POST" })
       .limit(200);
     if (error) {
       console.error("listComments failed", error);
-      throw new Error("Failed to load comments");
+      throw new UserFacingError("Failed to load comments", "unavailable");
     }
 
     const comments = ((rows ?? []) as unknown) as Array<{ id: string; body: string; created_at: string; user_id: string; parent_id: string | null }>;
@@ -1103,7 +1107,7 @@ export const myPosts = createServerFn({ method: "GET" })
       .order("created_at", { ascending: false });
     if (error) {
       console.error("myPosts failed", error);
-      throw new Error("Failed to load posts");
+      throw new UserFacingError("Failed to load posts", "unavailable");
     }
     // The slides are only counted (never signed): the grid shows covers.
     const rows = (

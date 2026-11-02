@@ -12,6 +12,7 @@ import {
   reportReasonLabel,
   type ReportTarget,
 } from "@/lib/reports";
+import { UserFacingError } from "@/lib/userFacingError";
 
 const SubmitSchema = z
   .object({
@@ -83,9 +84,13 @@ export const submitReport = createServerFn({ method: "POST" })
     try {
       result = await reports.submitReport(admin, userId, data);
     } catch (e) {
-      if (e instanceof reports.ReportError) throw new Error(e.message);
+      // A ReportError is our own sentence (a UserFacingError): it reaches the sheet as written.
+      if (e instanceof reports.ReportError) throw e;
       console.error("[reports] submit failed", e);
-      throw new Error(`Couldn't send your report. Please try again, or email ${SAFETY_EMAIL}.`);
+      throw new UserFacingError(
+        `Couldn't send your report. Please try again, or email ${SAFETY_EMAIL}.`,
+        "unavailable",
+      );
     }
     if (result.duplicate) {
       if (result.noteAdded) {
@@ -330,10 +335,12 @@ export const reviewReport = createServerFn({ method: "POST" })
     try {
       return await reports.actOnReport(admin, context.userId, data);
     } catch (e) {
-      if (e instanceof reports.ReportError) throw new Error(e.message);
+      // A ReportError is our own sentence (a UserFacingError): it reaches the sheet as written.
+      if (e instanceof reports.ReportError) throw e;
       console.error("[reports] review action failed", data.report_id, data.action, e);
-      throw new Error(
+      throw new UserFacingError(
         "That action failed part way. Check the report's history, then try again: each step is safe to repeat.",
+        "unavailable",
       );
     }
   });
