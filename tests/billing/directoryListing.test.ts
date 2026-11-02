@@ -296,3 +296,92 @@ describe("pushToDirectory: the SokoSauti web app's listing route", () => {
     );
   });
 });
+
+// Owner, 2 Nov 2026: "when a brand is upgrading to premium do not LIST brand in the creator
+// directory". Only a creator account is ever listed: a brand's push is a "deleted" (which de-lists
+// a brand listed before the rule), and a kind that can't be read sends nothing.
+describe("pushToDirectory: a brand account is never listed", () => {
+  it("sends a creator's listing marked account_type creator", async () => {
+    setup(completeProfile);
+    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
+    expect(sent[0]).toMatchObject({ event: "upserted", creator: { account_type: "creator" } });
+  });
+
+  it.each([
+    [
+      "brand sign-in (brand_identities)",
+      "brand_identities",
+      { user_id: USER, brand_username: "acme" },
+    ],
+    ["the brand role (user_roles)", "user_roles", { user_id: USER, role: "brand" }],
+  ])(
+    "a Premium brand found by %s gets 'deleted', with nothing of its profile",
+    async (_how, table, row) => {
+      setup(completeProfile);
+      db.seed(table, row);
+      await expect(pushToDirectory(USER, "upserted")).resolves.toBe(false);
+      expect(sent).toEqual([
+        expect.objectContaining({
+          event: "deleted",
+          creator: { external_id: USER, account_type: "brand" },
+        }),
+      ]);
+      expect(JSON.stringify(sent)).not.toContain("Test Creator");
+      expect(syncLog()).toEqual([
+        expect.objectContaining({ creator_id: USER, event: "deleted", status_code: 200 }),
+      ]);
+    },
+  );
+
+  it("de-lists a brand on any push, even with an incomplete profile (no listing hold)", async () => {
+    setup({ ...completeProfile, bio: null, avatar_url: null });
+    db.seed("brand_identities", { user_id: USER, brand_username: "acme" });
+    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(false);
+    expect(sent.map((b) => b.event)).toEqual(["deleted"]);
+  });
+
+  it("a user_roles row for another role is not a brand", async () => {
+    setup(completeProfile);
+    db.seed("user_roles", { user_id: USER, role: "moderator" });
+    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(true);
+    expect(sent[0].event).toBe("upserted");
+  });
+
+  it("fails closed: when the account's kind can't be read, nothing is sent", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setup(completeProfile);
+    const failing = {
+      select: () => failing,
+      eq: () => failing,
+      limit: () => failing,
+      then: (resolve: (v: unknown) => unknown) =>
+        Promise.resolve({ data: null, error: { message: "boom" } }).then(resolve),
+    };
+    const real = db.client.bind(db);
+    db.client = () => {
+      const c = real() as unknown as { from: (t: string) => unknown };
+      return {
+        ...c,
+        from: (t: string) => (t === "brand_identities" ? failing : c.from(t)),
+      } as never;
+    };
+    await expect(pushToDirectory(USER, "upserted")).resolves.toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(syncLog()).toEqual([
+      expect.objectContaining({
+        event: "upserted",
+        status_code: 0,
+        attempt: 0,
+        response_body: "skipped: account kind unknown (brand accounts are never listed)",
+      }),
+    ]);
+  });
+
+  it("hides and deletes a brand's listing as before", async () => {
+    setup(completeProfile);
+    db.seed("brand_identities", { user_id: USER, brand_username: "acme" });
+    await expect(pushToDirectory(USER, "hidden", { reason: "suspended" })).resolves.toBe(true);
+    await expect(pushToDirectory(USER, "deleted")).resolves.toBe(true);
+    expect(sent.map((b) => b.event)).toEqual(["hidden", "deleted"]);
+  });
+});
