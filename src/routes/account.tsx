@@ -110,7 +110,12 @@ function AccountPage() {
     };
   }, [leaveMs]);
 
-  if (loading) return <AppShell><Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" /></AppShell>;
+  if (loading)
+    return (
+      <AppShell>
+        <Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" />
+      </AppShell>
+    );
 
   if (!user) {
     return (
