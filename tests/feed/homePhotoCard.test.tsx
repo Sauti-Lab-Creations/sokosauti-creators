@@ -505,8 +505,9 @@ describe("first paint: the image header, polled once per frame (reels-rename 5.3
     const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
     const src = read("src/components/ContentCard.tsx");
     expect(src).toContain("pollImageSize(img, (w, h) => setHeaderSize({ w, h }))");
+    // With v3b's stored size (migration 0025) between the caller's ratio and the header.
     expect(src).toContain(
-      "firstPaintRatio(frameKind, { initial: initialRatio, header: headerSize })",
+      "firstPaintRatio(frameKind, { initial: initialRatio, stored, header: headerSize })",
     );
     // A Home video's poster is read the same way, so a square or wide video starts at its shape.
     expect(src).toContain("return probeImageSize(posterUrl, (w, h) => setHeaderSize({ w, h }));");
@@ -544,7 +545,8 @@ describe("a Home video (stored Reel) with long-form on Home (reels-rename 4)", (
       new URL("../../src/components/ContentCard.tsx", import.meta.url),
       "utf8",
     );
-    expect(src).toContain("homeFullChip(rawRatio ?? firstRaw, seconds)");
+    // The stored length (0025) stands in for the metadata's until it arrives.
+    expect(src).toContain("homeFullChip(rawRatio ?? firstRaw, seconds ?? storedSeconds(post))");
     expect(src).toContain('aria-label={t("card.full.a11y")}');
     // A 9:16 video known from its poster's header: the chip is in the first markup.
     expect(card(video, 9 / 16)).toContain('aria-label="Full: watch the whole video bigger');
