@@ -252,3 +252,27 @@ html[data-app-mode="android"][data-app-purchases="play_billing"] [data-web-only]
   .auth-done path { animation: none; stroke-dashoffset: 0; }
   .auth-rail-seg { transition: none; }
 }
+
+/* Chat and the stories tray (creators-social SPEC §5, §6, §9): sheets rise, dialogs pop, the
+   loading skeleton shimmers. Reduced motion: sheets and dialogs simply appear; the skeleton is still. */
+@keyframes chat-shim {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+@keyframes chat-pop {
+  from { opacity: 0; transform: scale(0.96); }
+}
+.chat-scrim { animation: auth-fade 200ms cubic-bezier(0.2, 0, 0, 1) both; }
+.chat-sheet { animation: auth-sheet-up 320ms cubic-bezier(0.05, 0.7, 0.1, 1) both; }
+.chat-pop { animation: chat-pop 220ms cubic-bezier(0.05, 0.7, 0.1, 1) both; }
+.chat-shimmer {
+  background: linear-gradient(90deg, var(--surface) 25%, var(--surface-elevated) 50%, var(--surface) 75%);
+  background-size: 300% 100%;
+  animation: chat-shim 1.4s cubic-bezier(0.2, 0, 0, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-scrim,
+  .chat-sheet,
+  .chat-pop,
+  .chat-shimmer { animation: none; }
+}

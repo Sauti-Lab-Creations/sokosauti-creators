@@ -154,7 +154,14 @@ const ALLOW: Allow[] = [
     match: /className="h-full w-full object-cover"/,
     count: 2,
     reason:
-      "A story's 80×96 bubble in the rail (Stories are a separate feature); the viewer shows it whole.",
+      "A story's 76×104 tray tile (Stories are not posts): its <img> and its <video>'s first frame; the viewer shows it whole.",
+  },
+  {
+    file: "components/chat/StoryComposer.tsx",
+    match: /className="h-full w-full object-cover"/,
+    count: 2,
+    reason:
+      "The add-story screen's 26×40 queue thumbnails (an <img> or a <video>'s first frame), identifying thumbnails beside the queue line's words; the pick itself shows whole above them.",
   },
   {
     file: "components/settings/ProfileHero.tsx",
