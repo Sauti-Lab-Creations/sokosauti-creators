@@ -261,7 +261,10 @@ export function ContentCard({
         ? initialRatio
         : null;
   const fullChip =
-    FEED_FRAMES && isFeed && isReel && homeFullChip(rawRatio ?? firstRaw, seconds ?? storedSeconds(post));
+    FEED_FRAMES &&
+    isFeed &&
+    isReel &&
+    homeFullChip(rawRatio ?? firstRaw, seconds ?? storedSeconds(post));
   // Each image's renditions: on Home at the width its cover draws it (wider than the card for a
   // panorama or a wide slide in a tall carousel's card: homeImageSources), in a grid half the phone.
   const sources = (url: string, raw: number | null | undefined) =>

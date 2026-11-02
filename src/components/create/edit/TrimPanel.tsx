@@ -152,8 +152,7 @@ export function TrimPanel({
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     const at = timeAtPointer(e.clientX, d.dx);
-    const moved =
-      d.handle === "start" ? dragStart(at, range) : dragEnd(at, range, duration);
+    const moved = d.handle === "start" ? dragStart(at, range) : dragEnd(at, range, duration);
     if (moved.limit !== d.limit) {
       hit(moved.limit);
       d.limit = moved.limit;

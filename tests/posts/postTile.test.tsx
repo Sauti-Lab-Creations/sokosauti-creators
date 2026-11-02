@@ -98,7 +98,8 @@ describe("a video's or a reel's length (migration 0025)", () => {
           <Tile post={post} />
         </QCP>,
       );
-    const badge = /<span aria-hidden="true" class="[^"]*bottom-1\.5[^"]*right-1\.5[^"]*">12:04<\/span>/;
+    const badge =
+      /<span aria-hidden="true" class="[^"]*bottom-1\.5[^"]*right-1\.5[^"]*">12:04<\/span>/;
     const reel = draw(video);
     expect(reel).toMatch(badge);
     // The tile's spoken name is unchanged; the badge is decoration, as the spec's badges are.
@@ -111,4 +112,3 @@ describe("a video's or a reel's length (migration 0025)", () => {
     expect(draw({ ...video, duration_ms: null })).not.toContain(">0:00<");
   });
 });
-
