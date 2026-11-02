@@ -16,6 +16,7 @@ import { captureVideoPoster } from "@/lib/capture-video-poster";
 import { moderateText } from "@/lib/moderation";
 import { publishDeliverable } from "@/lib/collab.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
+import { UserFacingError, userFacingMessage } from "@/lib/userFacingError";
 import { kindLabel, kindNoun, kindPlural } from "@/lib/vocabulary";
 import type { CollabContext } from "./create/types";
 
@@ -149,21 +150,25 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
 
   const mut = useMutation({
     mutationFn: async () => {
-      if (!user) throw new Error("Sign in required");
+      if (!user) throw new UserFacingError("Sign in required", "session");
       const requiresMedia = type !== "Post";
-      if (requiresMedia && picked.length === 0) throw new Error("Pick a file");
-      if (!caption.trim() && type === "Post" && picked.length === 0) throw new Error("Write something");
+      if (requiresMedia && picked.length === 0) throw new UserFacingError("Pick a file", "invalid");
+      if (!caption.trim() && type === "Post" && picked.length === 0)
+        throw new UserFacingError("Write something", "invalid");
       // No caption: the kind's word as people read it (stored Reel is a "Video"), never the stored value.
       const title = caption.trim().split("\n")[0]?.slice(0, 140) || `${kindLabel(type)} by you`;
       // Sexual/adult words are scrubbed silently on the server — no user prompt.
       // We still fail fast on links here so the user sees the reason instantly.
       const mod = moderateText(title, caption, paidBrand);
-      if (!mod.ok) throw new Error(mod.reason);
+      if (!mod.ok) throw new UserFacingError(mod.reason, "invalid");
 
       const uploadOne = async (f: File, kind: "cover" | "media" | "slide") => {
         const rawExt = (f.name.split(".").pop() || "").toLowerCase();
         if (!MEDIA_EXT_ALLOW.has(rawExt) || (f.type && !MEDIA_MIME_ALLOW.has(f.type))) {
-          throw new Error("Only JPEG, PNG, GIF, WebP, HEIC images or MP4/MOV/WebM videos are allowed.");
+          throw new UserFacingError(
+            "Only JPEG, PNG, GIF, WebP, HEIC images or MP4/MOV/WebM videos are allowed.",
+            "invalid",
+          );
         }
         const ext = rawExt === "jpeg" ? "jpg" : rawExt;
         const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${kind}.${ext}`;
@@ -184,7 +189,8 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
         if (dbType === "Reel" || dbType === "Video") {
           let mediaFile = picked[0].file;
           videoNormalized = false;
-          if (mediaFile.size > 2 * 1024 * 1024 * 1024) throw new Error("Video must be under 2 GB");
+          if (mediaFile.size > 2 * 1024 * 1024 * 1024)
+            throw new UserFacingError("Video must be under 2 GB", "too_large");
           if (shouldTranscode(mediaFile)) {
             setTranscodePct(0);
             try {
@@ -206,7 +212,7 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
         }
       } else {
         // Text-only Post → use a tiny svg placeholder? require client-side fallback.
-        throw new Error("Add an image to share your post");
+        throw new UserFacingError("Add an image to share your post", "invalid");
       }
 
       const created = await createFn({
@@ -251,7 +257,10 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
           });
         } catch (e) {
           // Post is live on creators.sokosauti.com; brand notification failed — surface but don't roll back.
-          toast.error(`Posted, but brand sync failed: ${e instanceof Error ? e.message : "unknown"}`);
+          console.error("[create] brand delivery failed", e);
+          toast.error(
+            "Posted, but the brand wasn't updated yet. Try again from Collabs in a few minutes.",
+          );
         }
       }
     },
@@ -261,7 +270,7 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
       qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
       close();
     },
-    onError: (e: any) => toast.error(e?.message ?? "Failed to publish"),
+    onError: (e: unknown) => toast.error(userFacingMessage(e, "Couldn't publish. Try again.")),
   });
 
   if (!open) return null;
