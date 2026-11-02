@@ -5,6 +5,8 @@ import { moderateText, sanitizeText } from "@/lib/moderation";
 import type { StoryItem } from "@/lib/chat/types";
 import { PHOTO_MATTE } from "@/lib/media/frames";
 import { t } from "./copy";
+import { inertOthers } from "./layer";
+import { useBackLayer } from "./useBackLayer";
 import { SoundBars } from "./SoundBars";
 
 const CAPTION_MAX = 300;
@@ -52,14 +54,31 @@ export function StoryComposer({
     const back = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    // The Chat page under it is out of reach while it is open (a screen reader's swipe, Tab).
+    const release = inertOthers(rootRef.current);
     closeRef.current?.focus();
     return () => {
       document.body.style.overflow = overflow;
+      release();
       if (back?.isConnected) back.focus();
     };
   }, []);
 
   const leave = () => (caption.trim() ? setAsking(true) : onDiscard());
+
+  // Android Back does what × does (asks first when a caption is typed), and closes that question
+  // like Keep editing; the screen stays, so it takes a new history entry for the next Back.
+  const [backEntry, setBackEntry] = useState(0);
+  useBackLayer(
+    true,
+    () => {
+      if (asking) setAsking(false);
+      else if (caption.trim()) setAsking(true);
+      else return onDiscard();
+      setBackEntry((n) => n + 1);
+    },
+    backEntry,
+  );
 
   const share = () => {
     const text = caption.trim();
@@ -170,12 +189,12 @@ export function StoryComposer({
               {queue.map((s) => (
                 <span
                   key={s.id}
-                  className="h-10 w-[26px] overflow-hidden rounded-md opacity-[0.72]"
+                  className="h-10 w-[26px] overflow-hidden rounded-[6px] opacity-[0.72]"
                 >
                   <QueueThumb url={s.media_url} video={s.media_type === "video"} />
                 </span>
               ))}
-              <span className="h-10 w-[26px] overflow-hidden rounded-md shadow-[0_0_0_2px_var(--primary)]">
+              <span className="h-10 w-[26px] overflow-hidden rounded-[6px] shadow-[0_0_0_2px_var(--primary)]">
                 {broken ? (
                   <span className="block h-full w-full bg-surface" />
                 ) : (
