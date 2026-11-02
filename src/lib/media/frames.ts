@@ -514,6 +514,66 @@ export function ratioName(r: number): string {
   return `${r.toFixed(2)}:1`;
 }
 
+// ---- the story viewer (creators-social SPEC §8.1: whole, always) ----
+
+/** A story drawn at least this share of the screen's height is "tall": the chrome goes over it. */
+export const STORY_TALL = 0.78;
+/** The lane and author row a plate is placed under (no glass over a plate). */
+export const STORY_TOP = 70;
+/** The footer a plate keeps clear: Message, or Seen by / Add / Delete (44 px, 14 px under it). */
+export const STORY_FOOT = 72;
+/** Without a footer: the 16 px bottom inset and the caption's 4 px gap. */
+export const STORY_NO_FOOT = 20;
+/** A plate's caption: 14 px under the picture, then 22 px a line (at most 3). */
+export const STORY_CAP_GAP = 14;
+export const STORY_CAP_LINE = 22;
+/** The shape a story is laid out at until its file's size is known (`stories` stores none, Q6). */
+export const STORY_UNKNOWN = 9 / 16;
+
+export type StoryPlace = {
+  /** "tall": centred, the chrome over it on glass; "plate": the caption under it on black. */
+  kind: "tall" | "plate";
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+
+/**
+ * Where a `w` × `h` story sits in a `W` × `H` viewer column (the screen, at most 480 px wide, on
+ * black). Every story is whole at its own shape, the largest that fits: nothing is trimmed at any
+ * shape, never a fill or a blur. Tall (drawn height ≥ 78 % of the screen): centred. Anything wider is
+ * a plate: full width, the picture and its caption (`capLines`) one group centred between the top
+ * chrome and the footer (`footH`), 8 px above true centre. A size that isn't known yet is laid out at
+ * 9:16.
+ */
+export function storyPlace(
+  W: number,
+  H: number,
+  w: number,
+  h: number,
+  { capLines = 0, footH = STORY_FOOT }: { capLines?: number; footH?: number } = {},
+): StoryPlace {
+  const sw = Math.max(0, W);
+  const sh = Math.max(0, H);
+  const r = w > 0 && h > 0 && Number.isFinite(w / h) ? w / h : STORY_UNKNOWN;
+  const width = Math.min(sw, sh * r);
+  const height = width / r;
+  const left = (sw - width) / 2;
+  if (height >= sh * STORY_TALL)
+    return { kind: "tall", left, top: (sh - height) / 2, width, height };
+  const lines = Math.max(0, Math.min(3, Math.floor(capLines)));
+  const group = height + (lines ? STORY_CAP_GAP + lines * STORY_CAP_LINE : 0);
+  const free = sh - footH - STORY_TOP;
+  return {
+    kind: "plate",
+    left,
+    top: STORY_TOP + Math.max(0, (free - group) / 2 - 8),
+    width,
+    height,
+  };
+}
+
 // ---- sizes in CSS px (section 1.3), for tests and for surfaces that measure ----
 
 /** The stage at `ratio` on a vw × vh screen: min(100% − 32, min(56dvh, 520px) × ratio) wide. */

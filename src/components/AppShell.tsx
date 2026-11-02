@@ -44,13 +44,11 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
 
 export function AppShell({
   children,
-  title,
   showHeader = true,
   onHomeReselect,
   backgroundTask = "silent",
 }: {
   children: ReactNode;
-  title?: string;
   showHeader?: boolean;
   onHomeReselect?: () => void;
   /**
@@ -176,17 +174,16 @@ export function AppShell({
         className="relative mx-auto min-h-screen w-full max-w-[480px] bg-background pb-32"
       >
         {showHeader && (
-          <header className="sticky top-0 z-30 flex items-center justify-between bg-background/85 px-5 pt-6 pb-3 backdrop-blur-lg">
-            <Link to="/" className="flex items-center" aria-label="SokoSauti home">
+          // Only the wordmark: no page puts a word beside it (the plan lives on /billing's own h1).
+          // 20 + 44 + 12 = the bar's 76 px, which Home's 4:5 maths uses.
+          <header className="sticky top-0 z-30 flex items-center justify-between bg-background/85 px-5 pt-5 pb-3 backdrop-blur-lg">
+            <Link to="/" className="flex h-11 items-center" aria-label="SokoSauti home">
               <img src={logo.url} alt="SokoSauti" className="h-10 w-auto object-contain" />
-              {title ? (
-                <span className="ml-2 font-display text-xl font-bold text-foreground">{title}</span>
-              ) : null}
             </Link>
             <button
               type="button"
               onClick={() => setNotifOpen(true)}
-              className="relative grid h-10 w-10 place-items-center rounded-full bg-surface text-foreground"
+              className="relative grid h-11 w-11 place-items-center rounded-full bg-surface text-foreground"
               aria-label="Notifications"
             >
               <Bell className="h-5 w-5" />

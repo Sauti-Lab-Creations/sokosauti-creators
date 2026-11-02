@@ -14,6 +14,7 @@ import { listingGaps, type ListingGap, type ListingGapKey } from "@/lib/billing/
 import { PREMIUM_BILLING_KEY } from "@/hooks/usePremiumBilling";
 import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 import { uploadActions } from "@/lib/upload/manager";
+import { endShareSession } from "@/components/chat/storyShare";
 import {
   handleLock,
   profileForm,
@@ -374,9 +375,11 @@ function SettingsPage() {
   };
 
   // A post still on its way is ended before the session goes, while it can still delete what was
-  // uploaded; it never carries on under the next creator who signs in on this phone.
+  // uploaded; it never carries on under the next creator who signs in on this phone. A story
+  // being shared (or one that failed, with its file) is forgotten the same way.
   const signOut = async () => {
     await uploadActions.endSession();
+    endShareSession();
     await supabase.auth.signOut();
     qc.clear();
     navigate({ to: "/" });
@@ -386,6 +389,7 @@ function SettingsPage() {
     try {
       await disableFn();
       await uploadActions.endSession();
+      endShareSession();
       await supabase.auth.signOut();
       qc.clear();
       toast("Account disabled");
@@ -402,6 +406,7 @@ function SettingsPage() {
     await deleteFn();
     // The account is gone: nothing of its posts is kept for a next sign-in.
     await uploadActions.endSession({ forget: true });
+    endShareSession();
     await supabase.auth.signOut();
     qc.clear();
     toast("Account deleted");

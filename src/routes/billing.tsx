@@ -460,7 +460,7 @@ function BillingPage() {
 
   if (loading) {
     return (
-      <AppShell title="Premium">
+      <AppShell>
         <Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" />
       </AppShell>
     );
@@ -468,7 +468,7 @@ function BillingPage() {
 
   if (!user) {
     return (
-      <AppShell title="Premium">
+      <AppShell>
         <div className="space-y-5 pt-10 text-center">
           <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-gradient-primary text-primary-foreground shadow-glow">
             <Lock className="h-7 w-7" />
@@ -487,7 +487,7 @@ function BillingPage() {
 
   if (error && !loaded) {
     return (
-      <AppShell title="Premium">
+      <AppShell>
         <div className="space-y-4 pt-10 text-center">
           <p className="text-sm text-muted-foreground">We couldn't load your plan right now.</p>
           <button
@@ -533,7 +533,7 @@ function BillingPage() {
   // The Android app under Play Billing: Premium's status only, read-only, with no plans below it.
   if (readOnly) {
     return (
-      <AppShell title="Premium">
+      <AppShell>
         <div className="space-y-5 pt-1">
           <BillingView {...viewProps} section="status" readOnly />
         </div>
@@ -542,7 +542,7 @@ function BillingPage() {
   }
 
   return (
-    <AppShell title="Premium">
+    <AppShell>
       <div className="space-y-5 pt-1">
         <BillingView {...viewProps} section="status" />
 

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -196,6 +196,30 @@ describe("purchase surfaces read the switch, not app mode alone", () => {
     const src = read(path);
     expect(src).toContain("useAppHidesPurchases()");
     expect(src).not.toMatch(/\buseAppMode\b/);
+  });
+
+  // /auth's screens live in src/components/auth (creators-social SPEC §12): the route decides
+  // with useAppHidesPurchases() which of them shows; none of them reads app mode itself.
+  const AUTH_PARTS = readdirSync(
+    fileURLToPath(new URL("../../src/components/auth", import.meta.url)),
+  )
+    .filter((name) => /\.tsx?$/.test(name))
+    .map((name) => `components/auth/${name}`);
+
+  it("finds the auth screens", () => {
+    expect(AUTH_PARTS).toEqual(
+      expect.arrayContaining([
+        "components/auth/AuthPage.tsx",
+        "components/auth/SignInForm.tsx",
+        "components/auth/SignUpProfile.tsx",
+        "components/auth/SignUpAccount.tsx",
+        "components/auth/GoogleAgreementSheet.tsx",
+      ]),
+    );
+  });
+
+  it.each(AUTH_PARTS)("%s never reads app mode", (path) => {
+    expect(read(path)).not.toMatch(/\buseAppMode\b/);
   });
 
   it("the copy-link sheet opens only while the app hides purchases", () => {

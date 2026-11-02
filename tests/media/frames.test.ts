@@ -48,6 +48,13 @@ import {
 } from "../../src/lib/media/frames";
 import { clampFeedRatio, MAX_RATIO, MIN_RATIO } from "../../src/lib/media/feedRatio";
 import { draft, photo, video } from "../create/fixtures";
+import {
+  STORY_FOOT,
+  STORY_NO_FOOT,
+  STORY_TALL,
+  STORY_TOP,
+  storyPlace,
+} from "../../src/lib/media/frames";
 
 /** The shapes the table is checked against: [name, width, height]. */
 const SHAPES: Array<[string, number, number]> = [
@@ -922,6 +929,156 @@ describe("refitCrop", () => {
   it("a whole-photo crop stays the largest at the new ratio", () => {
     const full = centerCrop(W, H, 0.8);
     expect(refitCrop(full, W, H, 0.8, 1)).toEqual(centerCrop(W, H, 1));
+  });
+});
+
+describe("storyPlace: every story whole (creators-social SPEC §8.1)", () => {
+  const SCREENS: Array<[number, number]> = [
+    [360, 740],
+    [412, 915],
+  ];
+  /** [shape, file w, file h, caption lines, footer, at 360 × 740, at 412 × 915]: kind, box, share. */
+  type At = [
+    kind: "tall" | "plate",
+    left: number,
+    top: number,
+    w: number,
+    h: number,
+    share: number,
+  ];
+  const TABLE: Array<[string, number, number, number, number, At, At]> = [
+    // The owner's case: a 9:19.5 poster, your own (Seen by / Add / Delete), no caption.
+    [
+      "9:19.5",
+      720,
+      1560,
+      0,
+      STORY_FOOT,
+      ["tall", 9.2, 0, 341.5, 740, 94.9],
+      ["tall", 0, 11.2, 412, 892.7, 97.6],
+    ],
+    [
+      "9:16",
+      720,
+      1280,
+      2,
+      STORY_FOOT,
+      ["tall", 0, 50, 360, 640, 86.5],
+      ["tall", 0, 91.3, 412, 732.4, 80],
+    ],
+    // A 4:5 and a 1:1 with a one-line caption and no Message pill (not allowed).
+    [
+      "4:5",
+      720,
+      900,
+      1,
+      STORY_NO_FOOT,
+      ["plate", 0, 144, 360, 450, 60.8],
+      ["plate", 0, 199, 412, 515, 56.3],
+    ],
+    [
+      "1:1",
+      720,
+      720,
+      1,
+      STORY_NO_FOOT,
+      ["plate", 0, 189, 360, 360, 48.6],
+      ["plate", 0, 250.5, 412, 412, 45],
+    ],
+    // A 16:9 video with a one-line caption and Message.
+    [
+      "16:9",
+      960,
+      540,
+      1,
+      STORY_FOOT,
+      ["plate", 0, 241.8, 360, 202.5, 27.4],
+      ["plate", 0, 314.6, 412, 231.8, 25.3],
+    ],
+    [
+      "9:20",
+      1080,
+      2400,
+      0,
+      STORY_FOOT,
+      ["tall", 13.5, 0, 333, 740, 92.5],
+      ["tall", 0.1, 0, 411.8, 915, 99.9],
+    ],
+    [
+      "3:4",
+      3024,
+      4032,
+      0,
+      STORY_FOOT,
+      ["plate", 0, 121, 360, 480, 64.9],
+      ["plate", 0, 173.8, 412, 549.3, 60],
+    ],
+  ];
+
+  it("places each shape as the spec's table measured it, at 360 × 740 and 412 × 915", () => {
+    for (const [name, w, h, capLines, footH, ...ats] of TABLE) {
+      ats.forEach(([kind, left, top, bw, bh, share], i) => {
+        const [W, H] = SCREENS[i]!;
+        const p = storyPlace(W, H, w, h, { capLines, footH });
+        expect([name, W, p.kind]).toEqual([name, W, kind]);
+        expect([name, W, r1(p.left), r1(p.top), r1(p.width), r1(p.height)]).toEqual([
+          name,
+          W,
+          left,
+          top,
+          bw,
+          bh,
+        ]);
+        expect([name, W, r1(((p.width * p.height) / (W * H)) * 100)]).toEqual([name, W, share]);
+      });
+    }
+  });
+
+  it("never trims: the box is the file's shape, the largest that fits, inside the screen", () => {
+    const shapes = [...TABLE.map(([, w, h]) => [w, h]), [4000, 1000], [1000, 4000], [1, 1]];
+    for (const [W, H] of [...SCREENS, [480, 1040], [320, 568]] as Array<[number, number]>) {
+      for (const [w, h] of shapes as Array<[number, number]>) {
+        for (const capLines of [0, 3]) {
+          const p = storyPlace(W, H, w, h, { capLines });
+          expect(p.width / p.height).toBeCloseTo(w / h, 6);
+          expect(p.left).toBeGreaterThanOrEqual(0);
+          expect(p.top).toBeGreaterThanOrEqual(0);
+          expect(p.left + p.width).toBeLessThanOrEqual(W + 1e-9);
+          expect(p.top + p.height).toBeLessThanOrEqual(H + 1e-9);
+          expect(Math.min(W - p.width, H - p.height)).toBeCloseTo(0, 6);
+        }
+      }
+    }
+  });
+
+  it("is tall from 78 % of the screen's height; a plate sits under the top chrome", () => {
+    expect(STORY_TALL).toBe(0.78);
+    const at = (r: number) => storyPlace(360, 740, 1000 * r, 1000);
+    expect(at(360 / (740 * 0.78)).kind).toBe("tall");
+    expect(at(360 / (740 * 0.78) + 0.001).kind).toBe("plate");
+    for (const r of [0.8, 1, 16 / 9, 4]) expect(at(r).top).toBeGreaterThanOrEqual(STORY_TOP);
+    // A tall story is centred, the chrome over it.
+    expect(storyPlace(360, 740, 9, 16).top).toBe(50);
+  });
+
+  it("lays a story out at 9:16 until its size is known (no stored size, Q6)", () => {
+    for (const [w, h] of [
+      [0, 0],
+      [NaN, 100],
+      [100, 0],
+    ]) {
+      expect(storyPlace(360, 740, w!, h!)).toEqual(storyPlace(360, 740, 1080, 1920));
+    }
+  });
+
+  it("keeps a plate and its caption between the chrome and the footer, 8 px above centre", () => {
+    const p = storyPlace(360, 740, 1, 1, { capLines: 3, footH: STORY_FOOT });
+    const group = 360 + 14 + 3 * 22;
+    expect(p.top).toBeCloseTo(STORY_TOP + (740 - STORY_FOOT - STORY_TOP - group) / 2 - 8, 6);
+    // More than three lines count as three (the caption shows three).
+    expect(storyPlace(360, 740, 1, 1, { capLines: 9 })).toEqual(
+      storyPlace(360, 740, 1, 1, { capLines: 3 }),
+    );
   });
 });
 
