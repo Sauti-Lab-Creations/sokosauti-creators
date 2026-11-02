@@ -37,6 +37,8 @@ import { PHOTO_MATTE, STORY_FOOT, STORY_NO_FOOT, storyPlace } from "@/lib/media/
 import { ChatAvatar } from "./ChatAvatar";
 import { t } from "./copy";
 import { SoundBars } from "./SoundBars";
+import { announce, inertOthers } from "./layer";
+import { useBackLayer } from "./useBackLayer";
 import { drawLane } from "./storyLane";
 import { requestAddStory } from "./storyShare";
 import { DeleteDialog, ViewersSheet } from "./StoryOwnSheets";
@@ -53,6 +55,19 @@ const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 const EASE_ACCEL = "cubic-bezier(0.3, 0, 0.8, 0.15)";
 
 type Sheet = "viewers" | "delete" | "report" | null;
+
+/** A story's picture as drawn, kept on screen under the next one until that one has loaded. */
+type Layer = {
+  id: string;
+  key: string;
+  url: string;
+  video: boolean;
+  tall: boolean;
+  box: { left: number; top: number; width: number; height: number };
+};
+
+/** Below this column width the footer and the author row fold up (130 % text, 320 px phones). */
+const NARROW = 352;
 
 /** The column the viewer draws in: the screen, at most 480 px wide (measured once mounted). */
 function useColumn(ref: React.RefObject<HTMLDivElement | null>) {
@@ -149,6 +164,12 @@ export function StoryViewer({
 
   const [paused, setPaused] = useState(false);
   const [held, setHeld] = useState(false);
+  // A finger (or the mouse) is down on the story: the story stops at once (a hold also hides the
+  // controls, after HOLD_MS), so nothing advances under a moving finger.
+  const [pressing, setPressing] = useState(false);
+  const [outgoing, setOutgoing] = useState<Layer | null>(null);
+  const shownRef = useRef<Layer | null>(null);
+  const farewell = useRef("");
   const [sheet, setSheet] = useState<Sheet>(null);
   const [muted, setMuted] = useState(readMuted);
   const [loaded, setLoaded] = useState<string | null>(null);
@@ -175,6 +196,7 @@ export function StoryViewer({
     gone !== story.id &&
     !paused &&
     !held &&
+    !pressing &&
     !sheet &&
     !hidden;
 
@@ -211,6 +233,8 @@ export function StoryViewer({
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
     rootRef.current?.focus();
+    // The page under the viewer is out of reach (TalkBack's swipe, Tab, taps) while it is open.
+    const release = inertOthers(rootRef.current);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onVisible = () => setHidden(document.hidden);
@@ -224,20 +248,45 @@ export function StoryViewer({
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onNet);
       window.removeEventListener("offline", onNet);
+      release();
       if (back?.isConnected) back.focus();
+      // Said after the viewer has gone (your last story deleted), where the page can still hear it.
+      if (farewell.current) announce(farewell.current);
     };
   }, []);
+
+  // Android Back (and the browser's) closes an open sheet first, then the viewer, never the page.
+  const sheetRef = useRef<Sheet>(null);
+  sheetRef.current = sheet;
+  const [backEntry, setBackEntry] = useState(0);
+  useBackLayer(
+    true,
+    () => {
+      if (sheetRef.current) {
+        setSheet(null);
+        // The viewer stays open: it needs a history entry again for the next Back.
+        setBackEntry((n) => n + 1);
+      } else close();
+    },
+    backEntry,
+  );
 
   // ---- moving through the stories ----
 
   const slideIn = useCallback(
-    (dir: 1 | -1) => {
+    (dir: 1 | -1, fromX = 0) => {
       const column = colRef.current;
-      if (!column || typeof column.animate !== "function") return;
+      if (!column) return;
+      column.style.transform = "";
+      if (typeof column.animate !== "function") return;
+      // From where a finger left the story (`fromX`), so the next person follows on from the drag.
       column.animate(
         reduce
           ? [{ opacity: 0 }, { opacity: 1 }]
-          : [{ transform: `translateX(${dir * 100}%)` }, { transform: "translateX(0)" }],
+          : [
+              { transform: `translateX(calc(${dir * 100}% + ${fromX}px))` },
+              { transform: "translateX(0)" },
+            ],
         { duration: reduce ? 150 : 300, easing: EASE },
       );
     },
@@ -256,21 +305,31 @@ export function StoryViewer({
       const next = stepStory(list, me, pos, dir);
       if (!next) return close();
       if (next.userId === pos.userId && next.index === pos.index) return restart();
-      if (next.userId !== pos.userId) slideIn(dir);
+      if (next.userId !== pos.userId) {
+        setOutgoing(null);
+        slideIn(dir);
+      } else {
+        // Story to story: this picture stays until the next has loaded, then they crossfade.
+        const shown = shownRef.current;
+        setOutgoing(shown && shown.id === story?.id ? shown : null);
+      }
       setPos(next);
     },
-    [close, list, me, pos, restart, slideIn],
+    [close, list, me, pos, restart, slideIn, story?.id],
   );
 
+  /** The next or previous person; false when there is none that way (and nothing happened). */
   const person = useCallback(
-    (dir: 1 | -1) => {
+    (dir: 1 | -1, fromX = 0) => {
       const next = stepPerson(list, me, pos.userId, dir);
       if (!next) {
-        if (dir === 1) close();
-        return;
+        if (dir === 1) close(true);
+        return dir === 1;
       }
-      slideIn(dir);
+      setOutgoing(null);
+      slideIn(dir, fromX);
       setPos(next);
+      return true;
     },
     [close, list, me, pos.userId, slideIn],
   );
@@ -389,17 +448,65 @@ export function StoryViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [story?.id]);
 
-  // The next photo starts loading while this one plays.
+  // A story's size, once read (its own media, or the look-ahead below).
+  const remember = useCallback((id: string, w: number, h: number) => {
+    if (w > 0 && h > 0) setDims((d) => (d[id] ? d : { ...d, [id]: { w, h } }));
+  }, []);
+
+  // The next story starts loading while this one plays, and its shape is read then, so it is
+  // placed right (tall or plate, its caption where it belongs) before it is current.
   useEffect(() => {
     const next = stepStory(list, me, pos, 1);
     const s = next && list.find((g) => g.user.id === next.userId)?.stories[next.index];
-    if (s && s.media_type !== "video" && typeof Image !== "undefined")
-      new Image().src = s.media_url;
-  }, [list, me, pos]);
+    if (!s || typeof document === "undefined") return;
+    if (s.media_type === "video") {
+      const v = document.createElement("video");
+      v.preload = "metadata";
+      v.muted = true;
+      v.onloadedmetadata = () => remember(s.id, v.videoWidth, v.videoHeight);
+      v.src = s.media_url;
+      return () => {
+        v.onloadedmetadata = null;
+        v.removeAttribute("src");
+        v.load();
+      };
+    }
+    if (typeof Image === "undefined") return;
+    const img = new Image();
+    img.onload = () => remember(s.id, img.naturalWidth, img.naturalHeight);
+    img.src = s.media_url;
+    return () => {
+      img.onload = null;
+    };
+  }, [list, me, pos, remember]);
+
+  // The picture under the next one goes once that one has loaded (120 ms crossfade), or as soon as
+  // there is nothing to show instead of black (couldn't load, gone, still waiting after 600 ms).
+  useEffect(() => {
+    if (!outgoing) return;
+    if (!story || failed === story.id || gone === story.id || waiting) {
+      setOutgoing(null);
+      return;
+    }
+    if (loaded !== story.id) return;
+    const id = window.setTimeout(() => setOutgoing(null), reduce ? 0 : 140);
+    return () => clearTimeout(id);
+  }, [outgoing, story, loaded, failed, gone, waiting, reduce]);
+
+  // Focus never falls out of the viewer: when the control that had it goes (the next person has no
+  // Message, a photo has no Sound, a story was deleted, a sheet closed), the viewer takes it back,
+  // so Esc, the arrows and Tab keep working.
+  useEffect(() => {
+    if (sheet) return;
+    const root = rootRef.current;
+    if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
+  }, [story?.id, pos.userId, sheet]);
 
   // ---- gestures (a press that starts on a control is never a tap, hold or swipe) ----
 
   const press = useRef<{ x: number; y: number; moved: boolean; timer: number } | null>(null);
+  // The first person can't be swiped back from: the story only gives a little.
+  const firstPerson = !stepPerson(list, me, pos.userId, -1);
   const heldRef = useRef(false);
   const lastPointer = useRef(0);
   const lastPauseKey = useRef(0);
@@ -413,6 +520,15 @@ export function StoryViewer({
     column.style.transform = dy > 0 ? `translateY(${dy}px) scale(${1 - 0.1 * k})` : "";
     // The black lifts toward 40 % as the story follows the finger down.
     root.style.backgroundColor = dy > 0 ? `rgb(0 0 0 / ${1 - 0.6 * k})` : PHOTO_MATTE;
+  };
+  /** Sideways, the story follows the finger (a little only, back from the first person). */
+  const slideTo = (dx: number) => {
+    const column = colRef.current;
+    const root = rootRef.current;
+    if (!column || !root) return;
+    const x = dx > 0 && firstPerson ? dx * 0.35 : dx;
+    column.style.transform = `translateX(${x}px)`;
+    root.style.backgroundColor = PHOTO_MATTE;
   };
   const settle = () => {
     const column = colRef.current;
@@ -433,17 +549,22 @@ export function StoryViewer({
     if ((e.target as Element).closest("[data-control]")) return;
     const timer = window.setTimeout(() => setHeld(true), HOLD_MS);
     press.current = { x: e.clientX, y: e.clientY, moved: false, timer };
+    setPressing(true);
   };
+  // The story follows the finger, after a rest too (touch, pause, then swipe).
   const onPointerMove = (e: React.PointerEvent) => {
     const p = press.current;
-    if (!p || heldRef.current) return;
+    if (!p) return;
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     if (!p.moved && Math.hypot(dx, dy) > TAP_SLOP) {
       p.moved = true;
       clearTimeout(p.timer);
     }
-    if (p.moved && dy > 0 && dy > Math.abs(dx)) dragTo(dy);
+    if (!p.moved) return;
+    if (dy > 0 && dy > Math.abs(dx)) dragTo(dy);
+    else if (Math.abs(dx) > Math.abs(dy)) slideTo(dx);
+    else dragTo(0);
   };
   const onPointerUp = (e: React.PointerEvent) => {
     const p = press.current;
@@ -455,22 +576,26 @@ export function StoryViewer({
     const dy = e.clientY - p.y;
     const wasHeld = heldRef.current;
     if (wasHeld) setHeld(false);
+    setPressing(false);
     const g = gestureOf({ dx, dy, held: wasHeld, own });
     if (g === "close") return close(true);
+    if (g === "next-person" || g === "prev-person") {
+      const dir = g === "next-person" ? 1 : -1;
+      if (!person(dir, dx > 0 && firstPerson ? dx * 0.35 : dx)) settle();
+      return;
+    }
+    // Sideways not far enough: the story springs back.
+    const r = colRef.current?.getBoundingClientRect();
     settle();
     if (g === "viewers") setSheet("viewers");
-    else if (g === "next-person") person(1);
-    else if (g === "prev-person") person(-1);
-    else if (g === "tap") {
-      const r = colRef.current?.getBoundingClientRect();
-      step(tapDir(e.clientX - (r?.left ?? 0), r?.width ?? col.w));
-    }
+    else if (g === "tap") step(tapDir(e.clientX - (r?.left ?? 0), r?.width ?? col.w));
   };
   const onPointerCancel = () => {
     const p = press.current;
     press.current = null;
     if (p) clearTimeout(p.timer);
     if (heldRef.current) setHeld(false);
+    setPressing(false);
     settle();
   };
   // A keyboard or a screen reader presses the zones as buttons; a finger's tap was handled above.
@@ -542,13 +667,16 @@ export function StoryViewer({
       }
       void qc.invalidateQueries({ queryKey: ["stories"] });
       setSheet(null);
-      // The next of your stories follows; after your last (or only) one the viewer closes.
+      rootRef.current?.focus({ preventScroll: true });
+      // The next of your stories follows; after your last (or only) one the viewer closes, and
+      // "Story deleted." is said once it has gone (its own live region goes with it).
       if (pos.index >= (group?.stories.length ?? 1) - 1) {
-        setSaid(t("delete.done"));
+        farewell.current = t("delete.done");
         close();
         return;
       }
       noteRef.current = t("delete.done");
+      setOutgoing(null);
       setDeleted((d) => new Set(d).add(story.id));
     } catch {
       setProblem("failed");
@@ -582,25 +710,32 @@ export function StoryViewer({
     footH: hasFoot ? STORY_FOOT : STORY_NO_FOOT,
   });
   const tall = place.kind === "tall";
+  const narrow = col.w < NARROW;
   const chrome = `transition-opacity duration-[180ms] ease-standard motion-reduce:transition-none ${
     held ? "pointer-events-none opacity-0" : "opacity-100"
   }`;
   const name = group.user.display_name || `@${group.user.handle}`;
-  const first = name.replace(/^@/, "").split(/\s+/)[0] ?? name;
+  // A person by their first name; a brand by its whole name ("Message Nairobi Threads").
+  const first = group.user.is_brand ? name : (name.replace(/^@/, "").split(/\s+/)[0] ?? name);
   const badge = !own && group.user.verified && group.user.is_premium;
   const alt = story.caption?.trim() || (own ? t("viewer.own") : t("viewer.alt", { name }));
   const box = { left: place.left, top: place.top, width: place.width, height: place.height };
   const shown = loaded === story.id;
   const err = failed === story.id;
   const lost = gone === story.id && !shown;
-  // Chrome on glass over a tall picture; on black where there is none (couldn't load, gone).
-  const glass = tall && !err && !lost ? "story-glass" : "";
-  const mediaCls = `pointer-events-none absolute select-none object-contain transition-opacity duration-200 motion-reduce:transition-none ${
-    shown ? "opacity-100" : "opacity-0"
-  }`;
+  const under = outgoing && outgoing.id !== story.id ? outgoing : null;
+  // Chrome on glass over a tall picture that is on screen (this one, or the one it replaces until
+  // it loads); on black where there is none (loading, couldn't load, gone). Until the story's size
+  // is known nothing is placed by a guess: no glass, no scrims, no caption (they come with it).
+  const pictured = shown ? tall : !!under?.tall && !err && !lost;
+  const glass = pictured ? "story-glass" : "";
+  const mediaCls = `pointer-events-none absolute select-none object-contain transition-opacity ${
+    under ? "duration-[120ms]" : "duration-200"
+  } motion-reduce:transition-none ${shown ? "opacity-100" : "opacity-0"}`;
   const key = `${story.id}:${attempt}`;
-  const onSize = (w: number, h: number) =>
-    w > 0 && h > 0 && setDims((d) => (d[story.id] ? d : { ...d, [story.id]: { w, h } }));
+  const onSize = (w: number, h: number) => remember(story.id, w, h);
+  if (shown)
+    shownRef.current = { id: story.id, key, url: story.media_url, video: isVideo, tall, box };
   const timeText = own
     ? t("own.time", {
         ago: shortChatTime(story.created_at),
@@ -609,29 +744,50 @@ export function StoryViewer({
     : shortChatTime(story.created_at);
   const capBottom = `calc(${(hasFoot ? STORY_FOOT : 16) + 4}px + env(safe-area-inset-bottom))`;
   const seenStack = (viewers.data?.viewers ?? []).slice(0, 3);
-  const authorCls = `pointer-events-auto mr-1 flex h-11 min-w-0 shrink items-center gap-[9px] rounded-full pl-1 pr-3.5 ${glass}`;
+  // In a narrow column the picture is smaller, the time and badge go under the name, so the name
+  // keeps about eight letters beside three 44 px buttons (a video story at 130 % text).
+  const authorCls = `pointer-events-auto mr-1 flex h-11 min-w-0 shrink items-center rounded-full pl-1 ${
+    narrow ? "gap-2 pr-2.5" : "gap-[9px] pr-3.5"
+  } ${glass}`;
   const author = (
     <>
-      <span className="rounded-full shadow-[0_0_0_1px_rgb(255_255_255/0.22)]">
+      <span className="shrink-0 rounded-full shadow-[0_0_0_1px_rgb(255_255_255/0.22)]">
         <ChatAvatar
-          size={34}
+          size={narrow ? 26 : 34}
           name={name}
           photo={group.user.avatar_url}
           brand={group.user.is_brand}
         />
       </span>
-      <span className="flex min-w-0 items-baseline gap-[7px]">
-        <b className="truncate text-[14.5px] font-semibold tracking-[-0.01em]">
-          {own ? t("viewer.own") : name}
-        </b>
-        {badge && <VerifiedBadge className="h-4 w-4 self-center" />}
-        <time
-          dateTime={story.created_at}
-          className="shrink-0 whitespace-nowrap text-[12.5px] text-white/75"
-        >
-          {timeText}
-        </time>
-      </span>
+      {narrow ? (
+        <span className="flex min-w-0 flex-col justify-center">
+          <b className="truncate text-[14px] font-semibold leading-[18px] tracking-[-0.01em]">
+            {own ? t("viewer.own") : name}
+          </b>
+          <span className="flex min-w-0 items-center gap-1">
+            {badge && <VerifiedBadge className="h-3.5 w-3.5 shrink-0" />}
+            <time
+              dateTime={story.created_at}
+              className="truncate whitespace-nowrap text-[12px] leading-[15px] text-white/75"
+            >
+              {timeText}
+            </time>
+          </span>
+        </span>
+      ) : (
+        <span className="flex min-w-0 items-baseline gap-[7px]">
+          <b className="truncate text-[14.5px] font-semibold tracking-[-0.01em]">
+            {own ? t("viewer.own") : name}
+          </b>
+          {badge && <VerifiedBadge className="h-4 w-4 self-center" />}
+          <time
+            dateTime={story.created_at}
+            className="shrink-0 whitespace-nowrap text-[12.5px] text-white/75"
+          >
+            {timeText}
+          </time>
+        </span>
+      )}
     </>
   );
 
@@ -655,6 +811,32 @@ export function StoryViewer({
         ref={colRef}
         className="relative mx-auto h-full w-full max-w-[480px] overflow-hidden text-white"
       >
+        {/* The story before this one (same person), until this one has loaded: a crossfade, not black.
+            The same element, kept by its key, so a video stays on its last frame. */}
+        {under &&
+          (under.video ? (
+            <video
+              key={under.key}
+              ref={(v) => v?.pause()}
+              src={under.url}
+              muted
+              playsInline
+              aria-hidden
+              tabIndex={-1}
+              className="pointer-events-none absolute select-none object-contain"
+              style={under.box}
+            />
+          ) : (
+            <img
+              key={under.key}
+              src={under.url}
+              alt=""
+              aria-hidden
+              draggable={false}
+              className="pointer-events-none absolute select-none object-contain"
+              style={under.box}
+            />
+          ))}
         {!err &&
           (isVideo ? (
             <video
@@ -682,6 +864,14 @@ export function StoryViewer({
           ) : (
             <img
               key={key}
+              // A picture already in the cache is shown at once (a new person's story slides in
+              // whole, not from black); story to story it still crossfades over the last one.
+              ref={(img) => {
+                if (img?.complete && img.naturalWidth && !under) {
+                  onSize(img.naturalWidth, img.naturalHeight);
+                  setLoaded(story.id);
+                }
+              }}
               src={story.media_url}
               alt={alt}
               draggable={false}
@@ -695,7 +885,7 @@ export function StoryViewer({
             />
           ))}
 
-        {tall && !err && (
+        {pictured && (
           <>
             <div
               aria-hidden
@@ -854,26 +1044,29 @@ export function StoryViewer({
           </div>
         </div>
 
-        {/* The caption: on glass over a tall story, under a plate on black */}
+        {/* The caption: on glass over a tall story, under a plate on black. It comes with the
+            picture, once its shape is known, so it never jumps from one place to the other. */}
         {story.caption?.trim() &&
-          !err &&
+          shown &&
           (tall ? (
             <div
               aria-hidden
               className={`pointer-events-none absolute inset-x-3 z-[3] flex ${chrome}`}
               style={{ bottom: capBottom }}
             >
-              <p className="story-glass line-clamp-3 rounded-2xl px-3.5 py-2.5 text-[15px] leading-[1.45]">
+              <p className="story-glass line-clamp-3 rounded-2xl px-3.5 py-2.5 text-[15px] leading-[1.45] duration-200 animate-in fade-in-0 motion-reduce:animate-none">
                 {story.caption}
               </p>
             </div>
           ) : (
             <p
               aria-hidden
-              className={`pointer-events-none absolute inset-x-[18px] z-[3] line-clamp-3 text-[15px] leading-[1.45] text-white/90 ${chrome}`}
+              className={`pointer-events-none absolute inset-x-[18px] z-[3] text-[15px] leading-[1.45] text-white/90 ${chrome}`}
               style={{ top: place.top + place.height + 14 }}
             >
-              {story.caption}
+              <span className="line-clamp-3 duration-200 animate-in fade-in-0 motion-reduce:animate-none">
+                {story.caption}
+              </span>
             </p>
           ))}
 
@@ -884,15 +1077,19 @@ export function StoryViewer({
           >
             {own ? (
               <>
+                {/* In a narrow column (130 % text, 320 px phones) Seen by drops its pictures and
+                    gives way, and Add is a round button: Delete always stays on screen. */}
                 {views > 0 ? (
                   <button
                     type="button"
                     data-control=""
                     onClick={() => setSheet("viewers")}
                     aria-label={t("own.seenA11y", { n: views })}
-                    className="story-glass pointer-events-auto flex h-11 items-center gap-2.5 whitespace-nowrap rounded-full pl-1.5 pr-3.5 text-[14px] font-semibold"
+                    className={`story-glass pointer-events-auto flex h-11 min-w-0 shrink items-center gap-2.5 whitespace-nowrap rounded-full text-[14px] font-semibold ${
+                      narrow ? "px-4" : "pl-1.5 pr-3.5"
+                    }`}
                   >
-                    {seenStack.length > 0 && (
+                    {seenStack.length > 0 && !narrow && (
                       <span aria-hidden className="flex">
                         {seenStack.map((v, i) => (
                           <span
@@ -909,28 +1106,44 @@ export function StoryViewer({
                         ))}
                       </span>
                     )}
-                    <span className={seenStack.length ? "" : "pl-2"}>
+                    <span className={`truncate ${seenStack.length && !narrow ? "" : "pl-0.5"}`}>
                       {t("own.seenBy", { n: views })}
                     </span>
                   </button>
                 ) : (
-                  <span className="story-glass flex h-11 items-center whitespace-nowrap rounded-full px-4 text-[14px] font-semibold text-white/85">
-                    {t("own.noViews")}
+                  <span className="story-glass flex h-11 min-w-0 shrink items-center whitespace-nowrap rounded-full px-4 text-[14px] font-semibold text-white/85">
+                    <span className="truncate">{t("own.noViews")}</span>
                   </span>
                 )}
-                <span className="flex-1" />
-                <button
-                  type="button"
-                  data-control=""
-                  onClick={addAnother}
-                  aria-label={t("own.add")}
-                  className="story-glass pointer-events-auto inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full pl-3 pr-[18px] text-[14.5px] font-semibold tracking-[-0.01em]"
-                >
-                  <span className="grid h-[22px] w-[22px] place-items-center rounded-full bg-primary-cta">
-                    <Plus aria-hidden className="h-[13px] w-[13px]" strokeWidth={2.8} />
-                  </span>
-                  {t("own.addPill")}
-                </button>
+                <span className="min-w-0 flex-1" />
+                {narrow ? (
+                  <button
+                    type="button"
+                    data-control=""
+                    onClick={addAnother}
+                    aria-label={t("own.add")}
+                    className="pointer-events-auto grid h-11 w-11 shrink-0 place-items-center rounded-full"
+                  >
+                    <span className="story-glass grid h-[38px] w-[38px] place-items-center rounded-full">
+                      <span className="grid h-[22px] w-[22px] place-items-center rounded-full bg-primary-cta">
+                        <Plus aria-hidden className="h-[13px] w-[13px]" strokeWidth={2.8} />
+                      </span>
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    data-control=""
+                    onClick={addAnother}
+                    aria-label={t("own.add")}
+                    className="story-glass pointer-events-auto inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full pl-3 pr-[18px] text-[14.5px] font-semibold tracking-[-0.01em]"
+                  >
+                    <span className="grid h-[22px] w-[22px] place-items-center rounded-full bg-primary-cta">
+                      <Plus aria-hidden className="h-[13px] w-[13px]" strokeWidth={2.8} />
+                    </span>
+                    {t("own.addPill")}
+                  </button>
+                )}
                 <button
                   type="button"
                   data-control=""

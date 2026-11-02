@@ -70,6 +70,7 @@ const item = (id: string, hoursAgo: number, more: Partial<StoryItem> = {}): Stor
 const ME = peer("me", "Ian Kamau");
 const WANJIKU = peer("wanjiku", "Wanjiku Muthoni", { verified: true, is_premium: true });
 const ZAWADI = peer("zawadi", "Zawadi Njeri");
+const THREADS = peer("threads", "Nairobi Threads", { is_brand: true });
 const GROUPS: StoryGroup[] = [
   {
     user: ME,
@@ -95,6 +96,12 @@ const GROUPS: StoryGroup[] = [
     seen: true,
     can_message: false,
     stories: [item("z1", 8, { seen: true, media_type: "video", media_url: "/s/z1.mp4" })],
+  },
+  {
+    user: THREADS,
+    seen: false,
+    can_message: true,
+    stories: [item("t1", 2)],
   },
 ];
 
@@ -151,6 +158,20 @@ describe("someone else's story", () => {
     expect(out).not.toContain("Seen by");
   });
 
+  it("names a brand by its whole name on the pill, a person by their first", () => {
+    const brand = html("threads", 0);
+    expect(brand).toContain("Message Nairobi Threads<");
+    expect(brand).not.toContain("Message Nairobi<");
+    expect(brand).toContain('aria-label="Message Nairobi Threads"');
+  });
+
+  it("places no caption, glass or scrim before the story's size is known", () => {
+    // Static markup is before any load: the caption comes with the picture, so it never jumps.
+    expect(out).not.toContain("Golden hour at the Maasai Market.</p>");
+    expect(out).not.toContain("story-glass line-clamp-3");
+    expect(out).not.toContain("bg-[linear-gradient(rgb(0_0_0/0.55)");
+  });
+
   it("offers no Message where startDirectConversation would refuse", () => {
     const zawadi = html("zawadi", 0);
     expect(zawadi).not.toContain("Message");
@@ -177,7 +198,7 @@ describe("your own story", () => {
     };
     const out = html("me", 0);
     expect(out).toContain('aria-label="Your story"');
-    expect(out).toContain("2h · 21h left");
+    expect(out).toContain("2h · 22h left");
     expect(out).toContain('href="/account"');
     expect(out).toContain('aria-label="Seen by 24. See who viewed"');
     expect(out).toContain("Seen by 24");
