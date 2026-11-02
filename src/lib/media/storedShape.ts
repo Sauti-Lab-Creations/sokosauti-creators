@@ -1,7 +1,8 @@
 // A post's stored media size and length (migration 0025), when MEDIA_SHAPE_ENABLED and the server
-// sent them: Home's card, the post sheet and the Videos slide size their box from it before the
-// media loads (create-v3 1.5), and a Video tile shows its length. Without it every surface measures
-// on load, as before; a measured size always wins over the stored one.
+// sent them: Home's card (firstPaintRatio's `stored`), the post sheet and the Reels tab's slide
+// size their box from it before the media loads (create-v3 1.5; reels-rename 5.3 and 7.4), and a
+// video's or a reel's grid tile shows its length. Without it every surface measures on load, as
+// before; a measured size always wins over the stored one.
 import { MEDIA_SHAPE_ENABLED } from "@/components/create/flags";
 
 type Shaped = {

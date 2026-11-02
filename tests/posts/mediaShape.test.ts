@@ -1,6 +1,7 @@
 // A post's stored shape (create-v3 v3b, migration 0025, MEDIA_SHAPE_ENABLED): what the phone sends
 // (postedShape, newPostInput), what createPost checks and writes (the plain and the booked path), and
 // what the reads name. With the flag off, nothing about the four columns reaches the database.
+import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -369,5 +370,28 @@ describe("postedShape", () => {
     expect(
       postedShape(draft({ kind: "Video", media: [video({ duration: 30_000 })] }), null),
     ).toEqual({});
+  });
+});
+
+describe("first paint from the stored size (reels-rename 5.3 and 7.4)", () => {
+  const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
+
+  it("Home's card gives it to firstPaintRatio before the header, and skips the poster probe", () => {
+    const src = read("src/components/ContentCard.tsx");
+    expect(src).toContain(
+      "firstPaintRatio(frameKind, { initial: initialRatio, stored, header: headerSize })",
+    );
+    expect(src).toMatch(/mediaRatio !== null \|\| headerSize \|\| hasStored\)/);
+    // The Full chip knows a long video's length before its metadata.
+    expect(src).toContain("seconds ?? storedSeconds(post)");
+  });
+
+  it("the Reels slide is laid out from it at first paint; the metadata still wins", () => {
+    const src = read("src/components/reels/ReelsPage.tsx");
+    expect(src).toContain("const stored = useMemo(() => storedRatio(given), [given]);");
+    expect(src).toContain("const ratio = videoRatio ?? stored ?? posterRatio;");
+    expect(src).toMatch(/posterIsVideo \|\| hasStored \|\|/);
+    // An edited caption (3.7) shows on the slide and in its Post options.
+    expect(src).toContain("const post = usePatched(given);");
   });
 });
