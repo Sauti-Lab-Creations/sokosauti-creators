@@ -92,6 +92,9 @@ describe("timing", () => {
     expect(timeLeft("2026-11-03T08:59:00Z", now)).toBe("23h");
     expect(timeLeft("2026-11-02T11:00:00Z", now)).toBe("1h");
     expect(timeLeft("2026-11-02T11:00:01Z", now)).toBe("2h");
+    // A story's first hour: never "24h left".
+    expect(timeLeft("2026-11-03T09:30:00Z", now)).toBe("23h");
+    expect(timeLeft("2026-11-03T10:00:00Z", now)).toBe("23h");
     expect(timeLeft("2026-11-02T10:59:00Z", now)).toBe("59m");
     expect(timeLeft("2026-11-02T10:00:20Z", now)).toBe("1m");
     expect(timeLeft("2026-11-02T09:00:00Z", now)).toBe("1m");
