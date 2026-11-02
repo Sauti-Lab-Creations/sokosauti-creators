@@ -486,8 +486,10 @@ function ChatRow({
               {name}
             </span>
             {badge && <VerifiedBadge className="-ml-[3px] h-[15px] w-[15px]" />}
+            {/* Under 340 px (130 % text) the tag gives its room to the name; the row's spoken name
+                still says brand. */}
             {brand && (
-              <span className="shrink-0 rounded-[7px] px-[7px] py-px text-[11.5px] font-semibold text-muted-foreground shadow-[inset_0_0_0_1px_var(--hairline-strong)]">
+              <span className="shrink-0 rounded-[7px] px-[7px] py-px text-[11.5px] font-semibold text-muted-foreground shadow-[inset_0_0_0_1px_var(--hairline-strong)] max-[339px]:hidden">
                 {t("row.brand")}
               </span>
             )}
