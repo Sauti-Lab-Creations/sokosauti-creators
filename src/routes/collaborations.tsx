@@ -12,7 +12,7 @@ import { useServerFn } from "@tanstack/react-start";
 import type { User } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
-import { AVAILABILITY_OPTIONS, type AvailabilityStatus } from "@/components/AvailabilityBadge";
+import { availabilityText, type AvailabilityStatus } from "@/lib/collab/availability";
 import { CreatePostSheet } from "@/components/CreatePostSheet";
 import { openCreate } from "@/components/create/createStore";
 import { CREATE_V2 } from "@/components/create/flags";
@@ -367,10 +367,8 @@ function PremiumCollabs({
     },
     onSuccess: (res) => {
       qc.setQueryData(["availability"], { status: res.status });
-      qc.invalidateQueries({ queryKey: ["creator-preview"] });
-      const label = AVAILABILITY_OPTIONS.find((o) => o.value === res.status)?.label;
-      if (res.synced) toast.success(`Saved: ${label}`);
-      else toast.success(`Saved: ${label}. SokoSauti will update shortly.`);
+      // Shown only on the SokoSauti Creator Directory profile, never in this app.
+      toast.success(availabilityText(res.synced ? "saved" : "savedLater", res.status));
     },
     onError: (e: Error, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["availability"], ctx.prev);

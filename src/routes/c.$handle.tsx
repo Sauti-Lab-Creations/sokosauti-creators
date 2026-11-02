@@ -13,7 +13,6 @@ import {
   Flag,
 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { AvailabilityBadge } from "@/components/AvailabilityBadge";
 import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { ReportSheet } from "@/components/report/ReportSheet";
 import { toast } from "sonner";
@@ -241,9 +240,6 @@ function CreatorProfilePage() {
             {preview.verified && preview.is_premium && <VerifiedBadge className="h-5 w-5" />}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">@{preview.handle}</p>
-          {preview.is_premium && (
-            <div className="mt-2"><AvailabilityBadge status={preview.availability_status} /></div>
-          )}
           {preview.bio && <p className="mt-3 max-w-sm text-sm leading-relaxed text-foreground/80">{preview.bio}</p>}
 
           {canSeeFull && (

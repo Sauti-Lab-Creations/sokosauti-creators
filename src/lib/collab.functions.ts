@@ -37,7 +37,9 @@ export const getAvailability = createServerFn({ method: "GET" })
     return { status: (data?.availability_status ?? "available") as "available" | "busy" | "unavailable" };
   });
 
-// Saves locally first (owner-only via RLS), then pushes to SokoSauti.
+// Saves locally first (owner-only via RLS), then pushes to SokoSauti, only while Premium (as
+// updateProfile does): a Free account's push would create an unverified directory row that Soko AI
+// and the MCP tools can find. pushToDirectory itself never lists a brand account.
 // The save succeeds even if the sync fails; failures are logged.
 export const setAvailability = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -54,6 +56,12 @@ export const setAvailability = createServerFn({ method: "POST" })
     // first result, then return; remaining retries continue in the background.
     let synced = false;
     try {
+      const { data: prof } = await context.supabase
+        .from("profiles")
+        .select("is_premium")
+        .eq("id", context.userId)
+        .maybeSingle();
+      if (!prof?.is_premium) return { status: data.status, synced };
       const { pushToDirectory } = await import("@/lib/directory.server");
       const push = pushToDirectory(context.userId, "upserted").catch((e) => {
         console.error("[setAvailability sync]", e);

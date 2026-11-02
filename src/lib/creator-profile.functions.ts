@@ -43,7 +43,6 @@ export type ProfilePreview = {
   verified: boolean;
   is_premium: boolean;
   bio: string;
-  availability_status: "available" | "busy" | "unavailable";
 };
 
 export const getCreatorByHandle = createServerFn({ method: "GET" })
@@ -170,7 +169,7 @@ export const getCreatorPreview = createServerFn({ method: "GET" })
     const handle = data.handle.replace(/^@/, "").toLowerCase();
     const { data: p } = await supabaseAdmin
       .from("profiles")
-      .select("id,handle,display_name,bio,avatar_url,cover_url,verified,is_premium,availability_status")
+      .select("id,handle,display_name,bio,avatar_url,cover_url,verified,is_premium")
       .eq("handle", handle)
       .maybeSingle();
     if (!p) return null;
@@ -185,7 +184,6 @@ export const getCreatorPreview = createServerFn({ method: "GET" })
       verified: !!p.verified,
       is_premium: !!p.is_premium,
       bio: p.bio ?? "",
-      availability_status: (p.availability_status ?? "available") as "available" | "busy" | "unavailable",
     };
   });
 
