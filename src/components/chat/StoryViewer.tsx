@@ -577,7 +577,6 @@ export function StoryViewer({
     footH: hasFoot ? STORY_FOOT : STORY_NO_FOOT,
   });
   const tall = place.kind === "tall";
-  const glass = tall ? "story-glass" : "";
   const chrome = `transition-opacity duration-[180ms] ease-standard motion-reduce:transition-none ${
     held ? "pointer-events-none opacity-0" : "opacity-100"
   }`;
@@ -589,6 +588,8 @@ export function StoryViewer({
   const shown = loaded === story.id;
   const err = failed === story.id;
   const lost = gone === story.id && !shown;
+  // Chrome on glass over a tall picture; on black where there is none (couldn't load, gone).
+  const glass = tall && !err && !lost ? "story-glass" : "";
   const mediaCls = `pointer-events-none absolute select-none object-contain transition-opacity duration-200 motion-reduce:transition-none ${
     shown ? "opacity-100" : "opacity-0"
   }`;
