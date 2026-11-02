@@ -19,8 +19,9 @@
 //
 // While MEDIA_SHAPE_ENABLED (migration 0025) the row also names media_width, media_height and
 // duration_ms: the posted file's size and length, checked against the post's type first (a non-GIF
-// photo is Home's 4:5 to 1.91:1, a Reel is 90.5 s at most; SHAPE_DOES_NOT_FIT otherwise). Older
-// clients send none and aren't checked. create_booked_post doesn't copy them, so a booked post gets
+// photo is within the sanity bound 1:20 to 20:1, PHOTO_RATIO_MIN..MAX; SHAPE_DOES_NOT_FIT
+// otherwise; no length is refused, since no kind has a length limit). Older clients send none and
+// aren't checked. create_booked_post doesn't copy them, so a booked post gets
 // them in a second update with the service role.
 //
 // updateCaptionForUser is Edit caption (create-v3 3.7): the owner's own session writes the scrubbed
@@ -43,7 +44,6 @@ import {
   MAX_TITLE_LENGTH,
   PHOTO_RATIO_MAX,
   PHOTO_RATIO_MIN,
-  REEL_MAX_MS,
   SHAPE_DOES_NOT_FIT,
 } from "@/lib/posts.shared";
 
@@ -177,9 +177,10 @@ export function shapeColumns(
 const GIF_PATH = /\.gif(\?|$)/i;
 
 /**
- * Whether a post's stated shape and length fit its type (create-v3 7): a photo or carousel that
- * isn't a GIF is Home's 4:5 to 1.91:1 (PHOTO_RATIO_MIN..MAX, room for rounding), and a Reel is at
- * most REEL_MAX_MS. Nothing stated, nothing checked (older clients).
+ * Whether a post's stated shape fits its type (create-v3 7): a photo or carousel that isn't a GIF
+ * is within 1:20 to 20:1 (PHOTO_RATIO_MIN..MAX, a sanity bound: photos post at their own shape
+ * since 1 Nov 2026). Any length fits a video or a reel (no kind has a length limit; 0025's CHECK
+ * keeps 0 to 6 h). Nothing stated, nothing checked (older clients).
  */
 export function shapeFits(
   data: Pick<
@@ -195,9 +196,6 @@ export function shapeFits(
   ) {
     const r = data.media_width / data.media_height;
     if (r < PHOTO_RATIO_MIN || r > PHOTO_RATIO_MAX) return false;
-  }
-  if (data.type === "Reel" && data.duration_ms != null && data.duration_ms > REEL_MAX_MS) {
-    return false;
   }
   return true;
 }

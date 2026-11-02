@@ -44,16 +44,18 @@ export const MAX_MEDIA_SIDE = 16384;
 export const MAX_DURATION_MS = 21_600_000;
 
 /**
- * A non-GIF photo's posted shape, width over height: Home's 4:5 to 1.91:1 (create-v3 1.1), with room
- * for the baked JPEG's whole-pixel rounding.
+ * A non-GIF photo's posted shape, width over height: a sanity bound only, 1:20 to 20:1. Since
+ * 1 Nov 2026 (Home is Instagram's 4:5, #41) a photo nobody cropped posts whole at its own shape
+ * (3:4, 9:16, 9:19.5, a panorama), and Home's card trims it, so the bound refuses only what no
+ * camera or crop makes. Was Home's 4:5 to 1.91:1 (0.79 to 1.92) before.
  */
-export const PHOTO_RATIO_MIN = 0.79;
-export const PHOTO_RATIO_MAX = 1.92;
+export const PHOTO_RATIO_MIN = 1 / 20;
+export const PHOTO_RATIO_MAX = 20;
 
-/** The longest stored length of a Reel: R2's 90.0 s, with room for a container's rounding. */
-export const REEL_MAX_MS = 90_500;
-
-/** createPost's refusal for a shape or length its type can't have (create-v3 7). */
+/**
+ * createPost's refusal for a shape its type can't have (create-v3 7). No length is refused: no kind
+ * has a length limit since 1 Nov 2026 (the 90-second Reel is gone); 0025's CHECK keeps 0 to 6 h.
+ */
 export const SHAPE_DOES_NOT_FIT = "This post's shape or length doesn't fit its type.";
 
 // ---------------------------------------------------------------- Edit caption (create-v3 3.7)

@@ -6,18 +6,20 @@
 --   media_width, media_height   the posted file's pixel size: the baked cover JPEG of a photo or a
 --                                carousel (every slide has its shape), a GIF's own size, a video's
 --                                frame. Set together or not at all (posts_media_shape_check), each
---                                1 to 16384. Home, the post sheet and the masonry size their box from
---                                it before the media loads; posts without it are measured on load, as
---                                before.
---   duration_ms                  a Reel's or a Video's length after any trim, 0 to 6 hours
---                                (posts_duration_check). The profile grid's Video tiles show it.
+--                                1 to 16384. Home, the post sheet and the Reels tab size their box
+--                                from it before the media loads; posts without it are measured on
+--                                load, as before.
+--   duration_ms                  a video's or a reel's length (posts.type 'Reel' or 'Video') after
+--                                any trim, 0 to 6 hours (posts_duration_check). The profile grid's
+--                                video and reel tiles show it.
 --   caption_edited_at            set by updatePostCaption (Edit caption, 3.7); the post sheet shows
 --                                "Edited" when it is set.
 --
 -- createPost (src/lib/posts.server.ts) names the three shape columns in its explicit row only while
--- the flag is on, and refuses a non-GIF photo outside 0.79 to 1.92 wide over high and a Reel over
--- 90.5 s. Older clients send nothing and are not checked. Nothing here is a look, a crop or a trim
--- setting: the files are the truth (V-1); these only describe them.
+-- the flag is on, and refuses a non-GIF photo outside 1:20 to 20:1 wide over high (a sanity bound:
+-- since 1 Nov 2026 a photo nobody cropped posts whole at its own shape). No length is refused: no
+-- kind has a length limit. Older clients send nothing and are not checked. Nothing here is a look,
+-- a crop or a trim setting: the files are the truth (V-1); these only describe them.
 --
 -- posts_media_shape_check differs from the spec's text in one place: its second branch also says
 -- both values are present. As written in the spec, a row with only one of the two passed (the
@@ -47,7 +49,9 @@
 -- NOT VALID and validating them only lets reads and writes go on when VALIDATE runs in a later
 -- transaction; here it doesn't. lock_timeout is 3 s: if posts is busy the apply gives up and changes
 -- nothing, so run it again in a quieter moment.
--- Safe to re-run. It needs none of 0020 to 0024. scripts/verify-0025/run.sh applies it twice on a
+-- Safe to re-run. It needs none of 0020 to 0024, nor 0026 (applied in production before this one;
+-- it touches none of these columns, and this file's created_at below 0026's is fine: both are
+-- applied by hand, never by drizzle-kit migrate). scripts/verify-0025/run.sh applies it twice on a
 -- local PostgreSQL built from the repo's migrations (0000 to 0019, then 0021 and 0023, production's
 -- columns) and checks the columns, the CHECKs, the grants and 0021's guard.
 --

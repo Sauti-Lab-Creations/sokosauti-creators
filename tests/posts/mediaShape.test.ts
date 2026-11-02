@@ -151,22 +151,27 @@ describe("CreateSchema's shape fields", () => {
 });
 
 describe("the shape check (create-v3 7)", () => {
-  it("takes a photo from 4:5 to 1.91:1, with room for the JPEG's rounding", () => {
+  it("takes a photo at any shape a camera or a crop makes (1:20 to 20:1, a sanity bound)", () => {
+    // Since 1 Nov 2026 a photo nobody cropped posts whole at its own shape; Home's card trims it.
     expect(shapeFits(photoInput(1152, 1440))).toBe(true); // 4:5
     expect(shapeFits(photoInput(1440, 754))).toBe(true); // 1.91 rounded
     expect(shapeFits(photoInput(1440, 1440))).toBe(true);
-    expect(shapeFits(photoInput(1080, 1920))).toBe(false); // 9:16
-    expect(shapeFits(photoInput(1440, 480))).toBe(false); // 3:1
-    expect(shapeFits(photoInput(1120, 1440))).toBe(false); // 0.78
+    expect(shapeFits(photoInput(1080, 1920))).toBe(true); // 9:16
+    expect(shapeFits(photoInput(665, 1440))).toBe(true); // 9:19.5
+    expect(shapeFits(photoInput(1440, 480))).toBe(true); // 3:1, a panorama
+    expect(shapeFits(photoInput(72, 1440))).toBe(true); // 1:20
+    expect(shapeFits(photoInput(1440, 72))).toBe(true); // 20:1
+    expect(shapeFits(photoInput(70, 1440))).toBe(false); // narrower than 1:20
+    expect(shapeFits(photoInput(1440, 70))).toBe(false); // wider than 20:1
   });
 
   it("lets a GIF keep its own shape", () => {
     expect(shapeFits(photoInput(900, 300, `${ME}/1-abcde-cover.gif`))).toBe(true);
   });
 
-  it("holds a Reel to 90.5 s; a Video's length and shape are free", () => {
+  it("takes any length and shape for both video kinds (the 90-second Reel is gone)", () => {
     expect(shapeFits(input({ duration_ms: 90_500 }))).toBe(true);
-    expect(shapeFits(input({ duration_ms: 90_501 }))).toBe(false);
+    expect(shapeFits(input({ duration_ms: 3_600_000 }))).toBe(true);
     expect(
       shapeFits(
         input({ type: "Video", duration_ms: 3_600_000, media_width: 1920, media_height: 1080 }),
@@ -261,16 +266,21 @@ describe("createPost with MEDIA_SHAPE_ENABLED on", () => {
     });
   });
 
-  it("refuses a photo outside Home's shapes and a Reel over 90.5 s, inserting nothing", async () => {
+  it("refuses only a photo past the sanity bound, inserting nothing; a long video goes in", async () => {
     const { server } = await withShapeOn();
     const f = fakes();
     await expect(
-      server.createPostForUser(f.supabase, ME, photoInput(1080, 1920), { admin: f.admin }),
-    ).rejects.toThrow(SHAPE_DOES_NOT_FIT);
-    await expect(
-      server.createPostForUser(f.supabase, ME, input({ duration_ms: 95_000 }), { admin: f.admin }),
+      server.createPostForUser(f.supabase, ME, photoInput(1440, 60), { admin: f.admin }),
     ).rejects.toThrow(SHAPE_DOES_NOT_FIT);
     expect(f.inserts).toEqual([]);
+    await server.createPostForUser(f.supabase, ME, photoInput(1080, 1920), { admin: f.admin });
+    await server.createPostForUser(f.supabase, ME, input({ duration_ms: 95_000 }), {
+      admin: f.admin,
+    });
+    expect(f.inserts.map((r) => [r.media_height, r.duration_ms])).toEqual([
+      [1920, null],
+      [null, 95_000],
+    ]);
   });
 
   it("sets a booked post's shape after create_booked_post, with the service role", async () => {
