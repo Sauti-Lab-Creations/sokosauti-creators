@@ -2,15 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { moderateText, sanitizeText } from "@/lib/moderation";
+import { groupStories, type StoryRow } from "@/lib/chat/storyOrder";
+import type { ChatPeer, StoryGroup } from "@/lib/chat/types";
 
-export type ChatPeer = {
-  id: string;
-  handle: string;
-  display_name: string;
-  avatar_url: string | null;
-  verified: boolean;
-  is_premium: boolean;
-};
+export type { ChatPeer, StoryGroup, StoryItem } from "@/lib/chat/types";
 
 export type ConversationSummary = {
   id: string;
@@ -31,12 +26,6 @@ export type ChatMessage = {
   created_at: string;
 };
 
-export type StoryGroup = {
-  user: ChatPeer;
-  stories: { id: string; media_url: string; media_type: string; caption: string | null; created_at: string }[];
-  seen: boolean;
-};
-
 const PROFILE_COLS = "id,handle,display_name,avatar_url,verified,is_premium";
 
 function toPeer(p: Record<string, unknown>): ChatPeer {
@@ -47,6 +36,7 @@ function toPeer(p: Record<string, unknown>): ChatPeer {
     avatar_url: (p.avatar_url as string | null) ?? null,
     verified: !!p.verified,
     is_premium: !!p.is_premium,
+    is_brand: false,
   };
 }
 
@@ -58,6 +48,33 @@ async function fetchPeers(
   if (!unique.length) return new Map();
   const { data } = await supabase.from("profiles").select(PROFILE_COLS).in("id", unique);
   return new Map(((data ?? []) as Record<string, unknown>[]).map((p) => [String(p.id), toPeer(p)]));
+}
+
+/**
+ * Which of these accounts are SokoSauti brands (`brand_identities`, service role): the batched
+ * `isBrandAccount`, one query for a whole list. A failed read names nobody a brand.
+ */
+async function brandIdsAmong(ids: string[]): Promise<Set<string>> {
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  if (!unique.length) return new Set();
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data } = await supabaseAdmin
+      .from("brand_identities")
+      .select("user_id")
+      .in("user_id", unique);
+    return new Set(((data ?? []) as { user_id: string }[]).map((r) => r.user_id));
+  } catch (error) {
+    console.error("[chat brandIdsAmong]", error);
+    return new Set();
+  }
+}
+
+/** Marks the brands among these people (`ChatPeer.is_brand`), in place. */
+async function markBrands(peers: Iterable<ChatPeer>): Promise<void> {
+  const list = Array.from(peers);
+  const brands = await brandIdsAmong(list.map((p) => p.id));
+  for (const p of list) p.is_brand = brands.has(p.id);
 }
 
 export const listConversations = createServerFn({ method: "POST" })
@@ -102,6 +119,9 @@ export const listConversations = createServerFn({ method: "POST" })
     ]);
 
     const profileMap = await fetchPeers(supabase, ((parts ?? []) as Record<string, any>[]).map((r) => r.user_id));
+    // Brand rows get a Brand tag and the Brands chip (creators-social SPEC §5.1, §11 item 5).
+    profileMap.delete(userId);
+    await markBrands(profileMap.values());
     const peersBy = new Map<string, ChatPeer[]>();
     for (const row of (parts ?? []) as Record<string, any>[]) {
       if (row.user_id === userId) continue;
@@ -193,6 +213,8 @@ export const getConversation = createServerFn({ method: "POST" })
       .filter((p) => p.user_id !== userId)
       .map((p) => profileMap.get(p.user_id))
       .filter((p): p is ChatPeer => !!p);
+    // A brand's thread says its messages also reach SokoSauti's inbox (SPEC §5.4).
+    await markBrands(peers);
 
     return {
       id: conv.id,
@@ -369,45 +391,70 @@ export const listStories = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<StoryGroup[]> => {
     const { supabase, userId } = context;
-    const { data: rows } = await supabase
+    const { data } = await supabase
       .from("stories")
-      .select("id,user_id,media_url,media_type,caption,created_at")
+      .select("id,user_id,media_url,media_type,caption,created_at,expires_at")
       .gt("expires_at", new Date().toISOString())
       .order("created_at", { ascending: false })
       .limit(200);
+    const rows = (data ?? []) as StoryRow[];
+    if (!rows.length) return [];
 
-    const storyIds = (rows ?? []).map((r) => r.id);
-    const { data: views } = storyIds.length
-      ? await supabase.from("story_views").select("story_id").eq("viewer_id", userId).in("story_id", storyIds)
-      : { data: [] as { story_id: string }[] };
-    const seenSet = new Set((views ?? []).map((v) => v.story_id));
+    const storyIds = rows.map((r) => r.id);
+    const ownIds = rows.filter((r) => r.user_id === userId).map((r) => r.id);
+    const otherIds = Array.from(new Set(rows.map((r) => r.user_id).filter((id) => id !== userId)));
 
-    const storyProfiles = await fetchPeers(supabase, ((rows ?? []) as Record<string, any>[]).map((r) => r.user_id));
-    const groups = new Map<string, StoryGroup>();
-    for (const r of (rows ?? []) as Record<string, any>[]) {
-      const key = r.user_id as string;
-      const profile = storyProfiles.get(key);
-      if (!profile) continue;
-      const g = groups.get(key) ?? { user: profile, stories: [], seen: true };
-      g.stories.push({
-        id: r.id,
-        media_url: r.media_url,
-        media_type: r.media_type,
-        caption: r.caption,
-        created_at: r.created_at,
-      });
-      if (!seenSet.has(r.id) && key !== userId) g.seen = false;
-      groups.set(key, g);
+    const [{ data: views }, profiles, { data: follows }, brands, viewerCounts] = await Promise.all([
+      supabase.from("story_views").select("story_id").eq("viewer_id", userId).in("story_id", storyIds),
+      fetchPeers(supabase, rows.map((r) => r.user_id)),
+      // "Message {first}" shows only where a chat may be opened (startDirectConversation's rule):
+      // a brand, or someone you follow. Two batched reads, not one per person.
+      otherIds.length
+        ? supabase.from("follows").select("following_id").eq("follower_id", userId).in("following_id", otherIds)
+        : Promise.resolve({ data: [] as { following_id: string }[] }),
+      brandIdsAmong(otherIds),
+      ownViewerCounts(supabase, ownIds, userId),
+    ]);
+
+    for (const id of brands) {
+      const p = profiles.get(id);
+      if (p) p.is_brand = true;
     }
-
-    const list = Array.from(groups.values());
-    // Own story first, then unseen, then seen.
-    list.sort((a, b) => {
-      const rank = (g: StoryGroup) => (g.user.id === userId ? 0 : g.seen ? 2 : 1);
-      return rank(a) - rank(b);
+    const canMessage = new Set<string>([
+      ...brands,
+      ...((follows ?? []) as { following_id: string }[]).map((f) => f.following_id),
+    ]);
+    return groupStories(rows, {
+      me: userId,
+      profiles,
+      seen: new Set(((views ?? []) as { story_id: string }[]).map((v) => v.story_id)),
+      canMessage,
+      viewerCounts,
     });
-    return list;
   });
+
+/**
+ * Views of your own live stories, your own view left out (RLS `story_views_select` lets a story's
+ * owner read its views). One exact count per story: a select of the rows would stop at
+ * PostgREST's 1,000-row cap and undercount a popular story. A failed count reads 0.
+ */
+async function ownViewerCounts(
+  supabase: { from: (t: string) => any },
+  ownIds: string[],
+  userId: string,
+): Promise<Map<string, number>> {
+  const counts = await Promise.all(
+    ownIds.map(async (id) => {
+      const { count } = await supabase
+        .from("story_views")
+        .select("story_id", { count: "exact", head: true })
+        .eq("story_id", id)
+        .neq("viewer_id", userId);
+      return [id, count ?? 0] as const;
+    }),
+  );
+  return new Map(counts);
+}
 
 export const createStory = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -442,8 +489,13 @@ export const markStorySeen = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ story_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    // ON CONFLICT DO NOTHING: a repeat view needs no UPDATE policy (story_views has none), so it is
+    // never refused; the first view is the one kept (creators-social SPEC §11 item 4).
     await supabase
       .from("story_views")
-      .upsert({ story_id: data.story_id, viewer_id: userId }, { onConflict: "story_id,viewer_id" });
+      .upsert(
+        { story_id: data.story_id, viewer_id: userId },
+        { onConflict: "story_id,viewer_id", ignoreDuplicates: true },
+      );
     return { ok: true };
   });
