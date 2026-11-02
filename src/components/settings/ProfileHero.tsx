@@ -5,6 +5,24 @@ import { listingGaps, type ListingGap } from "@/lib/billing/listing-readiness";
 /** The listing's required items, counted from the rule itself so the meter cannot drift from it. */
 const LISTING_ITEMS = listingGaps({}).length;
 
+/**
+ * The meter's line once nothing is missing. Only a Premium creator is pushed to the Creator
+ * Directory (a profile save pushes only while Premium), so only Premium says brands see it; a Free
+ * creator is told it is ready and what lists it, and, under Play Billing (no purchase steering),
+ * only that it is ready.
+ */
+function completeLine(premium: boolean, unsaved: boolean, readOnly: boolean): string {
+  if (premium) {
+    return unsaved
+      ? "Brands will see your full profile once you save."
+      : "Brands in the SokoSauti Creator Directory can see your full profile.";
+  }
+  const ready = unsaved
+    ? "Save, and it's ready for the SokoSauti Creator Directory."
+    : "Ready for the SokoSauti Creator Directory.";
+  return readOnly ? ready : `${ready} Creator Premium lists it there.`;
+}
+
 /** A cover to fall back on until the creator adds one: a faint warm light over a dark well. */
 const COVER_FALLBACK = {
   backgroundImage:
@@ -24,6 +42,8 @@ export function ProfileHero({
   onPickCover,
   onFocusGap,
   listing = true,
+  premium = false,
+  readOnly = false,
 }: {
   name: string;
   handle: string;
@@ -39,6 +59,10 @@ export function ProfileHero({
   onFocusGap: (gap: ListingGap) => void;
   /** The directory-profile meter; off for a brand account, which is never listed. */
   listing?: boolean;
+  /** Whether the creator is Premium (`profiles.is_premium`): only then is the profile listed. */
+  premium?: boolean;
+  /** The app under Play Billing: no line steers to Premium. */
+  readOnly?: boolean;
 }) {
   const avatarInput = useRef<HTMLInputElement>(null);
   const coverInput = useRef<HTMLInputElement>(null);
@@ -165,9 +189,7 @@ export function ProfileHero({
           {gaps.length === 0 ? (
             <p className="mt-3 flex items-center gap-2 text-[13px] text-muted-foreground">
               <CircleCheck className="h-4 w-4 shrink-0 text-success" aria-hidden />
-              {unsaved
-                ? "Brands will see your full profile once you save."
-                : "Brands in the SokoSauti Creator Directory can see your full profile."}
+              {completeLine(premium, unsaved, readOnly)}
             </p>
           ) : (
             <ul className="mt-3 flex flex-wrap gap-2">

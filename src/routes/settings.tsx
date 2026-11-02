@@ -452,6 +452,8 @@ function SettingsPage() {
             onPickCover={(file) => void uploadImage(file, "cover")}
             onFocusGap={focusGap}
             listing={!isBrand}
+            premium={!!profile.is_premium}
+            readOnly={readOnly}
           />
 
           <SectionCard

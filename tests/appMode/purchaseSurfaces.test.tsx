@@ -9,6 +9,7 @@ import { CollabsNotPremium } from "../../src/components/collab/CollabsStates";
 import { PaystackUpgradeCard } from "../../src/components/PaystackUpgradeCard";
 import { VerifyAndPremium } from "../../src/components/account/VerifyAndPremium";
 import { SettingsHeader } from "../../src/components/settings/SettingsHeader";
+import { ProfileHero } from "../../src/components/settings/ProfileHero";
 import { listingGaps } from "../../src/lib/billing/listing-readiness";
 import { whoseCollabs } from "../../src/lib/collab/whoseCollabs";
 import { APP_COLLABS_NOT_AVAILABLE } from "../../src/lib/appModeText";
@@ -468,6 +469,63 @@ describe("settings jump bar (SettingsHeader)", () => {
     expect(app).not.toContain('href="#premium"');
     expect(app).toContain('href="#alerts"');
     expect(app).toContain('href="#account"');
+  });
+});
+
+// Review T6: only a Premium creator is pushed to the Creator Directory (a profile save pushes only
+// while Premium), so the meter's complete line says brands see the profile only then.
+describe("settings directory meter line (ProfileHero)", () => {
+  const hero = (over: { premium?: boolean; unsaved?: boolean; readOnly?: boolean }) =>
+    text(
+      render(
+        createElement(ProfileHero, {
+          name: "Amani",
+          handle: "amani",
+          avatarUrl: null,
+          coverUrl: null,
+          gaps: [],
+          unsaved: false,
+          uploadingAvatar: false,
+          uploadingCover: false,
+          onPickAvatar: noop,
+          onPickCover: noop,
+          onFocusGap: noop,
+          ...over,
+        }),
+      ),
+    );
+
+  it("a Premium creator's complete profile is the one brands see", () => {
+    expect(hero({ premium: true })).toContain(
+      "Brands in the SokoSauti Creator Directory can see your full profile.",
+    );
+    expect(hero({ premium: true, unsaved: true })).toContain(
+      "Brands will see your full profile once you save.",
+    );
+  });
+
+  it("a Free creator's is ready, not seen: the web says Creator Premium lists it; Play Billing doesn't", () => {
+    const free = hero({});
+    expect(free).toContain(
+      "Ready for the SokoSauti Creator Directory. Creator Premium lists it there.",
+    );
+    expect(free).not.toMatch(/can see your full profile|Brands will see/);
+    expect(hero({ unsaved: true })).toContain(
+      "Save, and it's ready for the SokoSauti Creator Directory.",
+    );
+    const app = hero({ readOnly: true });
+    expect(app).toContain("Ready for the SokoSauti Creator Directory.");
+    expect(app).not.toMatch(/premium|upgrade|\bpay/i);
+  });
+
+  it("settings passes the Premium mirror and the switch-aware read-only flag", () => {
+    const src = readFileSync(
+      fileURLToPath(new URL("../../src/routes/settings.tsx", import.meta.url)),
+      "utf8",
+    );
+    expect(src).toMatch(
+      /<ProfileHero[\s\S]*?premium=\{!!profile\.is_premium\}[\s\S]*?readOnly=\{readOnly\}/,
+    );
   });
 });
 
