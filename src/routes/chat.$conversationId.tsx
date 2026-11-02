@@ -22,6 +22,7 @@ import {
   type ChatMessage,
 } from "@/lib/chat.functions";
 import { chatDay, clockTime, sameDay } from "@/lib/chat/chatTime";
+import { firstName } from "@/lib/chat/chatFilters";
 import { openAt, type StoryPos } from "@/lib/chat/storyOrder";
 
 export const Route = createFileRoute("/chat/$conversationId")({
@@ -63,6 +64,8 @@ function ConversationPage() {
   const [report, setReport] = useState<ReportSubject[] | null>(null);
   const [held, setHeld] = useState<ChatMessage | null>(null);
   const [viewing, setViewing] = useState<StoryPos | null>(null);
+  // The thread is one Tab stop (the last message, or the one last focused); the arrows move in it.
+  const [focusId, setFocusId] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const stories = useStories();
@@ -174,6 +177,7 @@ function ConversationPage() {
     );
 
   const messages = data?.messages ?? [];
+  const tabbable = messages.some((x) => x.id === focusId) ? focusId : messages.at(-1)?.id;
   const now = new Date();
 
   return (
@@ -279,8 +283,11 @@ function ConversationPage() {
               <Bubble
                 message={m}
                 mine={mine}
+                who={mine ? t("row.you") : `${firstName(nameOf(m.sender_id))}:`}
                 last={endsRun}
                 held={held?.id === m.id}
+                tabbable={m.id === tabbable}
+                onFocus={() => setFocusId(m.id)}
                 onHold={() => setHeld(m)}
               />
               {endsRun && (
@@ -404,32 +411,64 @@ function TitleLine({ name, badge, brand }: { name: string; badge: boolean; brand
   );
 }
 
-/** A bubble: theirs on surface, yours orange with dark words; the last of a run gets its tail. */
+/** The thread's arrows: up and down (Home, End) move between messages, like one list. */
+function moveInThread(e: React.KeyboardEvent<HTMLDivElement>) {
+  const keys = ["ArrowUp", "ArrowDown", "Home", "End"];
+  if (!keys.includes(e.key)) return;
+  const all = Array.from(
+    e.currentTarget.parentElement?.querySelectorAll<HTMLElement>("[data-msg]") ?? [],
+  );
+  const at = all.indexOf(e.currentTarget);
+  const to =
+    e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : at + (e.key === "ArrowUp" ? -1 : 1);
+  const next = all[Math.max(0, Math.min(all.length - 1, to))];
+  if (!next || next === e.currentTarget) return;
+  e.preventDefault();
+  next.focus();
+}
+
+/**
+ * A bubble: theirs on surface, yours orange with dark words; the last of a run gets its tail. Its
+ * spoken name says who sent it and when ("You: …, 16:02"), which only the side and colour show. A
+ * long press (or the context-menu key) opens Copy text and Report; on a touch screen the words
+ * aren't selectable (the press is the menu), with a mouse they are.
+ */
 function Bubble({
   message,
   mine,
+  who,
   last,
   held,
+  tabbable,
+  onFocus,
   onHold,
 }: {
   message: ChatMessage;
   mine: boolean;
+  who: string;
   last: boolean;
   held: boolean;
+  tabbable: boolean;
+  onFocus: () => void;
   onHold: () => void;
 }) {
   const press = useLongPress(onHold);
   return (
     <div
       {...press}
-      tabIndex={0}
-      className={`max-w-[78%] select-none whitespace-pre-wrap break-words rounded-[20px] px-3.5 py-2.5 text-[15px] leading-[1.42] [-webkit-touch-callout:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground ${
+      data-msg=""
+      tabIndex={tabbable ? 0 : -1}
+      onFocus={onFocus}
+      onKeyDown={moveInThread}
+      className={`max-w-[78%] whitespace-pre-wrap break-words rounded-[20px] px-3.5 py-2.5 text-[15px] leading-[1.42] [-webkit-touch-callout:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground [@media(pointer:coarse)]:select-none ${
         mine
           ? `self-end bg-primary text-primary-foreground ${last ? "rounded-br-[6px]" : ""}`
           : `self-start bg-surface-elevated text-foreground ${last ? "rounded-bl-[6px]" : ""}`
       } ${held ? "ring-2 ring-foreground" : ""}`}
     >
+      <span className="sr-only">{who} </span>
       {message.body}
+      <span className="sr-only">, {clockTime(message.created_at)}</span>
     </div>
   );
 }
