@@ -156,6 +156,13 @@ describe("the in-app paths the page names exist", () => {
     expect(source("src/routes/chat.$conversationId.tsx")).toContain("chatReportSubjects(");
   });
 
+  it("a message can be reported from its long-press sheet", () => {
+    const convo = source("src/routes/chat.$conversationId.tsx");
+    expect(convo).toContain('aria-label="Report message"');
+    expect(convo).toContain("messageReportSubjects(");
+    expect(source("src/components/chat/reportSubjects.ts")).toContain('type: "message"');
+  });
+
   it("Account settings has Report a safety concern and links these standards", () => {
     const account = source("src/components/settings/AccountSection.tsx");
     expect(account).toContain("Report a safety concern");
