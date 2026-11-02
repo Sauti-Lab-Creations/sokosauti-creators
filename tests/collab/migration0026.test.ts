@@ -29,22 +29,24 @@ function fn(name: string): string {
 describe("drizzle bookkeeping for 0026", () => {
   const entry = JOURNAL.entries.find((e) => e.tag === "0026_booked_rights_release");
 
-  it("follows 0023 in the journal (0024 and 0025 are reserved, not written here)", () => {
+  it("follows 0023 and v3b's 0025 in the journal (0024 is reserved, not written)", () => {
     const e23 = JOURNAL.entries.find((e) => e.tag === "0023_brand_ad_copies")!;
+    const e25 = JOURNAL.entries.find((e) => e.tag === "0025_posts_media_shape")!;
     expect(entry).toEqual({
-      idx: 23,
+      idx: 24,
       version: "7",
       when: 1792417085287,
       tag: "0026_booked_rights_release",
       breakpoints: true,
     });
     expect(entry!.when).toBeGreaterThan(e23.when);
+    expect(entry!.when).toBeGreaterThan(e25.when);
     expect(JOURNAL.entries.map((e) => e.idx)).toEqual(JOURNAL.entries.map((_, i) => i));
   });
 
-  it("has a snapshot chained to 0023's", () => {
-    expect(snapshot("0026").prevId).toBe(snapshot("0023").id);
-    expect(snapshot("0026").id).not.toBe(snapshot("0023").id);
+  it("has a snapshot chained to 0025's (0023 → 0025 → 0026, the journal's order)", () => {
+    expect(snapshot("0026").prevId).toBe(snapshot("0025").id);
+    expect(snapshot("0026").id).not.toBe(snapshot("0025").id);
   });
 
   it("names its created_at and how to compute the hash, never a fixed hash", () => {

@@ -25,8 +25,9 @@ const COLUMNS = ["media_width", "media_height", "duration_ms", "caption_edited_a
 describe("drizzle bookkeeping for 0025", () => {
   const entry = JOURNAL.entries.find((e) => e.tag === "0025_posts_media_shape");
 
-  it("follows 0023 in the journal (0022 and 0024 are the Ad Manager's, not written yet)", () => {
+  it("follows 0023 in the journal, before 0026 (0022 and 0024: not written)", () => {
     const e23 = JOURNAL.entries.find((e) => e.tag === "0023_brand_ad_copies")!;
+    const e26 = JOURNAL.entries.find((e) => e.tag === "0026_booked_rights_release")!;
     expect(entry).toEqual({
       idx: 23,
       version: "7",
@@ -35,14 +36,18 @@ describe("drizzle bookkeeping for 0025", () => {
       breakpoints: true,
     });
     expect(entry!.when).toBeGreaterThan(e23.when);
+    // 0026 (main, applied in production first) comes after it in `when` and in idx.
+    expect([e26.idx, e26.when > entry!.when]).toEqual([24, true]);
     expect(JOURNAL.entries.map((e) => e.idx)).toEqual(JOURNAL.entries.map((_, i) => i));
-    expect(JOURNAL.entries.filter((e) => /^002[246]_/.test(e.tag))).toEqual([]);
+    expect(JOURNAL.entries.filter((e) => /^002[24]_/.test(e.tag))).toEqual([]);
   });
 
-  it("has a snapshot chained to 0023's, otherwise the same", () => {
+  it("has a snapshot chained to 0023's, otherwise the same, and 0026's chained to it", () => {
     const s23 = snapshot("0023");
     const s25 = snapshot("0025");
     expect(s25.prevId).toBe(s23.id);
+    // One chain, in journal order: no two snapshots share a parent (drizzle-kit refuses that).
+    expect(snapshot("0026").prevId).toBe(s25.id);
     expect(s25.id).not.toBe(s23.id);
     expect({ ...s25, id: "", prevId: "" }).toEqual({ ...s23, id: "", prevId: "" });
   });
