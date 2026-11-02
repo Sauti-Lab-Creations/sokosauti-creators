@@ -12,9 +12,12 @@ const followersKey = (id: PlatformId) => `${id}Followers` as const;
 export function SocialFields({
   form,
   onChange,
+  listing = true,
 }: {
   form: SocialForm;
   onChange: (patch: Partial<SocialForm>) => void;
+  /** The Creator Directory's note on reach; off for a brand account, which is never listed. */
+  listing?: boolean;
 }) {
   return (
     <div className="space-y-6">
@@ -66,10 +69,12 @@ export function SocialFields({
           </div>
         </div>
       ))}
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        Optional. Your SokoSauti follower count is the main number brands see; this shows your reach
-        on X.
-      </p>
+      {listing ? (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Optional. Your SokoSauti follower count is the main number brands see; this shows your
+          reach on X.
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -464,6 +464,12 @@ describe("settings profile line (settings.tsx)", () => {
     const brand = literal("BRAND_PROFILE_DESCRIPTION");
     expect(brand).toContain("Brand accounts aren't listed in the Creator Directory.");
     expect(brand).not.toMatch(/premium|upgrade|\bpay|sync/i);
+    // The social section: a brand's line doesn't say brands see its handles, and its fields
+    // drop the directory's note on reach.
+    expect(literal("SOCIAL_DESCRIPTION")).toContain("Show brands where else you create.");
+    expect(literal("BRAND_SOCIAL_DESCRIPTION")).not.toMatch(/brands|directory/i);
+    expect(src).toMatch(/isBrand\s*\?\s*BRAND_SOCIAL_DESCRIPTION\s*:\s*SOCIAL_DESCRIPTION/);
+    expect(src).toMatch(/<SocialFields[^>]*listing=\{!isBrand\}/);
     // readOnly is the switch-aware hook, not app mode alone.
     expect(src).toContain("const readOnly = useAppHidesPurchases();");
     expect(src).not.toMatch(/useAppMode\b/);

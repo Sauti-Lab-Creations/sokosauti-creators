@@ -70,6 +70,15 @@ const APP_PROFILE_DESCRIPTION =
 const BRAND_PROFILE_DESCRIPTION =
   "Your public brand profile on SokoSauti Creators. Brand accounts aren't listed in the Creator Directory.";
 
+/**
+ * The social section's line. The handles reach brands only through the Creator Directory, where a
+ * brand account is never listed, so a brand's line doesn't say brands see them.
+ */
+const SOCIAL_DESCRIPTION =
+  "Show brands where else you create. Optional, and self-reported for now.";
+const BRAND_SOCIAL_DESCRIPTION =
+  "Where else your brand posts. Optional, and self-reported for now.";
+
 /** The alert named in the message when its switch cannot be saved. */
 const ALERT_NAMES: Record<keyof NotifPrefs, string> = {
   notif_likes: "your like alerts",
@@ -473,9 +482,9 @@ function SettingsPage() {
             id="social"
             icon={Share2}
             title="Social"
-            description="Show brands where else you create. Optional, and self-reported for now."
+            description={isBrand ? BRAND_SOCIAL_DESCRIPTION : SOCIAL_DESCRIPTION}
           >
-            <SocialFields form={socials} onChange={patchSocials} />
+            <SocialFields form={socials} onChange={patchSocials} listing={!isBrand} />
           </SectionCard>
 
           <div id="premium" tabIndex={-1} className="scroll-mt-36 focus:outline-none">
