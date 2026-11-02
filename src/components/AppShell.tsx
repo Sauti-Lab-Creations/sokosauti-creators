@@ -333,11 +333,21 @@ function useDockHeight(navRef: { current: HTMLElement | null }) {
 
 /**
  * Standalone bottom nav for fullscreen pages (the Reels tab) that don't use AppShell. It writes
- * `--dock-h` too, so the page's own RootSnackbar sits above it, and the Reels pager ends at its top.
- * `solid` (the Reels tab's layout, reels-rename 7.4): plain black with its top hairline, so nothing
- * plays under it; without it the dark dock is translucent over the page.
+ * `--dock-h` too, so the page's own RootSnackbar sits above it. `solid` (the Reels tab's layout,
+ * reels-rename 7.4): plain black with its top hairline; without it the dark dock is translucent over
+ * the page. Reels' dock: solid black, hides like Home's (`hidden`; inert while hidden; reels-fix 3):
+ * the same 177 px slide, 300 ms and easing as Home's nav, and none with reduced motion. Without
+ * `hidden` it never moves.
  */
-export function BottomNav({ dark = false, solid = false }: { dark?: boolean; solid?: boolean }) {
+export function BottomNav({
+  dark = false,
+  solid = false,
+  hidden = false,
+}: {
+  dark?: boolean;
+  solid?: boolean;
+  hidden?: boolean;
+}) {
   const { pathname } = useLocation();
   const chatUnread = useChatUnread();
   const navRef = useRef<HTMLElement>(null);
@@ -352,8 +362,14 @@ export function BottomNav({ dark = false, solid = false }: { dark?: boolean; sol
   return (
     <nav
       ref={navRef}
-      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-      className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2"
+      data-dock-hidden={hidden ? "" : undefined}
+      // Hidden, it is off screen: out of the tab order and the accessibility tree too.
+      inert={hidden}
+      style={{
+        paddingBottom: "env(safe-area-inset-bottom)",
+        transform: `translateX(-50%) translateY(${hidden ? "calc(100% + 7rem)" : "0px"})`,
+      }}
+      className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] transition-transform duration-300 motion-reduce:transition-none"
     >
       <div
         data-dock={dark && solid ? "solid" : undefined}
