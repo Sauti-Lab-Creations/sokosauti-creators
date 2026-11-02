@@ -1145,8 +1145,9 @@ export async function handleSokoSautiAds(
   let verified: boolean;
   try {
     verified = await verifySokoSautiRequest(request, rawBody);
-  } catch {
-    return reply({ ok: false, error: "not_configured" }, 503);
+  } catch (e) {
+    console.error("[sokosauti-ads] request check unavailable", e);
+    return reply({ ok: false, error: "unavailable" }, 503);
   }
   if (!verified) return reply({ ok: false, error: "unauthorized" }, 401);
 
