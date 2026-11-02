@@ -1,9 +1,11 @@
-// The Reels tab's layout (reels-rename SPEC 7 and 11.10; owner, 1 Nov 2026: full screen, edge to
-// edge, organized, each reel at its own shape). The numbers (`reelLayout`) are pinned in
-// tests/media/frames.test.ts; here: the page above the dock, the solid dock, the chrome in each
-// layout (overlay rail, stacked row with Report or More), Full screen only for a wide reel where
-// the browser can, and the empty and loading words. Rendered to static markup with data hooks
-// faked; Chromium shots of every shape are in reels-rename/after (R01-R11, C05).
+// The Reels tab's layout (owner, 1 Nov 2026: "It should be like the rest ... the content fits well
+// inside the phone screens ... the bottom navigation was not disappear as it should be when a user
+// starts to scroll down just as in home feed"; reels-fix/SPEC.md 2, 3, 4, 8, 10). The numbers
+// (`reelPlace`) are pinned in tests/media/frames.test.ts and the dock rule in reelsDock.test.ts;
+// here: the page is the whole screen, the dock that hides like Home's, the server's first paint,
+// one chrome for every reel (rail, caption block, scrim), Full screen on a wide reel's picture where
+// the browser can, the composer's Reels view, and the empty and loading words. Rendered to static
+// markup with data hooks faked; Chromium shots of every shape are in reels-fix/after.
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -57,8 +59,12 @@ vi.mock("@/lib/feed-taste", () => ({
   SIGNAL: {},
 }));
 vi.mock("@/components/AppShell", () => ({
-  BottomNav: ({ dark, solid }: { dark?: boolean; solid?: boolean }) =>
-    createElement("nav", { "data-dark": String(!!dark), "data-solid": String(!!solid) }),
+  BottomNav: ({ dark, solid, hidden }: { dark?: boolean; solid?: boolean; hidden?: boolean }) =>
+    createElement("nav", {
+      "data-dark": String(!!dark),
+      "data-solid": String(!!solid),
+      "data-hidden": String(hidden),
+    }),
 }));
 vi.mock("@/components/CommentsPanel", () => ({ CommentsPanel: () => null }));
 vi.mock("@/components/create/RootSnackbar", () => ({ RootSnackbar: () => null }));
@@ -69,12 +75,12 @@ vi.mock("@/components/report/ReportSheet", () => ({ ReportSheet: () => null }));
 vi.mock("../../src/components/reels/watchQuery", () => ({ watchQuery: {} }));
 
 const { ReelsPage } = await import("../../src/components/reels/ReelsPage");
-const { REELS_PAGER_HEIGHT, slidePlace, captionRoom } =
+const { REELS_DOCK, REELS_DOCK_AREA, REELS_LIFT_VAR } =
   await import("../../src/components/reels/layout");
-const { VideoSlideChrome } = await import("../../src/components/videos/VideoSlideChrome");
+const { ReelGradient, VideoSlideChrome } =
+  await import("../../src/components/videos/VideoSlideChrome");
 const { FULLSCREEN_BUTTON, focusBack, focusOpener, fullscreenSupported, offersFullscreen } =
   await import("../../src/components/reels/fullscreen");
-const { REEL_INFO } = await import("../../src/lib/media/frames");
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
@@ -107,14 +113,9 @@ const reel = (over: Partial<FeedPost> = {}): FeedPost => ({
   ...over,
 });
 
-const chrome = (
-  layout: "overlay" | "stacked" | undefined,
-  over: Record<string, unknown> = {},
-  post = reel(),
-) =>
+const chrome = (over: Record<string, unknown> = {}, post = reel()) =>
   renderToStaticMarkup(
     createElement(VideoSlideChrome, {
-      layout,
       post,
       caption: post.caption,
       label: null,
@@ -128,35 +129,130 @@ const chrome = (
     } as never),
   );
 
-describe("the page sits above the dock", () => {
-  it("ends the pager, and every slide, at the dock's top (--dock-h)", () => {
-    expect(REELS_PAGER_HEIGHT).toBe("calc(100dvh - var(--dock-h, 65px))");
-    state.posts = [reel()];
-    const html = renderToStaticMarkup(createElement(ReelsPage, {}));
-    expect(html).toContain("height:calc(100dvh - var(--dock-h, 65px))");
-    // Slides take the pager's height, not the screen's.
-    expect(html).not.toContain("h-[100dvh]");
-    expect(html).toMatch(/<section class="[^"]*\bh-full\b/);
-  });
+const page = (posts: FeedPost[] = [reel()]) => {
+  state.posts = posts;
+  return renderToStaticMarkup(createElement(ReelsPage, {}));
+};
 
-  it("asks for the solid dock, and the dock draws it plain black with its hairline", () => {
-    state.posts = [reel()];
-    expect(renderToStaticMarkup(createElement(ReelsPage, {}))).toContain(
-      'data-dark="true" data-solid="true"',
+/** The rail's markup: from `data-reel-rail` to the caption block. */
+const railOf = (html: string) =>
+  html.slice(html.indexOf("data-reel-rail"), html.indexOf("data-reel-caption"));
+/** Every spoken name in the rail, in order (Share and Report are named by their visible text). */
+const railNames = (html: string) =>
+  [...railOf(html).matchAll(/aria-label="([^"]+)"|>(Share|Report)<\/span><\/button>/g)].map(
+    (m) => m[1] ?? m[2],
+  );
+
+describe("the page is the whole screen", () => {
+  it("makes the pager, and every slide, one screen tall (no --dock-h)", () => {
+    const html = page();
+    expect(html).toContain(
+      'data-reels-pager="true" class="w-full snap-y snap-mandatory overflow-y-auto overscroll-none" style="height:100dvh"',
     );
-    const shell = read("src/components/AppShell.tsx");
-    const nav = shell.slice(shell.indexOf("export function BottomNav"));
-    expect(nav).toMatch(/dark && solid\s*\?\s*"border-t border-white\/10 bg-black"/);
-    expect(nav).toContain('"border-t border-white/10 bg-black/70 backdrop-blur-xl"');
+    expect(html).not.toContain("--dock-h");
+    expect(html).not.toContain("h-[100dvh]");
+    expect(html).toMatch(/<section[^>]*class="relative flex h-full w-full snap-start snap-always/);
   });
 
   it("gives the top bar 48 px controls", () => {
-    state.posts = [reel()];
-    const html = renderToStaticMarkup(createElement(ReelsPage, {}));
+    const html = page();
     expect(html).toContain('aria-label="Back"');
     expect(html.match(/h-12 w-12/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain("calc(1.5rem + env(safe-area-inset-top, 0px))");
+  });
+});
+
+describe("the dock hides like Home's", () => {
+  it("asks for the dark solid dock, shown on the server's render", () => {
+    expect(page()).toContain('data-dark="true" data-solid="true" data-hidden="false"');
+  });
+
+  it("slides it Home's way: 177 px down in 300 ms, none with reduced motion, inert while hidden", () => {
+    const shell = read("src/components/AppShell.tsx");
+    const nav = shell.slice(shell.indexOf("export function BottomNav"));
+    expect(nav).toContain("hidden = false");
+    expect(nav).toContain('translateY(${hidden ? "calc(100% + 7rem)" : "0px"})');
+    expect(nav).toContain(
+      'className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] transition-transform duration-300 motion-reduce:transition-none"',
+    );
+    expect(nav).toContain("inert={hidden}");
+    expect(nav).toContain('data-dock-hidden={hidden ? "" : undefined}');
+    // The solid row, as before.
+    expect(nav).toContain('data-dock={dark && solid ? "solid" : undefined}');
+    expect(nav).toMatch(/dark && solid\s*\?\s*"border-t border-white\/10 bg-black"/);
+    expect(nav).toContain('"border-t border-white/10 bg-black/70 backdrop-blur-xl"');
+  });
+
+  it("drives it from the pager with the dock rule, and moves focus to Back before it hides", () => {
+    const src = read("src/components/reels/ReelsPage.tsx");
+    expect(src).toContain("useReelsDock(");
+    expect(src).toContain("slideArea(i, dock.rest)");
+    expect(src).toContain("<BottomNav dark solid={LAYOUT_ON} hidden={LAYOUT_ON && !dock.shown} />");
+    expect(src).toMatch(
+      /if \(at && dockRef\.current\?\.contains\(at\)\) backRef\.current\?\.focus\(\{ preventScroll: true \}\);/,
+    );
+    // Reels draws no compose +, and doesn't write Home's --dock-shift.
+    expect(src).not.toContain("data-create-fab");
+    expect(src).not.toContain("--dock-shift");
+  });
+});
+
+describe("the server's render (/reels is not behind sign-in)", () => {
+  it("is the first reel above the shown dock, every other on the whole screen, the chrome lifted", () => {
+    const html = page([
+      reel({ caption: "A 9:16 reel" }),
+      reel({ id: "v1000003-0000-4000-8000-000000000003", caption: "The next one" }),
+    ]);
+    expect(html).toContain('data-reels-dock="shown"');
+    expect(html).toContain("--reels-lift:calc(4rem + 1px)");
+    expect([REELS_DOCK, REELS_DOCK_AREA, REELS_LIFT_VAR]).toEqual([
+      "calc(4rem + 1px)",
+      "calc(4rem + 1px + env(safe-area-inset-bottom, 0px))",
+      "--reels-lift",
+    ]);
+    const areas = [...html.matchAll(/data-reel-area="([^"]+)"/g)].map((m) => m[1]);
+    expect(areas).toEqual(["above-dock", "full-screen"]);
+    const boxes = [
+      ...html.matchAll(/data-reel-area-box="true" class="[^"]*" style="([^"]+)"/g),
+    ].map((m) => m[1]);
+    expect(boxes[0]).toContain("bottom:calc(4rem + 1px + env(safe-area-inset-bottom, 0px))");
+    expect(boxes[0]).toContain("container-type:size");
+    expect(boxes[1]).toContain("bottom:0");
+    // The media fills its area until its shape is known (contained, so nothing is cut).
+    expect(html.match(/data-reel-media="fill"/g)?.length).toBe(2);
+    expect(html).not.toContain('data-reel-media="framed"');
+    // The chrome already sits lifted above the dock: nothing moves at hydration.
+    expect(html).toContain("transform:translateY(calc(-1 * var(--reels-lift, 0px)))");
+    // No offset from the slide's bottom (the scrim's own -bottom-4 aside).
+    expect(html).not.toMatch(/[\s"]bottom-(4|20|36|52|60)\b/);
+  });
+
+  it("measures nothing before paint (no stage hook, no settle)", () => {
+    const src = read("src/components/reels/ReelsPage.tsx");
+    expect(src).not.toContain("useReelStage");
+    expect(src).not.toContain("useLayoutEffect");
+    expect(src).not.toContain("SETTLE");
+    expect(src).not.toContain("duration-[120ms]");
+  });
+});
+
+describe("each reel's box in its area", () => {
+  it("takes the reel's shape once known, contained in the area by container units", () => {
+    const src = read("src/components/reels/ReelsPage.tsx");
+    expect(src).toContain('data-reel-media={framed ? "framed" : "fill"}');
+    expect(src).toContain(
+      "{ aspectRatio: String(ratio), width: `min(100cqw, ${ratio} * 100cqh)` }",
+    );
+    expect(src).toContain('className="absolute grid place-items-center" style={areaBox}');
+    // The picture is drawn the same way in both: contained.
+    expect(src.match(/absolute inset-0 h-full w-full bg-black object-contain/g)?.length).toBe(2);
+    // Comments open: the panel ends above the shown dock or at the screen's bottom.
+    expect(src).toContain(
+      "paddingBottom: `calc(var(${REELS_LIFT_VAR}, 0px) + env(safe-area-inset-bottom, 0px))`",
+    );
+    expect(src).toContain('commentsOpen ? "h-[45dvh] shrink-0" : "h-full"');
+    expect(src).toContain("transition-[height] duration-300 motion-reduce:transition-none");
   });
 });
 
@@ -174,132 +270,154 @@ describe("empty and loading", () => {
   });
 });
 
-describe("each reel's place comes from reelLayout", () => {
-  const stage = { w: 360, h: 675, topBar: 72, info: REEL_INFO };
-
-  it("is overlay for a 9:16 reel and stacked for a 16:9 one on a 360×740 phone", () => {
-    expect(slidePlace(9 / 16, stage, null)?.layout).toBe("overlay");
-    expect(slidePlace(16 / 9, stage, null)?.layout).toBe("stacked");
-    // Before the shape is known: laid out at 9:16.
-    expect(slidePlace(null, stage, null)?.layout).toBe("overlay");
-    // Before the column is measured (the server's render): no place yet.
-    expect(slidePlace(16 / 9, null, null)).toBeNull();
+describe("one chrome for every reel", () => {
+  it("draws the same markup over a 9:16, square, 16:9 and 2.39 reel: no stacked block", () => {
+    const shapes = [9 / 16, 1, 16 / 9, 2.39].map((ratio) => chrome({ ratio }));
+    for (const html of shapes) {
+      expect(html).toBe(shapes[0]);
+      expect(html).not.toContain("data-reel-actions");
+      expect(html).not.toContain("data-reel-stacked");
+      expect(html).not.toContain("data-reel-info");
+      expect(html.toLowerCase()).not.toContain("stacked");
+    }
+    const page916 = page([reel()]);
+    expect(page916).toContain("data-reel-chrome");
   });
 
-  it("follows the text size: a larger budget turns a borderline reel to overlay", () => {
-    // 3:4 on 412×915: 549 + 184 fits in the 778 px under the bar; at 130 % text (239 px) it doesn't.
-    const tall = { w: 412, h: 850, topBar: 72, info: REEL_INFO };
-    expect(slidePlace(3 / 4, tall, null)?.layout).toBe("stacked");
-    expect(slidePlace(3 / 4, { ...tall, info: Math.round(REEL_INFO * 1.3) }, null)?.layout).toBe(
-      "overlay",
+  it("puts the rail down the left: creator, Like, Comments, Views, Share, Report", () => {
+    const html = chrome();
+    expect(railNames(html)).toEqual([
+      "@diani_days",
+      "Follow @diani_days",
+      "Like, 214",
+      "Comments, 18",
+      "1.8K views",
+      "Share",
+      "Report",
+    ]);
+    expect(railOf(html)).toMatch(/<span role="img" aria-label="1\.8K views"/);
+    expect(railOf(html)).not.toMatch(/<button[^>]*aria-label="1\.8K views"/);
+    expect(railOf(html)).toContain('aria-pressed="false"');
+    // The numbers still show under the icons.
+    expect(railOf(html)).toMatch(/>214<\/span>/);
+    expect(railOf(html)).toMatch(/>1\.8K<\/span>/);
+    // Its 12 px gaps give way first; every item stays a 48 px target.
+    expect(railOf(html).match(/class="block h-3 min-h-0 shrink"/g)?.length).toBe(5);
+  });
+
+  it("makes the rail a scroll box only while its items overflow it (keys page the reels)", () => {
+    const html = chrome();
+    expect(railOf(html)).toMatch(/^data-reel-rail="" class="[^"]*\boverflow-visible\b/);
+    expect(railOf(html)).not.toContain("overflow-y-auto");
+    const src = read("src/components/videos/VideoSlideChrome.tsx");
+    expect(src).toContain("setOverflow(el.scrollHeight - el.clientHeight > 1)");
+    expect(src).toContain(
+      'overflow ? "overflow-y-auto [scrollbar-width:none]" : "overflow-visible"',
+    );
+    expect(src).toContain('data-overflow={overflow ? "" : undefined}');
+  });
+
+  it("puts Subscribe, the handle, the caption and the paid label in the caption block, on its scrim", () => {
+    const long = reel({
+      caption: "A long caption that runs well past one line, as the owner's did, with @cira_luxe",
+    });
+    const html = chrome({ label: { kind: "deal", brand: "Cira luxe" } }, long);
+    const caption = html.slice(html.indexOf("data-reel-caption"));
+    expect(caption).toMatch(/^data-reel-caption="true" class="[^"]*min-h-\[7\.625rem\][^"]*pr-16/);
+    expect(caption).toContain("Subscribe");
+    expect(caption).toContain(">diani_days<");
+    expect(caption).toContain("A long caption that runs well past one line");
+    expect(caption).toContain("… more");
+    expect(caption).toContain("Brand deal");
+    expect(caption).toContain("Cira luxe");
+    expect(caption).toContain(
+      "linear-gradient(to top, rgb(0 0 0 / 0.85), rgb(0 0 0 / 0.8) calc(100% - 3rem), transparent)",
     );
   });
 
-  it("lets an opened caption scroll in what is left above the dock", () => {
-    const place = slidePlace(1, stage, null)!;
-    // 603 under the bar, 360 of reel, 164 for the rest of the block: 79 px of caption.
-    expect(captionRoom(place, stage)).toBe(79);
-  });
-});
-
-describe("the chrome in each layout", () => {
-  it("overlay: the rail down the left with Report, the caption 16 px above the dock", () => {
-    const html = chrome("overlay");
-    expect(html).toMatch(/class="absolute left-1 z-20[^"]*bottom-36/);
-    expect(html).toContain("bottom-4");
-    expect(html).toMatch(/>Report<\/span><\/button><\/div>/);
-    expect(html).toContain("bg-gradient-to-t");
-    expect(html).not.toContain("data-reel-actions");
+  it("lifts the column with the dock, in the dock's time, and not at all with reduced motion", () => {
+    const html = chrome();
+    expect(html).toMatch(
+      /data-reel-chrome="true" class="[^"]*\bduration-300\b[^"]*ease-\[cubic-bezier\(0\.4,0,0\.2,1\)\][^"]*motion-reduce:transition-none/,
+    );
+    expect(html).toContain("transform:translateY(calc(-1 * var(--reels-lift, 0px)))");
+    expect(html).toContain("bottom:env(safe-area-inset-bottom, 0px)");
+    expect(html).toContain("var(--reels-lift, 0px) - 0.5rem)");
+    // The rail no longer moves by offsets.
+    expect(html).not.toContain("transition-[bottom]");
   });
 
-  it("overlay: the rail names its actions as the stacked row does, and Views is not a button", () => {
-    const rail = (html: string) => html.slice(html.search(/class="absolute left-1 z-20/));
-    const overlay = rail(chrome("overlay"));
-    // Not the bare counts ("214", "18", "1.8K") any more.
-    expect(overlay).toContain('aria-label="Like, 214"');
-    expect(overlay).toContain('aria-pressed="false"');
-    expect(overlay).toContain('aria-label="Comments, 18"');
-    expect(overlay).toMatch(/<span role="img" aria-label="1\.8K views"/);
-    expect(overlay).not.toMatch(/<button[^>]*aria-label="1\.8K views"/);
-    // The numbers still show under the icons.
-    expect(overlay).toMatch(/>214<\/span>/);
-    expect(overlay).toMatch(/>1\.8K<\/span>/);
-    // The same names in both layouts.
-    const names = (html: string) =>
-      [...html.matchAll(/aria-label="((?:Like|Comments)[^"]*|[^"]* views)"/g)].map((m) => m[1]);
-    const stacked = chrome("stacked");
-    expect(names(overlay)).toEqual(names(stacked.slice(stacked.indexOf("data-reel-actions"))));
-    expect(names(overlay)).toEqual(["Like, 214", "Comments, 18", "1.8K views"]);
-  });
-
-  it("before REELS_LAYOUT's offsets (layout unset): today's, from the screen's bottom", () => {
-    const html = chrome(undefined);
-    expect(html).toContain("bottom-52");
-    expect(html).toContain("bottom-20");
-  });
-
-  it("stacked: creator row, caption, and one row of actions ending in Report; no gradient", () => {
-    const html = chrome("stacked");
-    expect(html).toContain('data-reel-info="live"');
-    expect(html).not.toContain("bg-gradient-to-t");
-    expect(html).not.toMatch(/left-1 z-20/);
-    const row = html.slice(html.indexOf("data-reel-actions"));
-    const names = [...row.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]);
-    expect(names).toEqual(["Like, 214", "Comments, 18", "1.8K views", "Share", "Report"]);
-    expect(html).toContain("Subscribe");
-    expect(html).toContain("Follow @diani_days");
-  });
-
-  it("your own reel: More (Post options) where Report is, in both layouts; no follow or Subscribe", () => {
+  it("your own reel: More (Post options) where Report is; no follow or Subscribe", () => {
     state.user = { id: "c2" };
     try {
-      for (const layout of ["overlay", "stacked"] as const) {
-        const html = chrome(layout);
-        expect(html, layout).toContain('aria-label="Post options"');
-        expect(html, layout).not.toContain('aria-label="Report"');
-        expect(html, layout).not.toContain(">Report<");
-        expect(html, layout).not.toContain("Subscribe");
-        expect(html, layout).not.toContain("Follow @diani_days");
-      }
+      const html = chrome();
+      expect(railNames(html)).toEqual([
+        "@diani_days",
+        "Like, 214",
+        "Comments, 18",
+        "1.8K views",
+        "Share",
+        "Post options",
+      ]);
+      expect(html).not.toContain('aria-label="Report"');
+      expect(html).not.toContain(">Report<");
+      expect(html).not.toContain("Subscribe");
+      expect(html).not.toContain("Follow @diani_days");
+      // In the same place as Report: the rail keeps its five gaps.
+      expect(railOf(html).match(/class="block h-3 min-h-0 shrink"/g)?.length).toBe(5);
     } finally {
       state.user = null;
     }
   });
 
-  it("Full screen only when the slide offers it (a wide reel where the browser can)", () => {
-    expect(chrome("stacked")).not.toContain("data-reel-fullscreen");
-    const wide = chrome("stacked", { onFullscreen: () => {} });
-    expect(wide).toContain('aria-label="Watch this reel full screen"');
-    expect(wide).toContain('title="Full screen"');
-    // It ends the row.
-    const row = wide.slice(wide.indexOf("data-reel-actions"));
-    const names = [...row.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]);
-    expect(names.at(-1)).toBe("Watch this reel full screen");
-    // A wide reel drawn over (a short landscape screen) has it in the rail.
-    const overlay = chrome("overlay", { onFullscreen: () => {} });
-    expect(overlay).toContain('aria-label="Watch this reel full screen"');
-    // Both carry the mark focus comes back to after full screen.
-    expect(FULLSCREEN_BUTTON).toBe("data-reel-fullscreen");
-    expect(wide).toMatch(/<button[^>]*data-reel-fullscreen="[^"]*"[^>]*>/);
-    expect(overlay).toMatch(/<button[^>]*data-reel-fullscreen="[^"]*"[^>]*>/);
+  it("draws the area's gradient from the picture's lower edge for a square or wide reel", () => {
+    const g = (ratio: number | null) =>
+      renderToStaticMarkup(createElement(ReelGradient, { ratio }));
+    expect(g(9 / 16)).toContain("top:50%");
+    expect(g(null)).toContain("top:50%");
+    expect(g(16 / 9)).toContain("top:min(calc(50% + 50cqw / 1.7778), 100%)");
+    expect(g(1)).toContain("top:min(calc(50% + 50cqw / 1), 100%)");
+    expect(g(16 / 9)).toContain("z-[1]");
+    // On the page: in the area, under the chrome, not while comments are open.
+    const src = read("src/components/reels/ReelsPage.tsx");
+    expect(src).toContain("{LAYOUT_ON && !commentsOpen && <ReelGradient ratio={ratio} />}");
+    expect(page()).toContain("bg-gradient-to-t from-black via-black/70 to-transparent");
   });
 
-  it("the composer's Reels view draws the same stacked block without actions", () => {
+  it("keeps the old offsets and gradient only for the pre-REELS_LAYOUT rollback (legacy)", () => {
+    const html = chrome({ legacy: true });
+    expect(html).toContain("bottom-52");
+    expect(html).toContain("bottom-20");
+    expect(html).toContain("bg-gradient-to-t");
+    expect(html).toContain("top:min(calc(50% + 100vw / 3.5556), 100%)");
+    expect(html).not.toContain("data-reel-chrome");
+  });
+
+  it("the composer's Reels view draws the same rail and caption without buttons", () => {
     const html = renderToStaticMarkup(
       createElement(VideoSlideChrome, {
         preview: true,
-        layout: "stacked",
         post: reel(),
         caption: "",
         emptyCaption: "Your caption",
         label: null,
         ratio: 16 / 9,
-        onFullscreen: () => {},
       } as never),
     );
-    expect(html).toContain('data-reel-info="preview"');
+    expect(html).toContain("data-reel-chrome");
+    expect(html).toContain("data-reel-rail");
+    expect(html).toContain("data-reel-caption");
     expect(html).toContain("Your caption");
     expect(html).not.toContain("<button");
+    expect(html).not.toContain("--reels-lift");
+    const preview = read("src/components/create/FullPreview.tsx");
+    expect(preview).toContain(
+      'reelPlace(nativeRatio, { vw: area.w, vh: area.h, dock: strip }, "above-dock")',
+    );
+    expect(preview).toContain('data-reel-preview="overlay"');
+    expect(preview).toContain('data-reel-preview="legacy"');
+    expect(preview).toContain("<ReelGradient ratio={nativeRatio} />");
+    expect(preview).not.toContain("layout=");
   });
 });
 
@@ -318,6 +436,23 @@ describe("full screen", () => {
     expect(offersFullscreen(true, true)).toBe(true);
     expect(offersFullscreen(true, false)).toBe(false);
     expect(offersFullscreen(false, true)).toBe(false);
+  });
+
+  it("puts Full screen on a wide reel's picture, never in the rail", () => {
+    const src = read("src/components/reels/ReelsPage.tsx");
+    const media = src.slice(src.indexOf("data-reel-media={framed"), src.indexOf("{full && ("));
+    expect(media).toContain("{offerFull && !full && !commentsOpen && (");
+    expect(media).toContain('{...{ [FULLSCREEN_BUTTON]: "" }}');
+    expect(media).toContain('aria-label={t("reels.fullscreen.a11y")}');
+    expect(media).toContain('title={t("reels.fullscreen")}');
+    expect(media).toContain('"absolute bottom-2 right-2 z-10 bg-black/50"');
+    expect(src).toContain("offersFullscreen(ratio !== null && ratio >= REEL_WIDE, canFull)");
+    expect(FULLSCREEN_BUTTON).toBe("data-reel-fullscreen");
+    // Not in the rail, for any reel.
+    expect(chrome()).not.toContain("data-reel-fullscreen");
+    expect(chrome()).not.toContain("Watch this reel full screen");
+    // Before the shape is known (the server's render) there is no Full screen yet.
+    expect(page()).not.toContain("data-reel-fullscreen");
   });
 
   it("puts the slide's media box full screen with only Exit and the sound, and comes back to it", () => {
@@ -369,29 +504,5 @@ describe("full screen", () => {
     expect(focusBack(null, slide)).toBe(redrawn);
     expect(focused).toEqual(["opener:true", "row button:true", "row button:true"]);
     expect(focusBack(null, { querySelector: () => null })).toBeNull();
-  });
-});
-
-describe("the server's render (/reels is not behind sign-in)", () => {
-  it("uses the overlay offsets from the dock's top before the column is measured", () => {
-    // On the server, and on a cold first paint, the column isn't measured yet (`place` is null):
-    // a tall reel's chrome must already sit where it will after hydration, not 64 px higher.
-    state.posts = [reel({ caption: "A 9:16 reel" })];
-    const html = renderToStaticMarkup(createElement(ReelsPage, {}));
-    const rail = /class="absolute left-1 z-20[^"]*"/.exec(html)?.[0] ?? "";
-    expect(rail).toContain("bottom-36");
-    expect(rail).not.toContain("bottom-52");
-    expect(html).toMatch(/class="absolute inset-x-0 z-20 px-3 pr-16[^"]*\bbottom-4\b/);
-    expect(html).not.toMatch(/\bbottom-20\b/);
-    // The media fills the slide until it is placed (contained, so nothing is cut).
-    expect(html).toContain('data-reel-media="fill"');
-  });
-});
-
-describe("motion", () => {
-  it("settles a layout change in 120 ms, never with reduced motion or on the low tier", () => {
-    const page = read("src/components/reels/ReelsPage.tsx");
-    expect(page).toMatch(/duration-\[120ms\][^"]*motion-reduce:transition-none/);
-    expect(page).toContain("settled && !lowTier && mediaBox && SETTLE");
   });
 });

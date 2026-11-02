@@ -36,17 +36,13 @@ import {
   postedRatio,
   ratioName,
   REEL_DOCK_H,
-  REEL_INFO,
-  REEL_TOP_BAR,
   REEL_WIDE,
-  reelLayout,
   reelPlace,
   refitCrop,
   stageFrame,
   stageSize,
   tileFrame,
   tileSize,
-  videosBand,
   viewFit,
   wholeIn,
 } from "../../src/lib/media/frames";
@@ -583,124 +579,202 @@ describe("first paint: a Home card's box before its media loads (reels-rename 5.
   });
 });
 
-describe("tileFrame and videosBand", () => {
+describe("tileFrame", () => {
   it("makes profile tiles 4:5 (GRID_45), cover", () => {
     expect(tileFrame()).toEqual({ ratio: 0.8, fit: "cover", cropped: false });
   });
-
-  it("places a video on the Videos screen as section 1.1 says", () => {
-    const band = (r: number, vw: number, vh: number) => {
-      const b = videosBand(r, vw, vh);
-      return [r1(b.top), r1(b.height)];
-    };
-    expect(band(16 / 9, 390, 844)).toEqual([312.3, 219.4]);
-    expect(band(9 / 16, 390, 844)).toEqual([75.3, 693.3]);
-    expect(band(9 / 20, 390, 844)).toEqual([0, 844]);
-    expect(band(16 / 9, 360, 740)).toEqual([268.8, 202.5]);
-    expect(band(16 / 9, 412, 915)).toEqual([341.6, 231.8]);
-    expect(band(9 / 16, 360, 740)).toEqual([50, 640]);
-    expect(band(9 / 16, 412, 915)).toEqual([91.3, 732.4]);
-    expect(band(0, 390, 844)).toEqual([0, 844]);
-  });
 });
 
-describe("reelLayout: the Reels tab (reels-rename 7.3)", () => {
-  // [reel, r, 360×740 (stage 360×675), 412×915 (stage 412×850)], each [layout, w, h, black each
-  // side or above and below], as the spec's table says.
-  type Cell = [ReturnType<typeof reelLayout>["layout"], number, number];
-  const TABLE: Array<[string, number, Cell, Cell]> = [
-    ["9:20", 9 / 20, ["overlay", 304, 675], ["overlay", 383, 850]],
-    ["9:16", 9 / 16, ["overlay", 360, 640], ["overlay", 412, 732]],
-    ["3:4", 3 / 4, ["overlay", 360, 480], ["stacked", 412, 549]],
-    ["4:5", 4 / 5, ["overlay", 360, 450], ["stacked", 412, 515]],
-    ["1:1", 1, ["stacked", 360, 360], ["stacked", 412, 412]],
-    ["16:9", 16 / 9, ["stacked", 360, 203], ["stacked", 412, 232]],
+describe("reelPlace: the Reels tab (reels-fix 1.5)", () => {
+  // Owner, 1 Nov 2026: one layout for every reel, "the content fits well inside the phone screens".
+  // Each reel is contained and centred in its area of a column min(vw, 480) wide: above the 65 px
+  // dock while it is shown, the whole screen while it is hidden.
+  const PHONES: Array<[number, number]> = [
+    [360, 640],
+    [360, 740],
+    [390, 844],
+    [412, 915],
+    [430, 932],
   ];
-  const at = (r: number, vw: number, vh: number) => reelLayout({ r, vw, vh, dockH: REEL_DOCK_H });
+  // The spec's table, measured in Chromium on the prototype: per phone [width, height, top] above
+  // the dock, then [width, height, top] on the whole screen.
+  type Cell = [number, number, number, number, number, number];
+  const TABLE: Array<[string, number, Cell[]]> = [
+    [
+      "9:20",
+      9 / 20,
+      [
+        [258.8, 575, 0, 288, 640, 0],
+        [303.8, 675, 0, 333, 740, 0],
+        [350.5, 779, 0, 379.8, 844, 0],
+        [382.5, 850, 0, 411.8, 915, 0],
+        [390.1, 867, 0, 419.4, 932, 0],
+      ],
+    ],
+    [
+      "9:16",
+      9 / 16,
+      [
+        [323.4, 575, 0, 360, 640, 0],
+        [360, 640, 17.5, 360, 640, 50],
+        [390, 693.3, 42.8, 390, 693.3, 75.3],
+        [412, 732.4, 58.8, 412, 732.4, 91.3],
+        [430, 764.4, 51.3, 430, 764.4, 83.8],
+      ],
+    ],
+    [
+      "3:4",
+      3 / 4,
+      [
+        [360, 480, 47.5, 360, 480, 80],
+        [360, 480, 97.5, 360, 480, 130],
+        [390, 520, 129.5, 390, 520, 162],
+        [412, 549.3, 150.3, 412, 549.3, 182.8],
+        [430, 573.3, 146.8, 430, 573.3, 179.3],
+      ],
+    ],
+    [
+      "4:5",
+      4 / 5,
+      [
+        [360, 450, 62.5, 360, 450, 95],
+        [360, 450, 112.5, 360, 450, 145],
+        [390, 487.5, 145.8, 390, 487.5, 178.3],
+        [412, 515, 167.5, 412, 515, 200],
+        [430, 537.5, 164.8, 430, 537.5, 197.3],
+      ],
+    ],
+    [
+      "1:1",
+      1,
+      [
+        [360, 360, 107.5, 360, 360, 140],
+        [360, 360, 157.5, 360, 360, 190],
+        [390, 390, 194.5, 390, 390, 227],
+        [412, 412, 219, 412, 412, 251.5],
+        [430, 430, 218.5, 430, 430, 251],
+      ],
+    ],
+    [
+      "16:9",
+      16 / 9,
+      [
+        [360, 202.5, 186.3, 360, 202.5, 218.8],
+        [360, 202.5, 236.3, 360, 202.5, 268.8],
+        [390, 219.4, 279.8, 390, 219.4, 312.3],
+        [412, 231.8, 309.1, 412, 231.8, 341.6],
+        [430, 241.9, 312.6, 430, 241.9, 345.1],
+      ],
+    ],
+    [
+      "2.39:1",
+      2.39,
+      [
+        [360, 150.6, 212.2, 360, 150.6, 244.7],
+        [360, 150.6, 262.2, 360, 150.6, 294.7],
+        [390, 163.2, 307.9, 390, 163.2, 340.4],
+        [412, 172.4, 338.8, 412, 172.4, 371.3],
+        [430, 179.9, 343.5, 430, 179.9, 376],
+      ],
+    ],
+  ];
+  const drawn = (r: number, vw: number, vh: number, area: "above-dock" | "full-screen") => {
+    const p = reelPlace(r, { vw, vh }, area);
+    return [r1(p.media.w), r1(p.media.h), r1(p.media.y)];
+  };
+  /** Within 0.05 px of a cell (the table is Chromium's drawn box to 0.1 px, in 1/64 px units). */
+  const near = (got: number[], want: number[]) =>
+    got.every((v, i) => Math.abs(v - want[i]) <= 0.05 + 1e-9);
 
-  it("uses the dock, the top bar and the info budget the spec names", () => {
-    expect([REEL_DOCK_H, REEL_TOP_BAR, REEL_INFO, REEL_WIDE]).toEqual([65, 72, 184, 1.2]);
-    // The budget: creator row 40, 8, caption 40, 4, paid label 20, 8, actions 56, 8.
-    expect(40 + 8 + 40 + 4 + 20 + 8 + 56 + 8).toBe(REEL_INFO);
+  it("keeps the dock and the Full screen threshold the spec names", () => {
+    expect([REEL_DOCK_H, REEL_WIDE]).toEqual([65, 1.2]);
   });
 
-  it("lays out every row of the table on both phones", () => {
-    for (const [name, r, small, big] of TABLE) {
-      for (const [[vw, vh], [layout, w, h]] of [
-        [[360, 740], small],
-        [[412, 915], big],
-      ] as Array<[[number, number], Cell]>) {
-        const l = at(r, vw, vh);
-        expect(l.stage, name).toEqual({ w: vw, h: vh - 65 });
-        expect([l.layout, Math.round(l.media.w), Math.round(l.media.h)], `${name} ${vw}`).toEqual([
-          layout,
-          w,
-          h,
+  it("lays out the spec's 70 cells: 7 shapes on 5 phones, above the dock and on the whole screen", () => {
+    for (const [name, r, cells] of TABLE) {
+      PHONES.forEach(([vw, vh], i) => {
+        const [sw, sh, sy, hw, hh, hy] = cells[i];
+        const up = reelPlace(r, { vw, vh }, "above-dock").media;
+        const full = reelPlace(r, { vw, vh }, "full-screen").media;
+        expect(near([up.w, up.h, up.y], [sw, sh, sy]), `${name} ${vw}x${vh} shown`).toBe(true);
+        expect(near([full.w, full.h, full.y], [hw, hh, hy]), `${name} ${vw}x${vh} hidden`).toBe(
+          true,
+        );
+      });
+    }
+  });
+
+  it("never puts a reel under the shown dock, never cuts one, and centres it across the column", () => {
+    for (const [name, r] of TABLE) {
+      for (const [vw, vh] of PHONES) {
+        const up = reelPlace(r, { vw, vh }, "above-dock");
+        // R3: nothing under the shown dock.
+        expect(up.media.y + up.media.h, `${name} ${vw}x${vh}`).toBeLessThanOrEqual(vh - 65 + 1e-9);
+        expect(up.area).toEqual({ w: vw, h: vh - 65 });
+        for (const p of [up, reelPlace(r, { vw, vh }, "full-screen")]) {
+          // R1: whole, inside its area, centred.
+          expect(p.media.y).toBeGreaterThanOrEqual(0);
+          expect(p.media.x).toBeGreaterThanOrEqual(0);
+          expect(p.media.y + p.media.h).toBeLessThanOrEqual(p.area.h + 1e-9);
+          expect(p.media.x + p.media.w).toBeLessThanOrEqual(p.area.w + 1e-9);
+          expect(p.media.x).toBeCloseTo((p.area.w - p.media.w) / 2, 9);
+          expect(p.media.y).toBeCloseTo((p.area.h - p.media.h) / 2, 9);
+          expect(p.media.w / p.media.h).toBeCloseTo(r, 9);
+        }
+      }
+    }
+  });
+
+  it("gives a 9:20 reel the whole screen's height while the dock is hidden (R2)", () => {
+    for (const [vw, vh] of PHONES) {
+      const p = reelPlace(9 / 20, { vw, vh }, "full-screen");
+      expect(p.area).toEqual({ w: vw, h: vh });
+      expect(p.media.h).toBe(vh);
+      expect(p.media.y).toBe(0);
+    }
+  });
+
+  it("keeps 3:4 and wider, and 9:16 from 390 wide, the same size in both areas: only the centre moves", () => {
+    for (const [name, r] of TABLE) {
+      for (const [vw, vh] of PHONES) {
+        if (r < 3 / 4 && !(r === 9 / 16 && vw >= 390)) continue;
+        const up = reelPlace(r, { vw, vh }, "above-dock");
+        const full = reelPlace(r, { vw, vh }, "full-screen");
+        expect([full.media.w, full.media.h], `${name} ${vw}x${vh}`).toEqual([
+          up.media.w,
+          up.media.h,
         ]);
+        expect(full.media.y - up.media.y).toBeCloseTo(32.5, 9);
       }
     }
-  });
-
-  it("puts black where the spec says: beside a tall reel, above and below a 9:16 one", () => {
-    expect(r1(at(9 / 20, 360, 740).media.x)).toBe(28.1);
-    expect(r1(at(9 / 20, 412, 915).media.x)).toBe(14.8);
-    expect(at(9 / 16, 360, 740).media).toMatchObject({ x: 0, y: 17.5 });
-    expect(r1(at(9 / 16, 412, 915).media.y)).toBe(58.8);
-    // Overlay media is centred in the stage; nothing reaches under the dock.
-    for (const [, r] of TABLE) {
-      for (const [vw, vh] of [
-        [360, 740],
-        [412, 915],
-      ]) {
-        const l = at(r, vw, vh);
-        expect(l.media.y + l.media.h).toBeLessThanOrEqual(l.stage.h + 1e-9);
-        expect(l.media.w).toBeLessThanOrEqual(l.stage.w + 1e-9);
-      }
-    }
-  });
-
-  it("centres a stacked reel and its info block together under the top bar", () => {
-    const l = at(1, 360, 740);
-    // 603 px under the bar; the group is 360 + 184 = 544 tall: 29.5 px above it and below it.
-    expect(l.media.y).toBe(72 + (603 - 544) / 2);
-    expect(at(16 / 9, 412, 915).media.y).toBeCloseTo(72 + (778 - 231.75 - 184) / 2, 6);
-    // The drawn block's own height centres it when known.
-    expect(reelPlace(1, { w: 360, h: 675 }, { infoHeight: 120 }).media.y).toBe(
-      72 + (603 - 480) / 2,
-    );
-  });
-
-  it("keeps a stacked block that grew (an opened caption) above the dock, the reel sliding under the bar", () => {
-    // 1:1 on 360×740 with a 260 px block: 620 px of group in 603 px under the bar.
-    const l = reelPlace(1, { w: 360, h: 675 }, { infoHeight: 260 });
-    expect(l.layout).toBe("stacked");
-    expect(l.media.y).toBe(675 - 620);
-    expect(l.media.y + l.media.h + 260).toBe(675);
-    // Never above the screen's top.
-    expect(reelPlace(1, { w: 360, h: 675 }, { infoHeight: 400 }).media.y).toBe(0);
+    // A taller reel grows into the full screen: 9:20 at 360×740 from 303.8×675 to 333×740.
+    expect(drawn(9 / 20, 360, 740, "above-dock")).toEqual([303.8, 675, 0]);
+    expect(drawn(9 / 20, 360, 740, "full-screen")).toEqual([333, 740, 0]);
   });
 
   it("offers Full screen from 1.2 wide", () => {
-    expect(at(1.19, 360, 740).wide).toBe(false);
-    expect(at(1.2, 360, 740).wide).toBe(true);
-    expect(at(16 / 9, 412, 915).wide).toBe(true);
-    expect(at(1, 412, 915).wide).toBe(false);
+    expect(reelPlace(1.19, { vw: 360, vh: 740 }, "above-dock").wide).toBe(false);
+    expect(reelPlace(1.2, { vw: 360, vh: 740 }, "above-dock").wide).toBe(true);
+    expect(reelPlace(16 / 9, { vw: 412, vh: 915 }, "full-screen").wide).toBe(true);
+    expect(reelPlace(1, { vw: 412, vh: 915 }, "full-screen").wide).toBe(false);
   });
 
-  it("follows the safe area, a column of at most 480 and an unknown shape at 9:16", () => {
-    // A 48 px status bar above the top bar leaves 730 px: 4:5 (515 + 184) still stacks, 3:4 (549 +
-    // 184) no longer does.
-    expect(reelLayout({ r: 4 / 5, vw: 412, vh: 915, dockH: 65, topBar: 120 }).layout).toBe(
-      "stacked",
-    );
-    expect(reelLayout({ r: 3 / 4, vw: 412, vh: 915, dockH: 65, topBar: 120 }).layout).toBe(
-      "overlay",
-    );
-    const desk = reelLayout({ r: 16 / 9, vw: 1280, vh: 800, dockH: 65 });
-    expect(desk.stage).toEqual({ w: 480, h: 735 });
-    expect(desk.media.w).toBe(480);
-    expect(reelLayout({ r: null, vw: 360, vh: 740, dockH: 65 })).toEqual(at(9 / 16, 360, 740));
-    expect(reelLayout({ r: Number.NaN, vw: 360, vh: 740, dockH: 65 }).layout).toBe("overlay");
+  it("lays out an unknown or bad shape at 9:16, a desktop in the 480 column, and follows the dock's height", () => {
+    const at916 = reelPlace(9 / 16, { vw: 360, vh: 740 }, "above-dock");
+    expect(reelPlace(null, { vw: 360, vh: 740 }, "above-dock")).toEqual(at916);
+    expect(reelPlace(undefined, { vw: 360, vh: 740 }, "above-dock")).toEqual(at916);
+    expect(reelPlace(Number.NaN, { vw: 360, vh: 740 }, "above-dock")).toEqual(at916);
+    expect(reelPlace(-1, { vw: 360, vh: 740 }, "above-dock")).toEqual(at916);
+    expect(reelPlace(null, { vw: 360, vh: 740 }, "above-dock").wide).toBe(false);
+    const desk = reelPlace(16 / 9, { vw: 1280, vh: 800 }, "full-screen");
+    expect(desk.area).toEqual({ w: 480, h: 800 });
+    expect(desk.media).toMatchObject({ x: 0, w: 480 });
+    // A 34 px gesture bar under the dock (its safe-area padding): the area above it ends higher.
+    const bar = reelPlace(9 / 20, { vw: 360, vh: 740, dock: 65 + 34 }, "above-dock");
+    expect(bar.area.h).toBe(740 - 99);
+    expect(bar.media.y + bar.media.h).toBeLessThanOrEqual(740 - 99);
+    // The dock grows with the text size (the composer passes its strip): 130 % is 84.5 px.
+    expect(reelPlace(9 / 16, { vw: 360, vh: 740, dock: 85 }, "above-dock").area.h).toBe(655);
   });
 });
 
