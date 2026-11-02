@@ -77,6 +77,7 @@ vi.mock("../../src/components/reels/watchQuery", () => ({ watchQuery: {} }));
 const { ReelsPage } = await import("../../src/components/reels/ReelsPage");
 const { REELS_DOCK, REELS_DOCK_AREA, REELS_LIFT_VAR } =
   await import("../../src/components/reels/layout");
+const { REEL_DOCK_H } = await import("../../src/lib/media/frames");
 const { ReelGradient, VideoSlideChrome } =
   await import("../../src/components/videos/VideoSlideChrome");
 const { FULLSCREEN_BUTTON, focusBack, focusOpener, fullscreenSupported, offersFullscreen } =
@@ -224,6 +225,9 @@ describe("the server's render (/reels is not behind sign-in)", () => {
       "calc(4rem + 1px + env(safe-area-inset-bottom, 0px))",
       "--reels-lift",
     ]);
+    // The CSS dock is the height reelPlace models (frames.ts REEL_DOCK_H) at 16 px text.
+    const [, rem, px] = /^calc\((\d+(?:\.\d+)?)rem \+ (\d+)px\)$/.exec(REELS_DOCK) ?? [];
+    expect(Number(rem) * 16 + Number(px)).toBe(REEL_DOCK_H);
     const areas = [...html.matchAll(/data-reel-area="([^"]+)"/g)].map((m) => m[1]);
     expect(areas).toEqual(["above-dock", "full-screen"]);
     const boxes = [
