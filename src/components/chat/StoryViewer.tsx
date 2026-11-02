@@ -765,7 +765,12 @@ export function StoryViewer({
             {own ? t("viewer.own") : name}
           </b>
           <span className="flex min-w-0 items-center gap-1">
-            {badge && <VerifiedBadge className="h-3.5 w-3.5 shrink-0" />}
+            {badge && (
+              <VerifiedBadge
+                className="h-3.5 w-3.5 shrink-0"
+                kind={group.user.is_brand ? "brand" : "creator"}
+              />
+            )}
             <time
               dateTime={story.created_at}
               className="truncate whitespace-nowrap text-[12px] leading-[15px] text-white/75"
@@ -779,7 +784,12 @@ export function StoryViewer({
           <b className="truncate text-[14.5px] font-semibold tracking-[-0.01em]">
             {own ? t("viewer.own") : name}
           </b>
-          {badge && <VerifiedBadge className="h-4 w-4 self-center" />}
+          {badge && (
+            <VerifiedBadge
+              className="h-4 w-4 self-center"
+              kind={group.user.is_brand ? "brand" : "creator"}
+            />
+          )}
           <time
             dateTime={story.created_at}
             className="shrink-0 whitespace-nowrap text-[12.5px] text-white/75"

@@ -117,7 +117,8 @@ function CreatorProfilePage() {
   const { data: rule } = useQuery({
     queryKey: ["messaging-rule", preview?.id],
     queryFn: () => ruleFn({ data: { peer_id: preview!.id } }),
-    enabled: !!preview?.id && !isMe,
+    // Read on your own profile too: the badge's spoken name says "Verified brand" for a brand.
+    enabled: !!preview?.id,
   });
   const isBrand = !!rule?.is_brand;
   const canMessage = isBrand || following;
@@ -237,7 +238,9 @@ function CreatorProfilePage() {
           </div>
           <h1 className="mt-4 flex items-center gap-1.5 font-display text-2xl font-bold">
             {preview.display_name}
-            {preview.verified && preview.is_premium && <VerifiedBadge className="h-5 w-5" />}
+            {preview.verified && preview.is_premium && (
+              <VerifiedBadge className="h-5 w-5" kind={isBrand ? "brand" : "creator"} />
+            )}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">@{preview.handle}</p>
           {preview.bio && <p className="mt-3 max-w-sm text-sm leading-relaxed text-foreground/80">{preview.bio}</p>}

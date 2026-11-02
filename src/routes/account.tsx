@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Grid3X3, Loader2, Plus, Settings } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
+import { showsVerifiedBadge } from "@/lib/verifiedBadge";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/hooks/use-session";
 
@@ -159,7 +160,9 @@ function AccountPage() {
           </div>
           <h1 className="mt-4 flex items-center gap-1.5 font-display text-2xl font-bold">
             {profile?.display_name ?? "Creator"}
-            {profile?.verified && <VerifiedBadge className="h-5 w-5" />}
+            {showsVerifiedBadge(profile) && (
+              <VerifiedBadge className="h-5 w-5" kind={profile?.is_brand ? "brand" : "creator"} />
+            )}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">@{profile?.handle ?? "—"}</p>
           {profile?.bio && <p className="mt-3 max-w-sm text-sm leading-relaxed text-foreground/80">{profile.bio}</p>}

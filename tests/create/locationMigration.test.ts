@@ -112,11 +112,12 @@ describe("migration 0020", () => {
 });
 
 describe("reads name location only behind the flag", () => {
-  // The three feed selects as they were before migration 0020.
+  // The three feed selects as they were before migration 0020, with is_premium on the creator
+  // since the badge became Premium's (src/lib/verifiedBadge.ts, 2 Nov 2026).
   const CARD =
-    "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)";
+    "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified,is_premium)";
   const LIST =
-    "id,type,title,caption,category,industry,is_hd,views,watch_sessions,watch_ms,watch_completions,watch_skips,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)";
+    "id,type,title,caption,category,industry,is_hd,views,watch_sessions,watch_ms,watch_completions,watch_skips,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified,is_premium)";
 
   afterEach(() => {
     vi.doUnmock("@/components/create/flags");
