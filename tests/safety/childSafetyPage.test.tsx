@@ -144,7 +144,15 @@ describe("the in-app paths the page names exist", () => {
   it("profiles, stories and chats have a flag at the top", () => {
     expect(source("src/routes/c.$handle.tsx")).toContain('aria-label="Report account"');
     // The story viewer moved out of the tray (creators-social SPEC §12); the flag went with it.
-    expect(source("src/components/chat/StoryViewer.tsx")).toContain('aria-label="Report story"');
+    const viewer = source("src/components/chat/StoryViewer.tsx");
+    expect(viewer).toContain('aria-label="Report story"');
+    // In the top row with Close (SPEC §8.2), on someone else's story, for the story and the account.
+    const flag = viewer.indexOf('aria-label="Report story"');
+    expect(flag).toBeGreaterThan(viewer.indexOf('role="progressbar"'));
+    expect(flag).toBeLessThan(viewer.indexOf('t("viewer.close")'));
+    expect(viewer).toMatch(/\{!own && \(\s*<button[\s\S]{0,200}?setSheet\("report"\)/);
+    expect(viewer).toContain('type: "story"');
+    expect(viewer).toContain('type: "profile"');
     expect(source("src/routes/chat.$conversationId.tsx")).toContain('aria-label="Report chat"');
   });
 
