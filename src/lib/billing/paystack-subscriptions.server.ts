@@ -265,7 +265,8 @@ export async function fetchSubscription(code: string): Promise<FetchedSubscripti
     };
   }
   if (!res.ok || !res.data) {
-    throw new Error(`paystack subscription fetch failed: ${res.message || res.status}`);
+    console.error("[billing] paystack subscription fetch failed", res.status, res.message);
+    throw new Error("paystack subscription fetch failed");
   }
   const status = String(res.data.status ?? "").toLowerCase();
   const plan = res.data.plan && typeof res.data.plan === "object" ? res.data.plan : null;

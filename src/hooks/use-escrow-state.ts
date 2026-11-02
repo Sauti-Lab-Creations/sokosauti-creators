@@ -45,7 +45,10 @@ export function useEscrowState(enabled: boolean) {
         .select(
           "booking_id,contract_ref,escrow_status,can_upload_deliverables,funded_at,released_at,refunded_at,updated_at,amount,booking_status,deliverable_state,payout_status,payout_receipt,payout_amount,payout_failure_reason,campaign_title,currency,rail,brand_name,raw",
         );
-      if (error) throw new Error(error.message);
+      if (error) {
+        console.error("[collab] escrow state read failed", error);
+        throw new Error("escrow state read failed");
+      }
       return (data ?? []) as EscrowStateRow[];
     },
   });

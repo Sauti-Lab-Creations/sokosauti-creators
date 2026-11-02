@@ -102,7 +102,8 @@ export async function initializeTransaction(args: {
   });
   const json = (await res.json()) as InitResponse;
   if (!res.ok || !json.status) {
-    throw new Error(`Paystack init failed: ${json?.message ?? res.status}`);
+    console.error("[paystack] init failed", res.status, json?.message);
+    throw new Error("Paystack init failed");
   }
   return json.data;
 }
@@ -132,7 +133,8 @@ export async function verifyTransaction(reference: string): Promise<VerifyRespon
   });
   const json = (await res.json()) as VerifyResponse;
   if (!res.ok || !json.status) {
-    throw new Error(`Paystack verify failed: ${json?.message ?? res.status}`);
+    console.error("[paystack] verify failed", res.status, json?.message);
+    throw new Error("Paystack verify failed");
   }
   return json.data;
 }
