@@ -53,6 +53,7 @@ import { useNow } from "@/components/collab/use-now";
 import { useEscrowState } from "@/hooks/use-escrow-state";
 import { useSession } from "@/hooks/use-session";
 import { listingGaps, type ListingProfile } from "@/lib/billing/listing-readiness";
+import { whoseCollabs } from "@/lib/collab/whoseCollabs";
 import {
   getAvailability,
   getRateCard,
@@ -163,19 +164,19 @@ function CollabsPage() {
     enabled: !!user,
   });
   const prof = profileQuery.data;
-  const isPremium = !!(prof?.profile as { is_premium?: boolean } | undefined)?.is_premium;
+  // A brand gets the brand line, Free or Premium: it is never listed, so nothing of Premium
+  // Collabs would be true for it (src/lib/collab/whoseCollabs.ts).
+  const whose = prof
+    ? whoseCollabs(prof.profile as { is_premium?: boolean; is_brand?: boolean })
+    : null;
 
   // One AppShell for every state, so the shell (and its background video worker)
   // never remounts when the profile arrives. No "Collaborations" title next to
   // the logo in any state: "Your Collabs" is the page's title.
   return (
     <AppShell backgroundTask="inline">
-      {user && prof && isPremium ? (
-        <PremiumCollabs
-          user={user}
-          profile={prof.profile as CreatorProfile}
-          isPremium={isPremium}
-        />
+      {user && prof && whose === "premium" ? (
+        <PremiumCollabs user={user} profile={prof.profile as CreatorProfile} isPremium />
       ) : loading || (user && profileQuery.isPending) ? (
         <CollabsSkeleton />
       ) : !user ? (
@@ -183,9 +184,7 @@ function CollabsPage() {
       ) : !prof ? (
         <ProfileLoadError onRetry={() => void profileQuery.refetch()} />
       ) : (
-        <CollabsNotPremium
-          isBrand={!!(prof.profile as { is_brand?: boolean } | undefined)?.is_brand}
-        />
+        <CollabsNotPremium isBrand={whose === "brand"} />
       )}
     </AppShell>
   );

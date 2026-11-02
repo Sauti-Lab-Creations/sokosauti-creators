@@ -10,6 +10,7 @@ import { PaystackUpgradeCard } from "../../src/components/PaystackUpgradeCard";
 import { VerifyAndPremium } from "../../src/components/account/VerifyAndPremium";
 import { SettingsHeader } from "../../src/components/settings/SettingsHeader";
 import { listingGaps } from "../../src/lib/billing/listing-readiness";
+import { whoseCollabs } from "../../src/lib/collab/whoseCollabs";
 import { APP_COLLABS_NOT_AVAILABLE } from "../../src/lib/appModeText";
 import type { AppPurchases } from "../../src/lib/appPurchases";
 
@@ -375,6 +376,36 @@ describe("a brand account (owner, 2 Nov 2026: brands are never listed; Premium s
     expect(page).toContain("Collabs are for creator accounts");
     expect(page).not.toContain("See plans and pay");
     expect(page).not.toContain("Brands find you");
+  });
+
+  // Review T1/R1: a Premium brand used to get Premium Collabs, with a Creator Directory line, an
+  // availability "brands see", a booking link and "Brands … book you at your rates": none of it
+  // true for an account that is never listed.
+  it("Collabs on Premium gives a brand the same brand line, never Premium Collabs", () => {
+    expect(whoseCollabs({ is_premium: true, is_brand: true })).toBe("brand");
+    expect(whoseCollabs({ is_premium: false, is_brand: true })).toBe("brand");
+    expect(whoseCollabs({ is_premium: true, is_brand: false })).toBe("premium");
+    expect(whoseCollabs({ is_premium: false })).toBe("free");
+    const route = readFileSync(
+      fileURLToPath(new URL("../../src/routes/collaborations.tsx", import.meta.url)),
+      "utf8",
+    );
+    const page = route.slice(route.indexOf("function CollabsPage"));
+    const body = page.slice(0, page.indexOf("\n}\n"));
+    // PremiumCollabs only for a creator; the brand line for a brand, whatever its plan.
+    expect(body).toContain('whose === "premium" ? (');
+    expect(body).toContain('<CollabsNotPremium isBrand={whose === "brand"} />');
+    expect(body).not.toMatch(/isPremium \?/);
+    const brandPage = text(render(createElement(CollabsNotPremium, { isBrand: true })));
+    for (const listingWord of [
+      "Your booking page",
+      "Brands see",
+      "booking link",
+      "book you at your rates",
+      "Finish your directory profile",
+    ]) {
+      expect(brandPage).not.toContain(listingWord);
+    }
   });
 
   it("a Premium brand's own profile has no booking link (it has no directory profile to open)", () => {

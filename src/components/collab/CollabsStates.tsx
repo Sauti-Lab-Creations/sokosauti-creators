@@ -72,7 +72,10 @@ const HOW = [
   "You're paid to M-Pesa or bank when the brand approves.",
 ];
 
-/** Collabs for a brand account on Free: Premium would not bring it bookings (it is never listed). */
+/**
+ * Collabs for a brand account, on Free and on Premium (src/lib/collab/whoseCollabs.ts): it is
+ * never listed, so Premium doesn't bring it bookings.
+ */
 const BRAND_COLLABS =
   "Collabs are for creator accounts: brands find creators in the SokoSauti Creator Directory and book them there. Brand accounts aren't listed in the directory, so Premium doesn't bring a brand bookings.";
 
