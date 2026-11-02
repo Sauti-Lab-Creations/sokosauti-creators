@@ -441,17 +441,47 @@ describe("account page upgrade link (VerifyAndPremium)", () => {
     expect(render(createElement(VerifyAndPremium, { profile: free }))).toBe("");
   });
 
-  it("keeps the booking-link module for a verified Premium creator in every mode", () => {
+  it("keeps the booking-link module for a listed verified Premium creator in every mode", () => {
     const profile = { verified: true, is_premium: true, handle: "amani" };
-    expect(text(render(createElement(VerifyAndPremium, { profile })))).toContain(
-      "Share booking link",
-    );
+    const listed = { profile, listing: "listed" as const };
+    expect(text(render(createElement(VerifyAndPremium, listed)))).toContain("Share booking link");
     for (const mode of [webCheckoutApp, playBillingApp]) {
       mode();
-      expect(text(render(createElement(VerifyAndPremium, { profile })))).toContain(
-        "Share booking link",
-      );
+      expect(text(render(createElement(VerifyAndPremium, listed)))).toContain("Share booking link");
     }
+  });
+
+  // Review T7: the booking link opens the Creator Directory profile, which a Premium creator with
+  // an incomplete profile (or a push not yet confirmed) doesn't have.
+  it("offers the booking link only once the listing is live; until then the profile link and why", () => {
+    const profile = { verified: true, is_premium: true, handle: "amani" };
+    const pending = render(createElement(VerifyAndPremium, { profile, listing: "pending" }));
+    expect(text(pending)).toContain("Share profile link");
+    expect(text(pending)).not.toContain("Share booking link");
+    expect(pending).toContain('aria-label="Copy profile link"');
+    expect(text(pending)).toContain(
+      "Your booking link comes once your Creator Directory profile is live.",
+    );
+    // An incomplete profile (as for @its_ian): the way to finish it.
+    expect(pending).toContain('href="/settings#profile"');
+    expect(text(pending)).toContain("Finish your profile");
+    // A complete profile whose push isn't confirmed yet: no Settings link.
+    const complete = {
+      ...profile,
+      display_name: "Amani",
+      avatar_url: "https://example.test/a.jpg",
+      bio: "Fashion and lifestyle creator based in Nairobi.",
+      niche: "Fashion",
+      region: "Kenya",
+      city: "Nairobi",
+      languages: ["English"],
+    };
+    const waiting = render(createElement(VerifyAndPremium, { profile: complete, listing: null }));
+    expect(text(waiting)).toContain("Share profile link");
+    expect(waiting).not.toContain("/settings");
+    // Still loading: a placeholder of the buttons' height, no link of either kind.
+    const loading = text(render(createElement(VerifyAndPremium, { profile })));
+    expect(loading).not.toContain("Share");
   });
 });
 

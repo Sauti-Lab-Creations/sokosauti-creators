@@ -24,6 +24,7 @@ import { LEAVE_LOW_MS, LEAVE_MS } from "@/components/posts/usePostActions";
 import { cn } from "@/lib/utils";
 
 import { myEngagement } from "@/lib/account.functions";
+import { myDirectoryListingStatus } from "@/lib/paystack.functions";
 import { formatCount } from "@/lib/creator-data";
 import { VerifyAndPremium } from "@/components/account/VerifyAndPremium";
 import { NormalizerRow } from "@/components/VideoNormalizerWorker";
@@ -78,6 +79,17 @@ function AccountPage() {
     queryFn: () => engFn(),
     enabled: !!user,
   });
+  // The booking link opens the Creator Directory profile, so it waits for a live listing (the same
+  // key and function Collabs and Settings' Premium card use).
+  const listingFn = useServerFn(myDirectoryListingStatus);
+  const ownProfile = prof?.profile;
+  const bookable = !!ownProfile?.verified && !!ownProfile?.is_premium && !ownProfile?.is_brand;
+  const listingQuery = useQuery({
+    queryKey: ["directory-listing"],
+    queryFn: () => listingFn(),
+    enabled: !!user && bookable,
+  });
+  const listing = listingQuery.data?.status ?? (listingQuery.isError ? null : undefined);
   const [filter, setFilter] = useState<"all" | "brand">("all");
   const lowTier = useLowTier();
 
@@ -174,7 +186,7 @@ function AccountPage() {
           </div>
 
           <div className="mt-6 w-full">
-            <VerifyAndPremium profile={profile} />
+            <VerifyAndPremium profile={profile} listing={listing} />
           </div>
         </section>
 
