@@ -357,7 +357,10 @@ describe("checkDeliverableForUser: a SokoSauti without deliverable.check reads i
       reason: "not_found",
     });
     replies = [refused(400, "unknown_action"), json(200, { ok: true })];
-    await expect(checkDeliverableForUser(USER, BOOKING)).rejects.toThrow("no bookings");
+    // The person reads our sentence; the relay's own words go to the log (user-safe-errors C13).
+    await expect(checkDeliverableForUser(USER, BOOKING)).rejects.toThrow(
+      "We couldn't load this booking. Try again.",
+    );
   });
 
   it("names refunded and released; any other closed state is `unfunded`", async () => {
@@ -374,7 +377,8 @@ describe("checkDeliverableForUser: a SokoSauti without deliverable.check reads i
     await expect(checkDeliverableForUser(USER, BOOKING)).resolves.toEqual({
       ok: false,
       reason: "unfunded",
-      message: "Uploads are closed for this campaign (disputed).",
+      // The escrow status is a code: logged, not part of the sentence (user-safe-errors C12).
+      message: "Uploads are closed for this campaign.",
     });
   });
 });

@@ -11,7 +11,7 @@ import {
 import { LICENCE_REQUIRED, SHEET_CHANGED, TERMS_OUTDATED, type Json } from "@/lib/collab.shared";
 import { SECRET_NOT_CONFIGURED, signDirectoryBody } from "@/lib/directory-webhook.server";
 import { sokosautiBaseUrl } from "@/lib/sokosauti-sync.server";
-import { UserFacingError } from "@/lib/userFacingError";
+import { UserFacingError, isUserFacingError } from "@/lib/userFacingError";
 
 // The relay, a route of the SokoSauti web app (its worker).
 export const WORKER_RELAY_PATH = "/api/public/creators/collab-relay";
@@ -41,6 +41,42 @@ export class RelayError extends Error {
   }
 }
 
+/**
+ * What a person reads when the relay fails (user-safe-errors C07-C09). A RelayError keeps its
+ * technical message ("Relay booking.update_status failed: HTTP 502") for the log and for the
+ * server's own checks; only these sentences reach the page.
+ */
+export const RELAY_WORDS = {
+  changed: "This booking has changed. Reload Collabs to see where it stands.",
+  syncing: "Your profile is still syncing with SokoSauti. Try again in a few minutes.",
+  unreachable: "We couldn't reach SokoSauti. Try again in a few minutes.",
+  closed: "Collabs isn't available right now. Try again later.",
+  bookingUnread: "We couldn't load this booking. Try again.",
+} as const;
+
+/**
+ * A Collabs server function's failure as the page may show it: a RelayError or a network failure
+ * becomes RELAY_WORDS (logged first); our own sentences and anything else pass on (the server
+ * function boundary replaces anything else with a plain sentence).
+ */
+export function relayFailure(e: unknown): unknown {
+  if (isUserFacingError(e)) return e;
+  if (e instanceof RelayError) {
+    console.error("[collab.relay]", e.message, e.status);
+    if (e.code === "invalid_booking_or_status" || e.code === "booking_funded") {
+      return new UserFacingError(RELAY_WORDS.changed, "conflict");
+    }
+    if (e.code === "creator_not_synced")
+      return new UserFacingError(RELAY_WORDS.syncing, "unavailable");
+    return new UserFacingError(RELAY_WORDS.unreachable, "unavailable");
+  }
+  if (e instanceof TypeError) {
+    console.error("[collab.relay] unreachable", e);
+    return new UserFacingError(RELAY_WORDS.unreachable, "unavailable");
+  }
+  return e;
+}
+
 /** Where the relay is called: the SokoSauti web app's relay route. */
 export function relayUrl(): string {
   return `${sokosautiBaseUrl()}${WORKER_RELAY_PATH}`;
@@ -54,7 +90,11 @@ async function callRelayOnce(
   // Sign the exact byte string that is sent — stringify once, sign that.
   const body = JSON.stringify({ action, external_id: externalId, ...payload });
   const signature = await signDirectoryBody(body);
-  if (!signature) throw new Error(`Directory relay: ${SECRET_NOT_CONFIGURED}`);
+  if (!signature) {
+    // The setting's name goes to the log only; the person reads that Collabs is unavailable.
+    console.error(`[config] Directory relay: ${SECRET_NOT_CONFIGURED}`);
+    throw new UserFacingError(RELAY_WORDS.closed, "unavailable");
+  }
 
   const init: RequestInit = {
     method: "POST",
@@ -99,7 +139,11 @@ async function callRelay(
       await new Promise((resolve) => setTimeout(resolve, 400 * 2 ** attempt));
     }
   }
-  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  // A RelayError keeps its code for the callers' own checks; a network failure (fetch's TypeError)
+  // or anything stranger is logged and becomes our sentence.
+  if (lastError instanceof RelayError || isUserFacingError(lastError)) throw lastError;
+  console.error("[collab.relay] unreachable", action, lastError);
+  throw new UserFacingError(RELAY_WORDS.unreachable, "unavailable");
 }
 
 // Premium while the lifecycle row's plan is Premium: a scheduled move to Free,
@@ -113,9 +157,17 @@ async function ensurePremium(supabase: SupabaseClient, userId: string): Promise<
     .eq("user_id", userId)
     .eq("environment", "live")
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("[collab] premium read failed", error);
+    throw new UserFacingError(
+      "We couldn't check your Premium plan. Try again in a few minutes.",
+      "unavailable",
+    );
+  }
   const row = data as { plan?: string | null } | null;
-  if (row?.plan !== "premium") throw new Error("Premium required");
+  if (row?.plan !== "premium") {
+    throw new UserFacingError("Rate cards come with Creator Premium.", "forbidden");
+  }
 }
 
 // Funding state pushed by the brand app's lifecycle webhook. Fresher than the
@@ -169,7 +221,11 @@ function refuse(reason: DeliverableRefusal, status?: string): DeliverableCheck {
                 ? "Your account can't deliver for this booking right now."
                 : !status || status === "awaiting_funding" || status === "not_funded"
                   ? "Brands must fund this campaign before you can upload."
-                  : `Uploads are closed for this campaign (${status}).`;
+                  : "Uploads are closed for this campaign.";
+  // Any other escrow status is a code: logged, never part of the sentence (user-safe-errors C12).
+  if (message === "Uploads are closed for this campaign.") {
+    console.warn("[collab] uploads closed, escrow status", status);
+  }
   return { ok: false, reason, message };
 }
 
@@ -233,7 +289,10 @@ async function legacyCheck(userId: string, bookingId: string): Promise<Deliverab
   const result = await callRelay("bookings.list", userId, {});
   const bookings =
     result && typeof result === "object" && !Array.isArray(result) ? result.bookings : null;
-  if (!Array.isArray(bookings)) throw new Error("Relay bookings.list failed: no bookings");
+  if (!Array.isArray(bookings)) {
+    console.error("[collab] bookings.list answered without bookings");
+    throw new UserFacingError(RELAY_WORDS.bookingUnread, "unavailable");
+  }
   const row = bookings.find(
     (booking) =>
       booking && typeof booking === "object" && !Array.isArray(booking) && booking.id === bookingId,
@@ -468,7 +527,10 @@ async function readDeliveredPost(userId: string, postId: string): Promise<Delive
     .select("creator_id,type,cover_url,media_url,trailer_url,slides,title,caption,collab_brand")
     .eq("id", postId)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("[collab] delivered post read failed", error);
+    throw new UserFacingError(RELAY_WORDS.bookingUnread, "unavailable");
+  }
   const post = row as DeliveredPost | null;
   if (!post || post.creator_id !== userId) throw new UserFacingError(NOT_YOUR_POST, "forbidden");
   return post;
