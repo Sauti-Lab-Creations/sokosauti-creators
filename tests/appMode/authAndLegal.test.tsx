@@ -3,11 +3,9 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  AuthPage as AuthScreens,
-  Route as AuthRoute,
-  type AuthPreset,
-} from "../../src/routes/auth";
+import { Route as AuthRoute } from "../../src/routes/auth";
+import { AuthPage, type AuthPreset } from "../../src/components/auth/AuthPage";
+import { useAppHidesPurchases } from "../../src/hooks/useAppHidesPurchases";
 import { Route as TermsRoute } from "../../src/routes/terms";
 import { Route as PrivacyRoute } from "../../src/routes/privacy";
 import { Route as RootRoute } from "../../src/routes/__root";
@@ -93,10 +91,20 @@ function renderRoute(component: unknown) {
   return renderToStaticMarkup(createElement(component as never));
 }
 
-/** /auth with values in memory: sign-up step 2 (`?step=account`) or step 1 with the Google sheet. */
+/**
+ * /auth with values in memory: sign-up step 2 (`?step=account`) or step 1 with the Google sheet.
+ * The page gets what the route gives it: `useAppHidesPurchases()` and the search.
+ */
 const STEP2: AuthPreset = { name: "Ian Kamau", handle: "ian_creates", email: "ian@example.com" };
 function renderAuth(preset: AuthPreset) {
-  return renderToStaticMarkup(createElement(AuthScreens, { preset }));
+  function WithValues() {
+    return createElement(AuthPage, {
+      signupOnWeb: useAppHidesPurchases(),
+      search: h.search,
+      preset,
+    });
+  }
+  return renderToStaticMarkup(createElement(WithValues));
 }
 
 // The page reads ?mode through its route; rendered without a router, the search is stubbed.

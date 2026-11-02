@@ -28,7 +28,7 @@ export const Route = createFileRoute("/reset-password")({
 });
 
 /** How long the page waits for the recovery session before saying the link has expired. */
-export const RECOVERY_WAIT_MS = 10_000;
+const RECOVERY_WAIT_MS = 10_000;
 
 /** A recovery link Supabase refused comes back with `error=` in the hash (or the query). */
 function linkRefused(): boolean {

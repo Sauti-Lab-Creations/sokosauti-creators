@@ -297,6 +297,7 @@ describe("the labels the page names exist in the app", () => {
     expect(form).toContain('t("forgot.link")');
     expect(form).toContain('t("in.cta")');
     expect(form).toContain("<GoogleButton");
-    expect(source("src/routes/auth.tsx")).toContain("<SignInForm");
+    expect(source("src/components/auth/AuthPage.tsx")).toContain("<SignInForm");
+    expect(source("src/routes/auth.tsx")).toContain("<AuthPage");
   });
 });

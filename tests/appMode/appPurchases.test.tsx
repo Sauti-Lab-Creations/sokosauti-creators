@@ -209,6 +209,7 @@ describe("purchase surfaces read the switch, not app mode alone", () => {
   it("finds the auth screens", () => {
     expect(AUTH_PARTS).toEqual(
       expect.arrayContaining([
+        "components/auth/AuthPage.tsx",
         "components/auth/SignInForm.tsx",
         "components/auth/SignUpProfile.tsx",
         "components/auth/SignUpAccount.tsx",
