@@ -15,6 +15,7 @@ import {
   MAX_TITLE_LENGTH,
 } from "@/lib/posts.shared";
 import type { PaidLabel } from "@/lib/paidLabel";
+import { badgeCreator, showsVerifiedBadge, withBadge } from "@/lib/verifiedBadge";
 import type { DeleteOutcome, OwnerBooking } from "@/lib/booked-posts.server";
 
 export type FeedPost = {
@@ -82,7 +83,7 @@ export function feedPostColumns(opts: { watchStats?: boolean } = {}): string {
     ...(opts.watchStats ? ["watch_sessions,watch_ms,watch_completions,watch_skips"] : []),
     "cover_url,trailer_url,slides,collab_brand",
     ...(LOCATION_ENABLED ? ["location"] : []),
-    "video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified)",
+    "video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified,is_premium)",
   ].join(",");
 }
 
@@ -197,7 +198,7 @@ export const listPosts = createServerFn({ method: "GET" })
     location: p.location ?? null,
     video_normalized: !!p.video_normalized,
     created_at: p.created_at,
-    creator: p.creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
+    creator: badgeCreator(p.creator),
     likes: lm.get(p.id) ?? 0,
     comments: cm.get(p.id) ?? 0,
     subscribers: sm.get(p.creator?.id) ?? 0,
@@ -276,7 +277,7 @@ export const getPostById = createServerFn({ method: "GET" })
       location: p.location ?? null,
       video_normalized: !!(p as any).video_normalized,
       created_at: (p as any).created_at,
-      creator: (p as any).creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
+      creator: badgeCreator((p as any).creator),
       likes: likes ?? 0,
       comments: comments ?? 0,
       subscribers: subs ?? 0,
@@ -995,7 +996,7 @@ export const listComments = createServerFn({ method: "POST" })
       userIds.length > 0
         ? supabaseAdmin
             .from("profiles")
-            .select("id,handle,display_name,avatar_url,verified")
+            .select("id,handle,display_name,avatar_url,verified,is_premium")
             .in("id", userIds)
             .then(({ data: profiles }) => {
               (profiles ?? []).forEach((p: any) => {
@@ -1003,7 +1004,7 @@ export const listComments = createServerFn({ method: "POST" })
                   handle: p.handle,
                   display_name: p.display_name,
                   avatar_url: p.avatar_url,
-                  verified: !!p.verified,
+                  verified: showsVerifiedBadge(p),
                 });
               });
             })
@@ -1054,18 +1055,21 @@ export const myProfile = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data, error } = await supabaseAdmin.from("profiles").select("*").eq("id", userId).single();
     if (error) throw error;
-    const { data: brandIdentity } = await supabaseAdmin
-      .from("brand_identities")
-      .select("brand_username")
-      .eq("user_id", userId)
-      .maybeSingle();
+    // One definition of a brand for every surface (AGENTS.md): the rule /billing and the listing
+    // push use, `brand_identities` or the `user_roles` role `brand`. A failed read labels the
+    // account a creator, as before.
+    const { accountKind } = await import("@/lib/account-kind.server");
+    const isBrand = await accountKind(supabaseAdmin as unknown as SupabaseClient, userId).then(
+      (kind) => kind === "brand",
+      () => false,
+    );
     const [{ count: postCount }, { count: subCount }, { count: followerCount }] = await Promise.all([
       supabase.from("posts").select("id", { count: "exact", head: true }).eq("creator_id", userId),
       supabase.from("subscriptions").select("creator_id", { count: "exact", head: true }).eq("creator_id", userId),
       supabase.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", userId),
     ]);
     return {
-      profile: { ...data, is_brand: !!brandIdentity },
+      profile: { ...data, is_brand: isBrand },
       postCount: postCount ?? 0,
       subscriberCount: subCount ?? 0,
       followerCount: followerCount ?? 0,
@@ -1200,7 +1204,7 @@ export const searchAll = createServerFn({ method: "POST" })
     const [{ data: creators }, { data: postRows }] = await Promise.all([
       supabaseAdmin
         .from("profiles")
-        .select("id,handle,display_name,avatar_url,verified")
+        .select("id,handle,display_name,avatar_url,verified,is_premium")
         .or(`handle.ilike.${like},display_name.ilike.${like}`)
         .limit(20),
       supabaseAdmin
@@ -1234,7 +1238,7 @@ export const searchAll = createServerFn({ method: "POST" })
       location: p.location ?? null,
       video_normalized: !!p.video_normalized,
       created_at: p.created_at,
-      creator: p.creator ?? { id: "", handle: "creator", display_name: "Creator", avatar_url: null, verified: false },
+      creator: badgeCreator(p.creator),
       likes: 0,
       comments: 0,
       subscribers: 0,
@@ -1244,5 +1248,8 @@ export const searchAll = createServerFn({ method: "POST" })
       supabaseAdmin,
       (creators ?? []).map((c) => c.id),
     );
-    return { creators: (creators ?? []).filter((c) => !suspended.has(c.id)), posts };
+    return {
+      creators: (creators ?? []).filter((c) => !suspended.has(c.id)).map((c) => withBadge(c)),
+      posts,
+    };
   });

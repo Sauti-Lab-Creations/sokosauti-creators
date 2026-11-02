@@ -247,7 +247,9 @@ function ConversationPage() {
             {avatar(80)}
             <p className="mt-2.5 flex max-w-full items-center justify-center gap-1.5 font-display text-[19px] font-bold tracking-[-0.015em]">
               <span className="min-w-0 truncate">{name}</span>
-              {badge && <VerifiedBadge className="h-[18px] w-[18px]" />}
+              {badge && (
+                <VerifiedBadge className="h-[18px] w-[18px]" kind={brand ? "brand" : "creator"} />
+              )}
             </p>
             {peer && <p className="text-sm text-muted-foreground">@{peer.handle}</p>}
             {peer && (
@@ -401,7 +403,9 @@ function TitleLine({ name, badge, brand }: { name: string; badge: boolean; brand
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-[15.5px] font-semibold tracking-[-0.01em]">
       <span className="min-w-0 truncate">{name}</span>
-      {badge && <VerifiedBadge className="-ml-0.5 h-[15px] w-[15px]" />}
+      {badge && (
+        <VerifiedBadge className="-ml-0.5 h-[15px] w-[15px]" kind={brand ? "brand" : "creator"} />
+      )}
       {brand && (
         <span className="shrink-0 rounded-[7px] px-[7px] py-px text-[11.5px] font-semibold text-muted-foreground shadow-[inset_0_0_0_1px_var(--hairline-strong)]">
           {t("row.brand")}

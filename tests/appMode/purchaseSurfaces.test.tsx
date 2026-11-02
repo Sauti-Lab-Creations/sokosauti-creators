@@ -9,7 +9,9 @@ import { CollabsNotPremium } from "../../src/components/collab/CollabsStates";
 import { PaystackUpgradeCard } from "../../src/components/PaystackUpgradeCard";
 import { VerifyAndPremium } from "../../src/components/account/VerifyAndPremium";
 import { SettingsHeader } from "../../src/components/settings/SettingsHeader";
+import { ProfileHero } from "../../src/components/settings/ProfileHero";
 import { listingGaps } from "../../src/lib/billing/listing-readiness";
+import { whoseCollabs } from "../../src/lib/collab/whoseCollabs";
 import { APP_COLLABS_NOT_AVAILABLE } from "../../src/lib/appModeText";
 import type { AppPurchases } from "../../src/lib/appPurchases";
 
@@ -24,6 +26,7 @@ const h = vi.hoisted(() => ({
   purchases: "web_checkout" as AppPurchases,
   subscription: null as unknown,
   loading: false,
+  accountKind: "creator" as "creator" | "brand" | null,
 }));
 
 vi.mock("@/lib/appMode", async (importOriginal) => {
@@ -68,6 +71,9 @@ vi.mock("@/hooks/usePremiumBilling", () => ({
     currencies: ["KES", "USD"],
     profileGaps: [],
     listingGaps: [],
+    // A creator account unless a test says brand: Settings' card lists that kind's Premium
+    // (src/components/billing/copy.ts).
+    accountKind: h.accountKind,
     loading: h.loading,
     loaded: !h.loading,
     user: { id: "u1" },
@@ -90,6 +96,7 @@ afterEach(() => {
   h.purchases = "web_checkout";
   h.subscription = null;
   h.loading = false;
+  h.accountKind = "creator";
 });
 
 const NOW = new Date("2026-10-19T12:00:00.000Z");
@@ -335,6 +342,84 @@ describe("collabs for a Free account (CollabsNotPremium)", () => {
   });
 });
 
+describe("a brand account (owner, 2 Nov 2026: brands are never listed; Premium says what a brand gets)", () => {
+  it("Settings' card on Free offers the brand's Premium: the verification badge, and says brands aren't listed", () => {
+    h.accountKind = "brand";
+    const page = text(render(createElement(PaystackUpgradeCard)));
+    expect(page).toContain("Get your brand verified");
+    expect(page).toContain(
+      "Verification badge on your brand profile, posts, comments, chats and stories",
+    );
+    expect(page).toContain("Brand accounts aren't listed in the Creator Directory.");
+    expect(page).toContain("See plans and pay");
+    for (const creatorOnly of [
+      "Be seen by brands",
+      "booking link",
+      "rate card",
+      "Collabs",
+      "M-Pesa",
+    ]) {
+      expect(page).not.toContain(creatorOnly);
+    }
+  });
+
+  it("Settings' card on Premium shows no directory line for a brand", () => {
+    h.accountKind = "brand";
+    h.subscription = row();
+    const page = text(render(createElement(PaystackUpgradeCard)));
+    expect(page).toContain("Manage Premium");
+    expect(page).not.toMatch(/directory/i);
+  });
+
+  it("Collabs on Free tells a brand it is for creators, and sells it no Premium", () => {
+    h.accountKind = "brand";
+    const page = text(render(createElement(CollabsNotPremium, { isBrand: true })));
+    expect(page).toContain("Collabs are for creator accounts");
+    expect(page).not.toContain("See plans and pay");
+    expect(page).not.toContain("Brands find you");
+  });
+
+  // Review T1/R1: a Premium brand used to get Premium Collabs, with a Creator Directory line, an
+  // availability "brands see", a booking link and "Brands … book you at your rates": none of it
+  // true for an account that is never listed.
+  it("Collabs on Premium gives a brand the same brand line, never Premium Collabs", () => {
+    expect(whoseCollabs({ is_premium: true, is_brand: true })).toBe("brand");
+    expect(whoseCollabs({ is_premium: false, is_brand: true })).toBe("brand");
+    expect(whoseCollabs({ is_premium: true, is_brand: false })).toBe("premium");
+    expect(whoseCollabs({ is_premium: false })).toBe("free");
+    const route = readFileSync(
+      fileURLToPath(new URL("../../src/routes/collaborations.tsx", import.meta.url)),
+      "utf8",
+    );
+    const page = route.slice(route.indexOf("function CollabsPage"));
+    const body = page.slice(0, page.indexOf("\n}\n"));
+    // PremiumCollabs only for a creator; the brand line for a brand, whatever its plan.
+    expect(body).toContain('whose === "premium" ? (');
+    expect(body).toContain('<CollabsNotPremium isBrand={whose === "brand"} />');
+    expect(body).not.toMatch(/isPremium \?/);
+    const brandPage = text(render(createElement(CollabsNotPremium, { isBrand: true })));
+    for (const listingWord of [
+      "Your booking page",
+      "Brands see",
+      "booking link",
+      "book you at your rates",
+      "Finish your directory profile",
+    ]) {
+      expect(brandPage).not.toContain(listingWord);
+    }
+  });
+
+  it("a Premium brand's own profile has no booking link (it has no directory profile to open)", () => {
+    const profile = { verified: true, is_premium: true, handle: "acme", is_brand: true };
+    expect(render(createElement(VerifyAndPremium, { profile }))).toBe("");
+    // A Free brand still sees the way to upgrade.
+    const free = { verified: false, is_premium: false, handle: "acme", is_brand: true };
+    expect(text(render(createElement(VerifyAndPremium, { profile: free })))).toContain(
+      "Upgrade to Premium",
+    );
+  });
+});
+
 describe("account page upgrade link (VerifyAndPremium)", () => {
   const free = { verified: false, is_premium: false, handle: "amani" };
 
@@ -356,17 +441,47 @@ describe("account page upgrade link (VerifyAndPremium)", () => {
     expect(render(createElement(VerifyAndPremium, { profile: free }))).toBe("");
   });
 
-  it("keeps the booking-link module for a verified Premium creator in every mode", () => {
+  it("keeps the booking-link module for a listed verified Premium creator in every mode", () => {
     const profile = { verified: true, is_premium: true, handle: "amani" };
-    expect(text(render(createElement(VerifyAndPremium, { profile })))).toContain(
-      "Share booking link",
-    );
+    const listed = { profile, listing: "listed" as const };
+    expect(text(render(createElement(VerifyAndPremium, listed)))).toContain("Share booking link");
     for (const mode of [webCheckoutApp, playBillingApp]) {
       mode();
-      expect(text(render(createElement(VerifyAndPremium, { profile })))).toContain(
-        "Share booking link",
-      );
+      expect(text(render(createElement(VerifyAndPremium, listed)))).toContain("Share booking link");
     }
+  });
+
+  // Review T7: the booking link opens the Creator Directory profile, which a Premium creator with
+  // an incomplete profile (or a push not yet confirmed) doesn't have.
+  it("offers the booking link only once the listing is live; until then the profile link and why", () => {
+    const profile = { verified: true, is_premium: true, handle: "amani" };
+    const pending = render(createElement(VerifyAndPremium, { profile, listing: "pending" }));
+    expect(text(pending)).toContain("Share profile link");
+    expect(text(pending)).not.toContain("Share booking link");
+    expect(pending).toContain('aria-label="Copy profile link"');
+    expect(text(pending)).toContain(
+      "Your booking link comes once your Creator Directory profile is live.",
+    );
+    // An incomplete profile (as for @its_ian): the way to finish it.
+    expect(pending).toContain('href="/settings#profile"');
+    expect(text(pending)).toContain("Finish your profile");
+    // A complete profile whose push isn't confirmed yet: no Settings link.
+    const complete = {
+      ...profile,
+      display_name: "Amani",
+      avatar_url: "https://example.test/a.jpg",
+      bio: "Fashion and lifestyle creator based in Nairobi.",
+      niche: "Fashion",
+      region: "Kenya",
+      city: "Nairobi",
+      languages: ["English"],
+    };
+    const waiting = render(createElement(VerifyAndPremium, { profile: complete, listing: null }));
+    expect(text(waiting)).toContain("Share profile link");
+    expect(waiting).not.toContain("/settings");
+    // Still loading: a placeholder of the buttons' height, no link of either kind.
+    const loading = text(render(createElement(VerifyAndPremium, { profile })));
+    expect(loading).not.toContain("Share");
   });
 });
 
@@ -387,6 +502,63 @@ describe("settings jump bar (SettingsHeader)", () => {
   });
 });
 
+// Review T6: only a Premium creator is pushed to the Creator Directory (a profile save pushes only
+// while Premium), so the meter's complete line says brands see the profile only then.
+describe("settings directory meter line (ProfileHero)", () => {
+  const hero = (over: { premium?: boolean; unsaved?: boolean; readOnly?: boolean }) =>
+    text(
+      render(
+        createElement(ProfileHero, {
+          name: "Amani",
+          handle: "amani",
+          avatarUrl: null,
+          coverUrl: null,
+          gaps: [],
+          unsaved: false,
+          uploadingAvatar: false,
+          uploadingCover: false,
+          onPickAvatar: noop,
+          onPickCover: noop,
+          onFocusGap: noop,
+          ...over,
+        }),
+      ),
+    );
+
+  it("a Premium creator's complete profile is the one brands see", () => {
+    expect(hero({ premium: true })).toContain(
+      "Brands in the SokoSauti Creator Directory can see your full profile.",
+    );
+    expect(hero({ premium: true, unsaved: true })).toContain(
+      "Brands will see your full profile once you save.",
+    );
+  });
+
+  it("a Free creator's is ready, not seen: the web says Creator Premium lists it; Play Billing doesn't", () => {
+    const free = hero({});
+    expect(free).toContain(
+      "Ready for the SokoSauti Creator Directory. Creator Premium lists it there.",
+    );
+    expect(free).not.toMatch(/can see your full profile|Brands will see/);
+    expect(hero({ unsaved: true })).toContain(
+      "Save, and it's ready for the SokoSauti Creator Directory.",
+    );
+    const app = hero({ readOnly: true });
+    expect(app).toContain("Ready for the SokoSauti Creator Directory.");
+    expect(app).not.toMatch(/premium|upgrade|\bpay/i);
+  });
+
+  it("settings passes the Premium mirror and the switch-aware read-only flag", () => {
+    const src = readFileSync(
+      fileURLToPath(new URL("../../src/routes/settings.tsx", import.meta.url)),
+      "utf8",
+    );
+    expect(src).toMatch(
+      /<ProfileHero[\s\S]*?premium=\{!!profile\.is_premium\}[\s\S]*?readOnly=\{readOnly\}/,
+    );
+  });
+});
+
 // The profile section's line is a literal in the route; the route renders its form only
 // after the profile loads (an effect), so the line is checked in the source.
 describe("settings profile line (settings.tsx)", () => {
@@ -402,9 +574,21 @@ describe("settings profile line (settings.tsx)", () => {
       "Changes sync automatically once you're premium",
     );
     const app = literal("APP_PROFILE_DESCRIPTION");
-    expect(app).toContain("What brands see in the SokoSauti creator directory.");
+    expect(app).toContain("What brands see in the SokoSauti Creator Directory.");
     expect(app).not.toMatch(/premium|upgrade|\bpay|sync/i);
-    expect(src).toContain("description={readOnly ? APP_PROFILE_DESCRIPTION : PROFILE_DESCRIPTION}");
+    expect(src).toMatch(
+      /isBrand\s*\?\s*BRAND_PROFILE_DESCRIPTION\s*:\s*readOnly\s*\?\s*APP_PROFILE_DESCRIPTION\s*:\s*PROFILE_DESCRIPTION/,
+    );
+    // A brand account is never listed: its line says so and promises no Premium sync.
+    const brand = literal("BRAND_PROFILE_DESCRIPTION");
+    expect(brand).toContain("Brand accounts aren't listed in the Creator Directory.");
+    expect(brand).not.toMatch(/premium|upgrade|\bpay|sync/i);
+    // The social section: a brand's line doesn't say brands see its handles, and its fields
+    // drop the directory's note on reach.
+    expect(literal("SOCIAL_DESCRIPTION")).toContain("Show brands where else you create.");
+    expect(literal("BRAND_SOCIAL_DESCRIPTION")).not.toMatch(/brands|directory/i);
+    expect(src).toMatch(/isBrand\s*\?\s*BRAND_SOCIAL_DESCRIPTION\s*:\s*SOCIAL_DESCRIPTION/);
+    expect(src).toMatch(/<SocialFields[^>]*listing=\{!isBrand\}/);
     // readOnly is the switch-aware hook, not app mode alone.
     expect(src).toContain("const readOnly = useAppHidesPurchases();");
     expect(src).not.toMatch(/useAppMode\b/);

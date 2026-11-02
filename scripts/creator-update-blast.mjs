@@ -18,6 +18,8 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
+// Premium's benefits here use the app's words (src/components/billing/copy.ts, Creator Premium);
+// keep them in step with that list before sending again.
 const subject = "Get listed in the SokoSauti Creator Directory — first 50 creators are FREE";
 
 function buildHtml(name) {
@@ -31,11 +33,15 @@ function buildHtml(name) {
       <tr><td style="padding:40px 30px;">
         <h1 style="font-size:22px;color:#0F172A;margin:0 0 16px 0;">You're invited to the Creator Directory</h1>
         <p style="font-size:16px;line-height:1.6;color:#333;margin:0 0 16px 0;">${greeting},</p>
-        <p style="font-size:16px;line-height:1.6;color:#333;margin:0 0 16px 0;">
-          We just shipped a big update on <strong>creators.sokosauti.com</strong>: every Premium creator now
-          gets auto-listed in the <strong>SokoSauti creator directory</strong>, the verified blue tick,
-          and access to brand <strong>Collabs &amp; bookings</strong> — all synced automatically.
+        <p style="font-size:16px;line-height:1.6;color:#333;margin:0 0 8px 0;">
+          We just shipped a big update on <strong>creators.sokosauti.com</strong>. Creator Premium gives you:
         </p>
+        <ul style="font-size:16px;line-height:1.7;color:#333;margin:0 0 16px 20px;padding:0;">
+          <li>A <strong>verification badge</strong> on your profile, posts, comments, chats and stories</li>
+          <li>Your profile in the <strong>SokoSauti Creator Directory</strong>, where brands find and book creators (once your profile is complete)</li>
+          <li>Booking requests from brands in <strong>Collabs</strong>: accept, deliver and track each one</li>
+          <li>Your rate card, and payment to M-Pesa or bank when the brand approves your work</li>
+        </ul>
         <h2 style="font-size:18px;color:#0F172A;margin:24px 0 8px 0;">🎉 First 50 creators get Premium FREE</h2>
         <p style="font-size:16px;line-height:1.6;color:#333;margin:0 0 16px 0;">
           Use promo code <strong style="background:#EFF6FF;color:#1D4ED8;padding:4px 8px;border-radius:6px;font-family:monospace;">betacreator-50</strong> at checkout
@@ -45,7 +51,7 @@ function buildHtml(name) {
         <ol style="font-size:16px;line-height:1.7;color:#333;margin:0 0 16px 20px;padding:0;">
           <li>Sign in at <a href="https://creators.sokosauti.com" style="color:#1D4ED8;">creators.sokosauti.com</a></li>
           <li>Open <strong>Settings</strong> → fill in your niche, region, city, languages, bio, profile pic &amp; cover</li>
-          <li>Tap <strong>Upgrade to Premium</strong> → enter <strong>betacreator-50</strong> → done. You'll show up in the SokoSauti creator directory instantly.</li>
+          <li>Tap <strong>Upgrade to Premium</strong> → enter <strong>betacreator-50</strong> → done. Once your profile is complete, you're listed in the SokoSauti Creator Directory.</li>
         </ol>
         <p style="font-size:16px;line-height:1.6;color:#333;margin:24px 0 8px 0;">
           Brands across Kenya and East Africa will start discovering and booking you through our automated collab flow — no DMs, no chasing invoices.
@@ -123,7 +129,19 @@ async function getRecipients() {
     page++;
   }
 
+  // Creator Premium is for creator accounts: a brand account (brand sign-in, or the brand role) is
+  // never listed in the Creator Directory, so it gets none of this email (src/lib/account-kind.ts).
+  const brands = new Set();
+  const [identities, roles] = await Promise.all([
+    supabase.from("brand_identities").select("user_id"),
+    supabase.from("user_roles").select("user_id").eq("role", "brand"),
+  ]);
+  if (identities.error) throw identities.error;
+  if (roles.error) throw roles.error;
+  for (const r of [...(identities.data ?? []), ...(roles.data ?? [])]) brands.add(r.user_id);
+
   return (profiles ?? [])
+    .filter((p) => !brands.has(p.id))
     .map((p) => ({ ...p, email: emailMap.get(p.id) }))
     .filter((p) => !!p.email);
 }

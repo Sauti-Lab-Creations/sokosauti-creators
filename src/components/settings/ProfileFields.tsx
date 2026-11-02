@@ -23,6 +23,7 @@ export function ProfileFields({
   missing,
   detecting,
   onDetect,
+  listing = true,
 }: {
   form: ProfileForm;
   /** Changes whenever the form is replaced from the server or discarded, so local UI state restarts from the values. */
@@ -32,6 +33,8 @@ export function ProfileFields({
   missing: ReadonlySet<ListingGapKey>;
   detecting: boolean;
   onDetect: () => void;
+  /** The Creator Directory's bio minimum; off for a brand account, which is never listed. */
+  listing?: boolean;
 }) {
   return (
     <>
@@ -65,6 +68,7 @@ export function ProfileFields({
         value={form.bio}
         onChange={(v) => onChange({ bio: v })}
         done={!missing.has("bio")}
+        listing={listing}
       />
 
       <NicheField
@@ -129,10 +133,12 @@ function BioField({
   value,
   onChange,
   done,
+  listing,
 }: {
   value: string;
   onChange: (v: string) => void;
   done: boolean;
+  listing: boolean;
 }) {
   // The listing minimum is measured on the trimmed text; the counter shows the cap the field enforces.
   const length = value.trim().length;
@@ -161,11 +167,13 @@ function BioField({
       <div className="flex items-center justify-between gap-3">
         <p
           id="settings-bio-hint"
-          className={cn("text-xs", short ? "text-muted-foreground" : "text-success")}
+          className={cn("text-xs", short || !listing ? "text-muted-foreground" : "text-success")}
         >
-          {short
-            ? `${remaining} more ${remaining === 1 ? "character" : "characters"} for your listing`
-            : "Meets the listing minimum"}
+          {!listing
+            ? "What people see on your brand profile."
+            : short
+              ? `${remaining} more ${remaining === 1 ? "character" : "characters"} for your listing`
+              : "Meets the listing minimum"}
         </p>
         <p className="shrink-0 text-xs tabular-nums text-muted-foreground">
           {value.length}/{BIO_MAX_CHARS}

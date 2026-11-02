@@ -249,10 +249,12 @@ describe("JustPosted's local post (S16-a)", () => {
   });
 
   it("takes the creator from their profile", () => {
-    expect(creatorOf({ ...CREATOR, display_name: "  " })).toMatchObject({
+    expect(creatorOf({ ...CREATOR, is_premium: true, display_name: "  " })).toMatchObject({
       display_name: "amina",
       verified: true,
     });
+    // The badge is Premium's: verified without Premium shows none (src/lib/verifiedBadge.ts).
+    expect(creatorOf({ ...CREATOR, is_premium: false })).toMatchObject({ verified: false });
     expect(creatorOf({ id: "x", handle: "" })).toBeNull();
     expect(creatorOf(null)).toBeNull();
   });
