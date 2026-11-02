@@ -16,7 +16,10 @@ export function Address({ children }: { children: ReactNode }) {
   return <b className="whitespace-nowrap font-semibold text-foreground">{children}</b>;
 }
 
-/** The page's `h1`: Plus Jakarta Sans, the voice runs through it, focus lands on it on a step change. */
+/**
+ * The page's `h1`: Plus Jakarta Sans, the voice runs through it, focus lands on it on a step change.
+ * The tight -0.045em tracking also closes the word gaps, so they get 0.1em back.
+ */
 export function AuthTitle({
   children,
   className,
@@ -28,7 +31,7 @@ export function AuthTitle({
       tabIndex={-1}
       data-voice-anchor=""
       className={cn(
-        "mb-2.5 mt-[22px] font-auth text-[clamp(34px,calc(14px+6.2vw),42px)] font-bold leading-[1.04] tracking-[-0.045em] [text-wrap:balance] focus:outline-none",
+        "mb-2.5 mt-[22px] font-auth text-[clamp(34px,calc(14px+6.2vw),42px)] font-bold leading-[1.04] tracking-[-0.045em] [word-spacing:0.1em] [text-wrap:balance] focus:outline-none",
         className,
       )}
       {...rest}
