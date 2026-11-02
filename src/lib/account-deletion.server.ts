@@ -438,10 +438,17 @@ export async function deleteCreatorAccount(admin: SupabaseClient, userId: string
   }
 
   // 1. Money held or owed: refuse, changing nothing.
-  const { data: blocker, error: blockerError } = await admin.rpc("creator_deletion_blocker", {
-    _user_id: userId,
-  });
-  if (blockerError || !blocker) {
+  // A thrown call (a dropped connection) is the same refusal as a failed one (C37).
+  let blocker: unknown;
+  try {
+    const answer = await admin.rpc("creator_deletion_blocker", { _user_id: userId });
+    if (answer.error) throw answer.error;
+    blocker = answer.data;
+  } catch (e) {
+    console.error("[account deletion] blocker check failed", e);
+    throw new AccountDeletionError(503, COULD_NOT_CHECK, NOTHING_CHANGED);
+  }
+  if (!blocker) {
     throw new AccountDeletionError(503, COULD_NOT_CHECK, NOTHING_CHANGED);
   }
   const blockerState = blocker as {

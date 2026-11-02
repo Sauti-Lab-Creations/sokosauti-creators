@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { UserFacingError } from "@/lib/userFacingError";
+import { UserFacingError, kindSentence } from "@/lib/userFacingError";
 
 
 const handleRe = /^@?[a-zA-Z0-9_.]{1,40}$/;
@@ -113,7 +113,17 @@ export const updateProfile = createServerFn({ method: "POST" })
     if (Object.keys(patch).length === 0) return { ok: true };
 
     const { error } = await supabase.from("profiles").update(patch as any).eq("id", userId);
-    if (error) throw error;
+    if (error) {
+      // The database's words (a constraint or policy name) go to the log only (C30).
+      if (error.code === "23505" && patch.handle) {
+        throw new UserFacingError("That username is taken. Try another.", "conflict");
+      }
+      if (/account_suspended/.test(error.message ?? "")) {
+        throw new UserFacingError(kindSentence("suspended"), "suspended");
+      }
+      console.error("[account] profile save failed", error);
+      throw new Error("profile save failed");
+    }
     try {
       const { data: prof } = await supabase
         .from("profiles")

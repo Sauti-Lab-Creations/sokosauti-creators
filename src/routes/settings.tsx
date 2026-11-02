@@ -10,6 +10,12 @@ import { myProfile } from "@/lib/posts.functions";
 import { updateProfile, disableAccount, deleteAccount } from "@/lib/account.functions";
 import { updateNotifPrefs } from "@/lib/notifications.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
+import {
+  UserFacingError,
+  errorKind,
+  isUserFacingError,
+  userFacingMessage,
+} from "@/lib/userFacingError";
 import { listingGaps, type ListingGap, type ListingGapKey } from "@/lib/billing/listing-readiness";
 import { PREMIUM_BILLING_KEY } from "@/hooks/usePremiumBilling";
 import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
@@ -187,7 +193,7 @@ function SettingsPage() {
       qc.invalidateQueries({ queryKey: [PREMIUM_BILLING_KEY] });
       qc.invalidateQueries({ queryKey: ["directory-listing"] });
     },
-    onError: (e: Error) => toast.error(e.message ?? "Couldn't save"),
+    onError: (e: Error) => toast.error(userFacingMessage(e, "Couldn't save. Try again.")),
   });
 
   const saveSocials = useMutation({
@@ -197,7 +203,7 @@ function SettingsPage() {
       toast.success("Social handles saved");
       qc.invalidateQueries({ queryKey: ["my-profile"] });
     },
-    onError: (e: Error) => toast.error(e.message ?? "Couldn't save"),
+    onError: (e: Error) => toast.error(userFacingMessage(e, "Couldn't save. Try again.")),
   });
 
   // The switch moves at once and snaps back with a message if the save fails.
@@ -311,9 +317,14 @@ function SettingsPage() {
     try {
       const ext = (file.name.split(".").pop() || "").toLowerCase();
       if (!IMAGE_EXT_ALLOW.has(ext) || (file.type && !IMAGE_MIME_ALLOW.has(file.type))) {
-        throw new Error("Only JPEG, PNG, GIF, WebP, or HEIC images are allowed.");
+        throw new UserFacingError(
+          "Only JPEG, PNG, GIF, WebP, or HEIC images are allowed.",
+          "invalid",
+        );
       }
-      if (file.size > 15 * 1024 * 1024) throw new Error("Image must be under 15 MB.");
+      if (file.size > 15 * 1024 * 1024) {
+        throw new UserFacingError("Image must be under 15 MB.", "too_large");
+      }
       const safeExt = ext === "jpeg" ? "jpg" : ext;
       const path =
         kind === "avatar"
@@ -322,7 +333,11 @@ function SettingsPage() {
       const { error: upErr } = await supabase.storage
         .from("creator-media")
         .upload(path, file, { upsert: true, contentType: file.type });
-      if (upErr) throw upErr;
+      if (upErr) {
+        // Storage's own words ("Bucket not found", a policy, a size limit) stay in the console.
+        console.error("[settings] photo upload failed", upErr);
+        throw upErr;
+      }
       await validateUploadedMedia({ data: { path } });
       const { data: pub } = supabase.storage.from("creator-media").getPublicUrl(path);
       await updFn({
@@ -333,7 +348,11 @@ function SettingsPage() {
       qc.invalidateQueries({ queryKey: [PREMIUM_BILLING_KEY] });
       qc.invalidateQueries({ queryKey: ["directory-listing"] });
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "Upload failed");
+      toast.error(
+        !isUserFacingError(e) && errorKind(e) === "too_large"
+          ? "That photo is too large. Choose a smaller one."
+          : userFacingMessage(e, "Upload failed. Try again."),
+      );
     } finally {
       setUploading((u) => ({ ...u, [kind]: false }));
     }
@@ -409,7 +428,7 @@ function SettingsPage() {
       toast("Account disabled");
       navigate({ to: "/" });
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "Couldn't disable account");
+      toast.error(userFacingMessage(e, "Couldn't disable your account. Try again."));
     }
   };
 

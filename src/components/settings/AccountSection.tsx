@@ -20,6 +20,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ReportSheet } from "@/components/report/ReportSheet";
+import { userFacingMessage } from "@/lib/userFacingError";
 import { cn } from "@/lib/utils";
 import { FIELD_INPUT, FIELD_WELL, SectionCard } from "./SettingsPrimitives";
 
@@ -33,8 +34,9 @@ type Dialog = "disable" | "delete" | null;
 
 /**
  * Runs a dialog's action: null when it succeeded, else the message to show. A refusal or
- * failure carries the true state in its message (for example, the subscription was
- * cancelled but the account was not deleted), so the message is kept as given.
+ * failure of ours carries the true state in its message (for example, the subscription was
+ * cancelled but the account was not deleted), so our sentence is kept as given; anything else
+ * (a dropped connection, a technical error) shows the dialog's fallback (C37).
  */
 export async function settleAction(
   action: () => Promise<void>,
@@ -44,7 +46,7 @@ export async function settleAction(
     await action();
     return null;
   } catch (e: unknown) {
-    return e instanceof Error && e.message ? e.message : fallback;
+    return userFacingMessage(e, fallback);
   }
 }
 

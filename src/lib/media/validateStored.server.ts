@@ -50,7 +50,14 @@ async function readHead(
     headers: { Range: `bytes=0-${SNIFF_BYTES - 1}` },
   });
   if (res.status === 400 || res.status === 404) throw new UserFacingError(NOT_FOUND, "not_found");
-  if (!res.ok || !res.body) throw new Error(`Couldn't read the uploaded file (${res.status}).`);
+  if (!res.ok || !res.body) {
+    // The storage status goes to the log only (user-safe-errors C32).
+    console.error("[media] uploaded file head read failed", res.status);
+    throw new UserFacingError(
+      "We couldn't read the uploaded file. Try uploading it again.",
+      "unavailable",
+    );
+  }
   const reader = res.body.getReader();
   const head = new Uint8Array(SNIFF_BYTES);
   let got = 0;
@@ -143,7 +150,10 @@ export async function validateStoredMedia(
       upsert: true,
       contentType: sniffed,
     });
-    if (upErr) throw upErr;
+    if (upErr) {
+      console.error("[media] re-upload with the sniffed type failed", upErr);
+      throw new UserFacingError("We couldn't save your upload. Try again.", "unavailable");
+    }
   }
   return { contentType: sniffed };
 }

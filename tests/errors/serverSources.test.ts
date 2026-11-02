@@ -66,3 +66,28 @@ describe("Premium payment verify", () => {
     vi.unstubAllEnvs();
   });
 });
+
+describe("an uploaded file the server can't read (C32)", () => {
+  it("says so in our words; the storage status goes to the log", async () => {
+    const { validateStoredMedia } = await import("../../src/lib/media/validateStored.server");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const bucket = {
+      list: async () => ({
+        data: [{ name: "a.png", metadata: { size: 10, mimetype: "image/png" } }],
+      }),
+      createSignedUrl: async () => ({
+        data: { signedUrl: "https://storage.test/a.png" },
+        error: null,
+      }),
+      download: async () => ({ data: null, error: null }),
+      upload: async () => ({ error: null }),
+      remove: async () => ({}),
+    };
+    const fetch503 = (async () => new Response(null, { status: 503 })) as unknown as typeof fetch;
+    const e = await validateStoredMedia(bucket, "u1/a.png", fetch503).catch((x: unknown) => x);
+    expect((e as Error).message).toBe(
+      "We couldn't read the uploaded file. Try uploading it again.",
+    );
+    expect(log).toHaveBeenCalledWith("[media] uploaded file head read failed", 503);
+  });
+});
