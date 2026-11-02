@@ -54,8 +54,9 @@ export function shortChatTime(
 }
 
 /**
- * How long a story has left (your own story's "2h · 22h left"): whole hours from an hour, else
- * minutes (at least 1).
+ * How long a story has left (your own story's "2h · 22h left"): hours from an hour, counted up
+ * (a part hour counts), so with `shortChatTime`'s whole hours ago the two always add up to the
+ * story's 24 hours; under an hour, minutes (at least 1).
  */
 export function timeLeft(
   until: string | Date,
@@ -65,7 +66,7 @@ export function timeLeft(
   const left = new Date(until).getTime() - now.getTime();
   if (Number.isNaN(left)) return "";
   const words = WORDS[lang];
-  if (left >= HOUR) return words.h.replace("{n}", String(Math.floor(left / HOUR)));
+  if (left >= HOUR) return words.h.replace("{n}", String(Math.ceil(left / HOUR)));
   return words.m.replace("{n}", String(Math.max(1, Math.ceil(left / MINUTE))));
 }
 

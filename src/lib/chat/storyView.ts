@@ -24,7 +24,8 @@ export type Gesture = "tap" | "close" | "viewers" | "next-person" | "prev-person
 
 /**
  * What a press that started on the story (never on a control) did, from how far it moved before it
- * was released. A hold never navigates. A swipe up opens Seen by on your own story only.
+ * was released. A press held still never navigates; one that rests and then swipes is a swipe (people
+ * touch, pause, then swipe). A swipe up opens Seen by on your own story only.
  */
 export function gestureOf({
   dx,
@@ -37,11 +38,11 @@ export function gestureOf({
   held: boolean;
   own: boolean;
 }): Gesture {
-  if (held) return "none";
   const ax = Math.abs(dx);
   const ay = Math.abs(dy);
   if (ay > SWIPE_Y && ay > ax) return dy > 0 ? "close" : own ? "viewers" : "none";
   if (ax > SWIPE_X && ax > ay) return dx < 0 ? "next-person" : "prev-person";
+  if (held) return "none";
   return Math.hypot(dx, dy) <= TAP_SLOP ? "tap" : "none";
 }
 

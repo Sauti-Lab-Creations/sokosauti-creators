@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { timeLeft } from "../../src/lib/chat/chatTime";
+import { shortChatTime, timeLeft } from "../../src/lib/chat/chatTime";
 import {
   captionLines,
   expired,
@@ -18,19 +18,28 @@ import {
 } from "../../src/lib/chat/storyView";
 
 // The story viewer's rules that aren't layout (creators-social SPEC §8.2, §8.3, §8.5): every tap
-// navigates (right 70 % on, left 30 % back), a hold never does, swipes change person or close,
-// photos play 6 s and videos their own length, and your own story says how long it has left.
+// navigates (right 70 % on, left 30 % back), a hold held still never does, swipes (after a rest
+// too) change person or close, photos play 6 s and videos their own length, and your own story
+// says how long it has left.
 
 describe("gestures", () => {
   const g = (dx: number, dy: number, held = false, own = false) => gestureOf({ dx, dy, held, own });
 
-  it("a press that barely moves is a tap; a hold never navigates", () => {
+  it("a press that barely moves is a tap; a hold held still never navigates", () => {
     expect(g(0, 0)).toBe("tap");
     expect(g(8, -9)).toBe("tap");
     expect(g(0, 0, true)).toBe("none");
-    expect(g(200, 0, true)).toBe("none");
-    expect(g(0, 300, true)).toBe("none");
+    expect(g(12, -10, true)).toBe("none");
+    expect(g(40, 30, true)).toBe("none");
     expect(HOLD_MS).toBe(200);
+  });
+
+  it("a press that rests, then swipes, is the swipe", () => {
+    expect(g(-200, 0, true)).toBe("next-person");
+    expect(g(200, 0, true)).toBe("prev-person");
+    expect(g(0, 300, true)).toBe("close");
+    expect(g(0, -300, true, true)).toBe("viewers");
+    expect(g(0, -300, true, false)).toBe("none");
   });
 
   it("sideways past 50 px changes person: left to the next, right to the previous", () => {
@@ -77,15 +86,32 @@ describe("timing", () => {
     expect(expired(null, now)).toBe(false);
   });
 
-  it("your own story's time left: whole hours, then minutes, day-first words", () => {
+  it("your own story's time left: hours counted up, then minutes, day-first words", () => {
     const now = new Date("2026-11-02T10:00:00Z");
     expect(timeLeft("2026-11-03T08:00:00Z", now)).toBe("22h");
-    expect(timeLeft("2026-11-03T08:59:00Z", now)).toBe("22h");
+    expect(timeLeft("2026-11-03T08:59:00Z", now)).toBe("23h");
+    expect(timeLeft("2026-11-02T11:00:00Z", now)).toBe("1h");
+    expect(timeLeft("2026-11-02T11:00:01Z", now)).toBe("2h");
     expect(timeLeft("2026-11-02T10:59:00Z", now)).toBe("59m");
     expect(timeLeft("2026-11-02T10:00:20Z", now)).toBe("1m");
     expect(timeLeft("2026-11-02T09:00:00Z", now)).toBe("1m");
     expect(timeLeft("2026-11-03T08:00:00Z", now, "sw")).toBe("saa 22");
     expect(timeLeft("nonsense", now)).toBe("");
+  });
+
+  it("posted + left always make the story's 24 hours (the owner's \"2h · 22h left\")", () => {
+    const now = new Date("2026-11-02T10:00:00Z");
+    // From an hour ago to the last hour (which counts down in minutes: "23h · 59m left").
+    for (const agoMin of [60, 61, 119, 120, 121, 125, 179, 600, 1379, 1380]) {
+      const posted = new Date(now.getTime() - agoMin * 60_000);
+      const until = new Date(posted.getTime() + 24 * 3_600_000);
+      const ago = Number(shortChatTime(posted, now).replace("h", ""));
+      const left = Number(timeLeft(until, now).replace("h", ""));
+      expect(ago + left, `${agoMin} min ago`).toBe(24);
+    }
+    const posted = new Date(now.getTime() - (120 * 60_000 + 5_000));
+    const until = new Date(posted.getTime() + 24 * 3_600_000);
+    expect(`${shortChatTime(posted, now)} · ${timeLeft(until, now)} left`).toBe("2h · 22h left");
   });
 });
 
