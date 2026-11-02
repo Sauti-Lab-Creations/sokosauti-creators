@@ -1161,7 +1161,7 @@ export type MyPost = {
   cover_url: string;
   collab_brand: string | null;
   created_at: string;
-  /** A Reel's or Video's length (migration 0025): the Video tile's badge. Only while MEDIA_SHAPE_ENABLED. */
+  /** A video's or reel's length (migration 0025): the tile's badge. Only while MEDIA_SHAPE_ENABLED. */
   duration_ms?: number | null;
   /** How many photos a carousel has (the tile's badge); 0 or 1 for anything else. */
   slideCount: number;

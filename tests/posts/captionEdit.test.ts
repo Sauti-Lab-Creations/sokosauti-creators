@@ -207,7 +207,7 @@ describe("migration 0025's columns on the phone", () => {
     expect(tileLength(video)).toBeNull();
   });
 
-  it("size boxes, give a Video tile its length and show Edited once it is on", async () => {
+  it("size boxes, give video and reel tiles their length and show Edited once it is on", async () => {
     vi.resetModules();
     vi.doMock("@/components/create/flags", async (importOriginal) => ({
       ...(await importOriginal<object>()),
@@ -225,7 +225,9 @@ describe("migration 0025's columns on the phone", () => {
     expect(labels.tileLength(video)).toBe("12:04");
     expect(labels.tileLength({ type: "Video", duration_ms: 47_400 })).toBe("0:47");
     expect(labels.tileLength({ type: "Video", duration_ms: 3_723_000 })).toBe("1:02:03");
-    expect(labels.tileLength({ type: "Reel", duration_ms: 41_000 })).toBeNull();
+    // Both video kinds (stored Reel on Home, stored Video in the Reels tab) may be any length.
+    expect(labels.tileLength({ type: "Reel", duration_ms: 41_000 })).toBe("0:41");
+    expect(labels.tileLength({ type: "Photo", duration_ms: 41_000 })).toBeNull();
     expect(labels.tileLength({ type: "Video", duration_ms: null })).toBeNull();
   });
 });

@@ -80,7 +80,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
     const [{ data: posts }, { count: followers }, { count: following }, { count: subscribers }] = await Promise.all([
       supabaseAdmin
         .from("posts")
-        // duration_ms is migration 0025's: the Video tile's length, named only while
+        // duration_ms is migration 0025's: the video and reel tiles' length, named only while
         // MEDIA_SHAPE_ENABLED.
         .select<string, CreatorPostRow>(
           `id,type,title,cover_url,collab_brand,created_at,views,slides${MEDIA_SHAPE_ENABLED ? ",duration_ms" : ""}`,

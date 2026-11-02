@@ -72,18 +72,19 @@ describe("the tile", () => {
   });
 });
 
-describe("a Video's length (migration 0025)", () => {
+describe("a video's or a reel's length (migration 0025)", () => {
   afterEach(() => {
     vi.doUnmock("@/components/create/flags");
     vi.resetModules();
   });
+  // A stored Video: a reel in the Reels tab (src/lib/vocabulary.ts).
   const video: TilePost = { ...base, type: "Video", duration_ms: 724_000 };
 
   it("isn't drawn while MEDIA_SHAPE_ENABLED is off", () => {
     expect(render(video)).not.toContain("12:04");
   });
 
-  it("is drawn bottom-right, beside the play badge, once it is on; never for a Reel", async () => {
+  it("is drawn bottom-right once it is on, on both video kinds; never on a photo", async () => {
     vi.resetModules();
     vi.doMock("@/components/create/flags", async (importOriginal) => ({
       ...(await importOriginal<object>()),
@@ -97,13 +98,17 @@ describe("a Video's length (migration 0025)", () => {
           <Tile post={post} />
         </QCP>,
       );
-    const html = draw(video);
-    expect(html).toMatch(
-      /<span aria-hidden="true" class="[^"]*bottom-1\.5[^"]*right-1\.5[^"]*">12:04<\/span>/,
-    );
+    const badge = /<span aria-hidden="true" class="[^"]*bottom-1\.5[^"]*right-1\.5[^"]*">12:04<\/span>/;
+    const reel = draw(video);
+    expect(reel).toMatch(badge);
     // The tile's spoken name is unchanged; the badge is decoration, as the spec's badges are.
-    expect(html).toContain('aria-label="Video, 3 Nov. Open"');
-    expect(draw({ ...video, type: "Reel" })).not.toContain("12:04");
+    expect(reel).toContain('aria-label="Reel, 3 Nov. Open"');
+    // A stored Reel (a video on Home) may be any length too (reels-rename 13.6).
+    const homeVideo = draw({ ...video, type: "Reel" });
+    expect(homeVideo).toMatch(badge);
+    expect(homeVideo).toContain('aria-label="Video, 3 Nov. Open"');
+    expect(draw({ ...video, type: "Photo" })).not.toContain("12:04");
     expect(draw({ ...video, duration_ms: null })).not.toContain(">0:00<");
   });
 });
+

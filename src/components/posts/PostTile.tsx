@@ -1,8 +1,8 @@
 // One profile grid tile (create-v3 1.5), for /account and /c/$handle: the post's cover at 4:5 (the
 // same centred crop Home shows; square without GRID_45), a 2× thumbnail rather than the full-size
-// cover, the kind's badge top-right (and a Video's length bottom-right once migration 0025 stores
-// it), the paid chip top-left, and one button that opens the post sheet. For the owner a 500 ms
-// press opens Post options when the page gives it (`onOptions`).
+// cover, the kind's badge top-right (and a video's or a reel's length bottom-right once migration
+// 0025 stores it), the paid chip top-left, and one button that opens the post sheet. For the owner
+// a 500 ms press opens Post options when the page gives it (`onOptions`).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Clapperboard, Layers, Loader2, Play } from "lucide-react";
@@ -79,7 +79,7 @@ export function PostTile({
     return tileSize(vw).w * (saveData() ? 1 : 2);
   });
   const src = useMemo(() => thumb(post.cover_url, tileW), [post.cover_url, tileW]);
-  // A Video's length, bottom-right, once migration 0025 stores it (MEDIA_SHAPE_ENABLED).
+  // A video's or a reel's length, bottom-right, once migration 0025 stores it (MEDIA_SHAPE_ENABLED).
   const length = tileLength(post);
 
   const open = async () => {

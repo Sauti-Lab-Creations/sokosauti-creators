@@ -64,9 +64,10 @@ export const CAPTION_EDIT: boolean = true;
 /**
  * Migration 0025 (create-v3 v3b, 7): createPost writes posts.media_width, media_height and
  * duration_ms, updatePostCaption stamps caption_edited_at, and the reads return them, so Home, the
- * post sheet and the masonry size a box before its media loads, Video tiles show their length and
- * the post sheet says "Edited". Turned on only after 0025 is applied in production: while it is off
- * the server never selects or writes the columns and every surface measures media on load.
+ * post sheet and the Reels tab size a box before its media loads, video and reel tiles show their
+ * length and the post sheet says "Edited". Turned on only after 0025 is applied in production:
+ * while it is off the server never selects or writes the columns and every surface measures media
+ * on load.
  */
 export const MEDIA_SHAPE_ENABLED: boolean = false;
 

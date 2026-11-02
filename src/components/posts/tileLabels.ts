@@ -50,11 +50,13 @@ export function tileA11y(post: TilePost): string {
 }
 
 /**
- * A Video tile's length badge, "12:04" (create-v3 1.5), from the stored duration_ms (migration
- * 0025, MEDIA_SHAPE_ENABLED); null for any other kind, or when the length isn't stored.
+ * A video's or a reel's tile length badge, "12:04" (create-v3 1.5; reels-rename 13.6: both video
+ * kinds, stored Reel and Video, since either may be any length), from the stored duration_ms
+ * (migration 0025, MEDIA_SHAPE_ENABLED); null for a photo or a post, or when the length isn't
+ * stored.
  */
 export function tileLength(post: Pick<TilePost, "type" | "duration_ms">): string | null {
-  if (post.type !== "Video") return null;
+  if (post.type !== "Video" && post.type !== "Reel") return null;
   const seconds = storedSeconds(post);
   return seconds === null ? null : formatDuration(seconds);
 }
