@@ -17,6 +17,7 @@ import {
   liveDock,
   restAfter,
   slideArea,
+  snapTarget,
   type ReelRest,
 } from "../../src/components/reels/dock";
 
@@ -115,6 +116,22 @@ describe("landedIndex: the pager at rest on a slide", () => {
   });
 });
 
+describe("snapTarget: where a released glide is heading", () => {
+  it("is the slide at or above the scroll moving back, at or below it moving on", () => {
+    expect(snapTarget(1300, -8, 740)).toBe(1);
+    expect(snapTarget(1300, 8, 740)).toBe(2);
+    expect(snapTarget(1600, -8, 740)).toBe(2);
+    expect(snapTarget(800, 8, 740)).toBe(2);
+    // Within 1 px of a slide's top it is that slide, either way, also on a fractional height.
+    expect(snapTarget(1480.6, 8, 740)).toBe(2);
+    expect(snapTarget(1479.4, -8, 740)).toBe(2);
+    expect(snapTarget(1829, -8, 914.67)).toBe(2);
+    expect(snapTarget(4, -8, 740)).toBe(0);
+    expect(snapTarget(400, 0, 740)).toBeNull();
+    expect(snapTarget(400, 8, 0)).toBeNull();
+  });
+});
+
 describe("liveDock: Home's thresholds on the pager's scroll", () => {
   const at = (delta: number, y: number, released = false, sinceInputMs = 10) =>
     liveDock({ delta, y, sinceInputMs, released });
@@ -205,6 +222,66 @@ describe("dockTracker: the reference point, the input gate and the release", () 
     k.input({ kind: "key", key: "a" }, 0, 1480);
     expect(k.released).toBe(false);
     expect(k.scroll(1300, 10)).toBeNull();
+  });
+
+  it("keeps the dock hidden when a swipe on is let go short and snaps back to a hidden rest", () => {
+    // Reel 2 at rest with the dock hidden (reached by swiping on); a 20 % drag on, let go.
+    const rest = { index: 2, shown: false, height: 740 };
+    const d = dockTracker(1480);
+    d.input({ kind: "touchstart" }, 0, 1480);
+    d.input({ kind: "touchmove" }, 10, 1480);
+    expect(d.scroll(1530, 20, rest)).toBe(false);
+    expect(d.scroll(1628, 60, rest)).toBe(false);
+    d.input({ kind: "touchend", touchesLeft: 0 }, 300, 1628);
+    // The glide back to reel 2: Home's "up shows" would show it here; it stays hidden.
+    for (const [y, t] of [
+      [1600, 320],
+      [1550, 340],
+      [1500, 360],
+      [1481, 380],
+    ]) {
+      expect(d.scroll(y, t, rest), `y ${y}`).toBe(false);
+    }
+  });
+
+  it("keeps the dock shown when a swipe back is let go short and snaps back to a shown rest", () => {
+    // Reel 1 at rest with the dock shown (reached by swiping back); a 20 % drag back, let go.
+    const rest = { index: 1, shown: true, height: 740 };
+    const d = dockTracker(740);
+    d.input({ kind: "touchstart" }, 0, 740);
+    d.input({ kind: "touchmove" }, 10, 740);
+    // Held, it waits (Home's "up shows" only once released).
+    expect(d.scroll(680, 20, rest)).toBeNull();
+    expect(d.scroll(607, 60, rest)).toBeNull();
+    d.input({ kind: "touchend", touchesLeft: 0 }, 300, 607);
+    // The glide on, back to reel 1: Home's "down hides" would hide it here; it stays shown.
+    for (const [y, t] of [
+      [640, 320],
+      [700, 340],
+      [739, 360],
+    ]) {
+      expect(d.scroll(y, t, rest), `y ${y}`).toBe(true);
+    }
+  });
+
+  it("still follows Home's rule for a released glide to another reel", () => {
+    // A swipe back committed from a hidden rest at reel 2: shown as soon as it glides back.
+    const back = dockTracker(1480);
+    back.input({ kind: "touchmove" }, 0, 1480);
+    back.input({ kind: "touchend", touchesLeft: 0 }, 10, 1470);
+    expect(back.scroll(1460, 20, { index: 2, shown: false, height: 740 })).toBe(true);
+    // A swipe on committed from a shown rest at reel 1: hidden as it glides on.
+    const on = dockTracker(740);
+    on.input({ kind: "touchmove" }, 0, 740);
+    on.input({ kind: "touchend", touchesLeft: 0 }, 10, 760);
+    expect(on.scroll(770, 20, { index: 1, shown: true, height: 740 })).toBe(false);
+    // PageUp and End from a reel's button: a key releases, and the glide goes to another reel.
+    const up = dockTracker(2220);
+    up.input({ kind: "key", key: "PageUp" }, 0, 2220);
+    expect(up.scroll(2200, 10, { index: 3, shown: false, height: 740 })).toBe(true);
+    const end = dockTracker(2220);
+    end.input({ kind: "key", key: "End" }, 0, 2220);
+    expect(end.scroll(2235, 10, { index: 3, shown: true, height: 740 })).toBe(false);
   });
 
   it("starts counting from where the pager came to rest", () => {

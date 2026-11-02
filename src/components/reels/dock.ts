@@ -13,6 +13,9 @@
 //   out for the dock state it rests with, and a resting reel never moves when the dock does.
 // - "Up shows" waits until the swipe can't turn back: a scroll back shows the dock once the finger
 //   has lifted (or on a scrolling key), not while a drag back is still held (`liveDock`).
+// - Once the finger has lifted, the glide is judged by where it is heading (`snapTarget`): a swipe
+//   let go short snaps back to the reel at rest, gliding the other way, and the dock stays as that
+//   reel had it instead of flashing out and back (or in and out).
 //
 // Home's own code stays in AppShell untouched (this job must not change Home); the shared values are
 // pinned equal to Home's source by tests/reels/reelsDock.test.ts.
@@ -94,6 +97,16 @@ export function liveDock({
   return released ? true : null;
 }
 
+/**
+ * Where a released glide is heading: the slide it will snap to, read from its direction (the
+ * browser animates a released snap straight to its target). Moving back, the slide at or above `y`;
+ * moving on, the slide at or below it; within 1 px of a slide's top, that slide.
+ */
+export function snapTarget(y: number, delta: number, height: number): number | null {
+  if (!(height > 0) || delta === 0) return null;
+  return Math.max(0, delta < 0 ? Math.floor((y + 1) / height) : Math.ceil((y - 1) / height));
+}
+
 /** What the page tells the tracker: the inputs Home listens to, and the lift. */
 export type DockInput =
   | { kind: "touchstart" }
@@ -136,8 +149,13 @@ export function dockTracker(startY = 0) {
           released = true;
       }
     },
-    /** A scroll of the pager to `y`: the dock's new state, or null for no change. */
-    scroll(y: number, at: number): boolean | null {
+    /**
+     * A scroll of the pager to `y`: the dock's new state, or null for no change. `rest` (the reel
+     * at rest and the dock's state there, with a slide's height): once the swipe is released, a
+     * glide heading back to that same reel (a swipe that snaps back) keeps the dock as the reel
+     * had it, whichever way the glide goes; only a glide to another reel follows Home's rule.
+     */
+    scroll(y: number, at: number, rest?: ReelRest & { height: number }): boolean | null {
       const sinceInputMs = at - lastInput;
       if (sinceInputMs > DOCK_INPUT_MS) {
         reference = y;
@@ -146,6 +164,7 @@ export function dockTracker(startY = 0) {
       const delta = y - reference;
       if (Math.abs(delta) < DOCK_STEP) return null;
       reference = y;
+      if (released && rest && snapTarget(y, delta, rest.height) === rest.index) return rest.shown;
       return liveDock({ delta, y, sinceInputMs, released });
     },
     /** The pager came to rest at `y`. */
@@ -202,7 +221,7 @@ export function useReelsDock(
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onScroll = () => {
-      const v = tracker.scroll(el.scrollTop, performance.now());
+      const v = tracker.scroll(el.scrollTop, performance.now(), { ...atRest, height: height() });
       if (v !== null) set(v);
       clearTimeout(timer);
       timer = setTimeout(settle, DOCK_SETTLE_MS);
