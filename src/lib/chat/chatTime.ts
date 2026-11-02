@@ -53,6 +53,22 @@ export function shortChatTime(
   return `${dayMonth(d, lang)} ${d.getFullYear()}`;
 }
 
+/**
+ * How long a story has left (your own story's "2h · 22h left"): whole hours from an hour, else
+ * minutes (at least 1).
+ */
+export function timeLeft(
+  until: string | Date,
+  now: Date = new Date(),
+  lang: ChatLang = "en",
+): string {
+  const left = new Date(until).getTime() - now.getTime();
+  if (Number.isNaN(left)) return "";
+  const words = WORDS[lang];
+  if (left >= HOUR) return words.h.replace("{n}", String(Math.floor(left / HOUR)));
+  return words.m.replace("{n}", String(Math.max(1, Math.ceil(left / MINUTE))));
+}
+
 /** A thread's day line: Today, Yesterday, Sat 31 Oct (and the year when it isn't this one). */
 export function chatDay(at: string | Date, now: Date = new Date(), lang: ChatLang = "en"): string {
   const d = new Date(at);
