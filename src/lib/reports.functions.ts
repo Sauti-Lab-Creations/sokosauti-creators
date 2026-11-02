@@ -154,7 +154,7 @@ async function requireModerator(userId: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { isModerator } = await import("@/lib/reports.server");
   if (!(await isModerator(supabaseAdmin, userId))) {
-    throw new Error("Forbidden — moderator access required.");
+    throw new UserFacingError("This page is for the SokoSauti team.", "forbidden");
   }
   return supabaseAdmin;
 }
@@ -225,7 +225,10 @@ export const listReportsForReview = createServerFn({ method: "POST" })
         : Promise.resolve({ data: null, error: null }),
     ]);
     for (const r of [cs, rest, focused]) {
-      if (r.error) throw new Error((r.error as { message: string }).message);
+      if (r.error) {
+        console.error("[reports] review list read failed", r.error);
+        throw new Error("review list read failed");
+      }
     }
     const seen = new Set<string>();
     const list = [
@@ -252,7 +255,10 @@ export const listReportsForReview = createServerFn({ method: "POST" })
           .from("profiles")
           .select("id,handle,display_name")
           .in("id", unique.slice(i, i + ID_BATCH));
-        if (error) throw new Error(error.message);
+        if (error) {
+          console.error("[reports] review people read failed", error);
+          throw new Error("review people read failed");
+        }
         people.push(...((batch ?? []) as ReviewPerson[]));
       }
       return people;
@@ -357,7 +363,10 @@ export const reportEvidence = createServerFn({ method: "POST" })
       .select("evidence_copies")
       .eq("id", data.report_id)
       .maybeSingle();
-    if (error) throw new Error((error as { message: string }).message);
+    if (error) {
+      console.error("[reports] evidence read failed", data.report_id, error);
+      throw new Error("evidence read failed");
+    }
     const copies = ((row as { evidence_copies?: string[] } | null)?.evidence_copies ??
       []) as string[];
     return evidenceLinks(admin as unknown as SupabaseClient, copies);

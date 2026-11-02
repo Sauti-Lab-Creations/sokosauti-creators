@@ -938,14 +938,20 @@ async function addUnderLease(
   return { id: open.id, duplicate: true, noteAdded };
 }
 
-/** True for accounts with the admin or moderator role. */
+/**
+ * True for accounts with the admin or moderator role. A failed read counts as not a moderator: it
+ * is logged, and the page says only that it is for the team (user-safe-errors C50).
+ */
 export async function isModerator(admin: SupabaseClient, userId: string): Promise<boolean> {
   const { data, error } = await admin
     .from("user_roles")
     .select("role")
     .eq("user_id", userId)
     .in("role", ["admin", "moderator"]);
-  if (error) throw error;
+  if (error) {
+    console.error("[reports] moderator check failed", userId, error);
+    return false;
+  }
   return (data ?? []).length > 0;
 }
 

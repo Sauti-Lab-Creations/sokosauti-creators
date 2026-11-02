@@ -91,3 +91,18 @@ describe("an uploaded file the server can't read (C32)", () => {
     expect(log).toHaveBeenCalledWith("[media] uploaded file head read failed", 503);
   });
 });
+
+describe("staff pages that weren't gated before their first read (C49, C50)", () => {
+  it("a failed moderator check counts as not a moderator and is logged", async () => {
+    const { isModerator } = await import("../../src/lib/reports.server");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(isModerator(failingClient(), "u1")).resolves.toBe(false);
+    expect(log).toHaveBeenCalled();
+  });
+
+  it("the beta-50 audit says only that the page is for the team before its admin check", () => {
+    const src = readFileSync("src/lib/audit.functions.ts", "utf8");
+    expect(src).not.toMatch(/roleErr\.message/);
+    expect(src).toContain('"This page is for the SokoSauti team."');
+  });
+});
