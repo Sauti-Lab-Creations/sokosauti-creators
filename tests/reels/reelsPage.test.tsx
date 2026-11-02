@@ -307,14 +307,83 @@ describe("one chrome for every reel", () => {
 
   it("makes the rail a scroll box only while its items overflow it (keys page the reels)", () => {
     const html = chrome();
-    expect(railOf(html)).toMatch(/^data-reel-rail="" class="[^"]*\boverflow-visible\b/);
-    expect(railOf(html)).not.toContain("overflow-y-auto");
-    const src = read("src/components/videos/VideoSlideChrome.tsx");
-    expect(src).toContain("setOverflow(el.scrollHeight - el.clientHeight > 1)");
-    expect(src).toContain(
-      'overflow ? "overflow-y-auto [scrollbar-width:none]" : "overflow-visible"',
+    // The server's render: every item, no scroll box (fitRail sets data-fit / data-overflow on
+    // the client, before paint, only when the items don't fit).
+    expect(railOf(html)).toMatch(
+      /^data-reel-rail="" class="group\/rail [^"]*\boverflow-visible\b[^"]* data-\[overflow\]:overflow-y-auto data-\[overflow\]:\[scrollbar-width:none\]"/,
     );
-    expect(src).toContain('data-overflow={overflow ? "" : undefined}');
+    expect(railOf(html)).not.toContain("data-overflow=");
+    expect(railOf(html)).not.toContain("data-fit=");
+    const src = read("src/components/videos/VideoSlideChrome.tsx");
+    expect(src).toContain("const over = () => el.scrollHeight - el.clientHeight > 1;");
+    expect(src).toContain('el.toggleAttribute("data-overflow", over());');
+  });
+
+  it("lets Views, then the avatar, give way when the rail is short, never an action (OWN-2)", () => {
+    const html = chrome();
+    // Views and its gap go from fit 1; the avatar (with follow) and its gap at fit 2.
+    expect(railOf(html)).toMatch(
+      /<div class="contents group-data-\[fit=1\]\/rail:hidden group-data-\[fit=2\]\/rail:hidden"><span aria-hidden="true" class="block h-3 min-h-0 shrink"><\/span><span role="img" aria-label="1\.8K views"/,
+    );
+    expect(railOf(html)).toMatch(
+      /^[^]*?<div class="contents group-data-\[fit=2\]\/rail:hidden"><div class="relative shrink-0"><button type="button" aria-label="@diani_days"/,
+    );
+    // Like, Comments, Share and Report are never inside a giving-way wrapper.
+    for (const name of [
+      'aria-label="Like, 214"',
+      'aria-label="Comments, 18"',
+      ">Share<",
+      ">Report<",
+    ]) {
+      const at = railOf(html).indexOf(name);
+      const before = railOf(html).slice(0, at);
+      const open = (before.match(/<div class="contents/g) ?? []).length;
+      const closed =
+        (before.match(/<\/div>/g) ?? []).length -
+        (before.match(/<div class="relative shrink-0">/g) ?? []).length;
+      expect(open - closed, name).toBe(0);
+    }
+    const src = read("src/components/videos/VideoSlideChrome.tsx");
+    expect(src).toContain("while (level < 2 && over()) el.dataset.fit = String(++level);");
+    // The column's room is the room with the dock shown, in both states: the dock moving never
+    // lays the chrome out again (no fit change on any slide during a swipe).
+    expect(src).toContain("${REELS_DOCK} - 0.5rem)");
+  });
+
+  it("gives Subscribe, the handle and more / less hit areas and the white focus ring (IA-2)", () => {
+    const long = reel({
+      caption: "A long caption that runs well past one line, as the owner's did, with @cira_luxe",
+    });
+    const html = chrome({ label: { kind: "deal", brand: "Cira luxe" } }, long);
+    const caption = html.slice(html.indexOf("data-reel-caption"));
+    const RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
+    // Subscribe: a button, 10 px up (the block's 4 px top padding and the 6 px gap keep it off the
+    // rail) and 4 px down (half the gap to the handle).
+    expect(caption).toMatch(/^data-reel-caption="true" class="[^"]* pt-1"/);
+    expect(caption).toContain(
+      `<button type="button" class="relative rounded-full px-2.5 py-1 text-[10px] font-bold before:absolute before:-inset-x-1 before:-bottom-1 before:-top-2.5 before:content-[&#x27;&#x27;] ${RING} bg-primary text-primary-foreground">`,
+    );
+    // The handle opens the profile (it stays when the avatar gives way), 4 px up.
+    expect(caption).toContain(
+      `<button type="button" class="relative rounded text-left before:absolute before:-inset-x-1 before:-top-1 before:bottom-0 before:content-[&#x27;&#x27;] ${RING}">diani_days</button>`,
+    );
+    // "… more" reaches up over the caption line it opens; a mention there stays on top.
+    expect(caption).toMatch(
+      /<button type="button" class="relative shrink-0 self-start rounded [^"]*before:absolute before:-inset-x-2 before:-bottom-1 before:content-\[&#x27;&#x27;\] before:-top-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">… more<\/button>/,
+    );
+    expect(caption).toContain(
+      'class="relative z-10 font-semibold text-primary hover:underline">@cira_luxe',
+    );
+    // Every rail item (and More) shows the same ring.
+    expect(railOf(html).match(new RegExp(`rounded-xl text-white ${RING}`, "g"))?.length).toBe(5);
+    state.user = { id: "c2" };
+    try {
+      expect(railOf(chrome())).toMatch(
+        new RegExp(`aria-label="Post options" class="[^"]*rounded-xl text-white ${RING}"`),
+      );
+    } finally {
+      state.user = null;
+    }
   });
 
   it("puts Subscribe, the handle, the caption and the paid label in the caption block, on its scrim", () => {
@@ -342,7 +411,10 @@ describe("one chrome for every reel", () => {
     );
     expect(html).toContain("transform:translateY(calc(-1 * var(--reels-lift, 0px)))");
     expect(html).toContain("bottom:env(safe-area-inset-bottom, 0px)");
-    expect(html).toContain("var(--reels-lift, 0px) - 0.5rem)");
+    // It never comes within 8 px of the top bar while lifted; its room doesn't follow the dock.
+    expect(html).toContain(
+      "max-height:calc(100% - 4.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - calc(4rem + 1px) - 0.5rem)",
+    );
     // The rail no longer moves by offsets.
     expect(html).not.toContain("transition-[bottom]");
   });

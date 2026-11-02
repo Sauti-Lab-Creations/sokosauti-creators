@@ -17,6 +17,7 @@ import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { VideoPaidHandle, VideoPaidLabel } from "@/components/PaidLabel";
 import { ReportSheet } from "@/components/report/ReportSheet";
 import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
+import { REELS_DOCK } from "@/components/reels/layout";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
 import { useSession } from "@/hooks/use-session";
 import { formatCount } from "@/lib/creator-data";
@@ -106,16 +107,18 @@ export function ReelGradient({ ratio, width }: { ratio: number | null; width?: s
 /**
  * The chrome's column: from the slide's bottom (above the bottom safe area), lifted by
  * `--reels-lift` while the dock is shown, in the dock's time and easing (none with reduced motion).
- * It never comes within 8 px of the top bar; when it is short the open caption gives way first,
- * then the rail's gaps, then the rail scrolls. The preview's area already ends at the dock's place.
+ * Its room is the room it has with the dock shown, whichever state the dock is in (it never comes
+ * within 8 px of the top bar while lifted), so when the dock moves the chrome only moves: nothing
+ * in it is laid out again, on the slide at rest or on any other during a swipe. When it is short
+ * the open caption gives way first, then the rail's gaps, then the rail's Views and avatar, then
+ * the rail scrolls. The preview's area already ends at the dock's place.
  */
 const COLUMN =
   "pointer-events-none absolute inset-x-0 z-20 flex flex-col items-stretch pb-4 text-white transition-transform duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none";
 const COLUMN_LIVE = {
   bottom: "env(safe-area-inset-bottom, 0px)",
   transform: "translateY(calc(-1 * var(--reels-lift, 0px)))",
-  maxHeight:
-    "calc(100% - 4.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--reels-lift, 0px) - 0.5rem)",
+  maxHeight: `calc(100% - 4.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - ${REELS_DOCK} - 0.5rem)`,
 } as const;
 const COLUMN_PREVIEW = { bottom: 0, maxHeight: "calc(100% - 4.5rem - 0.5rem)" } as const;
 
@@ -142,10 +145,11 @@ export function VideoSlideChrome(props: LiveProps | PreviewProps) {
         />
       )}
       {/* At least 122 px tall, so the rail sits at the same height with or without Subscribe or a
-          paid label; the caption grows upward when opened, pushing the rail up. */}
+            paid label; the caption grows upward when opened, pushing the rail up. Its 4 px top
+            padding and the 6 px gap keep Subscribe's hit area clear of the rail. */}
       <div
         data-reel-caption
-        className="pointer-events-auto relative mt-1.5 flex min-h-[7.625rem] shrink-[4] flex-col justify-end px-3 pr-16"
+        className="pointer-events-auto relative mt-1.5 flex min-h-[7.625rem] shrink-[4] flex-col justify-end px-3 pr-16 pt-1"
       >
         <div
           aria-hidden
@@ -163,7 +167,11 @@ export function VideoSlideChrome(props: LiveProps | PreviewProps) {
             ON_MEDIA,
           )}
         >
-          <VideoPaidHandle label={label} creator={post.creator} />
+          {props.preview ? (
+            <VideoPaidHandle label={label} creator={post.creator} />
+          ) : (
+            <ProfileHandle post={props.post} label={label} />
+          )}
         </p>
         {props.preview ? (
           <PreviewCaption body={caption} empty={props.emptyCaption} />
@@ -185,6 +193,27 @@ export function VideoSlideChrome(props: LiveProps | PreviewProps) {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The handle opens the creator's profile, as the avatar does, so the profile stays one tap away
+ * when the avatar gives way on a short screen. Named by what it shows (the handle, or the paid
+ * partnership's pair).
+ */
+function ProfileHandle({ post, label }: { post: FeedPost; label: PaidLabel }) {
+  const navigate = useNavigate();
+  return (
+    <button
+      type="button"
+      onClick={() => navigate({ to: "/c/$handle", params: { handle: post.creator.handle } })}
+      className={cn(
+        "relative rounded text-left before:absolute before:-inset-x-1 before:-top-1 before:bottom-0 before:content-['']",
+        RING,
+      )}
+    >
+      <VideoPaidHandle label={label} creator={post.creator} />
+    </button>
   );
 }
 
@@ -255,11 +284,31 @@ function PreviewCaption({ body, empty }: { body: string; empty: string }) {
 
 /**
  * The rail: the column's top, on the left. Not a scroll box (so PageDown, PageUp, Home and End on
- * its buttons page the reels) unless its items are taller than its box (large text on a short
- * phone): then it scrolls, and its items stay 48 px targets.
+ * its buttons page the reels). When its items are taller than its room (large text on a short
+ * phone), the items that are not actions give way, so Like, Comments, Share and Report (or More)
+ * stay on screen (`data-fit`): 1, Views (a count); 2, the avatar and its follow "+" too (the handle
+ * in the caption block still opens the profile). Only if the actions alone don't fit does it
+ * scroll (`data-overflow`), and its items stay 48 px targets.
  */
 const RAIL =
-  "pointer-events-auto relative ml-0.5 flex min-h-0 shrink flex-col items-start self-start px-1.5";
+  "group/rail pointer-events-auto relative ml-0.5 flex min-h-0 shrink flex-col items-start self-start overflow-visible px-1.5 data-[overflow]:overflow-y-auto data-[overflow]:[scrollbar-width:none]";
+/** Views and its gap: gone from fit 1. */
+const FIT_VIEWS = "contents group-data-[fit=1]/rail:hidden group-data-[fit=2]/rail:hidden";
+/** The avatar (with follow) and its gap: gone at fit 2. */
+const FIT_AVATAR = "contents group-data-[fit=2]/rail:hidden";
+
+/**
+ * Picks the rail's fit for its room, from every item down (in the DOM, before paint): the first
+ * level whose items fit, else the last, scrolling. Pure DOM, so React's render (fit 0, the
+ * server's) is never re-rendered for it.
+ */
+function fitRail(el: HTMLElement): void {
+  const over = () => el.scrollHeight - el.clientHeight > 1;
+  let level = 0;
+  el.dataset.fit = "0";
+  while (level < 2 && over()) el.dataset.fit = String(++level);
+  el.toggleAttribute("data-overflow", over());
+}
 /** Before REELS_LAYOUT: the rail at an offset from the screen's bottom. */
 const LEGACY_RAIL =
   "absolute left-1 z-20 flex flex-col items-start gap-3 pl-1 transition-[bottom] duration-200";
@@ -488,19 +537,28 @@ function SlideRail({
   const comments = formatCount(metrics.comments);
   const views = formatCount(metrics.views);
   const legacy = !!legacySpot;
-  // A scroll box only while its items overflow it (a 1 px scroll box would swallow PageDown, PageUp,
-  // Home and End pressed on its buttons, and the reels would stop paging).
+  // Fit the rail to its room before the first paint, and again on the next frame whenever the
+  // slide (the phone turned, the text grew), the column (the caption opened or closed) or the
+  // rail's own items change size; the dock moving changes none of them. A scroll box only while
+  // its actions overflow it (a 1 px scroll box would swallow PageDown, PageUp, Home and End
+  // pressed on its buttons, and the reels would stop paging).
   const railRef = useRef<HTMLDivElement>(null);
-  const [overflow, setOverflow] = useState(false);
   useLayoutEffect(() => {
     const el = railRef.current;
     if (legacy || !el) return;
-    const check = () => setOverflow(el.scrollHeight - el.clientHeight > 1);
-    check();
+    fitRail(el);
     if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
+    let frame = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitRail(el));
+    });
+    const column = el.parentElement;
+    for (const box of [el, column, column?.parentElement]) if (box) ro.observe(box);
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+    };
   }, [legacy]);
   const gap = legacy ? null : <Gap />;
   const last = !a.own || !!onMore;
@@ -508,21 +566,18 @@ function SlideRail({
     <div
       ref={railRef}
       data-reel-rail={legacy ? undefined : ""}
-      data-overflow={overflow ? "" : undefined}
-      className={
-        legacy
-          ? cn(LEGACY_RAIL, legacySpot)
-          : cn(RAIL, overflow ? "overflow-y-auto [scrollbar-width:none]" : "overflow-visible")
-      }
+      className={legacy ? cn(LEGACY_RAIL, legacySpot) : RAIL}
     >
       {/* Avatar + follow */}
-      <CreatorAvatar
-        post={post}
-        following={a.following || a.own}
-        onOpen={a.openProfile}
-        onFollow={a.follow}
-      />
-      {gap}
+      <div className={legacy ? "contents" : FIT_AVATAR}>
+        <CreatorAvatar
+          post={post}
+          following={a.following || a.own}
+          onOpen={a.openProfile}
+          onFollow={a.follow}
+        />
+        {gap}
+      </div>
       {/* Spoken with their counts: "Like, 214", "Comments, 18", "1.8K views". */}
       <RailButton
         icon={<Heart className={`h-6 w-6 ${a.liked ? "fill-primary text-primary" : ""}`} />}
@@ -538,12 +593,14 @@ function SlideRail({
         a11y={t("reels.comments.a11y", { count: comments })}
         onClick={onOpenComments}
       />
-      {gap}
-      <RailStat
-        icon={<Eye className="h-6 w-6" />}
-        label={views}
-        a11y={t("reels.views.a11y", { count: views })}
-      />
+      <div className={legacy ? "contents" : FIT_VIEWS}>
+        {gap}
+        <RailStat
+          icon={<Eye className="h-6 w-6" />}
+          label={views}
+          a11y={t("reels.views.a11y", { count: views })}
+        />
+      </div>
       {gap}
       <RailButton icon={<KiteShareIcon className="h-6 w-6" />} label="Share" onClick={a.share} />
       {last && gap}
@@ -586,7 +643,10 @@ function SubscribeButton({ post }: { post: FeedPost }) {
   // Subscribe is for reels (stored Video), and never to yourself.
   if (post.type !== "Video" || user?.id === post.creator.id) return null;
   return (
+    // The pill keeps its look; its hit area reaches 10 px up (the caption block's top padding and
+    // the 6 px gap keep it off the rail) and 4 px down (half the gap to the handle).
     <button
+      type="button"
       onClick={() =>
         requireAuth(() => {
           if (!subscribed) noteAttention(post, SIGNAL.follow);
@@ -594,7 +654,8 @@ function SubscribeButton({ post }: { post: FeedPost }) {
         })
       }
       className={cn(
-        "rounded-full px-2.5 py-1 text-[10px] font-bold",
+        "relative rounded-full px-2.5 py-1 text-[10px] font-bold before:absolute before:-inset-x-1 before:-bottom-1 before:-top-2.5 before:content-['']",
+        RING,
         subscribed ? "bg-white/20 text-white" : "bg-primary text-primary-foreground",
       )}
     >
@@ -609,12 +670,7 @@ function SubscribeButton({ post }: { post: FeedPost }) {
 /** The owner's "More" in the Report slot (create-v3 3.1): Post options, a 48 px target. */
 export function RailMore({ onClick }: { onClick: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={t("rail.more.a11y")}
-      className="-mx-1.5 flex min-h-12 min-w-12 shrink-0 flex-col items-center justify-center gap-0.5 text-white"
-    >
+    <button type="button" onClick={onClick} aria-label={t("rail.more.a11y")} className={RAIL_ITEM}>
       <span className={cn("grid h-9 w-9 place-items-center", ON_MEDIA)}>
         <MoreHorizontal className="h-6 w-6" aria-hidden />
       </span>
@@ -625,9 +681,11 @@ export function RailMore({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** A rail item: a 48 px target, the icon on its disc over the label. */
-const RAIL_ITEM =
-  "-mx-1.5 flex min-h-12 min-w-12 shrink-0 flex-col items-center justify-center gap-0.5 text-white";
+/** A rail item: a 48 px target, the icon on its disc over the label, the white focus ring. */
+const RAIL_ITEM = cn(
+  "-mx-1.5 flex min-h-12 min-w-12 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl text-white",
+  RING,
+);
 const RAIL_LABEL =
   "text-[10px] font-semibold leading-none tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]";
 
@@ -691,7 +749,8 @@ function Mentions({ body }: { body: string }) {
                 e.stopPropagation();
                 navigate({ to: "/c/$handle", params: { handle } });
               }}
-              className="font-semibold text-primary hover:underline"
+              // Above "… more"'s hit area, which reaches up over the caption line.
+              className="relative z-10 font-semibold text-primary hover:underline"
             >
               {part}
             </button>
@@ -734,13 +793,19 @@ function CaptionBlock({
         <Mentions body={body} />
       </p>
       {isLong && (
+        // Its hit area: 4 px down (to the paid label's top) and, while closed, up over the caption
+        // line it opens (a mention there stays on top); open, 4 px up.
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             onToggle();
           }}
-          className="shrink-0 self-start text-xs font-semibold text-white/80 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]"
+          className={cn(
+            "relative shrink-0 self-start rounded text-xs font-semibold text-white/80 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] before:absolute before:-inset-x-2 before:-bottom-1 before:content-['']",
+            expanded ? "before:-top-1" : "before:-top-4",
+            RING,
+          )}
         >
           {expanded ? "less" : "… more"}
         </button>
