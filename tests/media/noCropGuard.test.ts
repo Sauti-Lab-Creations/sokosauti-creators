@@ -154,7 +154,14 @@ const ALLOW: Allow[] = [
     match: /className="h-full w-full object-cover"/,
     count: 2,
     reason:
-      "A story's 80×96 bubble in the rail (Stories are a separate feature); the viewer shows it whole.",
+      "A story's 76×104 tray tile (Stories are not posts): its <img> and its <video>'s first frame; the viewer shows it whole.",
+  },
+  {
+    file: "components/chat/StoryComposer.tsx",
+    match: /className="h-full w-full object-cover"/,
+    count: 2,
+    reason:
+      "The add-story screen's 26×40 queue thumbnails (an <img> or a <video>'s first frame), identifying thumbnails beside the queue line's words; the pick itself shows whole above them.",
   },
   {
     file: "components/settings/ProfileHero.tsx",
@@ -362,5 +369,19 @@ describe("no post media is cut outside frames.ts and the allow-list", () => {
   it("Storage thumbnails keep the file's shape", () => {
     const thumb = readFileSync(join(SRC, "lib/media/thumb.ts"), "utf8");
     expect(thumb).toMatch(/searchParams\.set\("resize", "contain"\)/);
+  });
+
+  it("the story viewer shows every story whole, its box from storyPlace, on black", () => {
+    // creators-social SPEC §8.1 (Q8: whole, until the owner says a trim is ever acceptable): the
+    // viewer has no allow-list entry; only the tray tile and the add screen's queue cover.
+    const viewer = readFileSync(join(SRC, "components/chat/StoryViewer.tsx"), "utf8");
+    expect(viewer).toMatch(/import \{[^}]*\bstoryPlace\b[^}]*\} from "@\/lib\/media\/frames"/);
+    expect(viewer).toMatch(/const place = storyPlace\(/);
+    expect(viewer).toContain("PHOTO_MATTE");
+    expect(viewer).toMatch(/pointer-events-none absolute select-none object-contain/);
+    expect(viewer).not.toMatch(/object-cover|objectFit|bg-cover/);
+    expect(
+      ALLOW.some((a) => a.file.includes("StoryViewer") || a.file.includes("StoryOwnSheets")),
+    ).toBe(false);
   });
 });

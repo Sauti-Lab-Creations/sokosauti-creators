@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
+import { escapeLike } from "@/lib/likeEscape";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { moderateText, sanitizeText, containsLink } from "@/lib/moderation";
 import { rankFeed, type WatchStats } from "@/lib/feed-rank";
@@ -1171,7 +1172,7 @@ export const checkHandleAvailable = createServerFn({ method: "POST" })
     const { data: row } = await supabaseAdmin
       .from("profiles")
       .select("id")
-      .ilike("handle", data.handle)
+      .ilike("handle", escapeLike(data.handle))
       .maybeSingle();
     return { available: !row };
   });

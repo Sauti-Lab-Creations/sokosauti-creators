@@ -2,11 +2,15 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { escapeLike } from "@/lib/likeEscape";
 
 const SignInSchema = z.object({
   identifier: z.string().trim().min(2).max(254),
   password: z.string().min(1).max(256),
 });
+
+/** The characters a handle is made of (lower-cased); only such a name is looked up by `ilike`. */
+const HANDLE_LOOKUP = /^[a-z0-9_.]{2,40}$/;
 
 const BrandResponseSchema = z.object({
   ok: z.literal(true),
@@ -25,11 +29,14 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     const identifier = data.identifier.replace(/^@/, "").toLowerCase();
     let creatorEmail = data.identifier.includes("@") ? data.identifier.trim().toLowerCase() : null;
 
-    if (!creatorEmail) {
+    // A username is looked up only when it is made of a handle's characters: PostgREST also reads
+    // `*` in an ilike value as a wildcard (escapeLike can't escape it), so "ia*" would otherwise
+    // try the password against whichever single handle starts with "ia".
+    if (!creatorEmail && HANDLE_LOOKUP.test(identifier)) {
       const { data: profile } = await supabaseAdmin
         .from("profiles")
         .select("id")
-        .ilike("handle", identifier)
+        .ilike("handle", escapeLike(identifier))
         .maybeSingle();
       if (profile) {
         // Linked brand accounts also have a profile handle, but their password
@@ -105,7 +112,7 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
       const { data: clash } = await supabaseAdmin
         .from("profiles")
         .select("id")
-        .ilike("handle", brandUsername)
+        .ilike("handle", escapeLike(brandUsername))
         .maybeSingle();
       if (clash) throw new Error("This brand username is already used by a creator account");
 
@@ -126,7 +133,7 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     const { data: usernameOwner } = await supabaseAdmin
       .from("profiles")
       .select("id")
-      .ilike("handle", brandUsername)
+      .ilike("handle", escapeLike(brandUsername))
       .neq("id", userId)
       .maybeSingle();
     if (usernameOwner) throw new Error("This brand username is already used by another account");
