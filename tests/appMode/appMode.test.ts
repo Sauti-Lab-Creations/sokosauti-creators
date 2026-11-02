@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   APP_MODE_KEY,
+  APP_PATHS,
   appModeRedirect,
   appModeScript,
+  buildAppModeScript,
   detectAppMode,
   displayUrl,
   newTabHref,
@@ -11,6 +13,7 @@ import {
   sameSiteRewrite,
   webUrl,
 } from "../../src/lib/appMode";
+import { APP_PURCHASES } from "../../src/lib/appPurchases";
 
 // Android app mode (src/lib/appMode.ts): detection, the pre-paint script, the
 // allowlist redirect, the browser link-out and the same-site guard. No DOM
@@ -136,6 +139,7 @@ function runScript({
   referrer = "",
   stored = null as string | null,
   storage = "ok" as "ok" | "throws",
+  script = appModeScript,
 } = {}) {
   const store = new Map<string, string>(stored === null ? [] : [[APP_MODE_KEY, stored]]);
   const attrs = new Map<string, string>();
@@ -165,9 +169,10 @@ function runScript({
           setItem: (k: string, v: string) => store.set(k, String(v)),
         },
   );
-  new Function(appModeScript)();
+  new Function(script)();
   return {
     on: attrs.get("data-app-mode") === "android",
+    purchases: attrs.get("data-app-purchases") ?? null,
     stored: store.get(APP_MODE_KEY) ?? null,
     replace,
     replaceState,
@@ -187,6 +192,24 @@ describe("appModeScript (root head, before paint)", () => {
     expect(r.stored).toBe("android");
     expect(r.on).toBe(true);
     expect(r.replace).not.toHaveBeenCalled();
+  });
+
+  it("sets data-app-purchases to the switch's position in the app, and nothing on the web", () => {
+    expect(runScript({ search: "?source=android" }).purchases).toBe(APP_PURCHASES);
+    for (const purchases of ["web_checkout", "play_billing"] as const) {
+      const script = buildAppModeScript(purchases);
+      expect(runScript({ search: "?source=android", script }).purchases).toBe(purchases);
+      expect(runScript({ stored: "android", script }).purchases).toBe(purchases);
+      expect(runScript({ search: "", script }).purchases).toBeNull();
+      expect(runScript({ search: "?source=web", script }).purchases).toBeNull();
+    }
+  });
+
+  it("is the same script in both positions apart from that attribute's value", () => {
+    expect(appModeScript).toBe(buildAppModeScript(APP_PURCHASES));
+    expect(buildAppModeScript("play_billing").replace("play_billing", "web_checkout")).toBe(
+      buildAppModeScript("web_checkout"),
+    );
   });
 
   it("keeps app mode on a reload that lost the query and the referrer", () => {
@@ -261,7 +284,56 @@ describe("appModeRedirect", () => {
   });
 });
 
-describe("browser link-out (sign-up)", () => {
+// Every page a purchase, sign-up, onboarding or payment return passes through
+// must stay in the app: otherwise the pre-paint script sends it to the home
+// feed mid-payment (Paystack's callback and cancel URLs land on /billing).
+describe("APP_PATHS keeps every sign-up and payment page in the app", () => {
+  const PAGES = [
+    "/auth", // sign-up, sign-in, forgot password
+    "/", // Google's return (redirect_uri) and the email-confirm link (#tokens)
+    "/~oauth/initiate", // Google sign-in broker
+    "/~oauth/callback",
+    "/reset-password",
+    "/account", // after sign-in or sign-up; the Upgrade to Premium link
+    "/settings", // the profile Premium needs, and the Premium card
+    "/billing", // plans, checkout, Paystack's return (?checkout=success&reference=…)
+    "/collaborations", // the Premium card for a Free account
+    "/terms",
+    "/privacy",
+  ];
+
+  it("lets each one load in app mode", () => {
+    for (const pathname of PAGES) {
+      expect(APP_PATHS.test(pathname), pathname).toBe(true);
+      expect(appModeRedirect(pathname), pathname).toBeNull();
+      expect(runScript({ pathname, stored: "android" }).replace, pathname).not.toHaveBeenCalled();
+    }
+  });
+
+  it("keeps Paystack's return and cancel on /billing with their query and hash", () => {
+    const r = runScript({
+      pathname: "/billing",
+      search: "?checkout=success&trxref=SSC-PREMIUM-1&reference=SSC-PREMIUM-1",
+      stored: "android",
+    });
+    expect(r.on).toBe(true);
+    expect(r.replace).not.toHaveBeenCalled();
+    expect(
+      runScript({ pathname: "/billing", search: "?checkout=cancelled", stored: "android" }).replace,
+    ).not.toHaveBeenCalled();
+    // The cancel URL carries the checkout's reference, which /billing verifies.
+    expect(
+      runScript({
+        pathname: "/billing",
+        search: "?checkout=cancelled&cancelled_ref=SSC-PREMIUM-MONTHLY-20261030-ABC",
+        stored: "android",
+      }).replace,
+    ).not.toHaveBeenCalled();
+  });
+});
+
+// Used only under APP_PURCHASES = "play_billing": sign-up then opens on the web.
+describe("browser link-out (sign-up, under Play Billing)", () => {
   const signup = { kind: "signup" } as const;
 
   it("opens the web sign-up, tagged source=web", () => {

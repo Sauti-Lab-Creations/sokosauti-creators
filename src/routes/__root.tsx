@@ -102,7 +102,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     ],
     scripts: [
       // Android app mode (src/lib/appMode.ts): sets <html data-app-mode> and
-      // sends pages the app doesn't show to the home feed, before paint.
+      // data-app-purchases (src/lib/appPurchases.ts), and sends pages the app
+      // doesn't show to the home feed, before paint.
       { children: appModeScript },
       {
         type: "application/ld+json",
@@ -126,7 +127,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    // suppressHydrationWarning: the app-mode script sets data-app-mode on <html> before paint.
+    // suppressHydrationWarning: the app-mode script sets data-app-mode (and data-app-purchases)
+    // on <html> before paint.
     <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />

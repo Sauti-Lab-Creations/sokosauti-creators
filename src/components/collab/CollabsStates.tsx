@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Briefcase } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PaystackUpgradeCard } from "@/components/PaystackUpgradeCard";
-import { useAppMode } from "@/lib/appMode";
+import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 import { APP_COLLABS_NOT_AVAILABLE } from "@/lib/appModeText";
 import { BTN_GRADIENT, BTN_PRIMARY, SKELETON } from "./ui";
 
@@ -73,7 +73,8 @@ const HOW = [
 ];
 
 export function CollabsNotPremium() {
-  const appMode = useAppMode();
+  // Under Play Billing the app offers no Premium here; today it shows the web's card.
+  const readOnly = useAppHidesPurchases();
   return (
     <div className="space-y-6 pb-6 pt-1">
       <div>
@@ -82,7 +83,7 @@ export function CollabsNotPremium() {
           Brands book you, you deliver, and you get paid to M-Pesa or bank.
         </p>
       </div>
-      {appMode ? (
+      {readOnly ? (
         <p className="rounded-3xl bg-surface p-5 text-[15px] leading-[22px] text-muted-foreground ring-1 ring-inset ring-border/60">
           {APP_COLLABS_NOT_AVAILABLE}
         </p>

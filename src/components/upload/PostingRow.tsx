@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { t } from "./copy";
 import { useAnnouncer } from "./hooks";
 import { BarFill, LiveCheck, Thumb } from "./parts";
-import { barTone, spokenLabel } from "./uploadUi";
+import { barTone, jobThumb, spokenLabel } from "./uploadUi";
 
 export type PostingRowProps = {
   /** The job the row speaks for (home's top slot shows the first pending one). */
@@ -108,7 +108,7 @@ export function PostingRow({ job, onOpen }: PostingRowProps) {
         />
       )}
       <Thumb
-        url={job.thumbUrl}
+        {...jobThumb(job)}
         kind={job.kind}
         target="row"
         className="pointer-events-none h-[50px] w-10 rounded-[10px]"

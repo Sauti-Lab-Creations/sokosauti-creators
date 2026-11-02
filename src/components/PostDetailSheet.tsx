@@ -5,6 +5,7 @@ import {
   Bookmark,
   ChevronDown,
   Flag,
+  MoreHorizontal,
   Send,
   Volume2,
   VolumeX,
@@ -24,6 +25,12 @@ import { formatCount } from "@/lib/creator-data";
 import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, toggleCommentLike, listPosts, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
+import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
+import { t as tp } from "@/components/posts/copy";
+import { PhotoFill } from "@/components/posts/PhotoFill";
+import { openPostOptions, useWhenDeleted } from "@/components/posts/postActions";
+import { targetFromFeed } from "@/components/posts/postOptions";
+import { DETAIL_MAX_HEIGHT_DVH, detailFrame, viewFit, type FrameKind } from "@/lib/media/frames";
 import { ReportSheet, type ReportSubject } from "./report/ReportSheet";
 import { DetailPaidRow } from "./PaidLabel";
 import { labelOf } from "@/lib/paidLabel";
@@ -60,6 +67,8 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
           setReporting([{ type: "comment", id: c.id, name: `Comment by ${c.user.display_name}` }]);
   const videoRef = useRef<HTMLVideoElement>(null);
   useWatchTracker(post.id, videoRef, { post, inGrid: false });
+  // Deleted (from this sheet's Post options, or anywhere): the sheet closes (create-v3 3.5).
+  useWhenDeleted(post.id, onClose);
 
   useEffect(() => { setLiked(likedPostIds.has(post.id)); }, [likedPostIds, post.id]);
   useEffect(() => { setFollowing(followingIds.has(post.creator.id)); }, [followingIds, post.creator.id]);
@@ -122,6 +131,31 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const isMotion = isReel || isVideo;
   const hasSlides = post.type === "Photo" && post.slides && post.slides.length > 1;
   const slides = hasSlides ? post.slides : [];
+
+  // The media's box (create-v3 1.5): its own shape within the kind's limits, contained, at most
+  // 72dvh tall, so this is where a viewer sees a tall Reel whole. Measured on load (a carousel by
+  // slide 1); 4:5, or 16:9 for a Video, until then.
+  const [mediaSize, setMediaSize] = useState<{ w: number; h: number } | null>(null);
+  const noteSize = (w: number, h: number) => {
+    if (w > 0 && h > 0) setMediaSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
+  };
+  const frameKind: FrameKind = isReel
+    ? "Reel"
+    : isVideo
+      ? "Video"
+      : post.type === "Write"
+        ? "Write"
+        : "Photo";
+  const frame = detailFrame(frameKind, mediaSize?.w ?? 0, mediaSize?.h ?? 0);
+  // Every photo is shown whole (contain), GIF slides too; one whose file isn't the box's shape (an
+  // older post, a GIF) gets the soft fill behind it rather than bare bars (owner, 30 Oct 2026).
+  const [slideRatios, setSlideRatios] = useState<Record<number, number>>({});
+  const noteSlide = (i: number, w: number, h: number) => {
+    if (i === 0) noteSize(w, h);
+    if (w > 0 && h > 0) setSlideRatios((r) => (r[i] === w / h ? r : { ...r, [i]: w / h }));
+  };
+  const filled = (raw: number | undefined) =>
+    !isMotion && viewFit(raw, mediaSize ? frame.ratio : null) === "contain";
 
   const { data: mediaData } = useQuery({
     queryKey: ["post-media", post.id, user?.id ?? "anon"],
@@ -229,8 +263,31 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
-          {user?.id !== post.creator.id && (
+          {user?.id === post.creator.id ? (
+            POST_MENU && (
+              <button
+                type="button"
+                onClick={() =>
+                  openPostOptions(
+                    {
+                      ...targetFromFeed(post),
+                      likes: Math.max(
+                        0,
+                        post.likes + (liked ? 1 : 0) - (likedPostIds.has(post.id) ? 1 : 0),
+                      ),
+                    },
+                    "sheet",
+                  )
+                }
+                aria-label={tp("options.a11y")}
+                className="grid h-12 w-12 place-items-center rounded-full bg-surface-elevated text-muted-foreground shadow-card"
+              >
+                <MoreHorizontal className="h-5 w-5" />
+              </button>
+            )
+          ) : (
             <button
+              type="button"
               onClick={() =>
                 setReporting([
                   {
@@ -248,7 +305,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 ])
               }
               aria-label="Report"
-              className="grid h-10 w-10 place-items-center rounded-full bg-surface-elevated text-muted-foreground shadow-card"
+              className="grid h-12 w-12 place-items-center rounded-full bg-surface-elevated text-muted-foreground shadow-card"
             >
               <Flag className="h-4 w-4" />
             </button>
@@ -256,8 +313,28 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
         </div>
 
         {/* MEDIA */}
-        <div className="relative mx-3 overflow-hidden rounded-2xl bg-black">
-          <div className="relative aspect-[4/5] w-full">
+        <div
+          className={
+            FEED_FRAMES
+              ? "mx-3 flex justify-center"
+              : "relative mx-3 overflow-hidden rounded-2xl bg-black"
+          }
+        >
+          <div
+            className={
+              FEED_FRAMES
+                ? "relative overflow-hidden rounded-2xl bg-black"
+                : "relative aspect-[4/5] w-full"
+            }
+            style={
+              FEED_FRAMES
+                ? {
+                    aspectRatio: `${frame.ratio}`,
+                    width: `min(100%, calc(${DETAIL_MAX_HEIGHT_DVH}dvh * ${Number(frame.ratio.toFixed(4))}))`,
+                  }
+                : undefined
+            }
+          >
             {isMotion && trailer ? (
               <video
                 ref={videoRef}
@@ -272,6 +349,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 disableRemotePlayback
                 controlsList="nodownload noplaybackrate noremoteplayback"
                 className="h-full w-full object-contain"
+                onLoadedMetadata={(e) =>
+                  noteSize(e.currentTarget.videoWidth, e.currentTarget.videoHeight)
+                }
                 onContextMenu={(e) => e.preventDefault()}
               />
             ) : hasSlides ? (
@@ -288,8 +368,18 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                   }}
                 >
                   {slides.map((src, i) => (
-                    <img key={i} src={src} alt={`${post.title} ${i + 1}`} draggable={false}
-                      className="h-full w-full shrink-0 object-contain" />
+                    <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
+                      {filled(slideRatios[i]) && <PhotoFill src={src} />}
+                      <img
+                        src={src}
+                        alt={`${post.title} ${i + 1}`}
+                        draggable={false}
+                        onLoad={(e) =>
+                          noteSlide(i, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+                        }
+                        className="relative h-full w-full object-contain"
+                      />
+                    </div>
                   ))}
                 </div>
                 <div className="pointer-events-none absolute left-0 right-0 top-2 flex items-center justify-center gap-1">
@@ -300,7 +390,20 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 </div>
               </>
             ) : (
-              <img src={post.cover_url} alt={post.title} draggable={false} className="h-full w-full object-contain" />
+              <>
+                {post.cover_url && filled(mediaSize ? mediaSize.w / mediaSize.h : undefined) && (
+                  <PhotoFill src={post.cover_url} />
+                )}
+                <img
+                  src={post.cover_url}
+                  alt={post.title}
+                  draggable={false}
+                  onLoad={(e) =>
+                    noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+                  }
+                  className="relative h-full w-full object-contain"
+                />
+              </>
             )}
 
             {/* Mute toggle for reel/video */}

@@ -69,15 +69,28 @@ export const RETRYABLE: Record<UploadErrorCode, boolean> = {
   other_account: false,
 };
 
+/**
+ * More about a failure than its code: `photoBlack`, a prepared photo still black on the software
+ * canvas (create-v3 2.6), so the tray says the phone couldn't prepare it.
+ */
+export type UploadErrorDetail = "photoBlack";
+
 /** An error that already knows its code (a refused booking check, a refused relay). */
 export class UploadError extends Error {
   readonly code: UploadErrorCode;
   readonly status?: number;
-  constructor(code: UploadErrorCode, message?: string, status?: number) {
+  readonly detail?: UploadErrorDetail;
+  constructor(
+    code: UploadErrorCode,
+    message?: string,
+    status?: number,
+    detail?: UploadErrorDetail,
+  ) {
     super(message ?? code);
     this.name = "UploadError";
     this.code = code;
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -217,6 +230,8 @@ export type FailContext = {
    * and Discard asks the server before deleting anything.
    */
   sent?: boolean;
+  /** More about the failure (a photo this phone made black). */
+  detail?: UploadErrorDetail;
 };
 
 /** The tray's failure block for a code: title, body and actions (5.8 and 5.10). */
@@ -256,9 +271,11 @@ export function failureCopy(
         title: t("fail.bad.title"),
         // "Save it as MP4" is advice for a video only.
         body:
-          ctx.kind === "Photo"
-            ? t("fail.bad.body.photo")
-            : t("fail.bad.body", { kind: kindNoun(ctx.kind) }),
+          ctx.detail === "photoBlack"
+            ? t("error.photoBlack")
+            : ctx.kind === "Photo"
+              ? t("fail.bad.body.photo")
+              : t("fail.bad.body", { kind: kindNoun(ctx.kind) }),
         actions: choose,
       };
     case "moderation":

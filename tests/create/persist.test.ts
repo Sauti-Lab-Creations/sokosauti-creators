@@ -11,6 +11,7 @@ import {
   needsFirstPostAck,
   nudgeDue,
   readJustPosted,
+  readLastLive,
   readSavedDraft,
   readWifiOnly,
   recoveryBanner,
@@ -19,6 +20,7 @@ import {
   saveWifiOnly,
   takePending,
   writeJustPosted,
+  writeLastLive,
   writePending,
 } from "../../src/lib/create/persist";
 import { saveLastTopic } from "../../src/lib/create/postFields";
@@ -163,6 +165,14 @@ describe("small remembered choices", () => {
     expect(nudgeDue("Reel", 8 * 86_400_000)).toBe(true);
   });
 
+  it("when this phone's last post went live (the own-mode normaliser's wait)", () => {
+    expect(readLastLive()).toBeNull();
+    writeLastLive(123_456);
+    expect(readLastLive()).toBe(123_456);
+    localStorage.setItem("sokosauti.create.lastLive", "not a time");
+    expect(readLastLive()).toBeNull();
+  });
+
   it("blocked storage never throws: the acknowledgement shows every time", () => {
     const blocked = {
       getItem: () => {
@@ -180,6 +190,8 @@ describe("small remembered choices", () => {
     expect(needsFirstPostAck({ postCount: 0 })).toBe(true);
     expect(() => saveFirstPostAck()).not.toThrow();
     expect(takePending()).toBeNull();
+    expect(() => writeLastLive()).not.toThrow();
+    expect(readLastLive()).toBeNull();
     expect(draftSeed({ me: { niche: null }, collab: null })).toMatchObject({ topic: null });
   });
 });

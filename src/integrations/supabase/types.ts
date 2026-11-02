@@ -876,32 +876,6 @@ export type Database = {
           },
         ]
       }
-      post_views: {
-        Row: {
-          created_at: string
-          post_id: string
-          viewer_id: string
-        }
-        Insert: {
-          created_at?: string
-          post_id: string
-          viewer_id: string
-        }
-        Update: {
-          created_at?: string
-          post_id?: string
-          viewer_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "post_views_post_id_fkey"
-            columns: ["post_id"]
-            isOneToOne: false
-            referencedRelation: "posts"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       post_bookings: {
         Row: {
           attempts: number
@@ -1009,6 +983,32 @@ export type Database = {
           },
         ]
       }
+      post_views: {
+        Row: {
+          created_at: string
+          post_id: string
+          viewer_id: string
+        }
+        Insert: {
+          created_at?: string
+          post_id: string
+          viewer_id: string
+        }
+        Update: {
+          created_at?: string
+          post_id?: string
+          viewer_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_views_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: false
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       posts: {
         Row: {
           caption: string | null
@@ -1020,7 +1020,6 @@ export type Database = {
           id: string
           industry: string | null
           is_hd: boolean
-          location: string | null
           media_url: string | null
           slides: string[]
           title: string
@@ -1043,7 +1042,6 @@ export type Database = {
           id?: string
           industry?: string | null
           is_hd?: boolean
-          location?: string | null
           media_url?: string | null
           slides?: string[]
           title: string
@@ -1066,7 +1064,6 @@ export type Database = {
           id?: string
           industry?: string | null
           is_hd?: boolean
-          location?: string | null
           media_url?: string | null
           slides?: string[]
           title?: string
@@ -1504,24 +1501,6 @@ export type Database = {
           },
         ]
       }
-      sync_request_log: {
-        Row: {
-          received_at: string
-          request_id: string
-          route: string
-        }
-        Insert: {
-          received_at?: string
-          request_id: string
-          route: string
-        }
-        Update: {
-          received_at?: string
-          request_id?: string
-          route?: string
-        }
-        Relationships: []
-      }
       subscriptions: {
         Row: {
           created_at: string
@@ -1569,6 +1548,24 @@ export type Database = {
           id?: string
           metadata?: Json | null
           reason?: string
+        }
+        Relationships: []
+      }
+      sync_request_log: {
+        Row: {
+          received_at: string
+          request_id: string
+          route: string
+        }
+        Insert: {
+          received_at?: string
+          request_id: string
+          route: string
+        }
+        Update: {
+          received_at?: string
+          request_id?: string
+          route?: string
         }
         Relationships: []
       }
@@ -1668,16 +1665,16 @@ export type Database = {
       bind_booked_post: {
         Args: {
           p_booking_id: string
-          p_brand_logo_url?: string | null
-          p_brand_name?: string | null
-          p_brand_user_id?: string | null
-          p_brand_username?: string | null
+          p_brand_logo_url?: string
+          p_brand_name?: string
+          p_brand_user_id?: string
+          p_brand_username?: string
           p_campaign_code: string
           p_content_type: string
           p_creator_id: string
-          p_ends_at?: string | null
+          p_ends_at?: string
           p_post_id: string
-          p_slots_left: number | null
+          p_slots_left: number
         }
         Returns: Json
       }
@@ -1691,15 +1688,15 @@ export type Database = {
       create_booked_post: {
         Args: {
           p_booking_id: string
-          p_brand_logo_url?: string | null
-          p_brand_name?: string | null
-          p_brand_user_id?: string | null
-          p_brand_username?: string | null
+          p_brand_logo_url?: string
+          p_brand_name?: string
+          p_brand_user_id?: string
+          p_brand_username?: string
           p_campaign_code: string
           p_content_type: string
-          p_ends_at?: string | null
+          p_ends_at?: string
           p_post: Json
-          p_slots_left: number | null
+          p_slots_left: number
         }
         Returns: Json
       }
@@ -1787,9 +1784,9 @@ export type Database = {
         Args: {
           p_asset: string
           p_moderator?: boolean
-          p_notice?: string | null
+          p_notice?: string
           p_reason: string
-          p_report?: string | null
+          p_report?: string
         }
         Returns: string[]
       }
@@ -1836,7 +1833,7 @@ export type Database = {
           p_deliverable: string
           p_files: Json
           p_media_kind: string
-          p_post: string | null
+          p_post: string
           p_sources: string[]
         }
         Returns: Json

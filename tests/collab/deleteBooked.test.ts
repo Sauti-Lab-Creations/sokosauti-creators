@@ -7,9 +7,19 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/reports.server", () => ({ suspendedIds: async () => new Set<string>() }));
+// The suspended accounts (account_suspensions): `suspended` lists them, "fails" is a lookup error.
+const susp = vi.hoisted(() => ({ suspended: new Set<string>() as Set<string> | "fails" }));
+vi.mock("@/lib/reports.server", () => ({
+  suspendedIds: async () => new Set<string>(),
+  suspendedIdsStrict: async (_admin: unknown, ids: string[]) => {
+    if (susp.suspended === "fails") throw new Error("account_suspensions down");
+    const listed = susp.suspended;
+    return new Set(ids.filter((id) => listed.has(id)));
+  },
+}));
 
 import {
+  ACCOUNT_SUSPENDED,
   DELETE_RETRY,
   applyBookingEvent,
   deleteOwnPost,
@@ -156,6 +166,7 @@ const row = (over: Row = {}): Row => ({
 });
 
 beforeEach(() => {
+  susp.suspended = new Set();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -366,6 +377,42 @@ describe("deleteOwnPost: never refused (O3)", () => {
     });
     expect(db.tables.posts).toEqual([]);
     expect(db.tables.post_bookings![0]).toMatchObject({ removed_reason: "creator" });
+  });
+
+  it("a suspended account deletes nothing, a booked post included (create-v3 3.6, 0.3 item 2)", async () => {
+    for (const bookings of [[row()], [], null]) {
+      const { db, own } = setup(bookings);
+      susp.suspended = new Set([ME]);
+      const withdraw = withdrawing({ status: "ok", deliverableStatus: "withdrawn" });
+      await expect(deleteOwnPost(own.client, db.client, ME, POST, withdraw)).rejects.toThrow(
+        ACCOUNT_SUSPENDED,
+      );
+      // Refused before anything else: nothing read, marked, deleted or sent.
+      expect(db.calls).toEqual([]);
+      expect(own.calls).toEqual([]);
+      expect(db.tables.posts).toHaveLength(1);
+      expect(withdraw).not.toHaveBeenCalled();
+    }
+  });
+
+  it("the suspension can't be checked: nothing is deleted, and the creator is asked to try again", async () => {
+    const { db, own } = setup([row()]);
+    susp.suspended = "fails";
+    await expect(deleteOwnPost(own.client, db.client, ME, POST, vi.fn<Withdraw>())).rejects.toThrow(
+      DELETE_RETRY,
+    );
+    expect(db.tables.posts).toHaveLength(1);
+  });
+
+  it("a post that is already gone (another device, a moderator) counts as done", async () => {
+    const db = fakeDb({ posts: [], post_bookings: [] });
+    const withdraw = vi.fn<Withdraw>();
+    await expect(deleteOwnPost(db.client, db.client, ME, POST, withdraw)).resolves.toEqual({
+      booked: false,
+      gone: true,
+    });
+    expect(withdraw).not.toHaveBeenCalled();
+    expect(db.calls.filter((c) => c.op !== "select")).toEqual([]);
   });
 
   it("another creator's post is refused", async () => {

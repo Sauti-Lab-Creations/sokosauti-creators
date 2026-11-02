@@ -11,3 +11,26 @@ export const MAX_CAPTION_LENGTH = 2000;
 
 /** posts.location (migration 0020's CHECK allows 1 to 60 characters). */
 export const MAX_LOCATION_LENGTH = 60;
+
+/**
+ * The codes a failed deletePost answers with (create-v3 3.6), so the phone's Delete sheet picks its
+ * words without reading server text: a suspended account (0019's guard, or deleteOwnPost's own
+ * check for a booked post), someone else's post, and anything else (a network error, a timeout, a
+ * read that failed) as `failed`, which the creator can try again.
+ */
+export type DeleteErrorCode = "account_suspended" | "not_authorized" | "failed";
+
+/** The code of an error from deletePost, on the server (to answer with) and on the phone. */
+export function deleteErrorCode(e: unknown): DeleteErrorCode {
+  const m =
+    e instanceof Error
+      ? e.message
+      : typeof e === "string"
+        ? e
+        : typeof (e as { message?: unknown } | null)?.message === "string"
+          ? (e as { message: string }).message
+          : "";
+  if (/account_suspended/.test(m)) return "account_suspended";
+  if (/not_authorized|^Not authorized$/.test(m)) return "not_authorized";
+  return "failed";
+}

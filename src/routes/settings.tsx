@@ -12,7 +12,7 @@ import { updateNotifPrefs } from "@/lib/notifications.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
 import { listingGaps, type ListingGap, type ListingGapKey } from "@/lib/billing/listing-readiness";
 import { PREMIUM_BILLING_KEY } from "@/hooks/usePremiumBilling";
-import { useAppMode } from "@/lib/appMode";
+import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 import { uploadActions } from "@/lib/upload/manager";
 import {
   handleLock,
@@ -57,7 +57,10 @@ const GAP_TARGET: Record<ListingGapKey, string> = {
   languages: "settings-languages",
 };
 
-/** The profile section's line. The app's drops the Premium sync clause (no purchase steering). */
+/**
+ * The profile section's line. The app's under Play Billing (APP_PURCHASES = "play_billing")
+ * drops the Premium sync clause (no purchase steering); today the app reads the web's.
+ */
 const PROFILE_DESCRIPTION =
   "What brands see in the SokoSauti creator directory. Changes sync automatically once you're premium, and only complete profiles are listed.";
 const APP_PROFILE_DESCRIPTION =
@@ -95,7 +98,7 @@ export const Route = createFileRoute("/settings")({
 function SettingsPage() {
   const { user, loading } = useSession();
   const navigate = useNavigate();
-  const appMode = useAppMode();
+  const readOnly = useAppHidesPurchases();
   const qc = useQueryClient();
   const profFn = useServerFn(myProfile);
   const updFn = useServerFn(updateProfile);
@@ -435,7 +438,7 @@ function SettingsPage() {
             id="profile"
             icon={UserRound}
             title="Profile"
-            description={appMode ? APP_PROFILE_DESCRIPTION : PROFILE_DESCRIPTION}
+            description={readOnly ? APP_PROFILE_DESCRIPTION : PROFILE_DESCRIPTION}
           >
             <ProfileFields
               form={form}

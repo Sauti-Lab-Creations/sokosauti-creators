@@ -559,8 +559,11 @@ export type Withdraw = (
 
 /** What happened to a booked post the creator deleted, for the toast (AD-SPEC 2.4, O3). */
 export type DeleteOutcome =
-  /** Not a booked post (or 0021 not applied): deleted as before. */
-  | { booked: false }
+  /**
+   * Not a booked post (or 0021 not applied): deleted as before. `gone`: it was already deleted (on
+   * another device, or by a moderator), which counts as done (create-v3 3.6).
+   */
+  | { booked: false; gone?: true }
   /**
    * Before approval: withdrawn from the booking. The slot reopens while the booking is open and not
    * past its end (bookingState and endsAt; null when this app doesn't know the booking).
@@ -602,6 +605,27 @@ async function recordWithdrawn(
 
 /** What deletePost throws when it can't tell whether the post is booked: nothing was deleted. */
 export const DELETE_RETRY = "Couldn't delete this post. Try again.";
+
+/** What deleteOwnPost throws for a suspended account (the code 0019's delete guard raises). */
+export const ACCOUNT_SUSPENDED = "account_suspended";
+
+/**
+ * A suspended account deletes nothing (0019: nothing escapes the evidence copy). Its own session
+ * meets reject_suspended_delete, but a booked post is deleted with the service role, which that
+ * guard doesn't see, so the caller is checked here first (create-v3 3.6). A lookup that fails
+ * refuses too, as DELETE_RETRY: the creator tries again.
+ */
+async function refuseSuspendedDelete(admin: SupabaseClient, userId: string): Promise<void> {
+  const { suspendedIdsStrict } = await import("@/lib/reports.server");
+  let suspended: boolean;
+  try {
+    suspended = (await suspendedIdsStrict(admin, [userId])).has(userId);
+  } catch (e) {
+    console.warn("[booked-posts] suspension not checked for a delete", userId, errorText(e));
+    throw new Error(DELETE_RETRY);
+  }
+  if (suspended) throw new Error(ACCOUNT_SUSPENDED);
+}
 
 /** The guard of a live booked post refused the creator's own delete (0021, 42501). */
 function isBookedLock(error: unknown): boolean {
@@ -653,7 +677,8 @@ async function withdrawSoon(
  * post goes and the brand keeps what it approved. Any other post is deleted as before, with the
  * creator's own session; when it names a brand, SokoSauti is still asked to withdraw it, since it
  * may hold a delivery of a post with no row here (made before 0021, or delivered by an older build
- * and not bound yet).
+ * and not bound yet). A suspended account is refused before anything else (ACCOUNT_SUSPENDED); a
+ * post that is already gone answers `gone`; someone else's post is refused.
  */
 export async function deleteOwnPost(
   supabase: SupabaseClient,
@@ -662,14 +687,15 @@ export async function deleteOwnPost(
   postId: string,
   withdraw: Withdraw,
 ): Promise<DeleteOutcome> {
+  await refuseSuspendedDelete(admin, userId);
   const { data: post, error: readError } = await admin
     .from("posts")
     .select("id,creator_id,collab_brand")
     .eq("id", postId)
     .maybeSingle();
   if (readError) throw readError;
-  if (!post || (post as { creator_id: string }).creator_id !== userId)
-    throw new Error("Not authorized");
+  if (!post) return { booked: false, gone: true };
+  if ((post as { creator_id: string }).creator_id !== userId) throw new Error("Not authorized");
 
   let row = await rowForDelete(admin, postId);
   if (!row || row.removed_at) {

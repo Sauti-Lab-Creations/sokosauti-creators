@@ -1,30 +1,14 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useSuspenseQuery, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSuspenseQuery, queryOptions } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Heart,
-  MessageCircle,
-  Volume2,
-  VolumeX,
-  Sparkles,
-  ChevronLeft,
-  Eye,
-  Flag,
-  X,
-  Send,
-} from "lucide-react";
+import { Volume2, VolumeX, ChevronLeft } from "lucide-react";
 import { z } from "zod";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
 import { recordPostView } from "@/lib/postViews.functions";
-import { KiteShareIcon } from "@/components/KiteShareIcon";
-import { toast } from "sonner";
-import { listPosts, toggleLike, toggleSubscribe, listComments, addComment, toggleCommentLike, type FeedPost, type FeedComment } from "@/lib/posts.functions";
-import { toggleFollow } from "@/lib/creator-profile.functions";
-import { formatCount } from "@/lib/creator-data";
+import { listPosts, type FeedPost } from "@/lib/posts.functions";
 import { feedCaption } from "@/lib/feed-caption";
-import { useSession } from "@/hooks/use-session";
-import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
+import { useMyInteractions } from "@/hooks/use-my-interactions";
 import { publishPostMetricsRefresh, usePostMetrics } from "@/hooks/use-notifications";
 import { useWatchTracker } from "@/hooks/use-watch-tracker";
 import { usePersonalFeed } from "@/hooks/use-personal-feed";
@@ -32,8 +16,14 @@ import { noteAttention, noteImpression, SIGNAL, tastePayload } from "@/lib/feed-
 import { AdaptiveVideo } from "@/components/AdaptiveVideo";
 import { BottomNav } from "@/components/AppShell";
 import { CommentsPanel } from "@/components/CommentsPanel";
-import { ReportSheet } from "@/components/report/ReportSheet";
-import { VideoPaidHandle, VideoPaidLabel } from "@/components/PaidLabel";
+import { POST_MENU } from "@/components/create/flags";
+import { RootSnackbar } from "@/components/create/RootSnackbar";
+import { useLowTier } from "@/components/create/shellUi";
+import { t } from "@/components/posts/copy";
+import { openPostOptions } from "@/components/posts/postActions";
+import { PostActionsHost } from "@/components/posts/PostActionsHost";
+import { targetFromFeed } from "@/components/posts/postOptions";
+import { RailMore, VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
 import { labelOf } from "@/lib/paidLabel";
 
 
@@ -96,6 +86,7 @@ function VideosPage() {
   const { followingIds, subscribedCreatorIds } = useMyInteractions();
   const navigate = useNavigate();
   const [muted, setMuted] = useState(true);
+  const lowTier = useLowTier();
 
   const ranked = useMemo(() => {
     const playable = posts.filter((p) => isPlayableVideoUrl(p.trailer_url));
@@ -117,7 +108,7 @@ function VideosPage() {
 
   return (
     <div className="fixed inset-0 z-40 bg-black text-white">
-      <h1 className="sr-only">Creator Videos and Reels</h1>
+      <h1 className="sr-only">{t("videos.h1")}</h1>
       {/* Top overlay: back + tabs */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent px-4 pt-6 pb-10">
         <button
@@ -179,6 +170,9 @@ function VideosPage() {
         )}
       </div>
       <BottomNav dark />
+      {/* /videos has no AppShell: the page mounts the snackbar and the post sheets itself. */}
+      <RootSnackbar lowTier={lowTier} />
+      <PostActionsHost />
     </div>
 
   );
@@ -224,6 +218,8 @@ function VideoSlide({
   // and the current video stalls on weak connections.
   const [canWarmNext, setCanWarmNext] = useState(false);
   const [captionExpanded, setCaptionExpanded] = useState(false);
+  // The media's shape, once known: where the bottom gradient starts (VideoSlideChrome).
+  const [ratio, setRatio] = useState<number | null>(null);
   const src = post.trailer_url ?? undefined;
   const poster = post.cover_url || undefined;
   const posterIsVideo = !!poster && /\.(mp4|m4v|mov|webm)(\?|$)/i.test(poster);
@@ -323,10 +319,25 @@ function VideoSlide({
             controlsList="nodownload noremoteplayback noplaybackrate"
             className="absolute inset-0 h-full w-full bg-black object-contain"
             onPlay={(e) => pauseAllExcept(e.currentTarget)}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              if (v.videoWidth && v.videoHeight) setRatio(v.videoWidth / v.videoHeight);
+            }}
             onContextMenu={(e) => e.preventDefault()}
           />
         ) : poster && !posterIsVideo ? (
-          <img src={poster} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full bg-black object-contain" />
+          <img
+            src={poster}
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 h-full w-full bg-black object-contain"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth && img.naturalHeight) {
+                setRatio((r) => r ?? img.naturalWidth / img.naturalHeight);
+              }
+            }}
+          />
         ) : (
           <div className="absolute inset-0 grid place-items-center text-xs text-white/60">Loading video…</div>
         )}
@@ -336,37 +347,31 @@ function VideoSlide({
         )}
 
         {!commentsOpen && (
-          <>
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black via-black/70 to-transparent" />
-            <SlideRail
-              post={post}
-              metrics={metrics}
-              onOpenComments={() => {
-                noteAttention(post, SIGNAL.open);
-                setCommentsOpen(true);
-              }}
-              captionExpanded={captionExpanded}
-            />
-            <div className="absolute inset-x-0 bottom-20 z-20 px-3 pr-16 text-white">
-              <SubscribeButton post={post} />
-              <div className="mt-2">
-                <p className="text-sm font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
-                  <VideoPaidHandle label={labelOf(post)} creator={post.creator} />
-                </p>
-                <CaptionBlock
-                  body={feedCaption(post)}
-                  expanded={captionExpanded}
-                  onToggle={() => setCaptionExpanded((v) => !v)}
+          <VideoSlideChrome
+            post={post}
+            caption={feedCaption(post)}
+            label={labelOf(post)}
+            ratio={ratio}
+            metrics={metrics}
+            onOpenComments={() => {
+              noteAttention(post, SIGNAL.open);
+              setCommentsOpen(true);
+            }}
+            captionExpanded={captionExpanded}
+            onToggleCaption={() => setCaptionExpanded((v) => !v)}
+            more={
+              POST_MENU ? (
+                <RailMore
+                  onClick={() =>
+                    openPostOptions(
+                      { ...targetFromFeed(post), likes: metrics.likes, comments: metrics.comments },
+                      "videos",
+                    )
+                  }
                 />
-                <VideoPaidLabel
-                  label={labelOf(post)}
-                  creator={post.creator}
-                  postId={post.id}
-                  postName={post.title || `Video by @${post.creator.handle}`}
-                />
-              </div>
-            </div>
-          </>
+              ) : null
+            }
+          />
         )}
 
       </div>
@@ -375,218 +380,5 @@ function VideoSlide({
         <CommentsPanel postId={post.id} onClose={() => setCommentsOpen(false)} />
       )}
     </section>
-  );
-}
-
-
-function SlideRail({ post, metrics, onOpenComments, captionExpanded }: { post: FeedPost; metrics: { likes: number; comments: number; views: number }; onOpenComments: () => void; captionExpanded: boolean }) {
-  const { user } = useSession();
-  const navigate = useNavigate();
-  const { likedPostIds, followingIds } = useMyInteractions();
-  const invalidate = useInvalidateMyInteractions();
-  const qc = useQueryClient();
-
-  const likeFn = useServerFn(toggleLike);
-  const followFn = useServerFn(toggleFollow);
-
-  const liked = likedPostIds.has(post.id);
-  const following = followingIds.has(post.creator.id);
-  const [reportOpen, setReportOpen] = useState(false);
-
-  const requireAuth = (cb: () => void) => {
-    if (!user) { toast("Sign in to continue"); navigate({ to: "/auth" }); return; }
-    cb();
-  };
-
-  const likeMut = useMutation({
-    mutationFn: () => likeFn({ data: { post_id: post.id } }),
-    onSettled: () => {
-      invalidate();
-      qc.invalidateQueries({ queryKey: ["posts", "watch"] });
-      qc.invalidateQueries({ queryKey: ["posts", "home"] });
-    },
-  });
-
-  const followMut = useMutation({
-    mutationFn: () => followFn({ data: { creator_id: post.creator.id } }),
-    onSettled: () => invalidate(),
-  });
-
-  const onShare = async () => {
-    noteAttention(post, SIGNAL.share);
-    const url = window.location.origin + "/videos?p=" + post.id;
-    try {
-      if (navigator.share) await navigator.share({ title: post.title, text: `Watch ${post.title} on SokoSauti`, url });
-      else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
-    } catch {}
-  };
-
-  return (
-    <div className={`absolute left-1 z-20 flex flex-col items-start gap-3 pl-1 transition-[bottom] duration-200 ${captionExpanded ? "bottom-[19rem]" : "bottom-52"}`}>
-      {/* Avatar + follow */}
-      <div className="relative">
-        <button
-          onClick={() => navigate({ to: "/c/$handle", params: { handle: post.creator.handle } })}
-          className="block"
-        >
-          {post.creator.avatar_url ? (
-            <img src={post.creator.avatar_url} alt={post.creator.display_name} className="h-10 w-10 rounded-full object-cover ring-2 ring-white" />
-          ) : (
-            <span className="grid h-10 w-10 place-items-center rounded-full bg-surface-elevated text-xs font-bold ring-2 ring-white">
-              {post.creator.display_name.charAt(0)}
-            </span>
-          )}
-        </button>
-        {!following && (
-          <button
-            onClick={() =>
-              requireAuth(() => {
-                noteAttention(post, SIGNAL.follow);
-                followMut.mutate();
-              })
-            }
-            aria-label="Follow"
-            className="absolute -bottom-1.5 left-1/2 grid h-4 w-4 -translate-x-1/2 place-items-center rounded-full bg-primary text-[10px] leading-none text-primary-foreground ring-2 ring-black"
-          >
-            +
-          </button>
-        )}
-      </div>
-
-      <RailButton
-        icon={<Heart className={`h-6 w-6 ${liked ? "fill-primary text-primary" : ""}`} />}
-        label={formatCount(metrics.likes)}
-        onClick={() =>
-          requireAuth(() => {
-            if (!liked) noteAttention(post, SIGNAL.like);
-            likeMut.mutate();
-          })
-        }
-      />
-      <RailButton
-        icon={<MessageCircle className="h-6 w-6" />}
-        label={formatCount(metrics.comments)}
-        onClick={onOpenComments}
-      />
-      <RailButton
-        icon={<Eye className="h-6 w-6" />}
-        label={formatCount(metrics.views)}
-        onClick={() => {}}
-      />
-      <RailButton icon={<KiteShareIcon className="h-6 w-6" />} label="Share" onClick={onShare} />
-      {user?.id !== post.creator.id && (
-        <RailButton
-          icon={<Flag className="h-5 w-5" />}
-          label="Report"
-          onClick={() => setReportOpen(true)}
-        />
-      )}
-      {reportOpen && (
-        <ReportSheet
-          subjects={[
-            {
-              type: "post",
-              id: post.id,
-              label: "This video",
-              name: post.title || `Video by @${post.creator.handle}`,
-            },
-            {
-              type: "profile",
-              id: post.creator.id,
-              label: `@${post.creator.handle}'s account`,
-              name: post.creator.display_name,
-            },
-          ]}
-          onClose={() => setReportOpen(false)}
-        />
-      )}
-    </div>
-  );
-}
-
-function SubscribeButton({ post }: { post: FeedPost }) {
-  const { user } = useSession();
-  const navigate = useNavigate();
-  const { subscribedCreatorIds } = useMyInteractions();
-  const invalidate = useInvalidateMyInteractions();
-  const qc = useQueryClient();
-  const subFn = useServerFn(toggleSubscribe);
-  const subscribed = subscribedCreatorIds.has(post.creator.id);
-  const requireAuth = (fn: () => void) => {
-    if (!user) { navigate({ to: "/auth" }); return; }
-    fn();
-  };
-  const subMut = useMutation({
-    mutationFn: () => subFn({ data: { creator_id: post.creator.id } }),
-    onSuccess: () => { invalidate(); qc.invalidateQueries({ queryKey: ["videos-feed"] }); },
-  });
-  if (post.type !== "Video") return null;
-  return (
-    <button
-      onClick={() =>
-        requireAuth(() => {
-          if (!subscribed) noteAttention(post, SIGNAL.follow);
-          subMut.mutate();
-        })
-      }
-      className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
-        subscribed ? "bg-white/20 text-white" : "bg-primary text-primary-foreground"
-      }`}
-    >
-      <span className="flex items-center gap-1"><Sparkles className="h-3 w-3" />{subscribed ? "Subscribed" : "Subscribe"}</span>
-    </button>
-  );
-}
-
-
-function RailButton({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
-  return (
-    <button onClick={onClick} className="flex flex-col items-center gap-0.5 text-white">
-      <span className="grid h-9 w-9 place-items-center">{icon}</span>
-      <span className="text-[10px] font-semibold leading-none tabular-nums">{label}</span>
-    </button>
-  );
-}
-
-function CaptionBlock({ body, expanded, onToggle }: { body: string; expanded: boolean; onToggle: () => void }) {
-  const navigate = useNavigate();
-  if (!body) return null;
-  const isLong = body.length > 60 || body.includes("\n");
-  // Split on @handle mentions (letters, numbers, underscore, dot)
-  const parts = body.split(/(@[A-Za-z0-9_.]+)/g);
-  return (
-    <div className="mt-0.5">
-      <p
-        className={`whitespace-pre-wrap text-xs text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] ${
-          expanded ? "max-h-32 overflow-y-auto pr-1" : "line-clamp-1"
-        }`}
-      >
-        {parts.map((part, i) => {
-          if (/^@[A-Za-z0-9_.]+$/.test(part)) {
-            const handle = part.slice(1);
-            return (
-              <button
-                key={i}
-                type="button"
-                onClick={(e) => { e.stopPropagation(); navigate({ to: "/c/$handle", params: { handle } }); }}
-                className="font-semibold text-primary hover:underline"
-              >
-                {part}
-              </button>
-            );
-          }
-          return <span key={i}>{part}</span>;
-        })}
-      </p>
-      {isLong && (
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onToggle(); }}
-          className="text-xs font-semibold text-white/80 [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]"
-        >
-          {expanded ? "less" : "… more"}
-        </button>
-      )}
-    </div>
   );
 }

@@ -8,7 +8,9 @@ import {
   creatorOf,
   failCodeFor,
   fitsCategory,
+  jobThumb,
   localPost,
+  localRatio,
   profileShareUrl,
   rowJobFor,
   spokenLabel,
@@ -183,6 +185,31 @@ describe("JustPosted's local post (S16-a)", () => {
     expect(one).toMatchObject({ cover_url: "blob:x", slides: [] });
   });
 
+  it("uses the prepared files once there are, with their shape (create-v3 1.4 item 13)", () => {
+    // A 3:2 photo posted at 1:1: the card starts square, the baked JPEG, not the 3:2 preview.
+    const d = draft({
+      media: [photo({ previewUrl: "blob:p1", width: 3000, height: 2000 })],
+      aspect: "1:1",
+    });
+    const prepared = job(
+      { local: { cover: "blob:baked1", slides: ["blob:baked1"], width: 1440, height: 1440 } },
+      d,
+    );
+    expect(localPost(prepared, CREATOR)).toMatchObject({ cover_url: "blob:baked1" });
+    expect(localRatio(prepared)).toBe(1);
+    // Before it is prepared nothing is known about the post's shape yet.
+    expect(localRatio(job({}, d))).toBeNull();
+    // A Reel's card takes the clip's shape at once.
+    const reel = job({}, draft({ kind: "Reel", media: [video({ width: 1080, height: 1920 })] }));
+    expect(localRatio(reel)).toBeCloseTo(9 / 16);
+    const carousel = job(
+      { local: { cover: "blob:b1", slides: ["blob:b1", "blob:b2"], width: 1152, height: 1440 } },
+      draft({ media: [photo({ previewUrl: "blob:p1" }), photo({ previewUrl: "blob:p2" })] }),
+    );
+    expect(localPost(carousel, CREATOR)?.slides).toEqual(["blob:b1", "blob:b2"]);
+    expect(localRatio(carousel)).toBe(0.8);
+  });
+
   it("is credited and titled the way createPost was sent", () => {
     const d = draft({ kind: "Reel", media: [video()], collab: collab() });
     const j = job({ post: { title: "Reel by Amina Wanjiru", caption: "" } }, d);
@@ -252,5 +279,33 @@ describe("the Stop dialog", () => {
     expect(stopTarget([job({ id: "a", status: "live" })], "a")).toBeNull();
     expect(stopTarget([uploading], null)).toBeNull();
     expect(stopTarget([], "a")).toBeNull();
+  });
+});
+
+describe("a job's thumbnail (create-v3 5.10)", () => {
+  const usiku = {
+    look: "usiku" as const,
+    strength: 100,
+    light: { brightness: 0, contrast: 0, saturation: 0, warmth: 0, fade: 0, vignette: 0 },
+  };
+
+  it("shows the picked photo with its look until the baked cover takes over", () => {
+    const looked = job({}, draft({ media: [photo()], edit: usiku }));
+    expect(jobThumb(looked)).toEqual({
+      url: "blob:thumb",
+      filter: "contrast(0.98) brightness(0.93) saturate(0.88) hue-rotate(-4deg)",
+    });
+    const baked = { ...looked, local: { cover: "blob:baked", slides: [], width: 4, height: 5 } };
+    // The baked cover already holds the look: no filter on top.
+    expect(jobThumb(baked)).toEqual({ url: "blob:baked" });
+  });
+
+  it("never filters a video's cover, a GIF or a post without a look", () => {
+    expect(jobThumb(job())).toEqual({ url: "blob:thumb" });
+    expect(jobThumb(job({}, draft({ media: [photo({ gif: true })], edit: usiku })))).toEqual({
+      url: "blob:thumb",
+    });
+    expect(jobThumb(job({}, draft({ media: [photo()] })))).toEqual({ url: "blob:thumb" });
+    expect(jobThumb(job({ draft: null, thumbUrl: null }))).toEqual({ url: null });
   });
 });

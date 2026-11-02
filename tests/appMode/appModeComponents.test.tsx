@@ -4,16 +4,26 @@ import { describe, expect, it, vi } from "vitest";
 import { WebOnly } from "../../src/components/app/WebOnly";
 import { OpenOnWebLink } from "../../src/components/app/OpenOnWebLink";
 import { AppModeRoot } from "../../src/components/app/AppModeRoot";
+import type { AppPurchases } from "../../src/lib/appPurchases";
 
-// The shared app-mode pieces: WebOnly shows its children on the web only,
-// OpenOnWebLink is the one control that leaves the app, and AppModeRoot adds
-// nothing to the web.
+// The shared app-mode pieces: WebOnly hides its children only in the app under
+// Play Billing, OpenOnWebLink is the one control that leaves the app (Play
+// Billing only), and AppModeRoot adds nothing to the web.
 
-const h = vi.hoisted(() => ({ appMode: false }));
+const h = vi.hoisted(() => ({ appMode: false, purchases: "web_checkout" as AppPurchases }));
 
 vi.mock("@/lib/appMode", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/appMode")>();
   return { ...actual, useAppMode: () => h.appMode };
+});
+vi.mock("@/lib/appPurchases", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/appPurchases")>();
+  return {
+    ...actual,
+    get APP_PURCHASES() {
+      return h.purchases;
+    },
+  };
 });
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
@@ -30,11 +40,19 @@ describe("WebOnly", () => {
 
   it("shows its children on the web", () => {
     h.appMode = false;
+    h.purchases = "play_billing";
     expect(renderToStaticMarkup(el())).toBe("<b>WEB</b>");
   });
 
-  it("shows the fallback, or nothing, in the app", () => {
+  it("shows its children in the app while it takes payments like the web", () => {
     h.appMode = true;
+    h.purchases = "web_checkout";
+    expect(renderToStaticMarkup(el())).toBe("<b>WEB</b>");
+  });
+
+  it("shows the fallback, or nothing, in the app under Play Billing", () => {
+    h.appMode = true;
+    h.purchases = "play_billing";
     expect(renderToStaticMarkup(el())).toBe("<i>APP</i>");
     expect(
       renderToStaticMarkup(createElement(WebOnly, null, createElement("b", null, "WEB"))),

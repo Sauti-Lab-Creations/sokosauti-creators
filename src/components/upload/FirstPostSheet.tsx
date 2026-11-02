@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { t } from "./copy";
 import { usePageVisible } from "./hooks";
 import { Thumb } from "./parts";
-import { profileShareUrl } from "./uploadUi";
+import { jobThumb, profileShareUrl } from "./uploadUi";
 
 export type FirstPostSheetProps = {
   open: boolean;
@@ -114,7 +114,7 @@ export function FirstPostSheet({ open, job, handle, onClose }: FirstPostSheetPro
     >
       <div className="flex flex-col items-center pt-2 text-center">
         <Thumb
-          url={job?.thumbUrl ?? null}
+          {...(job ? jobThumb(job) : { url: null })}
           kind={job?.kind ?? "Photo"}
           className="h-[120px] w-24 rounded-lg"
         />

@@ -8,12 +8,15 @@ import { Route as TermsRoute } from "../../src/routes/terms";
 import { Route as PrivacyRoute } from "../../src/routes/privacy";
 import { Route as RootRoute } from "../../src/routes/__root";
 import { appModeScript } from "../../src/lib/appMode";
+import type { AppPurchases } from "../../src/lib/appPurchases";
 
-// The sign-in page in both modes, the legal pages' links and the root's
-// pre-paint script. Rendered to a string; the page's services are stubbed.
+// The sign-in page on the web and in the app (today, "web_checkout", and
+// under "play_billing"), the legal pages' links and the root's pre-paint
+// script. Rendered to a string; the page's services are stubbed.
 
 const h = vi.hoisted(() => ({
   appMode: false,
+  purchases: "web_checkout" as AppPurchases,
   search: {} as { mode?: "signin" | "signup" },
 }));
 
@@ -21,6 +24,26 @@ vi.mock("@/lib/appMode", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/appMode")>();
   return { ...actual, useAppMode: () => h.appMode };
 });
+vi.mock("@/lib/appPurchases", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/appPurchases")>();
+  return {
+    ...actual,
+    get APP_PURCHASES() {
+      return h.purchases;
+    },
+  };
+});
+
+/** The Android app once purchases move to Google Play Billing. */
+function playBillingApp() {
+  h.appMode = true;
+  h.purchases = "play_billing";
+}
+/** The Android app today: sign-up and purchases work like the web. */
+function webCheckoutApp() {
+  h.appMode = true;
+  h.purchases = "web_checkout";
+}
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   return {
@@ -68,6 +91,8 @@ function renderRoute(component: unknown) {
 vi.spyOn(AuthRoute, "useSearch").mockImplementation((() => h.search) as never);
 beforeEach(() => {
   h.search = {};
+  h.appMode = false;
+  h.purchases = "web_checkout";
 });
 
 describe("sign-in page (/auth)", () => {
@@ -100,8 +125,37 @@ describe("sign-in page (/auth)", () => {
     expect(text(renderRoute(AuthPage))).toContain("Become a creator");
   });
 
-  it("in the app opens on sign-in whatever ?mode says", () => {
-    h.appMode = true;
+  it("in the app today is the web's page: sign-up by default, ?mode=signin on sign-in", () => {
+    webCheckoutApp();
+    const signup = renderRoute(AuthPage);
+    expect(text(signup)).toContain("Become a creator");
+    expect(signup).toContain('placeholder="Display name"');
+    expect(text(signup)).toContain("I agree to the");
+    expect(text(signup)).toContain("Create account");
+    expect(text(signup)).toContain("Already a creator?");
+    expect(signup).not.toContain("intent://");
+    expect(text(signup)).not.toContain("Opens in your browser");
+
+    h.search = { mode: "signin" };
+    const signin = text(renderRoute(AuthPage));
+    expect(signin).toContain("Welcome back");
+    expect(signin).toContain("New here?");
+    expect(signin).not.toContain("Create your account");
+    expect(signin).not.toContain("New to SokoSauti Creators?");
+  });
+
+  it("in the app today renders exactly the web's markup", () => {
+    for (const search of [{}, { mode: "signin" as const }, { mode: "signup" as const }]) {
+      h.search = search;
+      h.appMode = false;
+      const web = renderRoute(AuthPage);
+      webCheckoutApp();
+      expect(renderRoute(AuthPage)).toBe(web);
+    }
+  });
+
+  it("in the app under Play Billing opens on sign-in whatever ?mode says", () => {
+    playBillingApp();
     for (const search of [{}, { mode: "signin" as const }, { mode: "signup" as const }]) {
       h.search = search;
       const page = text(renderRoute(AuthPage));
@@ -123,8 +177,8 @@ describe("sign-in page (/auth)", () => {
     expect(html).not.toContain("intent://");
   });
 
-  it("in the app opens on sign-in only, with sign-up as a button to the web", () => {
-    h.appMode = true;
+  it("in the app under Play Billing opens on sign-in only, with sign-up as a button to the web", () => {
+    playBillingApp();
     const html = renderRoute(AuthPage);
     const page = text(html);
     expect(page).toContain("Welcome back");
@@ -136,8 +190,8 @@ describe("sign-in page (/auth)", () => {
     expect(html).toMatch(/href="intent:\/\/creators\.sokosauti\.com\/auth\?mode=signup/);
   });
 
-  it("in the app shows no in-app sign-up form or toggle", () => {
-    h.appMode = true;
+  it("in the app under Play Billing shows no in-app sign-up form or toggle", () => {
+    playBillingApp();
     const html = renderRoute(AuthPage);
     const page = text(html);
     expect(page).not.toContain("Become a creator");
@@ -149,7 +203,7 @@ describe("sign-in page (/auth)", () => {
 });
 
 describe("legal pages", () => {
-  it("terms: the Premium billing link is on the web only", () => {
+  it("terms: the Premium billing link is on the web and in the app today, not under Play Billing", () => {
     h.appMode = false;
     const web = renderRoute(TermsRoute.options.component);
     expect(web).toContain('href="/billing"');
@@ -157,7 +211,10 @@ describe("legal pages", () => {
       "You can cancel or change your plan on the Premium & Billing page.",
     );
 
-    h.appMode = true;
+    webCheckoutApp();
+    expect(renderRoute(TermsRoute.options.component)).toBe(web);
+
+    playBillingApp();
     const app = renderRoute(TermsRoute.options.component);
     expect(app).not.toContain('href="/billing"');
     expect(text(app)).not.toContain("cancel or change your plan");
@@ -195,9 +252,14 @@ describe("legal pages", () => {
     expect(t).toContain("the full list of what we keep");
   });
 
-  it("terms and privacy both point to the account deletion page, in both modes", () => {
-    for (const appMode of [false, true]) {
+  it("terms and privacy both point to the account deletion page, in every mode", () => {
+    for (const [appMode, purchases] of [
+      [false, "web_checkout"],
+      [true, "web_checkout"],
+      [true, "play_billing"],
+    ] as const) {
       h.appMode = appMode;
+      h.purchases = purchases;
       expect(renderRoute(TermsRoute.options.component)).toContain('href="/delete-account"');
       expect(renderRoute(PrivacyRoute.options.component)).toContain('href="/delete-account"');
     }
@@ -213,27 +275,33 @@ describe("root head (pre-paint app-mode script)", () => {
   });
 });
 
-// Sign-up markup is hidden from the first paint in the Android app. The server
-// renders the web's sign-up layout (its hook is false on the server), so the
-// markers must be on that markup, and the stylesheet's rule must key on the
-// <html> attribute the pre-paint script sets.
+// Sign-up markup is hidden from the first paint in the Android app under Play
+// Billing. The server renders the web's sign-up layout (its hook is false on
+// the server), so the markers must be on that markup, and the stylesheet's
+// rule must key on both <html> attributes the pre-paint script sets: app mode
+// and the APP_PURCHASES switch. With "web_checkout" (today) nothing hides.
 describe("sign-up hiding before hydration (styles.css)", () => {
   const css = readFileSync(fileURLToPath(new URL("../../src/styles.css", import.meta.url)), "utf8");
+  const KEY = /^html\[data-app-mode="android"\]\[data-app-purchases="play_billing"\]\s/;
 
-  it('hides data-web-only only under html[data-app-mode="android"]', () => {
+  it('hides data-web-only only under html[data-app-mode="android"][data-app-purchases="play_billing"]', () => {
     const rule =
-      /html\[data-app-mode="android"\]\s+\[data-web-only\]\s*\{[^}]*display:\s*none\s*!important/;
+      /html\[data-app-mode="android"\]\[data-app-purchases="play_billing"\]\s+\[data-web-only\]\s*\{[^}]*display:\s*none\s*!important/;
     expect(css).toMatch(rule);
-    // every selector that names the marker is keyed on the app attribute
+    // every selector that names the marker is keyed on both attributes, so the
+    // app today ("web_checkout") and the web hide nothing
     const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
     const selectors = bare.split("}").map((block) => block.split("{")[0]?.trim() ?? "");
-    for (const sel of selectors.filter((x) => x.includes("[data-web-only]"))) {
-      expect(sel).toMatch(/^html\[data-app-mode="android"\]/);
+    const marked = selectors.filter((x) => x.includes("[data-web-only]"));
+    expect(marked.length).toBeGreaterThan(0);
+    for (const sel of marked) {
+      for (const part of sel.split(",")) expect(part.trim()).toMatch(KEY);
     }
+    expect(bare).not.toMatch(/data-app-purchases="web_checkout"/);
   });
 
-  it("keeps the app's intent button and sign-in controls unmarked", () => {
-    h.appMode = true;
+  it("keeps the Play Billing app's intent button and sign-in controls unmarked", () => {
+    playBillingApp();
     const app = renderRoute(AuthRoute.options.component);
     expect(app).toContain("Create your account");
     expect(app).not.toContain("data-web-only");

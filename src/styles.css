@@ -146,9 +146,19 @@
   .bg-fade-bottom { background: var(--gradient-fade-bottom); }
 }
 
-/* Android app mode (src/lib/appMode.ts). The pre-paint script sets data-app-mode on
-   <html> before paint; sign-up markup (data-web-only) hides at once, so the app never
-   flashes a sign-up form. Only this attribute-keyed rule exists: the web has no rule. */
-html[data-app-mode="android"] [data-web-only] {
+/* The normaliser's bar while a stage has no measure (create-v3 4 item 4): a third of the track
+   sliding across. VideoNormalizerWorker.tsx draws it still on the low tier and with reduced motion. */
+@keyframes norm-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
+/* Android app mode (src/lib/appMode.ts) with purchases switched to Play Billing
+   (APP_PURCHASES = "play_billing", src/lib/appPurchases.ts). The pre-paint script sets
+   data-app-mode and data-app-purchases on <html> before paint; sign-up markup
+   (data-web-only) then hides at once, so that app never flashes a sign-up form. With
+   "web_checkout" (today) nothing matches: the app shows sign-up like the web. Only this
+   attribute-keyed rule exists: the web has no rule. */
+html[data-app-mode="android"][data-app-purchases="play_billing"] [data-web-only] {
   display: none !important;
 }
