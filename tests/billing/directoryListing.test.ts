@@ -14,7 +14,12 @@ vi.mock("@/integrations/supabase/client.server", () => ({
   },
 }));
 
-import { WORKER_LISTING_PATH, listingUrl, pushToDirectory } from "../../src/lib/directory.server";
+import {
+  WORKER_LISTING_PATH,
+  listingUrl,
+  loadCreatorPayload,
+  pushToDirectory,
+} from "../../src/lib/directory.server";
 
 const USER = "u1";
 const WORKER = "https://sokosauti.test/api/public/creators/directory-listing";
@@ -375,6 +380,23 @@ describe("pushToDirectory: a brand account is never listed", () => {
         response_body: "skipped: account kind unknown (brand accounts are never listed)",
       }),
     ]);
+  });
+
+  // Review T2: the stamp SokoSauti's own brand check reads is the kind this push read, never a
+  // constant, so a brand's body can't say "creator" even if the event rewrite above were skipped.
+  it("stamps the body with the kind it read: a brand's would say brand, so SokoSauti deletes it", async () => {
+    setup(completeProfile);
+    await expect(loadCreatorPayload(USER, "brand")).resolves.toMatchObject({
+      external_id: USER,
+      account_type: "brand",
+    });
+    await expect(loadCreatorPayload(USER, "creator")).resolves.toMatchObject({
+      account_type: "creator",
+    });
+    // An event that reads no kind ("deleted") claims none, as before the rule.
+    await expect(loadCreatorPayload(USER, null)).resolves.not.toHaveProperty("account_type");
+    await expect(pushToDirectory(USER, "deleted")).resolves.toBe(true);
+    expect(sent[0].creator).not.toHaveProperty("account_type");
   });
 
   it("hides and deletes a brand's listing as before", async () => {

@@ -62,7 +62,13 @@ export function premiumMirror(
   };
 }
 
-async function loadCreatorPayload(creatorId: string) {
+/**
+ * The listing body for one account. `kind` is the account's kind as `pushToDirectory` read it
+ * (`accountKind`), stamped as `account_type` so SokoSauti can refuse a brand's upsert on its own
+ * (its `isBrandListing`); null (an event that didn't read the kind: "deleted", "hidden") sends no
+ * `account_type`, as before the rule.
+ */
+export async function loadCreatorPayload(creatorId: string, kind: AccountKind | null) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: p } = await supabaseAdmin
     .from("profiles")
@@ -147,8 +153,8 @@ async function loadCreatorPayload(creatorId: string) {
     sokosauti_posts: posts ?? 0,
     platforms,
     availability_status: (p as { availability_status?: string }).availability_status ?? "available",
-    // Only creators are listed (pushToDirectory); SokoSauti refuses an upsert that says "brand".
-    account_type: "creator" as AccountKind,
+    // The kind read for this push, never a constant: SokoSauti deletes an upsert that says "brand".
+    ...(kind ? { account_type: kind } : {}),
   };
 }
 
@@ -190,12 +196,11 @@ export async function pushToDirectory(
     return false;
   }
 
-  let brand = false;
+  let kind: AccountKind | null = null;
   if (event === "upserted") {
     try {
       const { accountKind } = await import("@/lib/account-kind.server");
-      brand =
-        (await accountKind(supabaseAdmin as unknown as SupabaseClient, creatorId)) === "brand";
+      kind = await accountKind(supabaseAdmin as unknown as SupabaseClient, creatorId);
     } catch (e: unknown) {
       console.error(`[directory] account kind unknown for ${creatorId} — nothing sent`, e);
       await supabaseAdmin.from("directory_sync_log").insert({
@@ -208,10 +213,11 @@ export async function pushToDirectory(
       });
       return false;
     }
-    if (brand) {
-      console.warn(`[directory] ${creatorId} is a brand account: never listed — sending "deleted"`);
-      event = "deleted";
-    }
+  }
+  const brand = kind === "brand";
+  if (brand) {
+    console.warn(`[directory] ${creatorId} is a brand account: never listed — sending "deleted"`);
+    event = "deleted";
   }
 
   // "hidden" names the creator only: nothing of the cleared or suspended profile is sent; nor
@@ -219,7 +225,7 @@ export async function pushToDirectory(
   let creator: Awaited<ReturnType<typeof loadCreatorPayload>> = null;
   if (event !== "hidden" && !brand) {
     try {
-      creator = await loadCreatorPayload(creatorId);
+      creator = await loadCreatorPayload(creatorId, kind);
     } catch (e: unknown) {
       console.error(`[directory] couldn't build the payload for ${creatorId} — skipping`, e);
       return false;
