@@ -3,11 +3,12 @@
 // puts the visitor's address in CF-Connecting-IP in front of the Worker; without it, the last
 // X-Forwarded-For hop. An IPv4 address is its own bucket, an IPv6 address counts by its /64 (one
 // subscriber usually holds a whole /64). The Worker's own egress address, a missing or malformed
-// value, all read as "unknown": one shared bucket with the same limit as one address, so choosing to
-// land there earns nothing.
+// value, all read as "unknown": one shared bucket with the smallest per-address limit, so choosing to
+// land there earns nothing. `family` picks the limit (signInThrottle.server.ts: an IPv4 address is
+// often shared by many people behind a mobile carrier; an IPv6 /64 is one subscriber).
 
-/** `ip` is canonical; `bucket` is what the throttle counts by. */
-export type ClientAddress = { ip: string; bucket: string };
+/** `ip` is canonical; `bucket` is what the throttle counts by; `family` picks its limit. */
+export type ClientAddress = { ip: string; bucket: string; family: 4 | 6 };
 
 /** Cloudflare's own address for Worker subrequests, never a visitor's. */
 const WORKER_EGRESS_IP = "2a06:98c0:3600::103";
@@ -31,7 +32,7 @@ function expandIPv6(canonical: string): number[] | null {
 
 export function parseClientAddress(raw: string): ClientAddress | null {
   const value = raw.trim();
-  if (IPV4_RE.test(value)) return { ip: value, bucket: value };
+  if (IPV4_RE.test(value)) return { ip: value, bucket: value, family: 4 };
   if (!value.includes(":")) return null;
   let canonical: string;
   try {
@@ -46,14 +47,14 @@ export function parseClientAddress(raw: string): ClientAddress | null {
     const hi = groups[6] ?? 0;
     const lo = groups[7] ?? 0;
     const v4 = [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
-    return { ip: v4, bucket: v4 };
+    return { ip: v4, bucket: v4, family: 4 };
   }
   if (canonical === WORKER_EGRESS_IP) return null;
   const prefix = groups
     .slice(0, 4)
     .map((g) => g.toString(16))
     .join(":");
-  return { ip: canonical, bucket: `${prefix}::/64` };
+  return { ip: canonical, bucket: `${prefix}::/64`, family: 6 };
 }
 
 /** The visitor's address from the request headers, or null (counted as "unknown"). */

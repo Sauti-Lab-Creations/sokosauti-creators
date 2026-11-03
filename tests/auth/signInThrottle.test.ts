@@ -3,9 +3,10 @@ import { signInProblem } from "../../src/components/auth/authErrors";
 
 // Security week 1, audit CR-S1: unifiedSignIn checks passwords on the server, where Supabase's own
 // limit sees the Worker's address, never the visitor's. The throttle (sign_in_attempts, migration 0027;
-// src/lib/auth/signInThrottle.server.ts) refuses after 5 failures per identifier or 20 per address in
-// 15 minutes, before any lookup, and answers a name nobody has exactly like a real one. Here against
-// an in-memory sign_in_attempts and fake sign-in backends.
+// src/lib/auth/signInThrottle.server.ts) refuses after 5 failures per identifier, or per address 100
+// (IPv4, often shared by a mobile carrier) or 20 (an IPv6 /64, or an unreadable address), in 15
+// minutes, before any lookup, and answers a name nobody has exactly like a real one. Here against an
+// in-memory sign_in_attempts and fake sign-in backends.
 
 type Row = {
   id: string;
@@ -210,11 +211,39 @@ describe("the limits", () => {
     expect(await outcome("amina")).toBe(LOCKED);
   });
 
-  it("20 failures per address across names, then that address is refused; another address isn't", async () => {
-    for (let i = 0; i < 20; i++) expect(await outcome(`name${i}`)).toBe(CREDS);
+  it("an IPv6 subscriber (/64): 20 failures across names, then that /64 is refused; another isn't", async () => {
+    visitorIp = "2c0f:fe38:2001:5::1";
+    for (let i = 0; i < 20; i++) {
+      visitorIp = `2c0f:fe38:2001:5::${i + 1}`;
+      expect(await outcome(`name${i}`)).toBe(CREDS);
+    }
     expect(await outcome("name20")).toBe(LOCKED);
-    visitorIp = "41.90.1.2";
+    expect(await outcome("amina", "right")).toBe(LOCKED);
+    visitorIp = "2c0f:fe38:2001:6::1";
     expect(await outcome("name21")).toBe(CREDS);
+  });
+
+  it("an IPv4 address many people share (mobile carriers): 20 strangers' wrong passwords don't lock out a right one", async () => {
+    // Review R3: the per-address limit runs before the password check, and Kenyan carriers put many
+    // subscribers behind one IPv4 address. 20 (SokoSauti's) refused a correct password here.
+    for (let i = 0; i < 20; i++) expect(await outcome(`name${i}`)).toBe(CREDS);
+    expect(await outcome("amina", "right")).toBe("ok");
+    for (let i = 20; i < 100; i++) expect(await outcome(`name${i}`)).toBe(CREDS);
+    // 100 failures from one IPv4 address in 15 minutes: that address is refused (spraying stays capped).
+    expect(await outcome("name100")).toBe(LOCKED);
+    expect(await outcome("amina", "right")).toBe(LOCKED);
+    visitorIp = "41.90.1.2";
+    expect(await outcome("name101")).toBe(CREDS);
+  });
+
+  it("an unreadable address shares one bucket with an IPv6 subscriber's limit, and the log warns before it fills", async () => {
+    visitorIp = "";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (let i = 0; i < 9; i++) expect(await outcome(`name${i}`)).toBe(CREDS);
+    expect(warn.mock.calls.some((c) => String(c[0]).includes("unreadable"))).toBe(false);
+    for (let i = 9; i < 20; i++) expect(await outcome(`name${i}`)).toBe(CREDS);
+    expect(warn.mock.calls.some((c) => String(c[0]).includes("unreadable"))).toBe(true);
+    expect(await outcome("name20")).toBe(LOCKED);
   });
 
   it("a success doesn't count as a failure", async () => {
@@ -323,7 +352,12 @@ describe("the visitor's address", () => {
     expect(throttle.throttleSubject("  @Amina ")).toBe("amina");
     expect(throttle.SIGN_IN_LIMITS).toEqual({
       identifier: { max: 5, windowMin: 15 },
-      ip: { max: 20, windowMin: 15 },
+      ipv4: { max: 100, windowMin: 15 },
+      ipv6: { max: 20, windowMin: 15 },
+      unknown: { max: 20, windowMin: 15 },
     });
+    expect(parseClientAddress("197.248.10.1")?.family).toBe(4);
+    expect(parseClientAddress("::ffff:197.248.10.1")?.family).toBe(4);
+    expect(parseClientAddress("2001:db8:1:2::9")?.family).toBe(6);
   });
 });

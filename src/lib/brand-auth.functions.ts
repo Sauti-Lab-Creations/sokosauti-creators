@@ -45,8 +45,9 @@ function authOutage(error: { status?: number; name?: string } | null): boolean {
 /**
  * @handle or email and a password, checked on the server (creators), or relayed to SokoSauti (brands
  * and any name no creator has). Throttled first (security week 1, CR-S1;
- * src/lib/auth/signInThrottle.server.ts): 5 failures per identifier and 20 per visitor address in 15
- * minutes, counted the same for a name nobody has, so the answers never say whether an account exists.
+ * src/lib/auth/signInThrottle.server.ts): in 15 minutes, 5 failures per identifier, and per visitor
+ * address 100 (IPv4, often shared by a mobile carrier) or 20 (an IPv6 /64, or an unreadable address),
+ * counted the same for a name nobody has, so the answers never say whether an account exists.
  * A wrong password and an unknown name stay failures; a success, and anything that gave no verdict on
  * the password, don't count.
  */

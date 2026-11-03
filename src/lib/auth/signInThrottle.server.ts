@@ -12,9 +12,14 @@
 // - A success marks its row; an attempt that never got a verdict on the password (our outage,
 //   SokoSauti's, Supabase's own limit) or that was refused by the throttle is removed so it doesn't
 //   count. Wrong passwords and unknown names stay as failures.
-// - Limits: 5 failures per identifier and 20 per address in 15 minutes (SokoSauti's per-address limit;
-//   mobile carriers put many people behind one address). Rows older than 7 days are purged daily
-//   (migration 0027's pg_cron job).
+// - Limits, each in 15 minutes: 5 failures per identifier; per address, 100 for an IPv4 address and 20
+//   for an IPv6 /64 or an address we couldn't read. The per-address limit runs before the password
+//   check, so it can refuse a right password: Kenyan mobile carriers put many subscribers behind one
+//   IPv4 address, and SokoSauti's 20 would let a few strangers' typos (or one neighbour's guessing)
+//   lock everyone on it out (review R3). An IPv6 /64 is one subscriber, so it keeps 20. Unreadable
+//   addresses share one bucket at the smallest limit, so landing there earns nothing; the log warns
+//   once that bucket is half full (a missing CF-Connecting-IP would put every visitor in it). Rows
+//   older than 7 days are purged daily (migration 0027's pg_cron job).
 // - Before migration 0027 is applied the table is missing: the throttle steps aside and logs it
 //   ("[config] ..."), so the build can be published first. Any other failure refuses the sign-in.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -25,8 +30,19 @@ export type Limit = { max: number; windowMin: number };
 
 export const SIGN_IN_LIMITS = {
   identifier: { max: 5, windowMin: 15 },
-  ip: { max: 20, windowMin: 15 },
+  /** One IPv4 address: often many people behind one mobile carrier's address (carrier-grade NAT). */
+  ipv4: { max: 100, windowMin: 15 },
+  /** One IPv6 /64: usually one subscriber (SokoSauti's per-address limit). */
+  ipv6: { max: 20, windowMin: 15 },
+  /** Every address we couldn't read, in one bucket: never more than one subscriber gets. */
+  unknown: { max: 20, windowMin: 15 },
 } satisfies Record<string, Limit>;
+
+/** The per-address limit for a visitor (null: the address couldn't be read). */
+export function addressLimit(client: ClientAddress | null): Limit {
+  if (!client) return SIGN_IN_LIMITS.unknown;
+  return client.family === 4 ? SIGN_IN_LIMITS.ipv4 : SIGN_IN_LIMITS.ipv6;
+}
 
 /** What a person reads when the throttle refuses (user-safe; the window is SIGN_IN_LIMITS'). */
 export const TOO_MANY_TRIES = "Too many tries. Wait 15 minutes and try again.";
@@ -82,6 +98,8 @@ export function throttleSubject(identifier: string): string {
 export type SignInAttempt = {
   /** True when this attempt may not check a password; the person reads TOO_MANY_TRIES. */
   locked: boolean;
+  /** Which window is full: the typed identifier's, or the visitor's address's (null when not locked). */
+  lockedBy: "identifier" | "address" | null;
   /** The password was right: the row stops counting as a failure. */
   succeeded(): Promise<void>;
   /** No verdict on the password (an outage, a refusal by the throttle): the row goes. */
@@ -90,19 +108,20 @@ export type SignInAttempt = {
 
 const NO_THROTTLE: SignInAttempt = {
   locked: false,
+  lockedBy: null,
   succeeded: async () => {},
   forget: async () => {},
 };
 
-/** True when `max` other failures already sit in the window (this attempt's own row left out). */
-async function overLimit(
+/** The other failures in the window (this attempt's own row left out), counted up to `max`. */
+async function failuresInWindow(
   admin: SupabaseClient,
   ownId: string,
   column: "subject_hash" | "ip_hash",
   value: string,
   limit: Limit,
   now: number,
-): Promise<boolean> {
+): Promise<number> {
   const { data, error } = await admin
     .from(TABLE)
     .select("id")
@@ -115,7 +134,7 @@ async function overLimit(
     console.error("[sign-in throttle] count failed", error);
     throw new UserFacingError(SIGN_IN_DOWN, "unavailable");
   }
-  return ((data ?? []) as { id: string }[]).filter((r) => r.id !== ownId).length >= limit.max;
+  return ((data ?? []) as { id: string }[]).filter((r) => r.id !== ownId).length;
 }
 
 /**
@@ -157,18 +176,31 @@ export async function startSignInAttempt(
     if (settleErr) console.error("[sign-in throttle] attempt not settled", how, settleErr);
   };
 
-  let locked: boolean;
+  const perAddress = addressLimit(client);
+  let lockedBy: SignInAttempt["lockedBy"];
   try {
     const [byIdentifier, byAddress] = await Promise.all([
-      overLimit(admin, id, "subject_hash", subjectHash, SIGN_IN_LIMITS.identifier, now),
-      overLimit(admin, id, "ip_hash", ipHash, SIGN_IN_LIMITS.ip, now),
+      failuresInWindow(admin, id, "subject_hash", subjectHash, SIGN_IN_LIMITS.identifier, now),
+      failuresInWindow(admin, id, "ip_hash", ipHash, perAddress, now),
     ]);
-    locked = byIdentifier || byAddress;
+    lockedBy =
+      byIdentifier >= SIGN_IN_LIMITS.identifier.max
+        ? "identifier"
+        : byAddress >= perAddress.max
+          ? "address"
+          : null;
+    // Every visitor whose address can't be read shares one bucket: say so before it fills.
+    if (!client && byAddress + 1 >= perAddress.max / 2) {
+      console.warn(
+        `[sign-in throttle] ${byAddress + 1} failures from unreadable addresses in ${perAddress.windowMin} minutes (limit ${perAddress.max}): check that requests carry CF-Connecting-IP`,
+      );
+    }
   } catch (e) {
     await settle("forget");
     throw e;
   }
+  const locked = lockedBy !== null;
   // A refused attempt doesn't count, so a locked window frees up on time however often it's tried.
   if (locked) await settle("forget");
-  return { locked, succeeded: () => settle("succeeded"), forget: () => settle("forget") };
+  return { locked, lockedBy, succeeded: () => settle("succeeded"), forget: () => settle("forget") };
 }
