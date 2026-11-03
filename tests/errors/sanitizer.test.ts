@@ -260,6 +260,15 @@ describe("errorKind", () => {
     expect(errorKind(s(503))).toBe("unavailable");
     expect(errorKind(Object.assign(new Error("x"), { statusCode: "413" }))).toBe("too_large");
   });
+  it("never reads a relay failure's status as the person's own (it is our outage)", () => {
+    for (const status of [401, 403, 404, 409, 429, 502]) {
+      const relay = Object.assign(new Error(`Relay booking.update_status failed: HTTP ${status}`), {
+        name: "RelayError",
+        status,
+      });
+      expect(errorKind(relay), String(status)).toBe("unavailable");
+    }
+  });
   it("reads a UserFacingError's code", () => {
     expect(errorKind(new UserFacingError("x", "suspended"))).toBe("suspended");
     expect(errorKind(new UserFacingError("x", "booking_closed"))).toBe("unknown");

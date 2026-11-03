@@ -130,6 +130,9 @@ export function errorKind(err: unknown): ErrorKind {
   if (isUserFacingError(err)) return isErrorKind(err.code) ? err.code : "unknown";
   const { name, message, status, code } = read(err);
   if (name === "AbortError") return "unknown";
+  // A relay failure's status is SokoSauti's answer to our server (a 401 is our signature or
+  // clock), never the person's own session, account or rate: it is our outage.
+  if (name === "RelayError") return "unavailable";
   if (status === 0 || name === "NetworkError" || NETWORK_TEXT.test(message)) return "network";
   if (/account_suspended/.test(message) || /account_suspended/.test(code)) return "suspended";
   if (
@@ -161,7 +164,7 @@ export function errorKind(err: unknown): ErrorKind {
     return "invalid";
   }
   if (status === 404) return "not_found";
-  if (name === "RelayError" || (status !== null && status >= 500)) return "unavailable";
+  if (status !== null && status >= 500) return "unavailable";
   return "unknown";
 }
 
