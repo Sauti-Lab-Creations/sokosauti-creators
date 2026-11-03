@@ -52,6 +52,15 @@ describe("drizzle bookkeeping for 0025", () => {
     expect({ ...s25, id: "", prevId: "" }).toEqual({ ...s23, id: "", prevId: "" });
   });
 
+  it("says a carousel's stored size is slide 1's: other slides keep their own shapes", () => {
+    // manager.ts records the size of photo 1 only, and each slide nobody cropped is baked whole
+    // at its own shape (main's #40/#41), so the size describes the cover, not every slide.
+    const flat = HEADER.replace(/\n--\s*/g, " ");
+    expect(flat).toContain("a carousel's slide 1 (its cover");
+    expect(flat).toContain("other slides may each have another");
+    expect(flat).not.toContain("every slide has its shape");
+  });
+
   it("names its created_at and how to compute the hash, never a fixed hash", () => {
     expect(HEADER).toContain(`created_at = ${entry!.when}`);
     expect(HEADER).toContain("sha256sum drizzle/migrations/0025_posts_media_shape.sql");

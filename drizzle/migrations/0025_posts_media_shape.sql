@@ -3,12 +3,14 @@
 -- Four nullable columns on posts, written by the server only while MEDIA_SHAPE_ENABLED is on
 -- (src/components/create/flags.ts):
 --
---   media_width, media_height   the posted file's pixel size: the baked cover JPEG of a photo or a
---                                carousel (every slide has its shape), a GIF's own size, a video's
---                                frame. Set together or not at all (posts_media_shape_check), each
---                                1 to 16384. Home, the post sheet and the Reels tab size their box
---                                from it before the media loads; posts without it are measured on
---                                load, as before.
+--   media_width, media_height   the posted file's pixel size: the baked cover JPEG of a photo, or of
+--                                a carousel's slide 1 (its cover: a slide nobody cropped is stored
+--                                whole at its own shape, so other slides may each have another),
+--                                a GIF's own size, a video's frame. The card and the post sheet size
+--                                a carousel from slide 1. Set together or not at all
+--                                (posts_media_shape_check), each 1 to 16384. Home, the post sheet
+--                                and the Reels tab size their box from it before the media loads;
+--                                posts without it are measured on load, as before.
 --   duration_ms                  a video's or a reel's length (posts.type 'Reel' or 'Video') after
 --                                any trim, 0 to 6 hours (posts_duration_check). The profile grid's
 --                                video and reel tiles show it.
