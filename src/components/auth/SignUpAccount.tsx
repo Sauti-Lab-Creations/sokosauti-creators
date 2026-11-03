@@ -3,6 +3,8 @@ import { looksLikeEmail } from "@/lib/auth/identifier";
 import { SIGNUP_PASSWORD_MIN } from "@/lib/auth/password";
 import { t } from "./copy";
 import type { SignUpProblem } from "./authErrors";
+import { HumanCheckBanner, HumanCheckSlot, HumanRefusedBanner } from "./HumanCheckSlot";
+import { sendWithToken, useHumanCheck, type HumanCheckFailure } from "./useHumanCheck";
 import {
   Agreement,
   AuthTitle,
@@ -21,7 +23,8 @@ export type AccountProblem = Exclude<SignUpProblem, "exists">;
 /**
  * Sign-up step 2 (creators-social SPEC §4.4, `02f-signup-step2`): who you are (a chip back to step 1
  * with everything kept), the email and password you'll sign in with, and the two unticked boxes.
- * Nothing is sent until every field is right and both boxes are ticked.
+ * Nothing is sent until every field is right and both boxes are ticked; with the human check on,
+ * each press then takes a fresh token for `onCreate`.
  */
 export function SignUpAccount({
   name,
@@ -48,13 +51,16 @@ export function SignUpAccount({
   /** Back to step 1. */
   onChange: () => void;
   /** Creates the account; resolves with what to show here, or null (the page has moved on). */
-  onCreate: () => Promise<AccountProblem | null>;
+  onCreate: (captchaToken?: string) => Promise<AccountProblem | null>;
 }) {
   const [busy, setBusy] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [agreeError, setAgreeError] = useState(false);
-  const [banner, setBanner] = useState<"limit" | "failed" | null>(null);
+  const [banner, setBanner] = useState<"limit" | "failed" | "human" | null>(null);
+  const human = useHumanCheck("signup");
+  const [waiting, setWaiting] = useState(false);
+  const [check, setCheck] = useState<HumanCheckFailure | null>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
@@ -73,14 +79,17 @@ export function SignUpAccount({
     setPasswordError(passwordLine);
     setAgreeError(unticked);
     setBanner(null);
+    setCheck(null);
     if (emailLine) return emailRef.current?.focus();
     if (passwordLine) return passwordRef.current?.focus();
     if (unticked) {
       return document.getElementById(privacy ? "auth-up-terms" : "auth-up-privacy")?.focus();
     }
     setBusy(true);
-    const problem = await onCreate();
+    const sent = await sendWithToken(human.source, (token) => onCreate(token), setWaiting);
     setBusy(false);
+    if (!sent.sent) return setCheck(sent.failure);
+    const problem = sent.value;
     if (problem === "weak") {
       setPasswordError(t("pw.weak"));
       passwordRef.current?.focus();
@@ -175,8 +184,13 @@ export function SignUpAccount({
           <Banner title={t("up.limit.title")} body={t("up.limit.body")} />
         ) : banner === "failed" ? (
           <Banner title={t("up.failed.title")} body={t("up.failed.body")} />
+        ) : banner === "human" ? (
+          <HumanRefusedBanner />
+        ) : check ? (
+          <HumanCheckBanner failure={check} />
         ) : null}
-        <MainButton busy={busy} busyText={t("up.busy")}>
+        <HumanCheckSlot human={human} data-web-only="" />
+        <MainButton busy={busy} busyText={waiting ? t("check.wait") : t("up.busy")}>
           {t("up.cta")}
         </MainButton>
       </form>

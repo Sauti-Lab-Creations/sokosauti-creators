@@ -60,10 +60,12 @@ export function signInProblem(e: unknown): SignInProblem {
  * Sign-up (`supabase.auth.signUp`). "exists" shows the normal Check your email result, never words
  * that say the address has an account.
  */
-export type SignUpProblem = "exists" | "weak" | "limit" | "email" | "failed";
+export type SignUpProblem = "exists" | "weak" | "limit" | "email" | "human" | "failed";
 
 export function signUpProblem(e: unknown): SignUpProblem {
   const { message, status, code } = read(e);
+  // Supabase Auth refused the human check (missing, spent or invalid token).
+  if (code === "captcha_failed") return "human";
   if (
     code === "user_already_exists" ||
     code === "email_exists" ||
@@ -89,9 +91,11 @@ export function signUpProblem(e: unknown): SignUpProblem {
 
 /**
  * Forgot password (`resetPasswordForEmail`). Supabase answers the same for an unknown address, so
- * only a request that never arrived is shown; anything else shows the neutral "If an account uses…".
+ * only a request that never arrived, or one whose human check was refused (no email went), is shown;
+ * anything else shows the neutral "If an account uses…".
  */
-export function forgotProblem(e: unknown): "network" | null {
+export function forgotProblem(e: unknown): "network" | "human" | null {
+  if (read(e).code === "captcha_failed") return "human";
   return isNetworkError(e) ? "network" : null;
 }
 

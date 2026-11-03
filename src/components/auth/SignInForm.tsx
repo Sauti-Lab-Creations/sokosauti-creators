@@ -2,6 +2,8 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { HELP_EMAIL, t } from "./copy";
 import { rich } from "./rich";
 import type { SignInProblem } from "./authErrors";
+import { HumanCheckBanner, HumanCheckSlot, HumanRefusedBanner } from "./HumanCheckSlot";
+import { sendWithToken, useHumanCheck, type HumanCheckFailure } from "./useHumanCheck";
 import {
   Address,
   AuthTitle,
@@ -19,7 +21,9 @@ import {
  * Sign in (creators-social SPEC §4.4, `03-signin`): one screen, one field for a creator's username or
  * email or a brand's SokoSauti username, the password with "Forgot password?" on its label row, Sign
  * in, then Google. Every credential failure is the same banner, so nothing says whether an account
- * exists. No sign-up markup here: the Android app under Play Billing shows exactly this.
+ * exists. No sign-up markup here: the Android app under Play Billing shows exactly this. With the
+ * human check on, each press takes a fresh token for `onSubmit` (all three kinds of sign-in: email,
+ * @handle and a brand's username); Google never waits for it.
  */
 export function SignInForm({
   identifier,
@@ -32,7 +36,11 @@ export function SignInForm({
   identifier: string;
   onIdentifier: (value: string) => void;
   /** Signs in; resolves with what went wrong, or null (the page has moved on). */
-  onSubmit: (identifier: string, password: string) => Promise<SignInProblem | null>;
+  onSubmit: (
+    identifier: string,
+    password: string,
+    captchaToken?: string,
+  ) => Promise<SignInProblem | null>;
   /** Starts Google; resolves false when it couldn't. */
   onGoogle: () => Promise<boolean>;
   /** Opens Forgot password, carrying what was typed in the identifier. */
@@ -46,6 +54,9 @@ export function SignInForm({
   const [empty, setEmpty] = useState<{ id?: boolean; pw?: boolean }>({});
   const [problem, setProblem] = useState<SignInProblem | null>(null);
   const [googleFailed, setGoogleFailed] = useState(false);
+  const human = useHumanCheck("login");
+  const [waiting, setWaiting] = useState(false);
+  const [check, setCheck] = useState<HumanCheckFailure | null>(null);
   const idRef = useRef<HTMLInputElement>(null);
   const pwRef = useRef<HTMLInputElement>(null);
 
@@ -55,11 +66,18 @@ export function SignInForm({
     const missing = { id: !identifier.trim(), pw: !password };
     setEmpty(missing);
     setProblem(null);
+    setCheck(null);
     if (missing.id) return idRef.current?.focus();
     if (missing.pw) return pwRef.current?.focus();
     setBusy(true);
-    const result = await onSubmit(identifier, password);
+    const sent = await sendWithToken(
+      human.source,
+      (token) => onSubmit(identifier, password, token),
+      setWaiting,
+    );
     setBusy(false);
+    if (!sent.sent) return setCheck(sent.failure);
+    const result = sent.value;
     if (!result) return;
     setProblem(result);
     if (result === "creds") {
@@ -109,6 +127,10 @@ export function SignInForm({
       />
     ) : problem === "internal" ? (
       <Banner title={t("err.internal.title")} body={t("err.internal.body")} />
+    ) : problem === "human" ? (
+      <HumanRefusedBanner />
+    ) : check ? (
+      <HumanCheckBanner failure={check} />
     ) : null;
 
   return (
@@ -164,7 +186,8 @@ export function SignInForm({
           }
         />
         {banner}
-        <MainButton busy={busy} busyText={t("in.busy")}>
+        <HumanCheckSlot human={human} />
+        <MainButton busy={busy} busyText={waiting ? t("check.wait") : t("in.busy")}>
           {t("in.cta")}
         </MainButton>
       </form>

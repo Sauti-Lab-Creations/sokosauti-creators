@@ -144,6 +144,21 @@ const en = {
   "reset.expiredBody": "Reset links work once and for a limited time. Ask for a new one.",
   "reset.again": "Send a new link",
   "reset.done": "Password updated. You're signed in.",
+
+  // The human check (sign-in, sign-up step 2, forgot; off until a site key is set)
+  "check.tap": "Tap the box to confirm you're human.",
+  "check.wait": "Checking…",
+  "check.failed.title": "The security check didn't finish.",
+  "check.failed.body": "Check your connection and try again.",
+  "check.slow.title": "The security check is taking longer than usual.",
+  "check.slow.body": "Check your connection and try again.",
+  "check.blocked.title": "The security check couldn't load.",
+  "check.blocked.body":
+    "If you use an ad or content blocker, turn it off for this page, then try again.",
+  "check.unsupported.title": "This browser can't run the security check.",
+  "check.unsupported.body": "Update it, or use another browser.",
+  "err.human.title": "Check that you're human, then try again.",
+  "err.human.body": "If a box appears above the button, tap it first.",
 } as const;
 
 export type AuthCopyKey = keyof typeof en;
@@ -281,6 +296,19 @@ const sw: Partial<Record<AuthCopyKey, string>> = {
     "Viungo vya kuweka upya hufanya kazi mara moja na kwa muda mfupi. Omba kipya.",
   "reset.again": "Tuma kiungo kipya",
   "reset.done": "Nenosiri limesasishwa. Umeingia.",
+  "check.tap": "Gusa kisanduku kuthibitisha kuwa wewe ni binadamu.",
+  "check.wait": "Inakagua…",
+  "check.failed.title": "Ukaguzi wa usalama haukukamilika.",
+  "check.failed.body": "Kagua mtandao wako ujaribu tena.",
+  "check.slow.title": "Ukaguzi wa usalama unachukua muda mrefu kuliko kawaida.",
+  "check.slow.body": "Kagua mtandao wako ujaribu tena.",
+  "check.blocked.title": "Ukaguzi wa usalama haukuweza kupakia.",
+  "check.blocked.body":
+    "Ikiwa unatumia kizuia matangazo au maudhui, kizime kwa ukurasa huu, kisha ujaribu tena.",
+  "check.unsupported.title": "Kivinjari hiki hakiwezi kuendesha ukaguzi wa usalama.",
+  "check.unsupported.body": "Kisasishe, au tumia kivinjari kingine.",
+  "err.human.title": "Thibitisha kuwa wewe ni binadamu, kisha ujaribu tena.",
+  "err.human.body": "Kisanduku kikitokea juu ya kitufe, kigonge kwanza.",
 };
 
 export const authCopy: {

@@ -4,12 +4,15 @@ import { looksLikeEmail } from "@/lib/auth/identifier";
 import { BRAND_SITE, t } from "./copy";
 import { rich } from "./rich";
 import { AuthTitle, Banner, FieldLine, Lede, MainButton, SwitchLine, TextField } from "./parts";
+import { HumanCheckBanner, HumanCheckSlot, HumanRefusedBanner } from "./HumanCheckSlot";
+import { sendWithToken, useHumanCheck, type HumanCheckFailure } from "./useHumanCheck";
 
 /**
  * Forgot password (creators-social SPEC §4.4, `03c-forgot`), an in-page mode of /auth: email only.
  * Prefilled when sign-in was typed with an email; when it was a username, a line says the link goes to
  * the account's email, not to that name. Whatever the address, the next screen is the same neutral
- * "If an account uses …": only a request that never arrived shows a banner.
+ * "If an account uses …": only a request that never arrived, or a refused human check, shows a
+ * banner. With the human check on, each press takes a fresh token for `onSend`.
  */
 export function ForgotForm({
   initialEmail,
@@ -20,14 +23,21 @@ export function ForgotForm({
   initialEmail: string;
   /** The username sign-in was typed with, if it was one. */
   fromHandle: string | null;
-  /** Sends the link; resolves "network" when it couldn't reach SokoSauti, else null (moved on). */
-  onSend: (email: string) => Promise<"network" | null>;
+  /**
+   * Sends the link; resolves "network" when it couldn't reach SokoSauti, "human" when the human
+   * check was refused (nothing was sent), else null (moved on).
+   */
+  onSend: (email: string, captchaToken?: string) => Promise<"network" | "human" | null>;
   onBack: () => void;
 }) {
   const [email, setEmail] = useState(initialEmail);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [network, setNetwork] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const human = useHumanCheck("reset");
+  const [waiting, setWaiting] = useState(false);
+  const [check, setCheck] = useState<HumanCheckFailure | null>(null);
   const ref = useRef<HTMLInputElement>(null);
 
   const submit = async (e: FormEvent) => {
@@ -37,11 +47,15 @@ export function ForgotForm({
     const line = !mail ? t("email.empty") : looksLikeEmail(mail) ? null : t("email.bad");
     setError(line);
     setNetwork(false);
+    setRefused(false);
+    setCheck(null);
     if (line) return ref.current?.focus();
     setBusy(true);
-    const problem = await onSend(mail);
+    const sent = await sendWithToken(human.source, (token) => onSend(mail, token), setWaiting);
     setBusy(false);
-    setNetwork(problem === "network");
+    if (!sent.sent) return setCheck(sent.failure);
+    setNetwork(sent.value === "network");
+    setRefused(sent.value === "human");
   };
 
   return (
@@ -94,7 +108,10 @@ export function ForgotForm({
           </FieldLine>
         </div>
         {network && <Banner title={t("err.network.title")} body={t("err.network.body")} />}
-        <MainButton busy={busy} busyText={t("forgot.busy")}>
+        {refused && <HumanRefusedBanner />}
+        {check && <HumanCheckBanner failure={check} />}
+        <HumanCheckSlot human={human} />
+        <MainButton busy={busy} busyText={waiting ? t("check.wait") : t("forgot.busy")}>
           {t("forgot.cta")}
         </MainButton>
       </form>

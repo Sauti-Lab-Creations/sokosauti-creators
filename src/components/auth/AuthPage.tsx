@@ -12,6 +12,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { OpenOnWebLink } from "@/components/app/OpenOnWebLink";
 import { APP_SIGNUP_NOTE } from "@/lib/appModeText";
 import { isEmailIdentifier, signInIdentifier } from "@/lib/auth/identifier";
+import { withCaptcha } from "@/lib/auth/humanCheck";
 import { cn } from "@/lib/utils";
 import { AuthFrame } from "./AuthFrame";
 import { CheckEmail } from "./CheckEmail";
@@ -219,13 +220,22 @@ export function AuthPage({
   };
 
   // ---- Sign in ----
-  const signIn = async (typed: string, pass: string): Promise<SignInProblem | null> => {
+  // `captchaToken` is the form's human-check token (none while the check is off): it rides to
+  // unifiedSignIn, which forwards it to Supabase Auth on the creator path. Sign-up and forgot below
+  // send theirs as `options.captchaToken`; Google, setSession and verifyOtp are never checked.
+  const signIn = async (
+    typed: string,
+    pass: string,
+    captchaToken?: string,
+  ): Promise<SignInProblem | null> => {
     // A username typed as "@iam_ian" is a username: one leading "@" goes before the server sees it.
     const id = signInIdentifier(typed);
     // Nothing that short or that long is an account (the server's limits); same words, no request.
     if (id.length < 2 || id.length > 254 || pass.length > 256) return "creds";
     try {
-      const result = await unifiedSignInFn({ data: { identifier: id, password: pass } });
+      const result = await unifiedSignInFn({
+        data: withCaptcha({ identifier: id, password: pass }, captchaToken),
+      });
       if (result.kind === "creator") {
         const { error } = await supabase.auth.setSession({
           access_token: result.access_token,
@@ -254,14 +264,20 @@ export function AuthPage({
     setSent(null);
     setMode("forgot");
   };
-  const sendReset = async (address: string): Promise<"network" | null> => {
+  const sendReset = async (
+    address: string,
+    captchaToken?: string,
+  ): Promise<"network" | "human" | null> => {
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(address, {
-        redirectTo: `${window.location.origin}/reset-password`,
-      });
-      if (error && forgotProblem(error)) return "network";
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        address,
+        withCaptcha({ redirectTo: `${window.location.origin}/reset-password` }, captchaToken),
+      );
+      const problem = error ? forgotProblem(error) : null;
+      if (problem) return problem;
     } catch (e) {
-      if (forgotProblem(e)) return "network";
+      const problem = forgotProblem(e);
+      if (problem) return problem;
     }
     // The same answer whether or not the address has an account.
     setSent({ kind: "forgot", email: address });
@@ -286,7 +302,7 @@ export function AuthPage({
       navigate({ to: "/auth", search: stepSearch(), replace: true });
     }
   };
-  const createAccount = async (): Promise<AccountProblem | null> => {
+  const createAccount = async (captchaToken?: string): Promise<AccountProblem | null> => {
     const handle = handleCheck.handle;
     // Re-checked just before (another sign-up may have taken it since step 1).
     try {
@@ -303,13 +319,16 @@ export function AuthPage({
       const { data, error } = await supabase.auth.signUp({
         email: address,
         password,
-        options: {
-          emailRedirectTo: window.location.origin,
-          data: {
-            display_name: name.trim() || handle,
-            handle,
+        options: withCaptcha(
+          {
+            emailRedirectTo: window.location.origin,
+            data: {
+              display_name: name.trim() || handle,
+              handle,
+            },
           },
-        },
+          captchaToken,
+        ),
       });
       if (error) throw error;
       // If email confirmation is required, no session yet: "Check your email".
