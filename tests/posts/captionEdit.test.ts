@@ -1,7 +1,7 @@
 // Edit caption on the phone (create-v3 3.7) and the surfaces that read migration 0025's columns:
 // where the caption starts, when Save is on, the words for each refusal, the caches and surfaces
 // after a save (patchPost, postEdited, withPatch), the Video tile's length, and the stored size and
-// "Edited" mark, all off while MEDIA_SHAPE_ENABLED is.
+// "Edited" mark: on since 3 Nov 2026, and all off while the MEDIA_SHAPE_ENABLED kill switch is.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
@@ -14,13 +14,6 @@ import {
 } from "../../src/components/posts/captionEdit";
 import { postEdited, postPatch, withPatch } from "../../src/components/posts/postActions";
 import { optionRows, patchPost, targetFromTile } from "../../src/components/posts/postOptions";
-import { tileLength } from "../../src/components/posts/tileLabels";
-import {
-  captionEdited,
-  storedRatio,
-  storedSeconds,
-  storedSize,
-} from "../../src/lib/media/storedShape";
 import type { OwnerBooking } from "../../src/lib/booked-posts.server";
 
 const BRAND = { username: "kilimofresh", name: "Kilimo Fresh Ltd", handle: null };
@@ -199,12 +192,19 @@ describe("after a save", () => {
 describe("migration 0025's columns on the phone", () => {
   const video = { type: "Video", media_width: 1920, media_height: 1080, duration_ms: 724_000 };
 
-  it("are ignored while MEDIA_SHAPE_ENABLED is off (ships off)", () => {
-    expect(storedSize(video)).toBeNull();
-    expect(storedRatio(video)).toBeNull();
-    expect(storedSeconds(video)).toBeNull();
-    expect(captionEdited({ caption_edited_at: "2026-11-03T00:00:00Z" })).toBe(false);
-    expect(tileLength(video)).toBeNull();
+  it("are ignored while MEDIA_SHAPE_ENABLED is off (the kill switch)", async () => {
+    vi.resetModules();
+    vi.doMock("@/components/create/flags", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      MEDIA_SHAPE_ENABLED: false,
+    }));
+    const shape = await import("../../src/lib/media/storedShape");
+    const labels = await import("../../src/components/posts/tileLabels");
+    expect(shape.storedSize(video)).toBeNull();
+    expect(shape.storedRatio(video)).toBeNull();
+    expect(shape.storedSeconds(video)).toBeNull();
+    expect(shape.captionEdited({ caption_edited_at: "2026-11-03T00:00:00Z" })).toBe(false);
+    expect(labels.tileLength(video)).toBeNull();
   });
 
   it("size boxes, give video and reel tiles their length and show Edited once it is on", async () => {

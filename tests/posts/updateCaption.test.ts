@@ -125,18 +125,50 @@ afterEach(() => {
 describe("updatePostCaption", () => {
   it("writes the new caption and the title made from its first line, with the creator's session", async () => {
     const db = fakeDb(reel());
-    const res = await edit(db, "Kariakoo colours\nshot on a Sunday");
+    const at = new Date("2026-11-03T09:30:00Z");
+    const res = await edit(db, "Kariakoo colours\nshot on a Sunday", { now: () => at });
+    expect(res).toEqual({
+      ok: true,
+      caption: "Kariakoo colours\nshot on a Sunday",
+      title: "Kariakoo colours",
+      caption_edited_at: at.toISOString(),
+    });
+    expect(db.tables.posts![0]).toMatchObject({
+      caption: "Kariakoo colours\nshot on a Sunday",
+      title: "Kariakoo colours",
+      caption_edited_at: at.toISOString(),
+    });
+    // caption_edited_at is 0025's: stamped as it ships (MEDIA_SHAPE_ENABLED on since 3 Nov 2026).
+    expect(db.updates).toEqual([
+      {
+        caption: "Kariakoo colours\nshot on a Sunday",
+        title: "Kariakoo colours",
+        caption_edited_at: at.toISOString(),
+      },
+    ]);
+  });
+
+  it("writes no caption_edited_at while MEDIA_SHAPE_ENABLED is off (the kill switch)", async () => {
+    vi.resetModules();
+    vi.doMock("@/components/create/flags", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      MEDIA_SHAPE_ENABLED: false,
+    }));
+    const { updateCaptionForUser: update } = await import("../../src/lib/posts.server");
+    const db = fakeDb(reel());
+    const res = await update(
+      db.supabase,
+      ME,
+      { post_id: POST, caption: "Kariakoo colours\nshot on a Sunday" },
+      { admin: db.admin, suspended: notSuspended, now: () => new Date("2026-11-03T09:30:00Z") },
+    );
     expect(res).toEqual({
       ok: true,
       caption: "Kariakoo colours\nshot on a Sunday",
       title: "Kariakoo colours",
       caption_edited_at: null,
     });
-    expect(db.tables.posts![0]).toMatchObject({
-      caption: "Kariakoo colours\nshot on a Sunday",
-      title: "Kariakoo colours",
-    });
-    // caption_edited_at is 0025's: not written while MEDIA_SHAPE_ENABLED is off.
+    expect(db.tables.posts![0]).not.toHaveProperty("caption_edited_at");
     expect(db.updates).toEqual([
       { caption: "Kariakoo colours\nshot on a Sunday", title: "Kariakoo colours" },
     ]);

@@ -45,7 +45,8 @@ export type FeedPost = {
   location?: string | null;
   /**
    * The posted file's pixel size and a Reel's or Video's length (migration 0025): null for older
-   * posts, and absent until MEDIA_SHAPE_ENABLED. Surfaces measure the media on load without them.
+   * posts, and absent while MEDIA_SHAPE_ENABLED is off. Surfaces measure the media on load without
+   * them.
    */
   media_width?: number | null;
   media_height?: number | null;
@@ -90,8 +91,8 @@ export const MEDIA_SHAPE_COLUMNS = "media_width,media_height,duration_ms,caption
 /**
  * The posts columns a feed card reads, with its creator: listPosts (with the watch stats the ranker
  * reads), getPostById and searchAll. posts.location exists only once migration 0020 is applied, so
- * it is named only while LOCATION_ENABLED is on; 0025's columns likewise only while
- * MEDIA_SHAPE_ENABLED.
+ * it is named only while LOCATION_ENABLED is on; 0025's columns (applied 3 Nov 2026) only while
+ * MEDIA_SHAPE_ENABLED, their kill switch, is on.
  */
 export function feedPostColumns(opts: { watchStats?: boolean } = {}): string {
   return [
@@ -390,7 +391,7 @@ const CreateFields = z.object({
   location: z.string().trim().min(1).max(MAX_LOCATION_LENGTH).nullable().optional(),
   // The posted file's pixel size (sent together) and a Reel's or Video's length after any trim
   // (create-v3 7). Saved and checked only while MEDIA_SHAPE_ENABLED (migration 0025); accepted and
-  // dropped before that. Older clients send none.
+  // dropped while it is off. Older clients send none.
   media_width: z.number().int().min(1).max(MAX_MEDIA_SIDE).nullable().optional(),
   media_height: z.number().int().min(1).max(MAX_MEDIA_SIDE).nullable().optional(),
   duration_ms: z.number().int().min(0).max(MAX_DURATION_MS).nullable().optional(),
