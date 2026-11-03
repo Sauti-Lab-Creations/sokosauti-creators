@@ -8,7 +8,7 @@ import {
 } from "@/lib/billing.functions";
 import { checkoutReturnUrls } from "@/lib/billing/checkout-return";
 import type { Billing, Currency } from "@/lib/billing/pricing";
-import { userFacingMessage } from "@/lib/userFacingError";
+import { UserFacingError, userFacingMessage } from "@/lib/userFacingError";
 
 // Paystack Inline v2: https://js.paystack.co/v2/inline.js
 declare global {
@@ -118,8 +118,9 @@ function openPaystack(
     window.location.assign(data.authorization_url);
     return;
   }
+  // Our sentence, shown as-is (D1: it names the checkout the person opened).
   if (typeof window.PaystackPop !== "function")
-    throw new Error("Paystack didn't load. Please try again.");
+    throw new UserFacingError("Paystack didn't load. Please try again.", "unavailable");
   new window.PaystackPop().resumeTransaction(data.access_code, callbacks);
 }
 

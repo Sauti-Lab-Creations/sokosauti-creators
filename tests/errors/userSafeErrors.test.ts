@@ -350,6 +350,10 @@ describe("words (5B.3): no supplier, setting or status in what people read", () 
     const texts = [...files.flatMap(readable), ...thrown, ...maps];
     const seen = texts.filter((t) => /Paystack/.test(t.text) && FAILURE.test(t.text));
     expect(new Set(seen.map((t) => t.text.trim()))).toEqual(KEEP);
+    // A kept sentence is one the person actually reads: thrown as our own sentence, so
+    // userFacingMessage shows it rather than the caller's fallback.
+    const shown = ourSentences("hooks/usePaystackCheckout.ts", constants).map((t) => t.text);
+    expect(shown).toContain("Paystack didn't load. Please try again.");
   });
 });
 
