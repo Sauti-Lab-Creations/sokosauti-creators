@@ -20,6 +20,8 @@ const en = {
   "st.checking": "Checking the booking…",
   "st.preparing": "Preparing…",
   "st.preparingPhotos": "Preparing photo {i} of {n}",
+  // create-v3 5.11: a trimmed or muted video being made on the phone (the job's percent).
+  "row.preparing.video": "Preparing video · {n}%",
   // The time left leads, so a narrow row only ever cuts the MB figures (the tray shows them).
   "st.uploading": "About {min} min left · {sent} of {total} MB",
   "st.uploading.noTime": "{sent} of {total} MB",
@@ -140,6 +142,14 @@ const en = {
   "fail.openCollabs": "Open Collabs",
   "fail.unknown.title": "Something went wrong on our side",
   "fail.unknown.body": "Your post is saved on this phone. Try again in a minute.",
+  // create-v3 5.11: the copy path (Trim and Sound) failed. Nothing was uploaded.
+  "err.edit_failed.title": "Couldn't trim your video",
+  // Sound off alone: the same failure, without the word trim.
+  "err.edit_failed.title.sound": "Couldn't turn off your video's sound",
+  "err.edit_failed.body": "Try again. If it keeps failing, choose the video again.",
+  "err.edit_space":
+    "Not enough space on your phone to prepare this video. Free up {size} and try again.",
+  "fail.tryAgain": "Try again",
 
   // 5.10. The app was closed before the post finished
   "fail.killed.title": "Your {kind} wasn't posted",
@@ -171,12 +181,21 @@ const en = {
 export type UploadCopyKey = keyof typeof en;
 
 /**
- * Swahili drafts for the lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.2), for the P1.5
- * translator pass; the app shows English until then. Kind words are in src/lib/vocabulary.ts.
+ * Swahili drafts, for the P1.5 translator pass to check before they are shown: the app shows English
+ * only until then (`t` reads `en`): the lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.2;
+ * kind words are in src/lib/vocabulary.ts), and v3b's Trim and Sound lines (spec 8.2 marks them
+ * [sw]).
  */
 const sw: Partial<Record<UploadCopyKey, string>> = {
   "just.video": "Reel yako iko hewani kwenye Reels",
   "live.sub.video": "Reel yako iko kwenye Reels",
+  "row.preparing.video": "Inaandaa video · {n}%",
+  "err.edit_failed.title": "Imeshindikana kukata video yako",
+  "err.edit_failed.title.sound": "Imeshindikana kuzima sauti ya video yako",
+  "err.edit_failed.body": "Jaribu tena. Ikiendelea kushindikana, chagua video tena.",
+  "err.edit_space":
+    "Hakuna nafasi ya kutosha kwenye simu yako kuandaa video hii. Futa {size} kisha ujaribu tena.",
+  "fail.tryAgain": "Jaribu tena",
 };
 
 export const uploadCopy: {

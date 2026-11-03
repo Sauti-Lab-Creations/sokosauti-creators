@@ -82,6 +82,8 @@ const en = {
   "stage.count": "{i}/{n}",
   "stage.dest.home": "Home feed",
   "stage.dest.videos": "Reels tab",
+  // create-v3 5.7: the stage's chip while Sound is off.
+  "stage.muted": "Sound off",
   "stage.noPreview": "Preview not available",
   "stage.a11y": "Preview your {kind}. Double-tap to see it full screen",
   "stage.slide.a11y": "Photo {i} of {n}",
@@ -176,6 +178,8 @@ const en = {
   "acc.hash": "#",
   "acc.hash.a11y": "Insert hashtag",
   "data.line": "{size} · uses mobile data",
+  // A trim or Sound off: the size is worked out from the kept length (create-v3 5.7).
+  "data.line.about": "About {size} · uses mobile data",
   "data.wait": "Wait for Wi-Fi",
 
   // S5 states
@@ -231,10 +235,24 @@ const en = {
   "tools.look.a11y": "Looks: {name}",
   "tools.changed.a11y": "{tool}, changed",
   "tools.gif": "GIFs post as they are, so they can't be edited.",
+  "tools.trim": "Trim",
+  "tools.sound": "Sound",
+  // "Why are some video tools missing?" (create-v3 5.2), one body by reason.
+  "tools.fewer.a11y": "Why are some video tools missing?",
+  "tools.fewer.title": "Video tools on this phone",
+  "tools.fewer.noStorage":
+    "This phone's browser can't save a video while it's being edited, so Trim and Sound aren't available. Your video still posts normally.",
+  "tools.fewer.lowSpace":
+    "Your phone is nearly full, so Trim and Sound aren't available for this video. Free up {size} to use them.",
+  "tools.fewer.unsupported":
+    "This video's format can't be trimmed on this phone. It still posts normally.",
+  "tools.fewer.ok": "OK",
 
   // create-v3 5.3. The Edit layer
   "edit.title": "Edit",
   "edit.title.slide": "Edit · photo {i} of {n}",
+  "edit.title.reel": "Edit video",
+  "edit.title.video": "Edit reel",
   "edit.back.a11y": "Done editing",
   "edit.done": "Done",
   "edit.compare.a11y": "Show the original",
@@ -248,6 +266,8 @@ const en = {
   "edit.tab.looks": "Looks",
   "edit.tab.light": "Light",
   "edit.tab.crop": "Crop",
+  "edit.tab.trim": "Trim",
+  "edit.tab.sound": "Sound",
 
   // create-v3 5.4. Looks (names are the same in every language)
   "looks.a11y": "Looks",
@@ -295,6 +315,30 @@ const en = {
   "crop.rotate.a11y": "Rotate photo {i} a quarter turn clockwise",
   "crop.reset": "Reset",
   "crop.reset.a11y": "Reset the crop and rotation of photo {i}",
+
+  // create-v3 5.7. Trim
+  "trim.a11y": "Trim",
+  "trim.range": "{start} – {end} · {length} selected",
+  "trim.dest.reel": "Posts as a video on Home",
+  "trim.dest.video": "Posts as a reel in the Reels tab",
+  "trim.start.a11y": "Start",
+  "trim.end.a11y": "End",
+  "trim.vt": "{handle} {n} seconds",
+  "trim.earlierCut": "Earlier cut",
+  "trim.laterCut": "Later cut",
+  "trim.endEarlier": "−0.1 s",
+  "trim.endLater": "+0.1 s",
+  "trim.endEarlier.a11y": "End 0.1 seconds earlier",
+  "trim.endLater.a11y": "End 0.1 seconds later",
+  "trim.snapped": "Starts at {time}, the nearest clean cut.",
+  "trim.min": "Keep at least 1 second.",
+  "trim.reset": "Reset",
+
+  // create-v3 5.7. Sound
+  "sound.original": "Original sound",
+  "sound.on": "Your video posts with its sound.",
+  "sound.off": "Your video posts with no sound.",
+  "sound.none": "This video has no sound.",
 
   // S8. Cover picker
   "cover.title": "Cover",
@@ -371,11 +415,13 @@ export type CreateCopyKey = keyof typeof en;
 export type CopyVars = Record<string, string | number>;
 
 /**
- * Swahili drafts for the lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.1) and for the
- * notes of Home's 4:5 rule of the same day (`note.videoPart`, `note.photoPart`, `note.gifPart`,
- * `frame.home`, the carousel, GIF, crop and Crop lines), for the P1.5 translator pass to check before they are shown: the
- * app shows English only until then (`t` reads `en`). The kind and place words themselves are in
- * src/lib/vocabulary.ts.
+ * Swahili drafts, for the P1.5 translator pass to check before they are shown: the app shows English
+ * only until then (`t` reads `en`).
+ * - The lines the 1 Nov 2026 rename changed (reels-rename SPEC 10.1) and the notes of Home's 4:5 rule
+ *   of the same day (`note.videoPart`, `note.photoPart`, `note.gifPart`, `frame.home`, the carousel,
+ *   GIF, crop and Crop lines). The kind and place words themselves are in src/lib/vocabulary.ts.
+ * - v3b's Trim and Sound lines (spec 8.1 marks them [sw]). Look names and "−0.1 s" read the same in
+ *   both languages.
  */
 const sw: Partial<Record<CreateCopyKey, string>> = {
   "launcher.record.sub": "Rekodi video",
@@ -414,6 +460,43 @@ const sw: Partial<Record<CreateCopyKey, string>> = {
   "preview.videosView.a11y": "Onyesha jinsi kichupo cha Reels kinavyoicheza",
   "mismatch.body.reel": "Chagua video.",
   "mismatch.body.video": "Chagua video.",
+  "stage.muted": "Sauti imezimwa",
+  "data.line.about": "Takriban {size} · inatumia data ya simu",
+  "tools.trim": "Kata",
+  "tools.sound": "Sauti",
+  "tools.fewer.a11y": "Kwa nini baadhi ya zana za video hazipo?",
+  "tools.fewer.title": "Zana za video kwenye simu hii",
+  "tools.fewer.noStorage":
+    "Kivinjari cha simu hii hakiwezi kuhifadhi video wakati inahaririwa, kwa hivyo Kata na Sauti hazipatikani. Video yako bado itachapishwa kama kawaida.",
+  "tools.fewer.lowSpace":
+    "Simu yako karibu imejaa, kwa hivyo Kata na Sauti hazipatikani kwa video hii. Futa {size} ili uzitumie.",
+  "tools.fewer.unsupported":
+    "Muundo wa video hii hauwezi kukatwa kwenye simu hii. Bado itachapishwa kama kawaida.",
+  "tools.fewer.ok": "Sawa",
+  "edit.title.reel": "Hariri video",
+  "edit.title.video": "Hariri reel",
+  "edit.tab.trim": "Kata",
+  "edit.tab.sound": "Sauti",
+  "trim.a11y": "Kata",
+  "trim.range": "{start} – {end} · {length} zimechaguliwa",
+  "trim.dest.reel": "Itachapishwa kama video kwenye Home",
+  "trim.dest.video": "Itachapishwa kama reel kwenye kichupo cha Reels",
+  "trim.start.a11y": "Mwanzo",
+  "trim.end.a11y": "Mwisho",
+  "trim.vt": "{handle} sekunde {n}",
+  "trim.earlierCut": "Kato la awali",
+  "trim.laterCut": "Kato linalofuata",
+  "trim.endEarlier": "−0.1 s",
+  "trim.endLater": "+0.1 s",
+  "trim.endEarlier.a11y": "Maliza sekunde 0.1 mapema",
+  "trim.endLater.a11y": "Maliza sekunde 0.1 baadaye",
+  "trim.snapped": "Inaanza {time}, kato safi lililo karibu zaidi.",
+  "trim.min": "Acha angalau sekunde 1.",
+  "trim.reset": "Weka upya",
+  "sound.original": "Sauti asili",
+  "sound.on": "Video yako itachapishwa pamoja na sauti yake.",
+  "sound.off": "Video yako itachapishwa bila sauti.",
+  "sound.none": "Video hii haina sauti.",
 };
 
 export const createCopy: {

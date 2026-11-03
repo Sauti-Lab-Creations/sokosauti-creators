@@ -4,7 +4,7 @@ import { ArrowLeft, ChevronDown, Globe2, Info, Lock } from "lucide-react";
 import { typeMenuOffered } from "@/lib/create/inferType";
 import { decodePreview } from "@/lib/create/compressImage";
 import { browserInspectEnv, inspectFiles } from "@/lib/create/inspect";
-import { cssFilter, opsFor } from "@/lib/create/looks";
+import { cssFilter, opsFor, vignetteBackground } from "@/lib/create/looks";
 import {
   draftSeed,
   needsFirstPostAck,
@@ -23,6 +23,7 @@ import {
   validatePicked,
   type PickOutcome,
 } from "@/lib/create/validatePicked";
+import { editedBytes, videoEdited } from "@/lib/create/videoEdit";
 import { containsLink } from "@/lib/moderation";
 import { flyToUploadTarget } from "@/lib/upload/flight";
 import { showDataLine } from "@/lib/upload/netPolicy";
@@ -74,7 +75,7 @@ import {
   useCreate,
 } from "./createStore";
 import { DiscardSheet } from "./DiscardSheet";
-import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
+import { EDIT_TOOLS, FEED_FRAMES, VIDEO_TRIM } from "./flags";
 import { FirstPostAck } from "./FirstPostAck";
 import { FullPreview } from "./FullPreview";
 import { GuidelinesLink } from "./GuidelinesLink";
@@ -83,9 +84,11 @@ import { PostSettings } from "./PostSettings";
 import { leaveCreateThen } from "./shellUi";
 import { SlideStrip } from "./SlideStrip";
 import { Snackbar, type Snack } from "./Snackbar";
+import { ToolsInfoSheet } from "./ToolsInfoSheet";
 import { ToolsRow } from "./ToolsRow";
 import { TypeMenu, type MenuAnchor } from "./TypeMenu";
 import { useComposerPage, usePreflight, useVideoCover } from "./useComposerWork";
+import { useVideoTools } from "./useVideoTools";
 import type {
   ComposerFrom,
   ComposerProps,
@@ -158,25 +161,40 @@ function flightSource(stage: HTMLElement | null, draft: Draft) {
     url = URL.createObjectURL(draft.coverBlob);
     own = true;
   }
-  const el = document.createElement(url ? "img" : "div");
-  if (url) (el as HTMLImageElement).src = url;
-  // The post's look flies with it (the bake makes the file after the handoff).
-  const { ops } = first?.type === "photo" && !first.gif ? opsFor(draft.edit) : { ops: [] };
-  if (ops.length) el.style.filter = cssFilter(ops);
+  // The post's look flies with it, its vignette too (the bake makes the file after the handoff).
+  const { ops, vignette } =
+    first?.type === "photo" && !first.gif ? opsFor(draft.edit) : { ops: [], vignette: 0 };
+  const shade = vignetteBackground(vignette);
+  const el = document.createElement(url && !shade ? "img" : "div");
   // A photo 1 that posts whole (past Home's limits at Original) flies whole, as the stage shows it.
   const whole =
     first?.type === "photo" && slideFit(draft, first, draftPhotoRatio(draft)) === "contain";
+  const fit = whole ? "contain" : "cover";
+  if (url && !shade) (el as HTMLImageElement).src = url;
+  else if (url) {
+    // A vignette is a layer over the picture, as on the stage: the picture and the shade fly as one.
+    const img = document.createElement("img");
+    img.src = url;
+    Object.assign(img.style, { position: "absolute", inset: "0", width: "100%", height: "100%" });
+    img.style.objectFit = fit;
+    if (ops.length) img.style.filter = cssFilter(ops);
+    const over = document.createElement("div");
+    Object.assign(over.style, { position: "absolute", inset: "0", background: shade });
+    el.append(img, over);
+  }
+  if (ops.length && !shade) el.style.filter = cssFilter(ops);
   Object.assign(el.style, {
     position: "fixed",
     left: `${r.left}px`,
     top: `${r.top}px`,
     width: `${r.width}px`,
     height: `${r.height}px`,
-    objectFit: whole ? "contain" : "cover",
+    overflow: "hidden",
     borderRadius: "24px",
     background: "#14110E",
     pointerEvents: "none",
   });
+  if (!shade) el.style.objectFit = fit;
   document.body.appendChild(el);
   return {
     el,
@@ -265,6 +283,8 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
   const media = draft?.media ?? [];
   const first = media[0];
   const clip = first?.type === "video" ? first : null;
+  // Whether this phone can trim the video (Trim and Sound, or why not), asked in idle time.
+  const videoTools = useVideoTools(clip);
   const photos = media.filter((m): m is PickedPhoto => m.type === "photo");
   const video = useFlowVideo(clip?.previewable ? clip.url : null);
   const meRef = useLatest(me);
@@ -602,6 +622,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         ? postLabel(draft)
         : "";
   const notes = draft && first && !reading ? stageNotes(draft, shownSlide) : [];
+  const canTrim = videoTools.state === "ok";
   const blocked = !!draft?.collab && typeof draft.preflight === "object";
   const restoredShown =
     !!draft?.restored && clearedRestore !== draft.id && draft.caption.trim() !== "";
@@ -609,12 +630,36 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
   const thumbOps = first?.type === "photo" && !first.gif ? opsFor(draft?.edit).ops : [];
   const thumbFilter = thumbOps.length ? cssFilter(thumbOps) : undefined;
   const covered = !!layer;
+  // The control that opened a layer (a tool, Cover, the type chip) has focus again when the layer
+  // goes (11.5: TalkBack keeps its place). The layer can't do it itself: by the time it mounts the
+  // composer behind it is inert and focus has already dropped to the page. Focus is put back when
+  // it is on the page or still in the closing layer, never when something in the composer has it.
+  const opener = useRef<HTMLElement | null>(null);
+  const barWrapRef = useRef<HTMLDivElement>(null);
+  const rememberOpener = () => {
+    if (covered) return;
+    const el = typeof document === "undefined" ? null : document.activeElement;
+    opener.current = el instanceof HTMLElement && el !== document.body ? el : null;
+  };
+  useEffect(() => {
+    if (covered) return;
+    const el = opener.current;
+    opener.current = null;
+    if (!el?.isConnected) return;
+    const now = document.activeElement;
+    const inComposer =
+      !!now && (!!scrollRef.current?.contains(now) || !!barWrapRef.current?.contains(now));
+    if (!inComposer) el.focus({ preventScroll: true });
+  }, [covered]);
   // The aspect or type menu hangs over the stage (create-v3 1.4 item 4).
   const menuOpen = layer === "aspectMenu" || layer === "typeMenu";
+  // What posts: a trim or Sound off changes the size (create-v3 5.7).
+  const postBytes = clip && draft ? editedBytes(draft) : 0;
   const dataLine =
-    clip && draft && showDataLine(clip.bytes, conn)
+    clip && draft && showDataLine(postBytes, conn)
       ? {
-          size: formatSize(clip.bytes),
+          size: formatSize(postBytes),
+          about: videoEdited(draft),
           waitForWifi: draft.waitForWifi,
           onWait: (on: boolean) => {
             saveWifiOnly(on);
@@ -623,10 +668,11 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         }
       : null;
 
-  const openLayer = (l: StageLayer | "typeMenu", el: HTMLElement | null) => {
+  const openLayer = (l: StageLayer | "typeMenu" | "toolsInfo", el: HTMLElement | null) => {
     // The cover is being made from the one video: the cover picker and the preview wait for it.
     if ((l === "cover" || l === "preview") && clip && preparing) return;
     if (l === "typeMenu" || l === "aspectMenu") setAnchor(anchorOf(el));
+    rememberOpener();
     dispatchCreate({ type: "OPEN_LAYER", layer: l });
   };
   const closeLayer = () => dispatchCreate({ type: "CLOSE_LAYER" });
@@ -639,8 +685,9 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
       if (window.location.pathname !== "/collaborations") void navigate({ to: "/collaborations" });
     });
 
-  // The Edit layer's chunk, fetched in idle time once there are photos to edit.
-  const hasPhotos = photos.length > 0;
+  // The Edit layer's chunk, fetched in idle time once there are photos to edit, or a video this
+  // phone can trim.
+  const hasPhotos = photos.length > 0 || canTrim;
   useEffect(() => {
     if (!EDIT_TOOLS || !hasPhotos) return;
     const timer = setTimeout(() => void loadEditLayer().catch(() => {}), 1000);
@@ -864,7 +911,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
             slide={shownSlide}
             onSlide={setSlide}
             video={video}
-            videoHere={layer !== "cover" && layer !== "preview"}
+            videoHere={layer !== "cover" && layer !== "preview" && !(layer === "edit" && !!clip)}
             canPlay={!layer && !preparing}
             preparing={making}
             lowTier={lowTier}
@@ -906,10 +953,17 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
               draft={draft}
               slide={shownSlide}
               coverUrl={coverUrl}
-              onTool={(tab) => dispatchCreate({ type: "EDIT_OPEN", tab })}
+              video={videoTools}
+              onTool={(tab) => {
+                // The video's cover is being made from the one video: Trim and Sound wait for it.
+                if (clip && preparing) return;
+                rememberOpener();
+                dispatchCreate({ type: "EDIT_OPEN", tab });
+              }}
               onCover={() => openLayer("cover", null)}
               onPreview={() => openLayer("preview", null)}
               onGif={() => showSnack(t("tools.gif"))}
+              onInfo={() => openLayer("toolsInfo", null)}
             />
           </div>
         )}
@@ -991,7 +1045,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         />
       </div>
 
-      <div inert={covered}>
+      <div ref={barWrapRef} inert={covered}>
         <ActionBar
           label={postText}
           disabled={!composer || composer.empty || !!reading}
@@ -1040,7 +1094,7 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
         }}
         onClose={closeLayer}
       />
-      {photos.length > 0 &&
+      {(photos.length > 0 || (VIDEO_TRIM && EDIT_TOOLS && !!clip)) &&
         (EDIT_TOOLS ? (
           (layer === "edit" || editMounted) && (
             <Suspense fallback={null}>
@@ -1059,6 +1113,17 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
                 onEdit={(patch) => edit(patch)}
                 onRotate={(photo, rotation) => void rotatePhoto(photo, rotation)}
                 onClose={closeLayer}
+                video={
+                  clip
+                    ? {
+                        facts: videoTools.state === "ok" ? videoTools.facts : null,
+                        element: video,
+                        strips: filmstrips.current,
+                        onTrim: (r) => dispatchCreate({ type: "SET_TRIM", ...r }),
+                        onMute: (on) => dispatchCreate({ type: "SET_MUTE", on }),
+                      }
+                    : undefined
+                }
               />
             </Suspense>
           )
@@ -1091,6 +1156,15 @@ export default function Composer({ flow, me, lowTier }: ComposerProps) {
           me={me}
           slide={shownSlide}
           video={video}
+          lowTier={lowTier}
+          onClose={closeLayer}
+        />
+      )}
+      {clip && (
+        <ToolsInfoSheet
+          open={layer === "toolsInfo"}
+          reason={videoTools.state === "missing" ? videoTools.reason : null}
+          need={videoTools.state === "missing" ? videoTools.need : undefined}
           lowTier={lowTier}
           onClose={closeLayer}
         />

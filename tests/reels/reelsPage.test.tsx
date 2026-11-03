@@ -69,7 +69,11 @@ vi.mock("@/components/AppShell", () => ({
 vi.mock("@/components/CommentsPanel", () => ({ CommentsPanel: () => null }));
 vi.mock("@/components/create/RootSnackbar", () => ({ RootSnackbar: () => null }));
 vi.mock("@/components/create/shellUi", () => ({ useLowTier: () => false }));
-vi.mock("@/components/posts/postActions", () => ({ openPostOptions: () => {} }));
+// usePatched (Edit caption, v3b) hands the post back as it is: no caption was edited here.
+vi.mock("@/components/posts/postActions", () => ({
+  openPostOptions: () => {},
+  usePatched: <T,>(post: T) => post,
+}));
 vi.mock("@/components/posts/PostActionsHost", () => ({ PostActionsHost: () => null }));
 vi.mock("@/components/report/ReportSheet", () => ({ ReportSheet: () => null }));
 vi.mock("../../src/components/reels/watchQuery", () => ({ watchQuery: {} }));

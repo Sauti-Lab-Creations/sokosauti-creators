@@ -34,7 +34,7 @@ const snapshot = (n: string) =>
   } & Record<string, unknown>;
 
 describe("flags (owner decisions, 29 and 30 Oct 2026)", () => {
-  it("ships P1 only: no contest, no location until 0020 is applied; v3a frames, 4:5 tiles, the post menu, the edit tools and the quiet normaliser", () => {
+  it("ships P1 only: no contest, no location until 0020 is applied; v3a frames, 4:5 tiles, the post menu, the edit tools and the quiet normaliser; v3b's Edit caption, no media shape until 0025 is applied, and no Trim and Sound until D6", () => {
     expect({ ...flags }).toEqual({
       CREATE_V2: true,
       CONTEST_ENABLED: false,
@@ -48,11 +48,15 @@ describe("flags (owner decisions, 29 and 30 Oct 2026)", () => {
       // The Reels tab's layout: each reel at its shape above a solid dock (owner, 1 Nov 2026).
       REELS_LAYOUT: true,
       POST_MENU: true,
-      // Edit caption arrives in v3b.
-      CAPTION_EDIT: false,
+      // Edit caption (v3b, 3.7); its "Edited" mark waits for MEDIA_SHAPE_ENABLED.
+      CAPTION_EDIT: true,
+      // Migration 0025 is applied in production by the operator first.
+      MEDIA_SHAPE_ENABLED: false,
       EDIT_TOOLS: true,
       PHOTO_LOOKS: true,
       PHOTO_ROTATE: true,
+      // Trim and Sound (v3b, 5.7) are built and tested in Chromium; on after D6 on real phones.
+      VIDEO_TRIM: false,
       NORMALIZER_QUIET: true,
     });
   });

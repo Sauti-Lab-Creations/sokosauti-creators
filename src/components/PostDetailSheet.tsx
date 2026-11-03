@@ -25,14 +25,16 @@ import { formatCount } from "@/lib/creator-data";
 import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, toggleCommentLike, listPosts, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
-import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
+import { FEED_FRAMES, MEDIA_SHAPE_ENABLED, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
 import { PhotoMatte } from "@/components/posts/PhotoMatte";
 import { CarouselCounter, CarouselDots } from "@/components/posts/CarouselIndicator";
 import { displayTitle, postPath } from "@/lib/vocabulary";
-import { openPostOptions, useWhenDeleted } from "@/components/posts/postActions";
+import { openPostOptions, usePatched, useWhenDeleted } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { DETAIL_MAX_HEIGHT_DVH, detailFrame, viewFit, type FrameKind } from "@/lib/media/frames";
+import { captionEdited, storedSize } from "@/lib/media/storedShape";
+import { timeAgo } from "@/lib/timeAgo";
 import { ReportSheet, type ReportSubject } from "./report/ReportSheet";
 import { DetailPaidRow } from "./PaidLabel";
 import { labelOf } from "@/lib/paidLabel";
@@ -54,7 +56,7 @@ const SLIDE_NAV =
   "sr-only focus-visible:not-sr-only pointer-fine:not-sr-only focus-visible:absolute pointer-fine:absolute focus-visible:top-1/2 pointer-fine:top-1/2 focus-visible:z-20 pointer-fine:z-20 focus-visible:grid pointer-fine:grid focus-visible:h-8 pointer-fine:h-8 focus-visible:w-8 pointer-fine:w-8 focus-visible:-translate-y-1/2 pointer-fine:-translate-y-1/2 focus-visible:place-items-center pointer-fine:place-items-center focus-visible:rounded-full pointer-fine:rounded-full focus-visible:bg-black/55 pointer-fine:bg-black/55 focus-visible:text-white pointer-fine:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white aria-disabled:opacity-40";
 
 export function PostDetailSheet({
-  post,
+  post: given,
   onClose,
   initialSlide = 0,
 }: {
@@ -67,6 +69,8 @@ export function PostDetailSheet({
    */
   initialSlide?: number;
 }) {
+  // The caption and title as last edited here (Edit caption, 3.7).
+  const post = usePatched(given);
   // The title as people read it: an old automatic "Reel by …" on a Home video reads "Video by …".
   const title = displayTitle(post);
   const { user } = useSession();
@@ -167,7 +171,10 @@ export function PostDetailSheet({
   // The media's box (create-v3 1.5): its own shape within the kind's limits, contained, at most
   // 72dvh tall, so this is where a viewer sees a tall Reel whole. Measured on load (a carousel by
   // slide 1); 4:5, or 16:9 for a Video, until then.
-  const [mediaSize, setMediaSize] = useState<{ w: number; h: number } | null>(null);
+  // With migration 0025 the stored size gives the box its shape before the media loads.
+  const [mediaSize, setMediaSize] = useState<{ w: number; h: number } | null>(() =>
+    storedSize(given),
+  );
   const noteSize = (w: number, h: number) => {
     if (w > 0 && h > 0) setMediaSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
   };
@@ -525,6 +532,13 @@ export function PostDetailSheet({
         {/* Title + one-line description w/ dropdown expand */}
         <div className="mt-3 space-y-2 px-4">
           <h2 className="font-display text-lg font-bold leading-tight">{title}</h2>
+          {/* The post's age, and "Edited" after an Edit caption (migration 0025). */}
+          {MEDIA_SHAPE_ENABLED && (
+            <p className="text-xs text-muted-foreground">
+              {timeAgo(post.created_at)}
+              {captionEdited(post) && ` · ${tp("caption.edited")}`}
+            </p>
+          )}
           {post.caption && (
             <div>
               <div className="flex items-start gap-1">

@@ -218,10 +218,81 @@ describe("the strings", () => {
     expect(odd).toEqual([]);
   });
 
-  it("are shaped { en, sw }: English shown, the rename's Swahili drafts waiting for the translator", () => {
+  it("are shaped { en, sw }: English shown, Swahili drafts waiting for the translator", () => {
     expect(Object.keys(createCopy)).toEqual(["en", "sw"]);
     expect(Object.keys(uploadCopy)).toEqual(["en", "sw"]);
     expect(Object.keys(postsCopy)).toEqual(["en", "sw"]);
+  });
+
+  it("Swahili drafts for Trim and Sound name English keys, with the same placeholders", () => {
+    const wrong = (
+      [
+        [createCopy.sw ?? {}, MODULES.create],
+        [uploadCopy.sw ?? {}, MODULES.upload],
+      ] as const
+    ).flatMap(([sw, en]) =>
+      Object.entries(sw).flatMap(([key, text]) => {
+        if (!(key in en)) return [`${key}: no English line`];
+        const want = [...new Set(placeholders(en[key]!))].sort().join(",");
+        const got = [...new Set(placeholders(text ?? ""))].sort().join(",");
+        if (!text?.trim() || text.includes("—")) return [`${key}: empty or an em dash`];
+        return want === got ? [] : [`${key}: {${got}} for {${want}}`];
+      }),
+    );
+    expect(wrong).toEqual([]);
+    // Every v3b Trim and Sound line has a draft (spec 8.1 and 8.2 mark them [sw]).
+    const v3b = Object.keys(MODULES.create).filter((k) =>
+      /^(trim\.|sound\.|tools\.(trim|sound|fewer)|edit\.tab\.(trim|sound)|edit\.title\.(reel|video)|stage\.muted|data\.line\.about)/.test(
+        k,
+      ),
+    );
+    expect(v3b.length).toBeGreaterThan(30);
+    expect(v3b.filter((k) => !(k in (createCopy.sw ?? {})))).toEqual([]);
+    const upload = [
+      "row.preparing.video",
+      "err.edit_failed.title",
+      "err.edit_failed.body",
+      "err.edit_space",
+    ];
+    expect(upload.filter((k) => !(k in (uploadCopy.sw ?? {})))).toEqual([]);
+  });
+
+  it("keep the spec's Trim and Sound wording (create-v3 8.1 and 8.2)", () => {
+    expect(MODULES.create["trim.range"]).toBe("{start} – {end} · {length} selected");
+    expect(MODULES.create["trim.snapped"]).toBe("Starts at {time}, the nearest clean cut.");
+    // No kind has a length limit (owner, 1 Nov 2026): "Trim to 1:30" and the 90 s cap are gone.
+    for (const gone of [
+      "trim.reelMax",
+      "note.trimToReel",
+      "note.trimToReel.a11y",
+      "note.trimmedReel",
+      "type.reel.trim",
+      "type.reel.trim.a11y",
+    ]) {
+      expect(gone in MODULES.create).toBe(false);
+    }
+    expect(MODULES.create["tools.fewer.title"]).toBe("Video tools on this phone");
+    expect(MODULES.create["sound.off"]).toBe("Your video posts with no sound.");
+    expect(MODULES.upload["row.preparing.video"]).toBe("Preparing video · {n}%");
+    expect(MODULES.upload["err.edit_space"]).toBe(
+      "Not enough space on your phone to prepare this video. Free up {size} and try again.",
+    );
+  });
+
+  it("Swahili drafts name English keys, with the same placeholders, and cover Edit caption", () => {
+    const sw = postsCopy.sw ?? {};
+    const en = MODULES.posts;
+    const wrong = Object.entries(sw).flatMap(([key, text]) => {
+      if (!(key in en)) return [`${key}: no English line`];
+      const want = [...new Set(placeholders(en[key]!))].sort().join(",");
+      const got = [...new Set(placeholders(text ?? ""))].sort().join(",");
+      return want === got ? [] : [`${key}: {${got}} for {${want}}`];
+    });
+    expect(wrong).toEqual([]);
+    const captionKeys = Object.keys(en).filter((k) => k.startsWith("caption."));
+    expect(captionKeys.length).toBeGreaterThan(10);
+    expect(captionKeys.filter((k) => !(k in sw))).toEqual([]);
+    expect(Object.values(sw).filter((text) => !text?.trim() || text.includes("—"))).toEqual([]);
   });
 
   it("each Swahili draft is for a key that exists, with the same placeholders", () => {

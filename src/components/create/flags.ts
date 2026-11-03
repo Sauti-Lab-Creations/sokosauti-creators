@@ -54,8 +54,22 @@ export const GRID_45: boolean = true;
  */
 export const POST_MENU: boolean = true;
 
-/** "Edit caption" in Post options (v3b, 3.7). Off: the row is hidden. */
-export const CAPTION_EDIT: boolean = false;
+/**
+ * "Edit caption" in Post options (v3b, 3.7): the creator edits their own post's caption, the hidden
+ * title follows it, and only newly mentioned creators are told. Off: the row is hidden. The
+ * "Edited" mark needs migration 0025 and waits for MEDIA_SHAPE_ENABLED.
+ */
+export const CAPTION_EDIT: boolean = true;
+
+/**
+ * Migration 0025 (create-v3 v3b, 7): createPost writes posts.media_width, media_height and
+ * duration_ms, updatePostCaption stamps caption_edited_at, and the reads return them, so Home, the
+ * post sheet and the Reels tab size a box before its media loads, video and reel tiles show their
+ * length and the post sheet says "Edited". Turned on only after 0025 is applied in production:
+ * while it is off the server never selects or writes the columns and every surface measures media
+ * on load.
+ */
+export const MEDIA_SHAPE_ENABLED: boolean = false;
 
 /**
  * The tools row under the stage and the Edit layer (create-v3 5.2 and 5.3): Looks, Light, Crop and
@@ -73,6 +87,19 @@ export const PHOTO_LOOKS: boolean = true;
 
 /** Rotate in Crop (5.6). A kill switch: off, there is no Rotate button. */
 export const PHOTO_ROTATE: boolean = true;
+
+/**
+ * Trim and Sound for a video or a reel (create-v3 5.7, v3b; stored Reel and Video), at any length
+ * (no kind has a length limit since 1 Nov 2026): a copy-only cut whose start lands on a keyframe,
+ * and Sound off, made with mediabunny into the phone's private storage (OPFS) after Post and
+ * uploaded in place of the original. Phones that can't (no OPFS, too little space, a format
+ * mediabunny can't copy) get Cover and Preview and the "Why are some video tools missing?" sheet.
+ * A kill switch: off, the video row is Cover and Preview. Ships off until the owner's real-phone
+ * check D6 passes in the installed TWA, on mediabunny 1.62.1 or newer: the 1.61.6 pin runs out of
+ * memory on a crafted sample table (tests/create/videoTrimLibrary.test.ts fails if this is on
+ * below 1.62.1).
+ */
+export const VIDEO_TRIM: boolean = false;
 
 /**
  * The quiet normaliser (create-v3 section 4): no floating pill on any page; the creator's own

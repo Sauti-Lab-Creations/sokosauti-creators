@@ -10,12 +10,13 @@ import {
   Image as ImageIcon,
   ImageOff,
   ImagePlus,
+  VolumeX,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN_SECONDARY, FOCUS, ICON_TILE } from "@/components/collab/ui";
 import { rejectionCopy } from "@/lib/create/validatePicked";
 import { collabEmpty } from "./collabLabels";
-import { STATE_LAYER, asideWhen } from "./composerHooks";
+import { STATE_LAYER, asideWhen, useRangeLoop } from "./composerHooks";
 import { formatDuration, formatSize, t } from "./copy";
 import {
   aspectName,
@@ -41,8 +42,9 @@ import {
   ratioName,
   wholeIn,
 } from "@/lib/media/frames";
-import { EDIT_TOOLS, FEED_FRAMES } from "./flags";
-import type { CropRect, Draft, LookEdit, PickedPhoto, Rejection } from "./types";
+import { editedBytes, postedSeconds } from "@/lib/create/videoEdit";
+import { EDIT_TOOLS, FEED_FRAMES, VIDEO_TRIM } from "./flags";
+import type { CropRect, Draft, LookEdit, PickedPhoto, Rejection, Trim } from "./types";
 
 /** The layers the stage opens. */
 export type StageLayer = "preview" | "cover" | "edit" | "aspectMenu";
@@ -339,6 +341,7 @@ export function MediaStage({
                 active={videoHere}
                 fit={stageFit(draft.kind)}
                 canPlay={canPlay && !preparing}
+                range={draft.trim ?? null}
               />
               {win && !preparing && (
                 <HomeFrame at={win} label={win.y >= EDGE_LABEL_ROOM ? "edge" : undefined} />
@@ -377,13 +380,20 @@ export function MediaStage({
                 )}
               >
                 <span className={cn(CHIP, "min-w-0")}>
+                  {/* What posts: the trimmed length and its size (create-v3 5.7). */}
                   {first.duration !== null
                     ? t("stage.meta", {
-                        duration: formatDuration(first.duration),
-                        size: formatSize(first.bytes),
+                        duration: formatDuration(postedSeconds(draft) ?? first.duration),
+                        size: formatSize(editedBytes(draft)),
                       })
                     : formatSize(first.bytes)}
                 </span>
+                {VIDEO_TRIM && draft.mute && !preparing && (
+                  <span aria-hidden className={cn(CHIP, "shrink-0")}>
+                    <VolumeX className="h-3.5 w-3.5 shrink-0" />
+                    {t("stage.muted")}
+                  </span>
+                )}
                 {!preparing && !EDIT_TOOLS && (
                   <button
                     type="button"
@@ -431,17 +441,22 @@ export function MediaStage({
   );
 }
 
-/** The shared video in the stage: muted, looping, playing while half of it is on screen. */
+/**
+ * The shared video in the stage: muted, looping (inside the trim, create-v3 5.7), playing while
+ * half of it is on screen.
+ */
 function StageVideo({
   video,
   active,
   fit,
   canPlay,
+  range,
 }: {
   video: HTMLVideoElement | null;
   active: boolean;
   fit: "cover" | "contain";
   canPlay: boolean;
+  range: Trim | null;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(true);
@@ -467,6 +482,7 @@ function StageVideo({
   }, []);
 
   const play = active && canPlay && inView && pageVisible;
+  useRangeLoop(video, play, range);
   useEffect(() => {
     if (!video || !active) return;
     video.muted = true;

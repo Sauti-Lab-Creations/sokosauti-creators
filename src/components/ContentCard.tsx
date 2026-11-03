@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { clampGridRatio } from "@/lib/media/feedRatio";
 import { firstPaintRatio, homeFrame, homeFullChip, type FrameKind } from "@/lib/media/frames";
 import { pollImageSize, probeImageSize } from "@/lib/media/headerPoll";
+import { storedRatio, storedSeconds, storedSize } from "@/lib/media/storedShape";
 import { homeImageSources, thumb } from "@/lib/media/thumb";
 import { useUploadBusy } from "@/components/create/createStore";
 import { FEED_FRAMES } from "@/components/create/flags";
@@ -211,19 +212,21 @@ export function ContentCard({
   // event): on Home it fills the box drawn now whatever its shape, so nothing moves when it loads.
   const singleMediaFit = isFeed ? "object-cover object-center" : "object-contain";
   const photoPost = isFeed && (post.type === "Photo" || post.type === "Write");
-  // The box before the media is known (reels-rename 5.3): the caller's ratio, else the size read
-  // from the photo's header while it loads (a video's poster, the cover captured at the clip's
-  // shape, below), else 4:5, each through Home's frame (3:4 before FEED_FRAMES). Every card is at
+  // The box before the media is known (reels-rename 5.3): the caller's ratio, else the size stored
+  // with the post (migration 0025, while MEDIA_SHAPE_ENABLED is on), else the size read from the
+  // photo's header while it loads (a video's poster, the cover captured at the clip's shape, below),
+  // else 4:5, each through Home's frame (3:4 before FEED_FRAMES). Every card is at
   // most 4:5, so only a square or wide one changes from the 4:5 first box; cards mount their media
   // 500 px early, so that change is normally off screen, and the browser's scroll anchoring keeps
   // the post on screen still when a card above it changes.
   const [headerSize, setHeaderSize] = useState<{ w: number; h: number } | null>(null);
   const headerImg = useRef<HTMLImageElement | null>(null);
+  const stored = storedSize(post);
   const placeholderRatio = isFeed
     ? FEED_FRAMES
-      ? firstPaintRatio(frameKind, { initial: initialRatio, header: headerSize })
-      : clampRatio(initialRatio ?? 0.75)
-    : clampGridRatio(initialRatio ?? 0.8);
+      ? firstPaintRatio(frameKind, { initial: initialRatio, stored, header: headerSize })
+      : clampRatio(initialRatio ?? storedRatio(post) ?? 0.75)
+    : clampGridRatio(initialRatio ?? storedRatio(post) ?? 0.8);
   useEffect(() => {
     const img = headerImg.current;
     if (!isFeed || !FEED_FRAMES || !inView || mediaRatio !== null || headerSize || !img) return;
@@ -231,26 +234,37 @@ export function ContentCard({
   }, [isFeed, inView, mediaRatio, headerSize]);
   // A Home video has no <img> of its own: its poster is read the same way, from a detached image of
   // the same URL (one request), so a square or wide video takes its shape before its metadata. Its
-  // load answers too, after the header poll has given up (a poster slower than 5 s).
+  // load answers too, after the header poll has given up (a poster slower than 5 s). A stored size
+  // is the clip's own, so the poster isn't read then.
   const posterUrl =
     isFeed && isReel && post.cover_url && !coverIsVideo ? thumb(post.cover_url, W) : null;
+  const hasStored = stored !== null;
   useEffect(() => {
-    if (!FEED_FRAMES || !inView || !posterUrl || mediaRatio !== null || headerSize) return;
+    if (!FEED_FRAMES || !inView || !posterUrl || mediaRatio !== null || headerSize || hasStored) {
+      return;
+    }
     if (typeof Image === "undefined") return;
     return probeImageSize(posterUrl, (w, h) => setHeaderSize({ w, h }));
-  }, [inView, posterUrl, mediaRatio, headerSize]);
+  }, [inView, posterUrl, mediaRatio, headerSize, hasStored]);
   // A video its card trims (a 9:16 phone video in its 4:5 card) or a long one: the "Full" chip
   // shows the whole video bigger, with controls, in the post sheet (create-v3 1.5; reels-rename 4:
-  // also for a video over a minute). Its shape comes from the metadata, else the poster's header
-  // (or JustPosted's prepared cover).
+  // also for a video over a minute). Its shape comes from the metadata, else the poster's header,
+  // the stored size (0025) or JustPosted's prepared cover; its length from the metadata, else the
+  // stored length.
   // Bottom-left, where Home's floating + button can't cover it (it sat under the button on
   // JustPosted's card at 390 px).
   const firstRaw = headerSize
     ? headerSize.w / headerSize.h
-    : initialRatio && initialRatio > 0 && Number.isFinite(initialRatio)
-      ? initialRatio
-      : null;
-  const fullChip = FEED_FRAMES && isFeed && isReel && homeFullChip(rawRatio ?? firstRaw, seconds);
+    : stored
+      ? stored.w / stored.h
+      : initialRatio && initialRatio > 0 && Number.isFinite(initialRatio)
+        ? initialRatio
+        : null;
+  const fullChip =
+    FEED_FRAMES &&
+    isFeed &&
+    isReel &&
+    homeFullChip(rawRatio ?? firstRaw, seconds ?? storedSeconds(post));
   // Each image's renditions: on Home at the width its cover draws it (wider than the card for a
   // panorama or a wide slide in a tall carousel's card: homeImageSources), in a grid half the phone.
   const sources = (url: string, raw: number | null | undefined) =>

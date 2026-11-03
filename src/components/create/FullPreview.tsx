@@ -8,7 +8,7 @@ import { FOCUS } from "@/components/collab/ui";
 import { ReelGradient, VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
 import { t } from "./copy";
 import { draftLabel, stageRatio, swipeCloses } from "./composerLogic";
-import { EASE_ACCEL, LOW_TIER_MS, STATE_LAYER, usePresence } from "./composerHooks";
+import { EASE_ACCEL, LOW_TIER_MS, STATE_LAYER, usePresence, useRangeLoop } from "./composerHooks";
 import { FEED_FRAMES, REELS_LAYOUT } from "./flags";
 import { HomeFrame, SlideImage, VideoSlot } from "./MediaStage";
 import type { CreateMe, Draft, PickedPhoto } from "./types";
@@ -104,7 +104,9 @@ function PreviewScreen({
     nativeRatio < MIN_RATIO;
   const windowRatio = MIN_RATIO;
   const videosView = FEED_FRAMES && !!clip && draft.kind === "Video";
-  const [sound, setSound] = useState(true);
+  // Sound off (create-v3 5.7): the preview plays muted and has no sound button.
+  const muted = !!draft.mute;
+  const [sound, setSound] = useState(!muted);
   const [windowOn, setWindowOn] = useState(feedView);
   // Reels view starts with the Reels tab's overlays; Clean shows the frame alone.
   const [chrome, setChrome] = useState(true);
@@ -146,16 +148,18 @@ function PreviewScreen({
     return () => clearTimeout(timer);
   }, [feedView]);
 
-  // The creator tapped to get here, so the video plays with sound; it goes quiet when this closes.
+  // The creator tapped to get here, so the video plays with sound (unless Sound is off); it goes
+  // quiet when this closes. It loops inside the trim.
+  useRangeLoop(video, open && !!clip, draft.trim ?? null);
   useEffect(() => {
     if (!video || !open) return;
-    video.muted = !sound;
+    video.muted = muted || !sound;
     video.play().catch(() => {
       video.muted = true;
       setSound(false);
       video.play().catch(() => {});
     });
-  }, [video, open, sound]);
+  }, [video, open, sound, muted]);
   useEffect(() => {
     if (!video) return;
     return () => {
@@ -422,7 +426,7 @@ function PreviewScreen({
             second={{ label: t("preview.clean"), on: !chrome, pick: () => setChrome(false) }}
           />
         )}
-        {clip ? (
+        {clip && !muted ? (
           <button
             type="button"
             aria-label={sound ? t("preview.soundOff.a11y") : t("preview.soundOn.a11y")}

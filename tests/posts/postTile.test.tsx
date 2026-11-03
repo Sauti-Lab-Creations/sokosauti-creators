@@ -1,6 +1,6 @@
 // The profile grid's tile (create-v3 1.5): what it is called to TalkBack, its kind's badge, its
 // 4:5 box and the 2x thumbnail, and phase 1b's paid chip on it.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PostTile } from "../../src/components/posts/PostTile";
@@ -69,5 +69,46 @@ describe("the tile", () => {
     const booked = render({ ...base, paid: BOOKED });
     expect(booked).toContain("Paid");
     expect(render(base)).not.toMatch(/lucide-trash/);
+  });
+});
+
+describe("a video's or a reel's length (migration 0025)", () => {
+  afterEach(() => {
+    vi.doUnmock("@/components/create/flags");
+    vi.resetModules();
+  });
+  // A stored Video: a reel in the Reels tab (src/lib/vocabulary.ts).
+  const video: TilePost = { ...base, type: "Video", duration_ms: 724_000 };
+
+  it("isn't drawn while MEDIA_SHAPE_ENABLED is off", () => {
+    expect(render(video)).not.toContain("12:04");
+  });
+
+  it("is drawn bottom-right once it is on, on both video kinds; never on a photo", async () => {
+    vi.resetModules();
+    vi.doMock("@/components/create/flags", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      MEDIA_SHAPE_ENABLED: true,
+    }));
+    const { PostTile: Tile } = await import("../../src/components/posts/PostTile");
+    const { QueryClient: QC, QueryClientProvider: QCP } = await import("@tanstack/react-query");
+    const draw = (post: TilePost) =>
+      renderToStaticMarkup(
+        <QCP client={new QC()}>
+          <Tile post={post} />
+        </QCP>,
+      );
+    const badge =
+      /<span aria-hidden="true" class="[^"]*bottom-1\.5[^"]*right-1\.5[^"]*">12:04<\/span>/;
+    const reel = draw(video);
+    expect(reel).toMatch(badge);
+    // The tile's spoken name is unchanged; the badge is decoration, as the spec's badges are.
+    expect(reel).toContain('aria-label="Reel, 3 Nov. Open"');
+    // A stored Reel (a video on Home) may be any length too (reels-rename 13.6).
+    const homeVideo = draw({ ...video, type: "Reel" });
+    expect(homeVideo).toMatch(badge);
+    expect(homeVideo).toContain('aria-label="Video, 3 Nov. Open"');
+    expect(draw({ ...video, type: "Photo" })).not.toContain("12:04");
+    expect(draw({ ...video, duration_ms: null })).not.toContain(">0:00<");
   });
 });
