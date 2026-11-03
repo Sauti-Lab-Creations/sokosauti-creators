@@ -95,7 +95,9 @@ export const PHOTO_ROTATE: boolean = true;
  * uploaded in place of the original. Phones that can't (no OPFS, too little space, a format
  * mediabunny can't copy) get Cover and Preview and the "Why are some video tools missing?" sheet.
  * A kill switch: off, the video row is Cover and Preview. Ships off until the owner's real-phone
- * check D6 passes in the installed TWA.
+ * check D6 passes in the installed TWA, on mediabunny 1.62.1 or newer: the 1.61.6 pin runs out of
+ * memory on a crafted sample table (tests/create/videoTrimLibrary.test.ts fails if this is on
+ * below 1.62.1).
  */
 export const VIDEO_TRIM: boolean = false;
 
