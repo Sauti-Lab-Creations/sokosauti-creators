@@ -1,0 +1,402 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  FIRST_READ_BYTES,
+  looksLikeMp4,
+  mp4DurationMs,
+  type RangeReader,
+} from "../../src/lib/media/mp4Duration";
+
+// Security week 1, audit CR-S3: a Premium helper's re-encode of another creator's video goes to a
+// private staging path; the server copies it into the OWNER's folder, checks the copy (an MP4 as long
+// as the original, a plausible size), points the post at the copy and removes the staged file. The
+// helper never keeps write access to a file a post plays. Here: the MP4 length reader on built files,
+// and acceptCommunityNormalized against a fake Supabase and storage.
+
+// ---- tiny MP4 builder ------------------------------------------------------------------------------
+function box(type: string, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(8 + body.length);
+  new DataView(out.buffer).setUint32(0, out.length);
+  out.set(new TextEncoder().encode(type), 4);
+  out.set(body, 8);
+  return out;
+}
+function mvhd(timescale: number, duration: number, version: 0 | 1 = 0): Uint8Array {
+  const body = new Uint8Array(version === 1 ? 108 : 96);
+  const v = new DataView(body.buffer);
+  body[0] = version;
+  if (version === 1) {
+    v.setUint32(20, timescale);
+    v.setUint32(24, Math.floor(duration / 2 ** 32));
+    v.setUint32(28, duration % 2 ** 32);
+  } else {
+    v.setUint32(12, timescale);
+    v.setUint32(16, duration);
+  }
+  return box("mvhd", body);
+}
+const concat = (...parts: Uint8Array[]) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+};
+const ftyp = () => box("ftyp", new TextEncoder().encode("isom\0\0\0\0isomavc1"));
+/** An MP4 of `ms` milliseconds: moov first (faststart) or after a big mdat. */
+function mp4(
+  ms: number,
+  opts: { moovLast?: boolean; mdatBytes?: number; version?: 0 | 1 } = {},
+): Uint8Array {
+  const moov = box(
+    "moov",
+    concat(mvhd(1000, ms, opts.version ?? 0), box("trak", new Uint8Array(40))),
+  );
+  const mdat = box("mdat", new Uint8Array(opts.mdatBytes ?? 1024));
+  return opts.moovLast ? concat(ftyp(), mdat, moov) : concat(ftyp(), moov, mdat);
+}
+function reader(bytes: Uint8Array) {
+  const reads: Array<[number, number]> = [];
+  const read: RangeReader = async (start, length) => {
+    reads.push([start, length]);
+    return bytes.subarray(start, Math.min(bytes.length, start + length));
+  };
+  return { read, reads };
+}
+
+describe("an MP4's length from its boxes", () => {
+  it("a faststart file (moov first) is read in one request", async () => {
+    const file = mp4(12_345);
+    const r = reader(file);
+    expect(await mp4DurationMs(r.read, file.length)).toBe(12_345);
+    expect(r.reads).toEqual([[0, FIRST_READ_BYTES]]);
+  });
+
+  it("moov after a large mdat is found by walking box headers, without reading the media", async () => {
+    const file = mp4(61_000, { moovLast: true, mdatBytes: 300_000 });
+    const r = reader(file);
+    expect(await mp4DurationMs(r.read, file.length)).toBe(61_000);
+    const bytesRead = r.reads.reduce((n, [, len]) => n + len, 0);
+    expect(bytesRead).toBeLessThan(FIRST_READ_BYTES + 1024);
+  });
+
+  it("reads version 1 movie headers and a 64-bit box size", async () => {
+    const v1 = mp4(90_000, { version: 1 });
+    expect(await mp4DurationMs(reader(v1).read, v1.length)).toBe(90_000);
+    // mdat with size 1 and a 64-bit largesize, then moov.
+    const big = new Uint8Array(16 + 2000);
+    const dv = new DataView(big.buffer);
+    dv.setUint32(0, 1);
+    big.set(new TextEncoder().encode("mdat"), 4);
+    dv.setUint32(8, 0);
+    dv.setUint32(12, big.length);
+    const moov = box("moov", mvhd(600, 600 * 7));
+    const file = concat(ftyp(), big, moov);
+    expect(await mp4DurationMs(reader(file).read, file.length)).toBe(7000);
+  });
+
+  it("answers null, never a guess, for what isn't a readable MP4", async () => {
+    const junk = new TextEncoder().encode("<html>" + "x".repeat(200) + "</html>");
+    expect(await mp4DurationMs(reader(junk).read, junk.length)).toBeNull();
+    const noMoov = concat(ftyp(), box("mdat", new Uint8Array(100)));
+    expect(await mp4DurationMs(reader(noMoov).read, noMoov.length)).toBeNull();
+    const zeroScale = concat(ftyp(), box("moov", mvhd(0, 100)));
+    expect(await mp4DurationMs(reader(zeroScale).read, zeroScale.length)).toBeNull();
+    const failing: RangeReader = async () => {
+      throw new Error("network");
+    };
+    expect(await mp4DurationMs(failing, 5000)).toBeNull();
+    expect(looksLikeMp4(mp4(1000).subarray(0, 16))).toBe(true);
+    expect(looksLikeMp4(junk.subarray(0, 16))).toBe(false);
+  });
+});
+
+// ---- the server's acceptance -----------------------------------------------------------------------
+const HELPER = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const OWNER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const POST = "00000000-0000-4000-8000-000000000101";
+const TOKEN = "f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1";
+const NOW = Date.parse("2026-11-03T12:00:00Z");
+const STAGED = `${HELPER}/${POST}/${TOKEN}.mp4`;
+const DEST = `${OWNER}/${NOW}-norm.mp4`;
+
+type Op = [string, ...unknown[]];
+type Call = { table: string; ops: Op[] };
+const calls: Call[] = [];
+const storageOps: Array<{ bucket: string; op: string; args: unknown[] }> = [];
+/** Files by "bucket/path". */
+const files = new Map<string, { bytes: Uint8Array; mimetype: string }>();
+let claim: Record<string, unknown> | null;
+let post: Record<string, unknown> | null;
+let bookings: unknown[];
+let updateMatches: boolean;
+
+function table(name: string) {
+  const call: Call = { table: name, ops: [] };
+  calls.push(call);
+  const chain: Record<string, unknown> = {};
+  for (const op of ["select", "eq", "lt", "limit", "update", "delete", "insert", "in", "order"]) {
+    chain[op] = (...args: unknown[]) => {
+      call.ops.push([op, ...args]);
+      return chain;
+    };
+  }
+  const has = (op: string) => call.ops.some(([o]) => o === op);
+  const answer = () => {
+    if (name === "video_normalization_claims")
+      return { data: has("delete") ? [] : claim, error: null };
+    if (name === "posts" && has("update"))
+      return { data: updateMatches ? [{ id: POST }] : [], error: null };
+    if (name === "posts") return { data: post, error: null };
+    if (name === "post_bookings") return { data: bookings, error: null };
+    return { data: null, error: null };
+  };
+  chain.maybeSingle = () => Promise.resolve(answer());
+  chain.then = (res: (v: unknown) => unknown) => Promise.resolve(answer()).then(res);
+  return chain;
+}
+const admin = {
+  from: table,
+  storage: {
+    from(bucket: string) {
+      const log = (op: string, ...args: unknown[]) => storageOps.push({ bucket, op, args });
+      return {
+        async list(dir: string, { search }: { search: string }) {
+          log("list", dir, search);
+          const f = files.get(`${bucket}/${dir}/${search}`);
+          return {
+            data: f
+              ? [{ name: search, metadata: { size: f.bytes.length, mimetype: f.mimetype } }]
+              : [],
+            error: null,
+          };
+        },
+        async copy(from: string, to: string, opts: { destinationBucket: string }) {
+          log("copy", from, to, opts);
+          const f = files.get(`${bucket}/${from}`);
+          if (!f) return { data: null, error: { message: "not found" } };
+          files.set(`${opts.destinationBucket}/${to}`, f);
+          return { data: { path: to }, error: null };
+        },
+        async createSignedUrl(path: string) {
+          log("sign", path);
+          return { data: { signedUrl: `https://storage.invalid/${bucket}/${path}` }, error: null };
+        },
+        async remove(paths: string[]) {
+          log("remove", paths);
+          for (const p of paths) files.delete(`${bucket}/${p}`);
+          return { data: [], error: null };
+        },
+      };
+    },
+  },
+};
+/** Serves the fake storage's files to signed URLs, honouring Range. */
+const fetchImpl = (async (url: string, init?: { headers?: Record<string, string> }) => {
+  const key = url.replace("https://storage.invalid/", "");
+  const f = files.get(key);
+  if (!f) return new Response(null, { status: 404 });
+  const m = /bytes=(\d+)-(\d+)/.exec(init?.headers?.Range ?? "");
+  const [s, e] = m ? [Number(m[1]), Number(m[2])] : [0, f.bytes.length - 1];
+  return new Response(f.bytes.slice(s, e + 1), { status: m ? 206 : 200 });
+}) as unknown as typeof fetch;
+
+const { acceptCommunityNormalized, durationMatches, NORMALIZE_WORDS, stagingPath } =
+  await import("../../src/lib/community-normalize.server");
+const accept = (helper = HELPER, token = TOKEN) =>
+  acceptCommunityNormalized(admin as never, helper, POST, token, { fetchImpl, now: NOW });
+async function refusal(p: Promise<unknown>) {
+  try {
+    await p;
+  } catch (e) {
+    return e as { message: string; code?: string };
+  }
+  throw new Error("expected a refusal");
+}
+const postUpdate = () =>
+  calls.find((c) => c.table === "posts" && c.ops.some(([o]) => o === "update"));
+const claimDeleted = () =>
+  calls.some(
+    (c) => c.table === "video_normalization_claims" && c.ops.some(([o]) => o === "delete"),
+  );
+const removed = (bucket: string) =>
+  storageOps
+    .filter((o) => o.bucket === bucket && o.op === "remove")
+    .flatMap((o) => o.args[0] as string[]);
+
+beforeEach(() => {
+  calls.length = 0;
+  storageOps.length = 0;
+  files.clear();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  claim = {
+    post_id: POST,
+    claimed_by: HELPER,
+    claim_token: TOKEN,
+    expires_at: new Date(NOW + 5 * 60_000).toISOString(),
+    source_size: 400_000,
+    source_duration_ms: 15_000,
+  };
+  post = { id: POST, creator_id: OWNER, type: "Video", video_normalized: false };
+  bookings = [];
+  updateMatches = true;
+  // The helper's 15-second re-encode, staged at its claim's path.
+  files.set(`normalize-staging/${STAGED}`, {
+    bytes: mp4(15_040, { mdatBytes: 300_000 }),
+    mimetype: "video/mp4",
+  });
+});
+
+describe("the community normaliser's server check", () => {
+  it("copies the staged file into the owner's folder, plays the copy, and clears the staging", async () => {
+    expect(stagingPath(HELPER, POST, TOKEN)).toBe(STAGED);
+    expect(await accept()).toEqual({ ok: true });
+    const copy = storageOps.find((o) => o.op === "copy")!;
+    expect(copy.bucket).toBe("normalize-staging");
+    expect(copy.args).toEqual([STAGED, DEST, { destinationBucket: "creator-media" }]);
+    // The post plays the owner-folder copy; media_url (the original) is untouched.
+    const update = postUpdate()!;
+    expect(update.ops.find(([o]) => o === "update")?.[1]).toEqual({
+      trailer_url: DEST,
+      video_normalized: true,
+    });
+    expect(update.ops).toContainEqual(["eq", "video_normalized", false]);
+    expect(DEST.startsWith(`${OWNER}/`)).toBe(true);
+    expect(removed("normalize-staging")).toEqual([STAGED]);
+    expect(files.has(`creator-media/${DEST}`)).toBe(true);
+    expect(claimDeleted()).toBe(true);
+  });
+
+  it("checks the copy, not the staged file (nothing can be swapped between the check and the post)", async () => {
+    await accept();
+    const signed = storageOps.filter((o) => o.op === "sign").map((o) => `${o.bucket}/${o.args[0]}`);
+    expect(signed.length).toBeGreaterThan(0);
+    expect(signed.every((s) => s === `creator-media/${DEST}`)).toBe(true);
+  });
+
+  it("someone else's claim, or a wrong token: nothing copied, nothing played, the claim untouched", async () => {
+    const other = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    expect((await refusal(accept(other))).message).toBe(NORMALIZE_WORDS.noClaim);
+    expect((await refusal(accept(HELPER, "f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2"))).code).toBe(
+      "not_found",
+    );
+    expect(storageOps.some((o) => o.op === "copy")).toBe(false);
+    expect(postUpdate()).toBeUndefined();
+    expect(claimDeleted()).toBe(false);
+  });
+
+  it("a re-encode of another length is refused and its copy removed (a different video)", async () => {
+    files.set(`normalize-staging/${STAGED}`, {
+      bytes: mp4(42_000, { mdatBytes: 300_000 }),
+      mimetype: "video/mp4",
+    });
+    const e = await refusal(accept());
+    expect(e).toMatchObject({ message: NORMALIZE_WORDS.rejected, code: "refused" });
+    expect(postUpdate()).toBeUndefined();
+    expect(removed("creator-media")).toEqual([DEST]);
+    expect(files.has(`creator-media/${DEST}`)).toBe(false);
+    expect(removed("normalize-staging")).toEqual([STAGED]);
+    expect(claimDeleted()).toBe(true);
+  });
+
+  it("refuses a file that isn't an MP4, or of an implausible size, before or after the copy", async () => {
+    files.set(`normalize-staging/${STAGED}`, {
+      bytes: new TextEncoder().encode("<svg>" + "x".repeat(60_000) + "</svg>"),
+      mimetype: "video/mp4",
+    });
+    await refusal(accept());
+    expect(postUpdate()).toBeUndefined();
+    expect(removed("creator-media")).toEqual([DEST]);
+
+    storageOps.length = 0;
+    files.set(`normalize-staging/${STAGED}`, {
+      bytes: mp4(15_000, { mdatBytes: 900_000 }),
+      mimetype: "video/mp4",
+    });
+    await refusal(accept()); // over 2 x the original's 400 kB
+    expect(storageOps.some((o) => o.op === "copy")).toBe(false);
+
+    files.set(`normalize-staging/${STAGED}`, {
+      bytes: mp4(15_000, { mdatBytes: 300_000 }),
+      mimetype: "video/quicktime",
+    });
+    await refusal(accept());
+    expect(postUpdate()).toBeUndefined();
+  });
+
+  it("an expired claim, or one made before 0027 (no source length), is refused and cleared", async () => {
+    claim!.expires_at = new Date(NOW - 1000).toISOString();
+    expect((await refusal(accept())).message).toBe(NORMALIZE_WORDS.noClaim);
+    expect(removed("normalize-staging")).toEqual([STAGED]);
+    claim!.expires_at = new Date(NOW + 60_000).toISOString();
+    claim!.source_duration_ms = null;
+    await refusal(accept());
+    expect(postUpdate()).toBeUndefined();
+  });
+
+  it("a booked post, or one already normalised, is skipped without a copy", async () => {
+    bookings = [{ post_id: POST }];
+    expect(await accept()).toEqual({ ok: true, skipped: true });
+    bookings = [];
+    post!.video_normalized = true;
+    expect(await accept()).toEqual({ ok: true, skipped: true });
+    expect(storageOps.some((o) => o.op === "copy")).toBe(false);
+    expect(postUpdate()).toBeUndefined();
+  });
+
+  it("if the owner's own normaliser finished first, the copy goes and the post is left as it is", async () => {
+    updateMatches = false;
+    expect(await accept()).toEqual({ ok: true, skipped: true });
+    expect(removed("creator-media")).toEqual([DEST]);
+  });
+
+  it("the length tolerance is 1 s, or 3 % of a long video", () => {
+    expect(durationMatches(15_000, 15_999)).toBe(true);
+    expect(durationMatches(15_000, 16_100)).toBe(false);
+    expect(durationMatches(600_000, 617_000)).toBe(true);
+    expect(durationMatches(600_000, 619_000)).toBe(false);
+  });
+});
+
+describe("submitCommunityNormalizedMedia", () => {
+  it("takes no path from the browser: an old client's trailer_url is ignored, the claim's staging is read", async () => {
+    vi.resetModules();
+    vi.doMock("@tanstack/react-start", () => ({
+      createServerFn: () => {
+        let validate = (d: unknown) => d;
+        const builder = {
+          middleware: () => builder,
+          inputValidator: (v: (d: unknown) => unknown) => {
+            validate = v;
+            return builder;
+          },
+          handler:
+            (fn: (a: { data: unknown; context: unknown }) => unknown) =>
+            (arg: { data?: unknown; context: unknown }) =>
+              fn({ data: validate(arg.data), context: arg.context }),
+        };
+        return builder;
+      },
+    }));
+    vi.doMock("@tanstack/react-start/server", () => ({ getCookie: () => undefined }));
+    vi.doMock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
+    vi.doMock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: admin }));
+    const seen: unknown[] = [];
+    vi.doMock("@/lib/community-normalize.server", async (orig) => ({
+      ...(await orig<typeof import("../../src/lib/community-normalize.server")>()),
+      assertCommunityHelper: async () => {},
+      acceptCommunityNormalized: async (...args: unknown[]) => {
+        seen.push(args.slice(1));
+        return { ok: true };
+      },
+    }));
+    const { submitCommunityNormalizedMedia } = await import("../../src/lib/posts.functions");
+    await (submitCommunityNormalizedMedia as unknown as (a: unknown) => Promise<unknown>)({
+      data: { post_id: POST, claim_token: TOKEN, trailer_url: `${HELPER}/1700000000000-norm.mp4` },
+      context: { supabase: {}, userId: HELPER },
+    });
+    expect(seen).toEqual([[HELPER, POST, TOKEN]]);
+  });
+});
