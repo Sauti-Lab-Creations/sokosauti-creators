@@ -28,7 +28,20 @@ import {
 const scope = self as unknown as {
   onmessage: ((e: MessageEvent<EditRequest>) => void) | null;
   postMessage(reply: EditReply): void;
+  mediabunnyNotice?: string;
 };
+
+/**
+ * mediabunny's notice (MPL-2.0 section 3.2, as NOTICE says): this chunk is served publicly and
+ * carries mediabunny's code in minified form, and the build drops every comment (Vite's esbuild
+ * `legalComments: "none"`, which removes mediabunny's own licence headers). So the chunk keeps
+ * the licence and where the source is as a string. The version is package.json's pin
+ * (tests/create/videoTrimLibrary.test.ts).
+ */
+scope.mediabunnyNotice =
+  "mediabunny 1.61.6, Copyright (c) Vanilagy and the mediabunny contributors. " +
+  "Mozilla Public License 2.0 (MPL-2.0), https://mozilla.org/MPL/2.0/. Used unmodified. " +
+  "Source: https://github.com/Vanilagy/mediabunny and the npm package mediabunny@1.61.6.";
 
 /** Progress goes out at most this often. */
 const PROGRESS_MS = 100;

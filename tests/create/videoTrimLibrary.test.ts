@@ -1,6 +1,6 @@
 // The video library behind Trim and Sound (create-v3 5.11, VIDEO_TRIM). mediabunny is pinned to one
 // exact release, and package.json, bun.lock (what Lovable builds from) and package-lock.json all
-// name it with the same integrity.
+// name it with the same integrity; NOTICE and the worker chunk's own notice (MPL-2.0) name it too.
 //
 // VIDEO_TRIM stays off below 1.62.1. The pin is 1.61.6 because it was the newest release at least
 // 14 days old when v3b's PR opened (3 Nov 2026). 1.61.6 builds one object per sample that a track's
@@ -70,5 +70,22 @@ describe("mediabunny, the library behind Trim and Sound", () => {
     expect(atLeast("1.100.0", SAFE_FROM)).toBe(true);
     expect(atLeast("2.0.0", SAFE_FROM)).toBe(true);
     expect(() => atLeast("^1.62.1", SAFE_FROM)).toThrow();
+  });
+
+  it("names the pinned release in NOTICE and in the notice the worker chunk keeps", () => {
+    // The build drops every comment, mediabunny's MPL headers included, and the worker chunk is
+    // served publicly even while VIDEO_TRIM is off, so the chunk must carry the notice itself: a
+    // string assigned on the worker's global, which minifying keeps (a comment or an unused
+    // constant would go).
+    expect(text("NOTICE")).toContain(`mediabunny ${pinned}\n`);
+    const worker = text("src/lib/create/videoEdit.worker.ts");
+    const assigned = /^scope\.mediabunnyNotice =\n((?:\s+"[^"]*"(?: \+|;)\n)+)/m.exec(worker);
+    expect(assigned).not.toBeNull();
+    const notice = [...(assigned?.[1] ?? "").matchAll(/"([^"]*)"/g)].map((m) => m[1]).join("");
+    expect(notice).toContain(`mediabunny ${pinned},`);
+    expect(notice).toContain("Mozilla Public License 2.0");
+    expect(notice).toContain("https://mozilla.org/MPL/2.0/");
+    expect(notice).toContain("https://github.com/Vanilagy/mediabunny");
+    expect(notice).toContain(`mediabunny@${pinned}.`);
   });
 });
