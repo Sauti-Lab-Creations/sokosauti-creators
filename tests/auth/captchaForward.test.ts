@@ -40,15 +40,20 @@ vi.mock("@/lib/sokosauti-sync.server", () => ({
   brandInternalEmail: async () => "brand@example.invalid",
 }));
 // security-week1's attempt limit (src/lib/auth/signInThrottle.server.ts, not on this branch yet) lets
-// every attempt through here, as in tests/auth/brandSignInOutage.test.ts; nothing imports it before
-// that merge.
+// every attempt through here, as in tests/auth/brandSignInOutage.test.ts, and records what each
+// attempt ended as. Nothing imports it before that merge (`started` stays 0); after it, a refused
+// check must never be left counted as a failed guess, and a wrong password still must be.
+const throttle = vi.hoisted(() => ({ started: 0, succeeded: 0, forgotten: 0 }));
 vi.mock("@/lib/auth/signInThrottle.server", () => ({
   TOO_MANY_TRIES: "Too many tries. Wait 15 minutes and try again.",
-  startSignInAttempt: async () => ({
-    locked: false,
-    succeeded: async () => {},
-    forget: async () => {},
-  }),
+  startSignInAttempt: async () => {
+    throttle.started += 1;
+    return {
+      locked: false,
+      succeeded: async () => void (throttle.succeeded += 1),
+      forget: async () => void (throttle.forgotten += 1),
+    };
+  },
 }));
 
 const { unifiedSignIn } = await import("../../src/lib/brand-auth.functions");
@@ -92,6 +97,7 @@ const refusal = (reason: string) =>
 beforeEach(() => {
   calls = [];
   relayed.length = 0;
+  Object.assign(throttle, { started: 0, succeeded: 0, forgotten: 0 });
   answer = session;
   vi.stubEnv("SUPABASE_URL", URL_);
   vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
@@ -169,6 +175,10 @@ describe("unifiedSignIn forwards the human-check token to Supabase Auth", () => 
       expect(error?.message).toBe("Check that you're human, then try again.");
       expect(signInProblem(error)).toBe("human");
     }
+    // With the attempt limit merged: every refused check is forgotten, never a failed guess.
+    if (throttle.started > 0) {
+      expect(throttle).toEqual({ started: 3, succeeded: 0, forgotten: 3 });
+    }
     expect(console.error).toHaveBeenCalledWith(
       "[unifiedSignIn creator auth] human check refused",
       expect.stringContaining("captcha protection"),
@@ -187,6 +197,10 @@ describe("unifiedSignIn forwards the human-check token to Supabase Auth", () => 
     await expect(
       signIn({ identifier: "ian@example.com", password: "nope", captchaToken: "tok-1" }),
     ).rejects.toMatchObject({ code: "credentials", message: "Incorrect username or password" });
+    // With the attempt limit merged: a wrong password stays a counted failure.
+    if (throttle.started > 0) {
+      expect(throttle).toEqual({ started: 1, succeeded: 0, forgotten: 0 });
+    }
   });
 
   it("the brand path relays no token and spends none: SokoSauti answers for its own setting", async () => {
