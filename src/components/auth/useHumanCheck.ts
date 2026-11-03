@@ -9,6 +9,7 @@
 // - with it on, nothing guarded is sent without a token;
 // - a token is single-use, so after every request that took one, success or failure, fresh() drops
 //   it and asks for a new one; a client-side validation error never takes or resets it;
+// - a token near the end of its 300 s life (older than TOKEN_MAX_AGE_MS) is never sent;
 // - this app never verifies a token itself: Supabase Auth does, on the request it rides on.
 //
 // HumanCheck is plain TypeScript (unit-tested with a fake widget API); useHumanCheck() binds one to
@@ -39,6 +40,13 @@ export class HumanCheckError extends Error {
 /** How long a press waits for the widget (not counting time spent on its tap box). */
 export const HUMAN_CHECK_TIMEOUT_MS = 20_000;
 
+/**
+ * A token is valid for 300 s and is checked when the request reaches the check (on the creator path:
+ * browser, Worker, Supabase Auth, then the check). One older than this is dropped and a fresh one asked
+ * for, so a slow press never sends one that expires on the way (SokoSauti's check does the same).
+ */
+export const TOKEN_MAX_AGE_MS = 270_000;
+
 type WidgetApi = { reset: (id: string) => void };
 
 type Waiter = {
@@ -59,6 +67,8 @@ export type HumanCheckSnapshot = {
 
 export class HumanCheck {
   token: string | null = null;
+  /** When the held token arrived (this.now()). */
+  private tokenAt = 0;
   status: HumanCheckStatus = "running";
   widgetId: string | null = null;
   generation = 0;
@@ -105,6 +115,7 @@ export class HumanCheck {
       return;
     }
     this.token = token;
+    this.tokenAt = this.now();
     this.status = "ready";
     this.emit();
     for (const w of [...this.waiters]) this.settle(w, () => w.resolve(token));
@@ -135,10 +146,12 @@ export class HumanCheck {
   /**
    * The token, at once if held; otherwise when the widget gives one. Rejects with `timeout` after
    * 20 s of waiting (paused while the tap box shows), `error` / `blocked` / `unsupported` when the
-   * check cannot finish, and `aborted` when the signal aborts or the form goes away.
+   * check cannot finish, and `aborted` when the signal aborts or the form goes away. A held token older
+   * than TOKEN_MAX_AGE_MS is dropped first (the widget is reset) and the press waits for the next one.
    */
   awaitToken(signal?: AbortSignal): Promise<string> {
     if (signal?.aborted) return Promise.reject(new HumanCheckError("aborted"));
+    if (this.token && this.now() - this.tokenAt > TOKEN_MAX_AGE_MS) this.fresh();
     if (this.token) return Promise.resolve(this.token);
     if (this.status === "error" || this.status === "blocked" || this.status === "unsupported") {
       return Promise.reject(new HumanCheckError(this.status));

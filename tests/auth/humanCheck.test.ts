@@ -5,6 +5,7 @@ import {
   HUMAN_CHECK_TIMEOUT_MS,
   HumanCheck,
   HumanCheckError,
+  TOKEN_MAX_AGE_MS,
   sendWithToken,
   type TokenSource,
 } from "../../src/components/auth/useHumanCheck";
@@ -155,6 +156,34 @@ describe("HumanCheck", () => {
     const waiting = check.awaitToken();
     check.dispose();
     await expect(waiting).rejects.toMatchObject({ reason: "aborted" });
+  });
+
+  it("never hands out a token near the end of its 300 s life: it asks for a new one", async () => {
+    // On the creator path the token goes browser → Worker → Supabase Auth → siteverify; one sent in
+    // its last seconds would arrive expired. SokoSauti's check drops it at the same age.
+    let now = 1_000_000;
+    const api = { reset: vi.fn() };
+    const check = new HumanCheck(
+      () => api,
+      HUMAN_CHECK_TIMEOUT_MS,
+      () => now,
+    );
+    check.onWidget("widget-1");
+    check.onToken("tok-old");
+    now += TOKEN_MAX_AGE_MS; // exactly the limit: still fine
+    await expect(check.awaitToken()).resolves.toBe("tok-old");
+    expect(api.reset).not.toHaveBeenCalled();
+    now += 1;
+    let got: string | null = null;
+    void check.awaitToken().then((t) => (got = t));
+    await flush();
+    expect(got).toBeNull();
+    expect(check.token).toBeNull();
+    expect(api.reset).toHaveBeenCalledWith("widget-1");
+    check.onToken("tok-new");
+    await flush();
+    expect(got).toBe("tok-new");
+    expect(TOKEN_MAX_AGE_MS).toBe(270_000);
   });
 });
 
