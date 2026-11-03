@@ -434,6 +434,17 @@ describe("passthrough (5B.4): no screen shows an error's own text", () => {
     ).toEqual([]);
   });
 
+  it("a server function never throws a plain Error made from a value (the boundary erases it)", () => {
+    // A code or sentence the phone branches on crosses only as UserFacingError(sentence, code): a
+    // plain `throw new Error(code)` reaches the phone as the kind sentence with no code (review R1:
+    // Edit caption's locked, gone, suspended and not-yours all read as "failed"). A literal internal
+    // message stays a plain Error on purpose; the boundary replaces it.
+    const PLAIN_FROM_VALUE = /throw new Error\(\s*(?!["'`)])/;
+    const functions = ALL.filter((f) => /\.functions\.ts$/.test(f));
+    expect(functions.length).toBeGreaterThan(10);
+    expect(scan(functions, [PLAIN_FROM_VALUE])).toEqual([]);
+  });
+
   it("the server-function boundary is registered", () => {
     const start = read("start.ts");
     expect(start).toMatch(/functionMiddleware:\s*\[attachSupabaseAuth,\s*sanitizeServerFnErrors\]/);

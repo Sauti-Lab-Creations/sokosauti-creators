@@ -9,6 +9,7 @@ import { rankFeed, type WatchStats } from "@/lib/feed-rank";
 import { cookieTops, TOPS_COOKIE } from "@/lib/feed-taste";
 import { LOCATION_ENABLED, MEDIA_SHAPE_ENABLED } from "@/components/create/flags";
 import {
+  CAPTION_ERROR_MESSAGE,
   captionEditCode,
   DELETE_ERROR_MESSAGE,
   deleteErrorCode,
@@ -873,8 +874,8 @@ export const getPostManageInfo = createServerFn({ method: "GET" })
 
 // Edit caption (create-v3 3.7, CAPTION_EDIT): the owner's caption and the title made from it,
 // through their own session (src/lib/posts.server.ts updateCaptionForUser). A failure is thrown as
-// its code only (CaptionEditCode: links, account_suspended, not_authorized, gone,
-// booked_post_locked, failed).
+// a UserFacingError carrying its code (CaptionEditCode: links, account_suspended, not_authorized,
+// gone, booked_post_locked, failed) with the sentence in CAPTION_ERROR_MESSAGE.
 export const updatePostCaption = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -891,7 +892,9 @@ export const updatePostCaption = createServerFn({ method: "POST" })
     } catch (e) {
       const code = captionEditCode(e);
       if (code === "failed") console.error("updatePostCaption failed", data.post_id, e);
-      throw new Error(code);
+      // Our sentence with its code: a plain Error would be replaced at the error boundary, and the
+      // sheet would lose the code it picks its words by (locked, gone, suspended, not yours).
+      throw new UserFacingError(CAPTION_ERROR_MESSAGE[code], code);
     }
   });
 

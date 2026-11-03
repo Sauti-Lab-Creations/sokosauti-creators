@@ -40,7 +40,7 @@ import type {
 } from "@/lib/booked-posts.server";
 import { containsLink, sanitizeText } from "@/lib/moderation";
 import type { CreatePostInput } from "@/lib/posts.functions";
-import { MAX_LOCATION_LENGTH, MAX_TITLE_LENGTH } from "@/lib/posts.shared";
+import { LINKS_NOT_ALLOWED, MAX_LOCATION_LENGTH, MAX_TITLE_LENGTH } from "@/lib/posts.shared";
 import { UserFacingError } from "@/lib/userFacingError";
 
 /** What createPost answers. `duplicate` is set when the id had already been posted. */
@@ -61,12 +61,8 @@ const FITS: Record<string, readonly DeliverableType[]> = {
 /** The refusal for a post whose type isn't the booked format. */
 export const WRONG_TYPE_FOR_BOOKING = "This post isn't the kind of post the booking asked for.";
 
-/**
- * The refusal for a link in any text field. The phone maps "Links aren't allowed" to
- * `moderation`.
- */
-export const LINKS_NOT_ALLOWED =
-  "Links aren't allowed in captions. Please remove URLs and try again.";
+/** The refusal for a link in any text field (kept in posts.shared.ts with Edit caption's words). */
+export { LINKS_NOT_ALLOWED };
 
 /** posts.location's CHECK (migration 0020) and CreateSchema's limit (src/lib/posts.shared.ts). */
 export { MAX_LOCATION_LENGTH };

@@ -77,8 +77,46 @@ export type CaptionEditCode =
   | "booked_post_locked"
   | "failed";
 
-/** The code of an error from updatePostCaption, on the server (to answer with) and on the phone. */
+const CAPTION_EDIT_CODES: readonly string[] = [
+  "links",
+  "account_suspended",
+  "not_authorized",
+  "gone",
+  "booked_post_locked",
+  "failed",
+];
+
+/**
+ * The refusal for a link in any text field (createPost and Edit caption). The phone maps "Links
+ * aren't allowed" to `moderation`.
+ */
+export const LINKS_NOT_ALLOWED =
+  "Links aren't allowed in captions. Please remove URLs and try again.";
+
+/**
+ * What updatePostCaption's error says with its code (a UserFacingError, so the code crosses the
+ * error boundary); the Edit caption sheet picks its own copy by the code.
+ */
+export const CAPTION_ERROR_MESSAGE: Record<CaptionEditCode, string> = {
+  links: LINKS_NOT_ALLOWED,
+  account_suspended: "Your account is restricted, so captions can't be changed right now.",
+  not_authorized: "This post isn't yours to edit.",
+  gone: "This post isn't available.",
+  booked_post_locked:
+    "Captions of paid partnership posts can't change while the brand's booking is open.",
+  failed: "Couldn't save your caption. Try again.",
+};
+
+/**
+ * The code of an error from updatePostCaption, on the server (to answer with) and on the phone: the
+ * error's own `code` when updatePostCaption set one, else read from the server's own throws, the
+ * database's words (0021's booked_post_locked, 0019's account_suspended) or an older build's.
+ */
 export function captionEditCode(e: unknown): CaptionEditCode {
+  const code = e && typeof e === "object" ? (e as { code?: unknown }).code : null;
+  if (typeof code === "string" && CAPTION_EDIT_CODES.includes(code)) {
+    return code as CaptionEditCode;
+  }
   const m =
     e instanceof Error
       ? e.message
