@@ -477,7 +477,7 @@ export async function deleteCreatorAccount(admin: SupabaseClient, userId: string
       stoppedSome
         ? `Your Premium subscription was cancelled, but we couldn't confirm that all of your Premium billing had stopped, so your account was not deleted and no data was removed. Try again in a few minutes, or email ${SUPPORT_EMAIL} so the rest can be checked.`
         : billing.mayHaveStopped
-          ? `Paystack accepted the cancellation of your Premium subscription, but we couldn't confirm it, so it may already have stopped. Your account was not deleted and no data was removed. Try again in a few minutes to finish, or email ${SUPPORT_EMAIL}.`
+          ? `Your Premium cancellation was accepted, but we couldn't confirm it yet, so it may already have stopped. Your account was not deleted and no data was removed. Try again in a few minutes to finish, or email ${SUPPORT_EMAIL}.`
           : `We couldn't confirm that your Premium billing had stopped, so your account was not deleted and nothing was removed. Try again in a few minutes. If it keeps happening, email ${SUPPORT_EMAIL}.`,
       {
         ...NOTHING_CHANGED,

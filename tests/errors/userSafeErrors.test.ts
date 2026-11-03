@@ -156,7 +156,29 @@ function readable(file: string): Text[] {
   return out;
 }
 
-/** The literal arguments, and named string constants, of every `new UserFacingError(` in a file. */
+/** The classes that extend UserFacingError: their sentences cross to the browser as written. */
+const SUBCLASSES = /new (?:AccountDeletionError|ReportError|BookingRefusal)\(/g;
+
+/** The index of the `)` that closes the call whose `(` is at `open`, skipping string literals. */
+function closeOf(p: Parsed, open: number): number {
+  let depth = 0;
+  for (let k = open; k < p.code.length; k++) {
+    const inLiteral = p.literals.find((l) => l.start <= k && k < l.end);
+    if (inLiteral) {
+      k = inLiteral.end - 1;
+      continue;
+    }
+    if (p.code[k] === "(") depth++;
+    else if (p.code[k] === ")" && --depth === 0) return k;
+  }
+  return p.code.length;
+}
+
+/**
+ * The literal arguments, and named string constants, of every `new UserFacingError(` in a file,
+ * and every sentence inside a subclass's call (AccountDeletionError takes a status first, and a
+ * refusal's words are often a ternary).
+ */
 function ourSentences(file: string, constants: Map<string, string>): Text[] {
   const source = read(file);
   const p = parse(source);
@@ -171,6 +193,19 @@ function ourSentences(file: string, constants: Map<string, string>): Text[] {
     const name = /^([A-Z][A-Z0-9_]*)\b/.exec(p.code.slice(at))?.[1];
     const value = name ? constants.get(name) : undefined;
     if (value !== undefined) out.push({ file, line: p.lineOf(at), text: value });
+  }
+  for (const m of p.code.matchAll(SUBCLASSES)) {
+    const open = m.index! + m[0].length - 1;
+    const close = closeOf(p, open);
+    for (const l of p.literals) {
+      if (l.start > open && l.end <= close && !/^[a-z_]+$/.test(l.text)) {
+        out.push({ file, line: p.lineOf(l.start), text: l.text });
+      }
+    }
+    for (const c of p.code.slice(open, close).matchAll(/\b([A-Z][A-Z0-9_]{2,})\b/g)) {
+      const value = constants.get(c[1]!);
+      if (value !== undefined) out.push({ file, line: p.lineOf(open), text: value });
+    }
   }
   return out;
 }
@@ -236,8 +271,8 @@ const ALLOW: Allow[] = [
   },
   {
     file: /^lib\/billing\.functions\.ts$/,
-    match: /Couldn't (open Paystack checkout|confirm this payment with Paystack)/,
-    why: "C51: names the checkout the person opened; its wording waits for the owner's D1",
+    match: /^Couldn't open Paystack checkout\. Please try again\.$/,
+    why: "C51: names the checkout the person opened (D1 default keeps it)",
   },
   {
     file: /^components\/collab\/PayoutAccount\.tsx$/,
@@ -299,6 +334,22 @@ describe("words (5B.3): no supplier, setting or status in what people read", () 
 
   it("has no stale allowance", () => {
     expect(ALLOW.filter((a) => !used.has(a)).map((a) => a.why)).toEqual([]);
+  });
+
+  // Owner decision D1 (default): checkout files may name Paystack as the checkout the person
+  // opened, never to explain a refusal, a wait or a failed change (C38, C51).
+  it("names Paystack in a failure only for the checkout the person opened (D1)", () => {
+    const CHECKOUT = ALLOW[0]!.file;
+    const FAILURE =
+      /\b(?:couldn't|could not|didn't|did not|hasn't|has not|wasn't|was not|isn't|failed|refused|try again)\b/i;
+    const KEEP = new Set([
+      "Couldn't open Paystack checkout. Please try again.",
+      "Paystack didn't load. Please try again.",
+    ]);
+    const files = ALL.filter((f) => CHECKOUT.test(f) || f === "lib/billing.functions.ts");
+    const texts = [...files.flatMap(readable), ...thrown, ...maps];
+    const seen = texts.filter((t) => /Paystack/.test(t.text) && FAILURE.test(t.text));
+    expect(new Set(seen.map((t) => t.text.trim()))).toEqual(KEEP);
   });
 });
 

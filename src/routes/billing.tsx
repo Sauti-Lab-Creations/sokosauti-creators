@@ -80,7 +80,7 @@ const CHANGE_ERRORS: Record<ChangeError | "server_error", string> = {
   no_paid_plan: "There's no paid period to schedule a change for.",
   nothing_pending: "There's no scheduled change to undo.",
   paystack_disable_failed:
-    "We couldn't update your Paystack subscription, so nothing changed. Please try again.",
+    "We couldn't update your subscription, so nothing changed. Please try again.",
   server_error: "Something went wrong on our side and nothing changed. Please try again.",
 };
 
@@ -135,14 +135,14 @@ function toastUnconfirmed(verified: VerifiedCheckout | null, error: string | nul
   if (verified?.reason === "not_successful") {
     // Paystack's final answer: abandoned, failed or reversed.
     toast("Payment not completed", {
-      description: "Paystack didn't confirm a payment. Nothing was charged.",
+      description: "The payment wasn't confirmed. Nothing was charged.",
     });
   } else if (!verified && error) {
     toast("We couldn't confirm your payment", { description: error });
   } else {
     // 'pending': Paystack is still processing it, and the webhook applies it later.
     toast("Still confirming your payment", {
-      description: "Paystack hasn't confirmed it yet; your Premium updates as soon as it does.",
+      description: "Your payment isn't confirmed yet; your plan updates as soon as it is.",
     });
   }
 }
@@ -386,7 +386,7 @@ function BillingPage() {
       else window.location.assign(res.url);
     } catch (e) {
       console.error("[billing] manage link failed", e);
-      toast.error("Couldn't open Paystack", {
+      toast.error("Couldn't open your card settings", {
         description: "Please try again or contact support.",
       });
     } finally {

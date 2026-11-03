@@ -406,7 +406,7 @@ export const verifyPremiumPayment = createServerFn({ method: "POST" })
         message: verify.message,
       });
       throw new UserFacingError(
-        "Couldn't confirm this payment with Paystack yet. Try again in a moment.",
+        "We couldn't confirm this payment yet. Try again in a moment.",
         "unavailable",
       );
     }
