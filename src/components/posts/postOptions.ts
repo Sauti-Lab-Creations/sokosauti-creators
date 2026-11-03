@@ -20,6 +20,11 @@ export type PostTarget = {
   /** A carousel's photo count; 0 or 1 for anything else. */
   slideCount: number;
   caption: string;
+  /**
+   * The caption above is the stored one (a feed post, MyPost). A public profile's tile only has
+   * the title: Edit caption then starts from getPostManageInfo's caption.
+   */
+  captionExact?: boolean;
   createdAt: string;
   coverUrl: string;
   paid: PaidLabel;
@@ -39,6 +44,7 @@ export function targetFromFeed(post: FeedPost): PostTarget {
     type: post.type,
     slideCount: post.slides?.length ?? 0,
     caption: post.caption ?? "",
+    captionExact: true,
     createdAt: post.created_at,
     coverUrl: post.cover_url,
     paid: post.paid ?? null,
@@ -54,6 +60,8 @@ export function targetFromTile(
     id: string;
     type: string;
     title: string;
+    /** MyPost's stored caption; a public profile's row has none. */
+    caption?: string;
     cover_url: string;
     created_at: string;
     collab_brand: string | null;
@@ -67,7 +75,8 @@ export function targetFromTile(
     id: post.id,
     type: post.type,
     slideCount: post.slideCount ?? 0,
-    caption: post.title ?? "",
+    caption: post.caption ?? post.title ?? "",
+    captionExact: post.caption !== undefined,
     createdAt: post.created_at,
     coverUrl: post.cover_url,
     paid:
@@ -227,6 +236,34 @@ export function dropPost<T>(data: T, id: string): T {
       return (posts === page.posts ? data : { ...data, posts }) as T;
     }
     if (page.id === id) return null as T;
+  }
+  return data;
+}
+
+/**
+ * A cached query's data with one post's caption edited (3.7): a list of posts, a feed page
+ * ({ posts }), a profile ({ posts_list }), or one post (or its manage info, which has no id). Other
+ * data comes back as it was; data that doesn't hold the post is the same object.
+ */
+export function patchPost<T>(data: T, id: string, patch: Record<string, unknown>): T {
+  const one = (p: unknown) =>
+    (p as { id?: unknown } | null)?.id === id ? { ...(p as object), ...patch } : p;
+  if (Array.isArray(data)) {
+    return (
+      data.some((p) => (p as { id?: unknown } | null)?.id === id) ? data.map(one) : data
+    ) as T;
+  }
+  if (data && typeof data === "object") {
+    const page = data as { posts?: unknown; posts_list?: unknown; id?: unknown };
+    if (Array.isArray(page.posts)) {
+      const posts = patchPost(page.posts, id, patch);
+      return (posts === page.posts ? data : { ...data, posts }) as T;
+    }
+    if (Array.isArray(page.posts_list)) {
+      const list = patchPost(page.posts_list, id, patch);
+      return (list === page.posts_list ? data : { ...data, posts_list: list }) as T;
+    }
+    if (page.id === id) return { ...data, ...patch } as T;
   }
   return data;
 }

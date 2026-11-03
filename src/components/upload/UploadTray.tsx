@@ -112,6 +112,7 @@ export function UploadTray({ open, jobId, onClose }: UploadTrayProps) {
   const act = (action: FailAction, j: Job) => {
     switch (action) {
       case "retry":
+      case "tryAgain":
         uploadActions.retry(j.id);
         return;
       case "retryWifi":
@@ -266,6 +267,10 @@ function JobDetail({
         cellular,
         sent: job.createSent,
         detail: job.error?.detail,
+        edit: {
+          muteOnly: !!job.draft?.mute && !job.draft?.trim,
+          need: job.error?.need,
+        },
       })
     : null;
   const meta = job.status === "uploading" && !job.indeterminate ? trayMeta(job) : rowSubtitle(job);

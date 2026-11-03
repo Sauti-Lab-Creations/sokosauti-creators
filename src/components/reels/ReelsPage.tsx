@@ -32,11 +32,12 @@ import { POST_MENU } from "@/components/create/flags";
 import { RootSnackbar } from "@/components/create/RootSnackbar";
 import { useLowTier } from "@/components/create/shellUi";
 import { t } from "@/components/posts/copy";
-import { openPostOptions } from "@/components/posts/postActions";
+import { openPostOptions, usePatched } from "@/components/posts/postActions";
 import { PostActionsHost } from "@/components/posts/PostActionsHost";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { ReelGradient, VideoSlideChrome } from "@/components/videos/VideoSlideChrome";
 import { REEL_WIDE } from "@/lib/media/frames";
+import { storedRatio } from "@/lib/media/storedShape";
 import { labelOf } from "@/lib/paidLabel";
 import { cn } from "@/lib/utils";
 import { slideArea, useReelsDock } from "./dock";
@@ -275,7 +276,7 @@ function pauseAllExcept(active: HTMLVideoElement) {
 }
 
 function ReelSlide({
-  post,
+  post: given,
   muted,
   onToggleMute,
   priority,
@@ -295,6 +296,8 @@ function ReelSlide({
   /** The dock was shown over this reel at rest by keyboard focus: its area eases to the dock's. */
   ease?: boolean;
 }) {
+  // The caption as last edited here (Edit caption, create-v3 3.7).
+  const post = usePatched(given);
   const recordView = useServerFn(recordPostView);
   const ref = useRef<HTMLElement>(null);
   const vref = useRef<HTMLVideoElement>(null);
@@ -314,11 +317,13 @@ function ReelSlide({
   // and the current video stalls on weak connections.
   const [canWarmNext, setCanWarmNext] = useState(false);
   const [captionExpanded, setCaptionExpanded] = useState(false);
-  // The reel's shape, from the first source known (7.4): the stored size once v3b's 0025 is on, the
-  // poster's size once it loads, then the video's own once its metadata arrives; else 9:16.
+  // The reel's shape (7.4): the stored size (0025, null while MEDIA_SHAPE_ENABLED is off), which is
+  // the clip's own, so the slide has its layout at first paint; else the poster's size once it
+  // loads; else 9:16. The video's metadata, once read, wins over both (storedShape.ts).
   const [posterRatio, setPosterRatio] = useState<number | null>(null);
   const [videoRatio, setVideoRatio] = useState<number | null>(null);
-  const ratio = videoRatio ?? posterRatio;
+  const stored = useMemo(() => storedRatio(given), [given]);
+  const ratio = videoRatio ?? stored ?? posterRatio;
   const [canFull, setCanFull] = useState(false);
   const [full, setFull] = useState(false);
   const fullRef = useRef(false);
@@ -404,9 +409,11 @@ function ReelSlide({
     };
   }, [active, post.id]);
 
-  // The poster's size, read once (the video element shows the poster but doesn't tell its size).
+  // The poster's size, read once (the video element shows the poster but doesn't tell its size),
+  // unless the stored size already gave the shape.
+  const hasStored = stored !== null;
   useEffect(() => {
-    if (!LAYOUT_ON || !poster || posterIsVideo || typeof Image === "undefined") return;
+    if (!LAYOUT_ON || !poster || posterIsVideo || hasStored || typeof Image === "undefined") return;
     const img = new Image();
     let live = true;
     img.onload = () => {
@@ -419,7 +426,7 @@ function ReelSlide({
       live = false;
       img.onload = null;
     };
-  }, [poster, posterIsVideo]);
+  }, [poster, posterIsVideo, hasStored]);
 
   // Full screen (7.3): offered where the browser can; leaving it by any path unlocks the
   // orientation and comes back to this slide. Focus follows (WCAG 2.4.3): in, to "Exit full

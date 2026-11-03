@@ -34,7 +34,7 @@ const snapshot = (n: string) =>
   } & Record<string, unknown>;
 
 describe("flags (owner decisions, 29 and 30 Oct 2026)", () => {
-  it("ships P1 only: no contest, no location until 0020 is applied; v3a frames, 4:5 tiles, the post menu, the edit tools and the quiet normaliser", () => {
+  it("ships P1 only: no contest, no location until 0020 is applied; v3a frames, 4:5 tiles, the post menu, the edit tools and the quiet normaliser; v3b's Edit caption, the media shape since 0025 was applied (3 Nov 2026), and no Trim and Sound until D6", () => {
     expect({ ...flags }).toEqual({
       CREATE_V2: true,
       CONTEST_ENABLED: false,
@@ -48,11 +48,16 @@ describe("flags (owner decisions, 29 and 30 Oct 2026)", () => {
       // The Reels tab's layout: each reel at its shape above a solid dock (owner, 1 Nov 2026).
       REELS_LAYOUT: true,
       POST_MENU: true,
-      // Edit caption arrives in v3b.
-      CAPTION_EDIT: false,
+      // Edit caption (v3b, 3.7); its "Edited" mark comes with MEDIA_SHAPE_ENABLED.
+      CAPTION_EDIT: true,
+      // On since migration 0025 was applied in production (3 Nov 2026, drizzle row 24); it stays
+      // the kill switch (off: nothing names the four columns; tests/posts/mediaShape.test.ts).
+      MEDIA_SHAPE_ENABLED: true,
       EDIT_TOOLS: true,
       PHOTO_LOOKS: true,
       PHOTO_ROTATE: true,
+      // Trim and Sound (v3b, 5.7) are built and tested in Chromium; on after D6 on real phones.
+      VIDEO_TRIM: false,
       NORMALIZER_QUIET: true,
     });
   });
@@ -112,33 +117,58 @@ describe("migration 0020", () => {
 });
 
 describe("reads name location only behind the flag", () => {
-  // The three feed selects as they were before migration 0020, with is_premium on the creator
-  // since the badge became Premium's (src/lib/verifiedBadge.ts, 2 Nov 2026).
+  // The three feed selects as they were before migrations 0020 and 0025 (and are with
+  // MEDIA_SHAPE_ENABLED off), with is_premium on the creator since the badge became Premium's
+  // (src/lib/verifiedBadge.ts, 2 Nov 2026).
   const CARD =
     "id,type,title,caption,category,industry,is_hd,views,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified,is_premium)";
   const LIST =
     "id,type,title,caption,category,industry,is_hd,views,watch_sessions,watch_ms,watch_completions,watch_skips,cover_url,trailer_url,slides,collab_brand,video_normalized,created_at,creator:profiles!posts_creator_id_fkey(id,handle,display_name,avatar_url,verified,is_premium)";
+  /** A select as it ships: 0025's columns after collab_brand (MEDIA_SHAPE_ENABLED on). */
+  const shaped = (s: string) =>
+    s.replace(
+      "collab_brand,",
+      "collab_brand,media_width,media_height,duration_ms,caption_edited_at,",
+    );
+
+  /** posts.functions' feedPostColumns with the given switches. */
+  async function columnsWith(over: { LOCATION_ENABLED?: boolean; MEDIA_SHAPE_ENABLED?: boolean }) {
+    vi.resetModules();
+    vi.doMock("@/components/create/flags", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      ...over,
+    }));
+    return (await import("../../src/lib/posts.functions")).feedPostColumns;
+  }
 
   afterEach(() => {
     vi.doUnmock("@/components/create/flags");
     vi.resetModules();
   });
 
-  it("listPosts, getPostById and searchAll select what they did while LOCATION_ENABLED is off", () => {
-    expect(feedPostColumns()).toBe(CARD);
-    expect(feedPostColumns({ watchStats: true })).toBe(LIST);
+  it("listPosts, getPostById and searchAll select what they ship with while LOCATION_ENABLED is off: 0025's columns, no location", () => {
+    expect(feedPostColumns()).toBe(shaped(CARD));
+    expect(feedPostColumns({ watchStats: true })).toBe(shaped(LIST));
     expect(feedPostColumns({ watchStats: true }).split(",")).not.toContain("location");
   });
 
+  it("and what they did before 0025 with MEDIA_SHAPE_ENABLED off (the kill switch)", async () => {
+    const columns = await columnsWith({ MEDIA_SHAPE_ENABLED: false });
+    expect(columns()).toBe(CARD);
+    expect(columns({ watchStats: true })).toBe(LIST);
+    expect(columns({ watchStats: true }).split(",")).not.toContain("location");
+  });
+
   it("add location once LOCATION_ENABLED is on", async () => {
-    vi.resetModules();
-    vi.doMock("@/components/create/flags", async (importOriginal) => ({
-      ...(await importOriginal<object>()),
-      LOCATION_ENABLED: true,
-    }));
-    const { feedPostColumns: columns } = await import("../../src/lib/posts.functions");
-    expect(columns()).toBe(CARD.replace("collab_brand,", "collab_brand,location,"));
+    const columns = await columnsWith({ LOCATION_ENABLED: true });
+    expect(columns()).toBe(shaped(CARD).replace("collab_brand,", "collab_brand,location,"));
     expect(columns({ watchStats: true })).toBe(
+      shaped(LIST).replace("collab_brand,", "collab_brand,location,"),
+    );
+    // With MEDIA_SHAPE_ENABLED off, location alone, as before 0025.
+    const before0025 = await columnsWith({ LOCATION_ENABLED: true, MEDIA_SHAPE_ENABLED: false });
+    expect(before0025()).toBe(CARD.replace("collab_brand,", "collab_brand,location,"));
+    expect(before0025({ watchStats: true })).toBe(
       LIST.replace("collab_brand,", "collab_brand,location,"),
     );
   });

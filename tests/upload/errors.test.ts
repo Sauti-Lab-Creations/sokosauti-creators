@@ -239,9 +239,38 @@ describe("every code has its copy and actions", () => {
     expect(RETRYABLE.other_account).toBe(false);
   });
 
-  it("retryable: network, offline, auth and unknown; the rest need another action", () => {
+  it("retryable: network, offline, auth, unknown and the copy path's two; the rest need another action", () => {
     const retryable = UPLOAD_ERROR_CODES.filter((c) => RETRYABLE[c]);
-    expect(retryable).toEqual(["network", "offline", "auth", "unknown"]);
+    expect(retryable).toEqual([
+      "network",
+      "offline",
+      "auth",
+      "unknown",
+      "edit_failed",
+      "edit_space",
+    ]);
+  });
+
+  it("the copy path (create-v3 5.11): Try again or Discard, with what to free on a full phone", () => {
+    const base = { kind: "Reel" as const, photos: 0, collab: null, pct: 4, cellular: false };
+    expect(failureCopy("edit_failed", base)).toEqual({
+      title: "Couldn't trim your video",
+      body: "Try again. If it keeps failing, choose the video again.",
+      actions: ["tryAgain", "discard"],
+    });
+    expect(failureCopy("edit_failed", { ...base, edit: { muteOnly: true } }).title).toBe(
+      "Couldn't turn off your video's sound",
+    );
+    expect(
+      failureCopy("edit_space", { ...base, edit: { muteOnly: false, need: 74_000_000 } }),
+    ).toEqual({
+      title: "Couldn't trim your video",
+      body: "Not enough space on your phone to prepare this video. Free up 74 MB and try again.",
+      actions: ["tryAgain", "discard"],
+    });
+    // A tiny or unknown shortfall still names a size.
+    expect(failureCopy("edit_space", base).body).toContain("Free up 1 MB");
+    expect(failActionLabel("tryAgain", { kind: "Reel" })).toBe("Try again");
   });
 });
 

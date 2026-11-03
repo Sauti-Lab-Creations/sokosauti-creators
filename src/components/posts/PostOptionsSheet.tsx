@@ -88,14 +88,17 @@ export function PostOptionsSheet({
         className={cn(
           "relative flex min-h-14 w-full items-center gap-4 px-6 py-2 text-left",
           r.id === "delete" ? "text-destructive" : "text-foreground",
-          r.disabled && "opacity-60",
           STATE_LAYER,
           ROW_FOCUS,
         )}
       >
-        <Icon className="h-6 w-6 shrink-0" aria-hidden />
+        {/* Only the icon and the label dim: the reason under a disabled row ("Locked while…",
+            "You're offline") stays readable (4.5:1), as the type menu's does. */}
+        <Icon className={cn("h-6 w-6 shrink-0", r.disabled && "opacity-60")} aria-hidden />
         <span className="min-w-0">
-          <span className="block text-[16px] leading-6">{r.label}</span>
+          <span className={cn("block text-[16px] leading-6", r.disabled && "opacity-60")}>
+            {r.label}
+          </span>
           {r.subtitle && (
             <span className="block text-[12px] leading-4 text-muted-foreground">{r.subtitle}</span>
           )}

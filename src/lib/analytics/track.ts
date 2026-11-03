@@ -34,6 +34,10 @@ export type TrackEvents = {
   delete_fail: { code: string };
   /** Share or Copy link from Post options. */
   share: { surface: string };
+  /** Edit caption saved (create-v3 3.7). */
+  caption_edit: Record<string, never>;
+  /** Edit caption refused: offline, links, account_suspended, not_authorized, booked_post_locked or failed. */
+  caption_edit_fail: { code: string };
   /** The Edit layer opened (create-v3 5.3) on a tab. */
   edit_open: { tab: string; kind: string };
   /** A look chosen, or its strength let go of. */
@@ -42,8 +46,16 @@ export type TrackEvents = {
   light_set: { tool: string };
   /** Crop › Rotate. */
   rotate: Record<string, never>;
-  /** A post's edits baked into its files: how long, and how (ctx, cpu, or a rotation only). */
+  /** A post's edits baked into its files: how long, and how (ctx, cpu, a rotation only, or copy). */
   bake_done: { kind: string; ms: number; path: string };
+  /** The copy path failed (create-v3 5.11): edit_failed or edit_space. */
+  bake_fail: { code: string };
+  /** A trim committed (create-v3 5.7): seconds kept before and after (the kind never moves). */
+  trim_set: { before_s: number; after_s: number };
+  /** Sound turned off. */
+  mute_on: Record<string, never>;
+  /** What the video support check found (create-v3 5.7): ok, noStorage, lowSpace or unsupported. */
+  video_edit_support: { result: string };
 };
 
 export type TrackEvent = keyof TrackEvents;

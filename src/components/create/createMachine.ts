@@ -15,13 +15,21 @@ import {
   collabDefaultKind,
   contentTypeFor,
 } from "@/lib/create/inferType";
+import {
+  clampTrim,
+  coverInRange,
+  draftVideo,
+  normalizeTrim,
+  postedSeconds,
+  tenth,
+} from "@/lib/create/videoEdit";
 import type { DraftSeed } from "@/lib/create/persist";
 import { DEFAULT_EDIT, NO_LIGHT, editOf, lightChanged, lightRange } from "@/lib/create/looks";
 import { linkMatch } from "@/lib/create/postFields";
 import { chooseMixed, mediaUrls, type PickOutcome } from "@/lib/create/validatePicked";
 import { differs, draftPhotoRatio, refitCrop } from "@/lib/media/frames";
 import { containsLink } from "@/lib/moderation";
-import { EDIT_TOOLS, FEED_FRAMES, PHOTO_LOOKS, PHOTO_ROTATE } from "./flags";
+import { EDIT_TOOLS, FEED_FRAMES, PHOTO_LOOKS, PHOTO_ROTATE, VIDEO_TRIM } from "./flags";
 import type {
   CollabContext,
   ComposerFrom,
@@ -43,6 +51,7 @@ import type {
   ReadingFlow,
   Rejection,
   Rotation,
+  Trim,
 } from "./types";
 
 /** The hidden inputs AppShell mounts (S2), one per accept and capture combination. */
@@ -114,6 +123,14 @@ export type CreateEvent =
       previewUrl: string | null;
       black?: boolean;
     }
+  /**
+   * Trim (create-v3 5.7): the range that posts, its start already on a keyframe. Kept inside the
+   * clip and at least 1 s; the kind stays as chosen (no kind has a length limit since 1 Nov 2026);
+   * a cover now outside the range is chosen again.
+   */
+  | { type: "SET_TRIM"; start: number; end: number }
+  /** Sound (5.7): off posts the video with no audio track. */
+  | { type: "SET_MUTE"; on: boolean }
   /** Android back, from the back stack (never straight from popstate), or the app bar's arrow. */
   | { type: "BACK" }
   | { type: "DISCARD" }
@@ -244,6 +261,8 @@ function withMedia(draft: Draft, outcome: Extract<PickOutcome, { status: "ok" }>
       : null,
     crops: {},
     edit: DEFAULT_EDIT,
+    trim: null,
+    mute: false,
     coverAt: null,
     coverBlob: null,
   };
@@ -334,7 +353,10 @@ export function backOverlay(flow: Flow): SyncOptions {
         ? flow.composer
         : null;
   const layer = composer?.layer ?? null;
-  return { discard: layer === "discard", dialog: layer === "mixed" || layer === "ack" };
+  return {
+    discard: layer === "discard",
+    dialog: layer === "mixed" || layer === "ack" || layer === "toolsInfo",
+  };
 }
 
 /**
@@ -350,7 +372,12 @@ export function themeFor(flow: Flow, opts: { appBar?: boolean } = {}): string {
     if (flow.layer === "edit" || flow.layer === "cover" || flow.layer === "preview") {
       return THEME_COLORS.media;
     }
-    if (flow.layer === "discard" || flow.layer === "mixed" || flow.layer === "ack") {
+    if (
+      flow.layer === "discard" ||
+      flow.layer === "mixed" ||
+      flow.layer === "ack" ||
+      flow.layer === "toolsInfo"
+    ) {
       return THEME_COLORS.scrim;
     }
     // The menus leave the app bar on screen.
@@ -447,9 +474,12 @@ function refitCrops(
 
 /**
  * The Edit layer's tabs for a draft (create-v3 5.3): Looks and Light while PHOTO_LOOKS is on and
- * the post has a photo that isn't a GIF, Crop for any photo. Videos get theirs in v3b and v3c.
+ * the post has a photo that isn't a GIF, Crop for any photo; Trim and Sound for a video this phone
+ * can show while VIDEO_TRIM is on (the tools row offers them only where it can trim, 5.7).
  */
 export function editTabs(draft: Pick<Draft, "media">): EditTab[] {
+  const clip = draftVideo(draft);
+  if (clip) return VIDEO_TRIM && EDIT_TOOLS && clip.previewable ? ["trim", "sound"] : [];
   const photos = draft.media.filter((m): m is PickedPhoto => m.type === "photo");
   if (!photos.length) return [];
   const looks = PHOTO_LOOKS && EDIT_TOOLS && photos.some((p) => !p.gif);
@@ -542,9 +572,59 @@ function editStep(flow: ComposingFlow, event: CreateEvent): Step | null {
       return edited(flow, { ...draft, edit: { ...look, light: NO_LIGHT } });
     case "ROTATE":
       return rotated(flow, event);
+    case "SET_TRIM":
+      return trimmed(flow, { start: event.start, end: event.end });
+    case "SET_MUTE": {
+      const clip = draftVideo(draft);
+      if (!VIDEO_TRIM || !clip || !!draft.mute === event.on) return same;
+      return edited(
+        flow,
+        { ...draft, mute: event.on },
+        event.on ? [{ type: "track", event: "mute_on", props: {} }] : [],
+      );
+    }
     default:
       return null;
   }
+}
+
+/**
+ * A new trim (5.7): kept inside the clip, at least 1 s; the whole clip is no trim. The kind is the
+ * creator's (or the booking's) whatever the length: no kind has a length limit (owner, 1 Nov
+ * 2026). A cover now outside the range is cleared so the composer picks one inside it.
+ */
+function trimmed(flow: ComposingFlow, want: Trim): Step {
+  const draft = flow.draft;
+  const clip = draftVideo(draft);
+  if (!VIDEO_TRIM || !clip || clip.duration === null || clip.duration <= 0) {
+    return { flow, effects: [] };
+  }
+  const duration = clip.duration;
+  const range = clampTrim(want, duration);
+  const trim = normalizeTrim({ start: tenth3(range.start), end: tenth3(range.end) }, duration);
+  const same = (a: Trim | null | undefined, b: Trim | null) =>
+    (!a && !b) || (!!a && !!b && a.start === b.start && a.end === b.end);
+  if (same(draft.trim, trim)) return { flow, effects: [] };
+  const before = postedSeconds(draft) ?? duration;
+  const next: Draft = { ...draft, trim };
+  const after = postedSeconds(next) ?? duration;
+  const range2 = trim ?? { start: 0, end: duration };
+  if (!coverInRange(draft.coverAt, range2)) {
+    next.coverAt = null;
+    next.coverBlob = null;
+  }
+  return edited(flow, next, [
+    {
+      type: "track",
+      event: "trim_set",
+      props: { before_s: tenth(before), after_s: tenth(after) },
+    },
+  ]);
+}
+
+/** Thousandths: what the trim keeps (keyframes sit between tenths). */
+function tenth3(t: number): number {
+  return Math.round(t * 1000) / 1000;
 }
 
 function dirtied(before: Draft, after: Draft): CreateEffect[] {
@@ -937,6 +1017,12 @@ function composingStep(flow: ComposingFlow, event: CreateEvent, env: MachineEnv)
       if (layer === "mixed" || layer === "ack" || layer === "discard" || flow.empty) return same;
       const first = draft.media[0];
       if ((layer === "edit" || layer === "aspectMenu") && first?.type !== "photo") return same;
+      // "Why are some video tools missing?" (5.2): a video's, with VIDEO_TRIM.
+      if (layer === "toolsInfo") {
+        return VIDEO_TRIM && first?.type === "video"
+          ? { flow: { ...flow, layer }, effects: [] }
+          : same;
+      }
       // Straight to the layer (EDIT_TOOLS off: today's Adjust) opens on Crop.
       if (layer === "edit") return { flow: { ...flow, layer, editTab: "crop" }, effects: [] };
       const video = first?.type === "video" ? first : null;
