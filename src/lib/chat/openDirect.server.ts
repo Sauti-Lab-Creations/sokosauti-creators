@@ -4,7 +4,10 @@
 // SokoSauti brand; a creator only by someone who follows them. Nobody messages themselves, a
 // suspended account, or an account that is disabled or gone, and a suspended account messages nobody.
 // Then it reuses the pair's direct chat or makes one with the service role: the conversation, then
-// both members; a conversation whose members could not be written is deleted again.
+// both members; a conversation whose members could not be written is deleted again. Two openings of
+// one pair at once (a double tap, two tabs) each found no chat: migration 0027's
+// one_direct_chat_per_pair refuses the second pair of members (23505, attack review ATK-C3), so the
+// loser deletes its half-made chat and answers the winner's.
 //
 // There is no group creation (nothing in the app makes groups, owner Q19) and no title: a direct chat
 // has no words of its own to moderate. Its messages go through sendMessage, which moderates and
@@ -134,6 +137,11 @@ export async function openDirectConversation(
     // No half-made chat stays behind (its creator could still read it).
     const undo = await admin.from("conversations").delete().eq("id", convId);
     if (undo.error) console.error("[chat] half-made conversation not removed", convId, undo.error);
+    // Another opening of the same pair got there first: answer its chat.
+    if ((members.error as { code?: string }).code === "23505") {
+      const winner = await existingDirect(admin, userId, peerId);
+      if (winner) return winner;
+    }
     failed("participants insert failed", members.error);
   }
   return convId;

@@ -87,11 +87,14 @@ type World = {
   insertConvError?: boolean;
   insertMembersError?: boolean;
   suspensionReadError?: boolean;
+  /** Another opening of the same pair won the race (attack review ATK-C3): 0027 refuses our members. */
+  lostRace?: boolean;
 };
 const has = (c: Call, op: string) => c.ops.some(([o]) => o === op);
 const eqOf = (c: Call, col: string) => c.ops.find(([o, k]) => o === "eq" && k === col)?.[2];
 
 function world(w: World) {
+  let raceLost = false;
   answer = (c) => {
     if (c.table === "profiles")
       return { data: w.peer === undefined ? { id: eqOf(c, "id"), disabled: false } : w.peer };
@@ -107,16 +110,24 @@ function world(w: World) {
       return { data: (w.brands ?? []).includes(id) ? { user_id: id } : null };
     }
     if (c.table === "follows") return { data: w.follows ? { follower_id: ME } : null };
-    if (c.table === "conversation_participants" && has(c, "insert"))
+    if (c.table === "conversation_participants" && has(c, "insert")) {
+      if (w.lostRace) {
+        raceLost = true;
+        return {
+          error: { code: "23505", message: "these two accounts already have a direct chat" },
+        };
+      }
       return w.insertMembersError ? { error: { message: "members" } } : {};
+    }
+    const existing = w.existing || raceLost;
     if (c.table === "conversation_participants" && has(c, "in"))
       return {
-        data: w.existing
+        data: existing
           ? [{ conversation_id: CONV, conversation: { id: CONV, is_group: false } }]
           : [],
       };
     if (c.table === "conversation_participants")
-      return { data: w.existing ? [{ conversation_id: CONV }] : [] };
+      return { data: existing ? [{ conversation_id: CONV }] : [] };
     if (c.table === "conversations" && has(c, "insert"))
       return w.insertConvError ? { error: { message: "insert" } } : { data: { id: NEW_CONV } };
     return undefined;
@@ -218,6 +229,15 @@ describe("who may open a chat (the follow rule)", () => {
     expect((await refusal(openDirectConversation(admin as never, ME, CREATOR))).message).toBe(
       OPEN_CHAT_WORDS.failed,
     );
+  });
+
+  it("two openings at once make one chat: the loser's half-made chat goes and it answers the winner's (ATK-C3)", async () => {
+    // 0027's one_direct_chat_per_pair refuses the second pair of members (23505) once the first commits.
+    world({ follows: true, lostRace: true });
+    expect(await openDirectConversation(admin as never, ME, CREATOR)).toBe(CONV);
+    const undo = calls.find((c) => c.table === "conversations" && has(c, "delete"));
+    expect(undo && eqOf(undo, "id")).toBe(NEW_CONV);
+    expect(calls.every((c) => c.admin)).toBe(true);
   });
 });
 
