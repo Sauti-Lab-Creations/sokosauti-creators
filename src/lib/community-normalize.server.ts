@@ -14,9 +14,17 @@
 //      within DURATION_TOLERANCE); points the post's trailer_url at the copy (media_url, the original,
 //      stays for rollback); and removes the staged file and the claim.
 // Every check runs on the owner-folder copy, which the helper can't touch, so nothing can be swapped
-// between the check and the post. What the helper re-encoded can still differ from the original in
-// content of the same length: the original stays in media_url, and the post's Report entry reaches a
-// moderator (see BUILD-NOTES).
+// between the check and the post. The length is read from what a player plays, not only from the
+// file's own header (attack review ATK-M1): exactly one video track, whose length and sample times
+// match the original's, at most one sound track no longer than that, and nothing else. What the helper
+// re-encoded can still differ from the original in content of the same length: nothing on the server
+// can tell, the original stays in media_url, and the post's Report entry reaches a moderator. Closing
+// that needs the owner's approval of a re-encode, or no community path (an owner decision; BUILD-NOTES).
+//
+// One helper, one live claim (attack review ATK-L1; migration 0027's one_live_claim_per_helper also
+// refuses a second one when two requests race), picked at random among the oldest candidates it can
+// take, so walking the queue doesn't lead to a chosen post. Skipping a claimed video holds it like a
+// refused file; it never marks the video done, so its owner's own normaliser still takes it.
 //
 // Holds (video_normalization_holds, migration 0027; review R1). A refused re-encode releases its claim,
 // so without a hold the same post would be offered again on the next poll, and helpers would download
@@ -27,7 +35,13 @@
 // post or an original stored elsewhere (7 days). nextCommunityVideoToNormalize leaves held posts out.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MAX_VIDEO_BYTES } from "@/lib/media/limits";
-import { httpRangeReader, looksLikeMp4, mp4DurationMs } from "@/lib/media/mp4Duration";
+import {
+  httpRangeReader,
+  looksLikeMp4,
+  mp4DurationMs,
+  mp4Tracks,
+  type Mp4Track,
+} from "@/lib/media/mp4Duration";
 import { UserFacingError } from "@/lib/userFacingError";
 
 export const STAGING_BUCKET = "normalize-staging";
@@ -96,10 +110,42 @@ export function stagingPath(helperId: string, postId: string, claimToken: string
   return `${helperId}/${postId}/${claimToken}.mp4`;
 }
 
+/** How far a re-encode's length may be from the original's (DURATION_TOLERANCE), in ms. */
+function lengthAllowance(sourceMs: number): number {
+  return Math.max(DURATION_TOLERANCE.ms, Math.round(sourceMs * DURATION_TOLERANCE.ratio));
+}
+
 /** Whether a re-encode's length matches the original's within DURATION_TOLERANCE. */
 export function durationMatches(sourceMs: number, outMs: number): boolean {
-  const allowed = Math.max(DURATION_TOLERANCE.ms, Math.round(sourceMs * DURATION_TOLERANCE.ratio));
-  return Math.abs(outMs - sourceMs) <= allowed;
+  return Math.abs(outMs - sourceMs) <= lengthAllowance(sourceMs);
+}
+
+/**
+ * Why a re-encode's tracks aren't the normaliser's output for an original of `sourceMs` (for the log),
+ * or null when they are: one video track whose own length and sample times both match the original's,
+ * at most one sound track no longer than that (a source's sound can end early), and nothing else.
+ */
+export function reencodeTracksProblem(tracks: Mp4Track[] | null, sourceMs: number): string | null {
+  if (!tracks) return "tracks unreadable";
+  const videos = tracks.filter((t) => t.kind === "vide");
+  const sounds = tracks.filter((t) => t.kind === "soun");
+  if (videos.length + sounds.length !== tracks.length)
+    return "a track that is neither video nor sound";
+  if (videos.length !== 1) return `${videos.length} video tracks`;
+  if (sounds.length > 1) return `${sounds.length} sound tracks`;
+  const video = videos[0]!;
+  if (!video.samples) return "no video frames";
+  for (const ms of [video.mediaMs, video.samplesMs]) {
+    if (ms === null || !durationMatches(sourceMs, ms))
+      return `video lasts ${ms ?? "unknown"} ms against ${sourceMs} ms`;
+  }
+  for (const sound of sounds) {
+    for (const ms of [sound.mediaMs, sound.samplesMs]) {
+      if (ms === null || ms > sourceMs + lengthAllowance(sourceMs))
+        return `sound lasts ${ms ?? "unknown"} ms against ${sourceMs} ms`;
+    }
+  }
+  return null;
 }
 
 /** A stored object's size and type from its listing, or null when it isn't there. */
@@ -142,6 +188,24 @@ export async function storedVideoDurationMs(
     return await mp4DurationMs(httpRangeReader(data.signedUrl, fetchImpl), size);
   } catch (e) {
     console.warn("[normalize] length not read", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+/** A stored video's tracks (see mp4Tracks) through a 60-second signed URL, or null when unreadable. */
+export async function storedVideoTracks(
+  admin: SupabaseClient,
+  bucket: string,
+  path: string,
+  size: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Mp4Track[] | null> {
+  try {
+    const { data } = await admin.storage.from(bucket).createSignedUrl(path, 60);
+    if (!data?.signedUrl) return null;
+    return await mp4Tracks(httpRangeReader(data.signedUrl, fetchImpl), size);
+  } catch (e) {
+    console.warn("[normalize] tracks not read", e instanceof Error ? e.message : e);
     return null;
   }
 }
@@ -282,15 +346,28 @@ export type CommunityClaim =
 export async function claimNextCommunityVideo(
   admin: SupabaseClient,
   helperId: string,
-  opts: { fetchImpl?: typeof fetch; now?: number } = {},
+  opts: { fetchImpl?: typeof fetch; now?: number; random?: () => number } = {},
 ): Promise<CommunityClaim> {
   const now = opts.now ?? Date.now();
   // Expired claims go (with what their helpers staged), so their posts become claimable again.
   await purgeExpiredClaims(admin, now);
 
-  const { data: activeClaims } = await admin.from("video_normalization_claims").select("post_id");
+  const { data: activeClaims, error: claimsErr } = await admin
+    .from("video_normalization_claims")
+    .select("post_id,claimed_by,expires_at");
+  if (claimsErr) throw claimsErr;
+  const live = (activeClaims ?? []) as {
+    post_id: string;
+    claimed_by: string;
+    expires_at: string;
+  }[];
+  // One live claim per helper (attack review ATK-L1): the next one comes once this one is submitted,
+  // skipped or expired. 0027's trigger refuses a second one when two requests race.
+  if (live.some((c) => c.claimed_by === helperId && Date.parse(c.expires_at) > now)) {
+    return { post: null };
+  }
   const excluded = new Set<string>([
-    ...((activeClaims ?? []) as { post_id: string }[]).map((c) => c.post_id),
+    ...live.map((c) => c.post_id),
     ...(await heldPostIds(admin, now)),
   ]);
 
@@ -315,6 +392,12 @@ export async function claimNextCommunityVideo(
     duration_ms: number | null;
   }[];
   if (!rows.length) return { post: null };
+  // In a random order (Fisher-Yates), so a helper can't walk the queue to a post they chose.
+  const random = opts.random ?? Math.random;
+  for (let i = rows.length - 1; i > 0; i--) {
+    const j = Math.min(i, Math.floor(random() * (i + 1)));
+    [rows[i], rows[j]] = [rows[j]!, rows[i]!];
+  }
   const { data: bookedRows } = await admin
     .from("post_bookings")
     .select("post_id")
@@ -540,6 +623,13 @@ export async function acceptCommunityNormalized(
     await discardCopy();
     return refuseFile(`length ${outMs ?? "unknown"} ms against ${claim.source_duration_ms} ms`);
   }
+  // The header is the helper's own claim: read what a player plays (attack review ATK-M1).
+  const tracks = await storedVideoTracks(admin, PUBLIC_MEDIA_BUCKET, dest, meta.size, fetchImpl);
+  const trackProblem = reencodeTracksProblem(tracks, claim.source_duration_ms);
+  if (trackProblem) {
+    await discardCopy();
+    return refuseFile(trackProblem);
+  }
 
   // Only a post still waiting for it: the owner's own normaliser may have finished meanwhile.
   const { data: updated, error: updErr } = await admin
@@ -559,5 +649,46 @@ export async function acceptCommunityNormalized(
     await discardCopy();
     return { ok: true, skipped: true };
   }
+  return { ok: true };
+}
+
+/**
+ * The helper's worker gives a claimed video up (it couldn't encode it). The post is held like a
+ * refused file (an hour, a day, then 30 days) and the claim and anything staged go. It is never marked
+ * done (attack review ATK-L1: a helper holding every claim could mark every video done, and its
+ * owner's own normaliser takes only videos not done). `admin` is the service-role client; `helperId`
+ * comes from the verified JWT.
+ */
+export async function skipCommunityVideo(
+  admin: SupabaseClient,
+  helperId: string,
+  postId: string,
+  claimToken: string,
+  now: number = Date.now(),
+): Promise<{ ok: true }> {
+  const { data, error } = await admin
+    .from("video_normalization_claims")
+    .select("claimed_by,claim_token,expires_at")
+    .eq("post_id", postId)
+    .maybeSingle();
+  if (error) {
+    console.error("[normalize] claim read failed", error);
+    throw new UserFacingError(NORMALIZE_WORDS.failed, "unavailable");
+  }
+  const claim = data as { claimed_by: string; claim_token: string; expires_at: string } | null;
+  if (!claim || claim.claimed_by !== helperId || claim.claim_token !== claimToken) {
+    throw new UserFacingError(NORMALIZE_WORDS.noClaim, "not_found");
+  }
+  // Anything the helper staged for this claim goes with it.
+  await removeQuietly(admin, STAGING_BUCKET, [stagingPath(helperId, postId, claimToken)]);
+  const expired = Date.parse(claim.expires_at) < now;
+  if (!expired) await holdPost(admin, postId, "refused", now);
+  const { error: delErr } = await admin
+    .from("video_normalization_claims")
+    .delete()
+    .eq("post_id", postId)
+    .eq("claim_token", claimToken);
+  if (delErr) console.warn("[normalize] claim not released", delErr.message);
+  if (expired) throw new UserFacingError(NORMALIZE_WORDS.noClaim, "not_found");
   return { ok: true };
 }

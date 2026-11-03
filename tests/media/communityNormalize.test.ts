@@ -3,6 +3,7 @@ import {
   FIRST_READ_BYTES,
   looksLikeMp4,
   mp4DurationMs,
+  mp4Tracks,
   type RangeReader,
 } from "../../src/lib/media/mp4Duration";
 
@@ -44,15 +45,36 @@ const concat = (...parts: Uint8Array[]) => {
   return out;
 };
 const ftyp = () => box("ftyp", new TextEncoder().encode("isom\0\0\0\0isomavc1"));
-/** An MP4 of `ms` milliseconds: moov first (faststart) or after a big mdat. */
+const u32s = (...n: number[]) => {
+  const out = new Uint8Array(n.length * 4);
+  n.forEach((v, i) => new DataView(out.buffer).setUint32(i * 4, v));
+  return out;
+};
+/** A track as a player reads it: hdlr's kind, mdhd's length and the samples' (stts) total, in ms. */
+type Track = { kind: string; ms: number; samplesMs?: number };
+function trak(t: Track): Uint8Array {
+  // timescale 1000; one sample lasting the whole track (enough for the reader's sums).
+  const mdhd = box("mdhd", concat(u32s(0, 0, 0, 1000, t.ms), new Uint8Array(4)));
+  const hdlr = box(
+    "hdlr",
+    concat(u32s(0, 0), new TextEncoder().encode(t.kind), new Uint8Array(13)),
+  );
+  const stts = box("stts", u32s(0, 1, 1, t.samplesMs ?? t.ms));
+  return box("trak", box("mdia", concat(mdhd, hdlr, box("minf", box("stbl", stts)))));
+}
+/**
+ * An MP4 whose header (mvhd) says `ms` milliseconds: moov first (faststart) or after a big mdat. Its
+ * tracks are a video and a sound track as long as the header says, unless `tracks` says otherwise.
+ */
 function mp4(
   ms: number,
-  opts: { moovLast?: boolean; mdatBytes?: number; version?: 0 | 1 } = {},
+  opts: { moovLast?: boolean; mdatBytes?: number; version?: 0 | 1; tracks?: Track[] } = {},
 ): Uint8Array {
-  const moov = box(
-    "moov",
-    concat(mvhd(1000, ms, opts.version ?? 0), box("trak", new Uint8Array(40))),
-  );
+  const tracks = opts.tracks ?? [
+    { kind: "vide", ms },
+    { kind: "soun", ms },
+  ];
+  const moov = box("moov", concat(mvhd(1000, ms, opts.version ?? 0), ...tracks.map(trak)));
   const mdat = box("mdat", new Uint8Array(opts.mdatBytes ?? 1024));
   return opts.moovLast ? concat(ftyp(), mdat, moov) : concat(ftyp(), moov, mdat);
 }
@@ -109,6 +131,24 @@ describe("an MP4's length from its boxes", () => {
     expect(await mp4DurationMs(failing, 5000)).toBeNull();
     expect(looksLikeMp4(mp4(1000).subarray(0, 16))).toBe(true);
     expect(looksLikeMp4(junk.subarray(0, 16))).toBe(false);
+  });
+
+  it("reads each track's kind and lengths, not only the header the file writes (attack review ATK-M1)", async () => {
+    const file = mp4(15_000, {
+      tracks: [
+        { kind: "vide", ms: 3_000 },
+        { kind: "soun", ms: 3_000, samplesMs: 2_900 },
+      ],
+    });
+    expect(await mp4DurationMs(reader(file).read, file.length)).toBe(15_000);
+    expect(await mp4Tracks(reader(file).read, file.length)).toEqual([
+      { kind: "vide", mediaMs: 3_000, samplesMs: 3_000, samples: 1 },
+      { kind: "soun", mediaMs: 3_000, samplesMs: 2_900, samples: 1 },
+    ]);
+    const empty = mp4(15_000, { tracks: [] });
+    expect(await mp4Tracks(reader(empty).read, empty.length)).toEqual([]);
+    const junk = new TextEncoder().encode("<html>" + "x".repeat(200) + "</html>");
+    expect(await mp4Tracks(reader(junk).read, junk.length)).toBeNull();
   });
 });
 
@@ -268,6 +308,7 @@ const {
   holdPost,
   NORMALIZE_WORDS,
   refusalHoldMs,
+  skipCommunityVideo,
   stagingPath,
 } = await import("../../src/lib/community-normalize.server");
 const accept = (helper = HELPER, token = TOKEN) =>
@@ -429,6 +470,67 @@ describe("the community normaliser's server check", () => {
   });
 });
 
+describe("what plays, not what the file says (attack review ATK-M1)", () => {
+  const stage = (tracks: Track[], ms = 15_000) =>
+    files.set(`normalize-staging/${STAGED}`, {
+      bytes: mp4(ms, { mdatBytes: 300_000, tracks }),
+      mimetype: "video/mp4",
+    });
+  async function refused(tracks: Track[]) {
+    stage(tracks);
+    storageOps.length = 0;
+    calls.length = 0;
+    const e = await refusal(accept());
+    expect(e).toMatchObject({ message: NORMALIZE_WORDS.rejected, code: "refused" });
+    expect(postUpdate()).toBeUndefined();
+    expect(removed("creator-media")).toEqual([DEST]);
+    expect(files.has(`creator-media/${DEST}`)).toBe(false);
+  }
+
+  it("a 3-second clip whose header says 15 s is refused (its pictures last 3 s)", async () => {
+    await refused([
+      { kind: "vide", ms: 3_000 },
+      { kind: "soun", ms: 3_000 },
+    ]);
+    expect(holds.get(POST)?.refusals).toBe(1);
+  });
+
+  it("a 60-second clip whose header says 15 s is refused", async () => {
+    await refused([{ kind: "vide", ms: 60_000 }]);
+  });
+
+  it("a file with no pictures at all (only a header around anything) is refused", async () => {
+    await refused([]);
+    await refused([{ kind: "soun", ms: 15_000 }]);
+  });
+
+  it("samples that last another length than the track says, a second video, or another kind of track: refused", async () => {
+    await refused([{ kind: "vide", ms: 15_000, samplesMs: 60_000 }]);
+    await refused([
+      { kind: "vide", ms: 15_000 },
+      { kind: "vide", ms: 15_000 },
+    ]);
+    await refused([
+      { kind: "vide", ms: 15_000 },
+      { kind: "text", ms: 15_000 },
+    ]);
+    await refused([
+      { kind: "vide", ms: 15_000 },
+      { kind: "soun", ms: 60_000 },
+    ]);
+  });
+
+  it("an honest re-encode passes: with or without sound, sound a little shorter than the pictures", async () => {
+    stage([{ kind: "vide", ms: 15_040 }]);
+    expect(await accept()).toEqual({ ok: true });
+    stage([
+      { kind: "vide", ms: 15_000 },
+      { kind: "soun", ms: 10_000 },
+    ]);
+    expect(await accept()).toEqual({ ok: true });
+  });
+});
+
 const HOUR = 3_600_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const callIndex = (tableName: string, op: string) =>
@@ -503,7 +605,10 @@ describe("a refused re-encode is not offered again straight away (review R1)", (
 
 describe("the queue: held posts are left out, and what can't be taken is held (review R1)", () => {
   const P = (n: number) => `00000000-0000-4000-8000-00000000020${n}`;
-  const claimNext = () => claimNextCommunityVideo(admin as never, HELPER, { fetchImpl, now: NOW });
+  /** Keeps the candidates' order (the pick among the oldest is random; see the ATK-L1 tests). */
+  const keepOrder = () => 0.999_999;
+  const claimNext = (random: () => number = keepOrder) =>
+    claimNextCommunityVideo(admin as never, HELPER, { fetchImpl, now: NOW, random });
 
   beforeEach(() => {
     claim = null;
@@ -585,6 +690,99 @@ describe("the queue: held posts are left out, and what can't be taken is held (r
     });
     await holdPost(admin as never, P(1), "unreadable", NOW);
     expect(holds.get(P(1))).toMatchObject({ refusals: 3, hold_until: iso(NOW + 720 * HOUR) });
+  });
+});
+
+describe("one helper can't take the whole queue (attack review ATK-L1)", () => {
+  const P = (n: number) => `00000000-0000-4000-8000-00000000030${n}`;
+  const claimNext = (random: () => number = () => 0.999_999) =>
+    claimNextCommunityVideo(admin as never, HELPER, { fetchImpl, now: NOW, random });
+
+  beforeEach(() => {
+    bookings = [];
+    candidates = [1, 2, 3].map((n) => ({
+      id: P(n),
+      media_url: `${OWNER}/${n}.mp4`,
+      creator_id: OWNER,
+      duration_ms: 15_000,
+    }));
+  });
+
+  it("a helper who holds a live claim gets nothing more until it is submitted, skipped or expired", async () => {
+    claim = {
+      post_id: P(9),
+      claimed_by: HELPER,
+      claim_token: TOKEN,
+      expires_at: iso(NOW + 5 * 60_000),
+      source_size: 400_000,
+      source_duration_ms: 15_000,
+    };
+    expect((await claimNext()).post).toBeNull();
+    expect(insertedClaims).toHaveLength(0);
+    // Someone else's live claim doesn't stop this helper.
+    claim = { ...claim, claimed_by: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" };
+    expect((await claimNext()).post?.id).toBe(P(1));
+  });
+
+  it("the pick among the oldest is random, so walking the queue doesn't lead to a chosen post", async () => {
+    claim = null;
+    expect((await claimNext(() => 0.999_999)).post?.id).toBe(P(1));
+    // Fisher-Yates with every draw 0 moves the first candidate to the end: [P2, P3, P1].
+    expect((await claimNext(() => 0)).post?.id).toBe(P(2));
+  });
+
+  it("skipping a claimed video holds it for a while and never marks it done, so its owner's normaliser still takes it", async () => {
+    claim = {
+      post_id: POST,
+      claimed_by: HELPER,
+      claim_token: TOKEN,
+      expires_at: iso(NOW + 5 * 60_000),
+      source_size: 400_000,
+      source_duration_ms: 15_000,
+    };
+    expect(await skipCommunityVideo(admin as never, HELPER, POST, TOKEN, NOW)).toEqual({
+      ok: true,
+    });
+    expect(postUpdate()).toBeUndefined();
+    expect(holds.get(POST)).toMatchObject({
+      reason: "refused",
+      refusals: 1,
+      hold_until: iso(NOW + HOUR),
+    });
+    expect(removed("normalize-staging")).toEqual([STAGED]);
+    expect(claimDeleted()).toBe(true);
+  });
+
+  it("the skip server function goes through skipCommunityVideo and never marks a video done", async () => {
+    const src = await import("node:fs").then((fs) =>
+      fs.readFileSync(new URL("../../src/lib/posts.functions.ts", import.meta.url), "utf8"),
+    );
+    const start = src.indexOf("export const markCommunityVideoUnprocessable");
+    const block = src.slice(start, src.indexOf("export const", start + 1));
+    expect(block).toContain("skipCommunityVideo(");
+    expect(block).not.toMatch(/video_normalized/);
+  });
+
+  it("skipping someone else's claim, or an expired one, holds nothing", async () => {
+    claim = {
+      post_id: POST,
+      claimed_by: HELPER,
+      claim_token: TOKEN,
+      expires_at: iso(NOW + 5 * 60_000),
+      source_size: 400_000,
+      source_duration_ms: 15_000,
+    };
+    const other = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    expect((await refusal(skipCommunityVideo(admin as never, other, POST, TOKEN, NOW))).code).toBe(
+      "not_found",
+    );
+    expect(claimDeleted()).toBe(false);
+    claim.expires_at = iso(NOW - 1000);
+    expect((await refusal(skipCommunityVideo(admin as never, HELPER, POST, TOKEN, NOW))).code).toBe(
+      "not_found",
+    );
+    expect(holds.size).toBe(0);
+    expect(postUpdate()).toBeUndefined();
   });
 });
 

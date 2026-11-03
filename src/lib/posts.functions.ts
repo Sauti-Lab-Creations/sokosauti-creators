@@ -592,37 +592,18 @@ export const markCommunityVideoUnprocessable = createServerFn({ method: "POST" }
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
-    const { assertCommunityHelper, NORMALIZE_WORDS, removeQuietly, stagingPath, STAGING_BUCKET } =
+    const { assertCommunityHelper, skipCommunityVideo } =
       await import("@/lib/community-normalize.server");
     await assertCommunityHelper(context.supabase, userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const admin = supabaseAdmin as unknown as SupabaseClient;
-    const { data: claim } = await supabaseAdmin
-      .from("video_normalization_claims")
-      .select("claimed_by, claim_token, expires_at")
-      .eq("post_id", data.post_id)
-      .maybeSingle();
-    if (!claim || claim.claimed_by !== userId || claim.claim_token !== data.claim_token) {
-      throw new UserFacingError(NORMALIZE_WORDS.noClaim, "not_found");
-    }
-    // Anything the helper staged for this claim goes with it.
-    await removeQuietly(admin, STAGING_BUCKET, [
-      stagingPath(userId, data.post_id, data.claim_token),
-    ]);
-    if (new Date(claim.expires_at as string).getTime() < Date.now()) {
-      await supabaseAdmin.from("video_normalization_claims").delete().eq("post_id", data.post_id);
-      throw new UserFacingError(NORMALIZE_WORDS.noClaim, "not_found");
-    }
-    await supabaseAdmin
-      .from("posts")
-      .update({ video_normalized: true } as any)
-      .eq("id", data.post_id)
-      .eq("video_normalized", false);
-    await supabaseAdmin
-      .from("video_normalization_claims")
-      .delete()
-      .eq("post_id", data.post_id);
-    return { ok: true };
+    // The post is held for a while, never marked done (attack review ATK-L1): its owner's own
+    // normaliser still takes it, and the community queue offers it again after the hold.
+    return await skipCommunityVideo(
+      supabaseAdmin as unknown as SupabaseClient,
+      userId,
+      data.post_id,
+      data.claim_token,
+    );
   });
 
 // Never refused for a booked post (AD-SPEC O3): it is deleted by the server and SokoSauti is told
