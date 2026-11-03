@@ -2,8 +2,9 @@
 # Verifies drizzle/migrations/0025_posts_media_shape.sql on a local PostgreSQL built the way earlier
 # creators migrations were checked (scripts/verify-0021): a Supabase platform stand-in, then the repo's
 # own migrations in order (supabase/migrations, drizzle 0000..0019, what production has applied), with
-# production's columns asserted, then 0021_booked_posts and 0023_brand_ad_copies. 0020, 0022 and 0024
-# are not applied. See README.md.
+# production's columns asserted, then 0021_booked_posts, 0023_brand_ad_copies and
+# 0026_booked_rights_release (production applied 0026 before 0025). 0020, 0022 and 0024 are not
+# applied. See README.md.
 #   PGHOST=/tmp PGPORT=55419 PGUSER=postgres scripts/verify-0025/run.sh [path/to/0025_posts_media_shape.sql]
 # Needs a running PostgreSQL 16 or 17 that PGUSER reaches as a superuser, psql and bc. It creates the
 # database DB (default cr25) and the Supabase roles when they are missing. It drops nothing but DB
@@ -49,11 +50,13 @@ q -d "$DB" -f "$V21/sql/06_fixture.sql" > /dev/null
 echo "== A: 0025 on drizzle 0000..0019 alone (rolled back)"
 q -d "$DB" -v sqlfile="$SQL_FILE" -f "$HERE/sql/05_alone.sql"
 
-echo "== apply 0021 and 0023 (the files in this checkout), as production has them"
+echo "== apply 0021, 0023 and 0026 (the files in this checkout), as production has them"
 q -d "$DB" -1 -f "$REPO/drizzle/migrations/0021_booked_posts.sql" > /dev/null
 q -d "$DB" -1 -f "$REPO/drizzle/migrations/0023_brand_ad_copies.sql" > /dev/null
+q -d "$DB" -1 -f "$REPO/drizzle/migrations/0026_booked_rights_release.sql" > /dev/null
 echo "   0021 sha256 $(sha256sum "$REPO/drizzle/migrations/0021_booked_posts.sql" | cut -d' ' -f1)"
 echo "   0023 sha256 $(sha256sum "$REPO/drizzle/migrations/0023_brand_ad_copies.sql" | cut -d' ' -f1)"
+echo "   0026 sha256 $(sha256sum "$REPO/drizzle/migrations/0026_booked_rights_release.sql" | cut -d' ' -f1)"
 
 echo "== P: before 0025"
 q -d "$DB" -f "$HERE/sql/10_pre.sql"

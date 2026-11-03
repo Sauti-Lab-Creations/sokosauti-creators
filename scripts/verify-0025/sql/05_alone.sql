@@ -1,5 +1,5 @@
 -- 0025 needs none of 0020 to 0024: it applies on production's base (drizzle 0000 to 0019) alone.
--- Rolled back, so 0021 and 0023 are applied after it as production has them. Run with
+-- Rolled back, so 0021, 0023 and 0026 are applied after it as production has them. Run with
 -- -v sqlfile=<path to 0025>.
 \pset tuples_only on
 \pset format unaligned

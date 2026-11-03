@@ -61,6 +61,24 @@ describe("drizzle bookkeeping for 0025", () => {
     expect(flat).not.toContain("every slide has its shape");
   });
 
+  it("verify-0025 builds production's order: 0021, 0023, then 0026, before 0025", () => {
+    const run = read("scripts/verify-0025/run.sh");
+    const at = (s: string) => run.indexOf(s);
+    expect(at('-f "$REPO/drizzle/migrations/0023_brand_ad_copies.sql"')).toBeGreaterThan(
+      at('-f "$REPO/drizzle/migrations/0021_booked_posts.sql"'),
+    );
+    expect(at('-f "$REPO/drizzle/migrations/0026_booked_rights_release.sql"')).toBeGreaterThan(
+      at('-f "$REPO/drizzle/migrations/0023_brand_ad_copies.sql"'),
+    );
+    expect(at('-1 -f "$SQL_FILE"')).toBeGreaterThan(
+      at('-f "$REPO/drizzle/migrations/0026_booked_rights_release.sql"'),
+    );
+    expect(read("scripts/verify-0025/sql/10_pre.sql")).toContain("P1 0026 is applied");
+    expect(HEADER.replace(/\n--\s*/g, " ")).toContain(
+      "then 0021, 0023 and 0026 in production's order",
+    );
+  });
+
   it("names its created_at and how to compute the hash, never a fixed hash", () => {
     expect(HEADER).toContain(`created_at = ${entry!.when}`);
     expect(HEADER).toContain("sha256sum drizzle/migrations/0025_posts_media_shape.sql");

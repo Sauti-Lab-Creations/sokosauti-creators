@@ -55,8 +55,9 @@
 -- Safe to re-run. It needs none of 0020 to 0024, nor 0026 (applied in production before this one;
 -- it touches none of these columns, and this file's created_at below 0026's is fine: both are
 -- applied by hand, never by drizzle-kit migrate). scripts/verify-0025/run.sh applies it twice on a
--- local PostgreSQL built from the repo's migrations (0000 to 0019, then 0021 and 0023, production's
--- columns) and checks the columns, the CHECKs, the grants and 0021's guard.
+-- local PostgreSQL built from the repo's migrations (0000 to 0019, then 0021, 0023 and 0026 in
+-- production's order, production's columns) and checks the columns, the CHECKs, the grants and
+-- 0021's guard.
 --
 -- Manual verification (as postgres):
 --   SELECT column_name, data_type, is_nullable FROM information_schema.columns

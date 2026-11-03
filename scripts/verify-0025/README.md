@@ -20,13 +20,14 @@ apply, and record that hash in `drizzle.__drizzle_migrations`** (with `created_a
 The same base as `scripts/verify-0021` (whose `00_platform.sql`, `01_email.sql`, `02_helpers.sql`,
 `05_production.sql` and `06_fixture.sql` it reuses): the Supabase platform stand-in, every file in
 `supabase/migrations` and drizzle `0000` to `0019` in order, production's columns asserted, verify-0021's creators,
-posts and files. Then the `0021_booked_posts.sql` and `0023_brand_ad_copies.sql` of this checkout, as production
-has them. 0020, 0022 and 0024 are not applied; 0025 needs none of them.
+posts and files. Then the `0021_booked_posts.sql`, `0023_brand_ad_copies.sql` and `0026_booked_rights_release.sql`
+of this checkout, as production has them (production applied 0026 before 0025; 0026 touches none of `posts`).
+0020, 0022 and 0024 are not applied; 0025 needs none of them, nor 0026.
 
 ## What it asserts
 
-- **Alone** (`sql/05_alone.sql`, rolled back): 0025 applies on drizzle 0000 to 0019 without 0021 or 0023.
-- **Before 0025** (`sql/10_pre.sql`): 0021 and 0023 are there; none of the four columns or the two CHECKs.
+- **Alone** (`sql/05_alone.sql`, rolled back): 0025 applies on drizzle 0000 to 0019 without 0021, 0023 or 0026.
+- **Before 0025** (`sql/10_pre.sql`): 0021, 0023 and 0026 are there; none of the four columns or the two CHECKs.
 - **Lock timeout** (`lock.sh`, before the first apply): with a reader holding `posts` in an open transaction, 0025
   gives up after its 3 s `lock_timeout` and adds nothing, so the operator just runs it again (L1). And what the
   header says about locks (L2): with the whole file run in one open transaction (then rolled back), `posts` still
