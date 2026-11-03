@@ -18,11 +18,12 @@
 // codes). Before 0021 is applied the post is made the plain way, with SokoSauti's brand name.
 //
 // While MEDIA_SHAPE_ENABLED (migration 0025) the row also names media_width, media_height and
-// duration_ms: the posted file's size and length, checked against the post's type first (a non-GIF
-// photo is within the sanity bound 1:20 to 20:1, PHOTO_RATIO_MIN..MAX; SHAPE_DOES_NOT_FIT
-// otherwise; no length is refused, since no kind has a length limit). Older clients send none and
-// aren't checked. create_booked_post doesn't copy them, so a booked post gets
-// them in a second update with the service role.
+// duration_ms: the posted file's size and length. Nothing about them is refused here beyond
+// CreateSchema's bounds (0025's CHECKs: a size only as a pair, each side 1 to 16384; 0 to 6 hours):
+// a photo is stored whole at any shape (a 1080 × 24000 scroll capture bakes to 108 × 2400, a
+// 360° panorama to 2400 × 107) and no kind has a length limit, as with the flag off. Older clients
+// send none. create_booked_post doesn't copy them, so a booked post gets them in a second update
+// with the service role.
 //
 // updateCaptionForUser is Edit caption (create-v3 3.7): the owner's own session writes the scrubbed
 // caption and the title made from it, so RLS, and 0021's booked_post_locked for a paid partnership
@@ -39,13 +40,7 @@ import type {
 } from "@/lib/booked-posts.server";
 import { containsLink, sanitizeText } from "@/lib/moderation";
 import type { CreatePostInput } from "@/lib/posts.functions";
-import {
-  MAX_LOCATION_LENGTH,
-  MAX_TITLE_LENGTH,
-  PHOTO_RATIO_MAX,
-  PHOTO_RATIO_MIN,
-  SHAPE_DOES_NOT_FIT,
-} from "@/lib/posts.shared";
+import { MAX_LOCATION_LENGTH, MAX_TITLE_LENGTH } from "@/lib/posts.shared";
 
 /** What createPost answers. `duplicate` is set when the id had already been posted. */
 export interface CreatedPost {
@@ -73,7 +68,7 @@ export const LINKS_NOT_ALLOWED =
   "Links aren't allowed in captions. Please remove URLs and try again.";
 
 /** posts.location's CHECK (migration 0020) and CreateSchema's limit (src/lib/posts.shared.ts). */
-export { MAX_LOCATION_LENGTH, SHAPE_DOES_NOT_FIT };
+export { MAX_LOCATION_LENGTH };
 
 /** Postgres unique_violation. */
 const UNIQUE_VIOLATION = "23505";
@@ -109,7 +104,6 @@ export async function createPostForUser(
   deps: CreatePostDeps = {},
 ): Promise<CreatedPost> {
   const location = data.location ?? null;
-  if (MEDIA_SHAPE_ENABLED && !shapeFits(data)) throw new Error(SHAPE_DOES_NOT_FIT);
   // Spam gate: no links in the title, caption, brand or location. This IS surfaced.
   if (
     containsLink(data.title) ||
@@ -171,33 +165,6 @@ export function shapeColumns(
     media_height: paired ? data.media_height! : null,
     duration_ms: motion && data.duration_ms != null ? data.duration_ms : null,
   };
-}
-
-/** A cover file that is a GIF (posted as it is, in its own shape). */
-const GIF_PATH = /\.gif(\?|$)/i;
-
-/**
- * Whether a post's stated shape fits its type (create-v3 7): a photo or carousel that isn't a GIF
- * is within 1:20 to 20:1 (PHOTO_RATIO_MIN..MAX, a sanity bound: photos post at their own shape
- * since 1 Nov 2026). Any length fits a video or a reel (no kind has a length limit; 0025's CHECK
- * keeps 0 to 6 h). Nothing stated, nothing checked (older clients).
- */
-export function shapeFits(
-  data: Pick<
-    CreatePostInput,
-    "type" | "cover_url" | "media_width" | "media_height" | "duration_ms"
-  >,
-): boolean {
-  if (
-    data.type === "Photo" &&
-    data.media_width != null &&
-    data.media_height != null &&
-    !GIF_PATH.test(data.cover_url)
-  ) {
-    const r = data.media_width / data.media_height;
-    if (r < PHOTO_RATIO_MIN || r > PHOTO_RATIO_MAX) return false;
-  }
-  return true;
 }
 
 /** The plain insert, with the creator's own client. A retry of the same id is a duplicate. */

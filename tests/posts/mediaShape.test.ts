@@ -1,5 +1,6 @@
 // A post's stored shape (create-v3 v3b, migration 0025, MEDIA_SHAPE_ENABLED): what the phone sends
-// (postedShape, newPostInput), what createPost checks and writes (the plain and the booked path), and
+// (postedShape, newPostInput), what createPost writes (the plain and the booked path; it refuses no
+// shape or length beyond CreateSchema's, which are 0025's CHECKs), and
 // what the reads name. With the flag off, nothing about the four columns reaches the database.
 import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -16,13 +17,8 @@ import {
   mediaShapeOf,
   type CreatePostInput,
 } from "../../src/lib/posts.functions";
-import {
-  SHAPE_DOES_NOT_FIT,
-  createPostForUser,
-  shapeColumns,
-  shapeFits,
-} from "../../src/lib/posts.server";
-import { classifyError } from "../../src/lib/upload/errors";
+import { fitLongEdge, wholeLongEdge } from "../../src/lib/create/compressImage";
+import { createPostForUser, shapeColumns } from "../../src/lib/posts.server";
 import { draft, photo, video } from "../create/fixtures";
 
 type Row = Record<string, unknown>;
@@ -150,38 +146,30 @@ describe("CreateSchema's shape fields", () => {
   });
 });
 
-describe("the shape check (create-v3 7)", () => {
-  it("takes a photo at any shape a camera or a crop makes (1:20 to 20:1, a sanity bound)", () => {
-    // Since 1 Nov 2026 a photo nobody cropped posts whole at its own shape; Home's card trims it.
-    expect(shapeFits(photoInput(1152, 1440))).toBe(true); // 4:5
-    expect(shapeFits(photoInput(1440, 754))).toBe(true); // 1.91 rounded
-    expect(shapeFits(photoInput(1440, 1440))).toBe(true);
-    expect(shapeFits(photoInput(1080, 1920))).toBe(true); // 9:16
-    expect(shapeFits(photoInput(665, 1440))).toBe(true); // 9:19.5
-    expect(shapeFits(photoInput(1440, 480))).toBe(true); // 3:1, a panorama
-    expect(shapeFits(photoInput(72, 1440))).toBe(true); // 1:20
-    expect(shapeFits(photoInput(1440, 72))).toBe(true); // 20:1
-    expect(shapeFits(photoInput(70, 1440))).toBe(false); // narrower than 1:20
-    expect(shapeFits(photoInput(1440, 70))).toBe(false); // wider than 20:1
-  });
+/**
+ * A lone photo's baked size at Original, as manager.ts bakes it: `wholeLongEdge` for its R card
+ * (the photo's shape clamped to Home's 4:5 to 1.91:1), then `fitLongEdge`.
+ */
+function bakedWhole(w: number, h: number) {
+  const card = Math.min(1.91, Math.max(0.8, w / h));
+  return fitLongEdge(w, h, wholeLongEdge(w, h, card));
+}
 
-  it("lets a GIF keep its own shape", () => {
-    expect(shapeFits(photoInput(900, 300, `${ME}/1-abcde-cover.gif`))).toBe(true);
-  });
-
-  it("takes any length and shape for both video kinds (the 90-second Reel is gone)", () => {
-    expect(shapeFits(input({ duration_ms: 90_500 }))).toBe(true);
-    expect(shapeFits(input({ duration_ms: 3_600_000 }))).toBe(true);
-    expect(
-      shapeFits(
-        input({ type: "Video", duration_ms: 3_600_000, media_width: 1920, media_height: 1080 }),
-      ),
-    ).toBe(true);
-    expect(shapeFits(input({ media_width: 1080, media_height: 1920 }))).toBe(true);
-  });
-
-  it("checks nothing an older client didn't send", () => {
-    expect(shapeFits(input({ type: "Photo", media_url: null, trailer_url: null }))).toBe(true);
+describe("the stored shape (create-v3 7)", () => {
+  it("the bake keeps any photo's shape within 0025's CHECK: a scroll capture, a panorama", () => {
+    // AGENTS.md: "Photos are stored whole: at Original, any shape"; only the long edge is capped.
+    expect(bakedWhole(1080, 24000)).toEqual({ width: 108, height: 2400 }); // scroll capture, 1:22
+    expect(bakedWhole(1080, 30000)).toEqual({ width: 86, height: 2400 }); // 1:28
+    expect(bakedWhole(18000, 800)).toEqual({ width: 2400, height: 107 }); // 22.5:1
+    expect(bakedWhole(1080, 3_000_000)).toEqual({ width: 1, height: 2400 }); // never below 1 px
+    for (const [w, h] of [
+      [1080, 24000],
+      [18000, 800],
+      [1080, 3_000_000],
+    ]) {
+      const baked = bakedWhole(w, h);
+      expect(() => photoInput(baked.width, baked.height)).not.toThrow();
+    }
   });
 
   it("stores a length only for a Reel or a Video, and a size only as a pair", () => {
@@ -196,10 +184,6 @@ describe("the shape check (create-v3 7)", () => {
       media_height: null,
       duration_ms: 41_500,
     });
-  });
-
-  it("the refusal is a bad file on the phone, never retried", () => {
-    expect(classifyError(new Error(SHAPE_DOES_NOT_FIT), true)).toBe("bad_file");
   });
 });
 
@@ -266,21 +250,47 @@ describe("createPost with MEDIA_SHAPE_ENABLED on", () => {
     });
   });
 
-  it("refuses only a photo past the sanity bound, inserting nothing; a long video goes in", async () => {
+  it("refuses no shape and no length: every photo the bake makes goes in, as with it off", async () => {
+    // A 1:20 to 20:1 bound refused a long scroll capture and a panorama that main posts whole,
+    // and the phone read the refusal as an unreadable file. 0025's CHECK (1 to 16384 a side) is
+    // the only bound.
     const { server } = await withShapeOn();
     const f = fakes();
-    await expect(
-      server.createPostForUser(f.supabase, ME, photoInput(1440, 60), { admin: f.admin }),
-    ).rejects.toThrow(SHAPE_DOES_NOT_FIT);
-    expect(f.inserts).toEqual([]);
-    await server.createPostForUser(f.supabase, ME, photoInput(1080, 1920), { admin: f.admin });
-    await server.createPostForUser(f.supabase, ME, input({ duration_ms: 95_000 }), {
-      admin: f.admin,
-    });
-    expect(f.inserts.map((r) => [r.media_height, r.duration_ms])).toEqual([
-      [1920, null],
-      [null, 95_000],
-    ]);
+    const posts: Array<[CreatePostInput, number | null, number | null]> = [
+      [photoInput(1152, 1440), 1440, null], // 4:5
+      [photoInput(1080, 1920), 1920, null], // 9:16
+      [photoInput(665, 1440), 1440, null], // 9:19.5
+      [photoInput(70, 1440), 1440, null], // narrower than 1:20
+      [photoInput(108, 2400), 2400, null], // a 1080 × 24000 scroll capture, baked
+      [photoInput(2400, 107), 107, null], // an 18000 × 800 panorama, baked
+      [photoInput(1, 2400), 2400, null], // the narrowest the bake can make
+      [photoInput(900, 300, `${ME}/1-abcde-cover.gif`), 300, null], // a GIF, its own shape
+      [input({ duration_ms: 95_000 }), null, 95_000],
+      [
+        input({ type: "Video", duration_ms: 3_600_000, media_width: 1920, media_height: 1080 }),
+        1080,
+        3_600_000,
+      ],
+    ];
+    for (const [post] of posts) {
+      await expect(
+        server.createPostForUser(f.supabase, ME, post, { admin: f.admin }),
+      ).resolves.toMatchObject({ id: POST_ID });
+    }
+    expect(f.inserts.map((r) => [r.media_height, r.duration_ms])).toEqual(
+      posts.map(([, h, ms]) => [h, ms]),
+    );
+    expect(f.inserts[4]).toMatchObject({ media_width: 108, media_height: 2400 });
+    expect(f.inserts[5]).toMatchObject({ media_width: 2400, media_height: 107 });
+  });
+
+  it("names no shape refusal: createPost has no shape check, the phone no shape error", async () => {
+    const { server } = await withShapeOn();
+    expect(Object.keys(server)).not.toContain("shapeFits");
+    expect(Object.keys(server)).not.toContain("SHAPE_DOES_NOT_FIT");
+    const src = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
+    expect(src("src/lib/upload/errors.ts")).not.toMatch(/shape or length/i);
+    expect(src("src/lib/posts.shared.ts")).not.toMatch(/PHOTO_RATIO_(MIN|MAX)/);
   });
 
   it("sets a booked post's shape after create_booked_post, with the service role", async () => {

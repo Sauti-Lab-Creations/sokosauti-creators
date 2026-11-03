@@ -210,8 +210,6 @@ export function classifyError(e: unknown, online = true): UploadErrorCode {
   if (/already has every post of this kind/i.test(msg)) return "type_full";
   if (/couldn't check your booking/i.test(msg)) return online ? "network" : "offline";
   if (/uses a file that isn't yours/i.test(msg)) return "bad_file";
-  // createPost's media shape check (migration 0025, src/lib/posts.shared.ts SHAPE_DOES_NOT_FIT).
-  if (/shape or length doesn't fit its type/i.test(msg)) return "bad_file";
   if (isTransient(e)) return online ? "network" : "offline";
   return "unknown";
 }

@@ -16,10 +16,11 @@
 --                                "Edited" when it is set.
 --
 -- createPost (src/lib/posts.server.ts) names the three shape columns in its explicit row only while
--- the flag is on, and refuses a non-GIF photo outside 1:20 to 20:1 wide over high (a sanity bound:
--- since 1 Nov 2026 a photo nobody cropped posts whole at its own shape). No length is refused: no
--- kind has a length limit. Older clients send nothing and are not checked. Nothing here is a look,
--- a crop or a trim setting: the files are the truth (V-1); these only describe them.
+-- the flag is on, and refuses no shape and no length beyond these CHECKs: since 1 Nov 2026 a photo
+-- nobody cropped posts whole at its own shape (the bake caps only its long edge, so a 1080 x 24000
+-- scroll capture posts at 108 x 2400), and no kind has a length limit. Older clients send nothing.
+-- Nothing here is a look, a crop or a trim setting: the files are the truth (V-1); these only
+-- describe them.
 --
 -- posts_media_shape_check differs from the spec's text in one place: its second branch also says
 -- both values are present. As written in the spec, a row with only one of the two passed (the
