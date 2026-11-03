@@ -31,8 +31,16 @@ function failed(tag: string, error: unknown): never {
  * Whether `userId` may open a chat with `peerId`: the peer is a SokoSauti brand (`brand_identities`),
  * or `userId` follows the peer. Read with the service role; a failed read throws (never a yes).
  */
-export async function mayMessage(admin: SupabaseClient, userId: string, peerId: string): Promise<boolean> {
-  const brand = await admin.from("brand_identities").select("user_id").eq("user_id", peerId).maybeSingle();
+export async function mayMessage(
+  admin: SupabaseClient,
+  userId: string,
+  peerId: string,
+): Promise<boolean> {
+  const brand = await admin
+    .from("brand_identities")
+    .select("user_id")
+    .eq("user_id", peerId)
+    .maybeSingle();
   if (brand.error) failed("brand check failed", brand.error);
   if (brand.data) return true;
   const follow = await admin
@@ -46,8 +54,15 @@ export async function mayMessage(admin: SupabaseClient, userId: string, peerId: 
 }
 
 /** The pair's existing direct chat, if any (read with the service role, the caller's id from the JWT). */
-async function existingDirect(admin: SupabaseClient, userId: string, peerId: string): Promise<string | null> {
-  const mine = await admin.from("conversation_participants").select("conversation_id").eq("user_id", userId);
+async function existingDirect(
+  admin: SupabaseClient,
+  userId: string,
+  peerId: string,
+): Promise<string | null> {
+  const mine = await admin
+    .from("conversation_participants")
+    .select("conversation_id")
+    .eq("user_id", userId);
   if (mine.error) failed("conversations read failed", mine.error);
   const ids = ((mine.data ?? []) as Row[]).map((r) => String(r.conversation_id));
   // In batches: a long id list in one GET would pass the gateway's URL limit.

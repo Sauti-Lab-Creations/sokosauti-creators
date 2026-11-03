@@ -17,7 +17,18 @@ function client(admin: boolean) {
       const call: Call = { table, admin, ops: [] };
       calls.push(call);
       const chain: Record<string, unknown> = {};
-      for (const op of ["select", "eq", "neq", "in", "order", "limit", "insert", "update", "delete", "upsert"]) {
+      for (const op of [
+        "select",
+        "eq",
+        "neq",
+        "in",
+        "order",
+        "limit",
+        "insert",
+        "update",
+        "delete",
+        "upsert",
+      ]) {
         chain[op] = (...args: unknown[]) => {
           call.ops.push([op, ...args]);
           return chain;
@@ -58,9 +69,8 @@ vi.mock("@/lib/sokosauti-sync.server", () => ({
 }));
 
 const chat = await import("../../src/lib/chat.functions");
-const { openDirectConversation, mayMessage, OPEN_CHAT_WORDS } = await import(
-  "../../src/lib/chat/openDirect.server"
-);
+const { openDirectConversation, mayMessage, OPEN_CHAT_WORDS } =
+  await import("../../src/lib/chat/openDirect.server");
 
 const ME = "11111111-1111-4111-8111-111111111111";
 const CREATOR = "22222222-2222-4222-8222-222222222222";
@@ -83,11 +93,14 @@ const eqOf = (c: Call, col: string) => c.ops.find(([o, k]) => o === "eq" && k ==
 
 function world(w: World) {
   answer = (c) => {
-    if (c.table === "profiles") return { data: w.peer === undefined ? { id: eqOf(c, "id"), disabled: false } : w.peer };
+    if (c.table === "profiles")
+      return { data: w.peer === undefined ? { id: eqOf(c, "id"), disabled: false } : w.peer };
     if (c.table === "account_suspensions") {
       if (w.suspensionReadError) return { error: { message: "down" } };
       const ids = (c.ops.find(([o]) => o === "in")?.[2] ?? []) as string[];
-      return { data: ids.filter((id) => (w.suspended ?? []).includes(id)).map((user_id) => ({ user_id })) };
+      return {
+        data: ids.filter((id) => (w.suspended ?? []).includes(id)).map((user_id) => ({ user_id })),
+      };
     }
     if (c.table === "brand_identities") {
       const id = eqOf(c, "user_id") as string;
@@ -97,8 +110,13 @@ function world(w: World) {
     if (c.table === "conversation_participants" && has(c, "insert"))
       return w.insertMembersError ? { error: { message: "members" } } : {};
     if (c.table === "conversation_participants" && has(c, "in"))
-      return { data: w.existing ? [{ conversation_id: CONV, conversation: { id: CONV, is_group: false } }] : [] };
-    if (c.table === "conversation_participants") return { data: w.existing ? [{ conversation_id: CONV }] : [] };
+      return {
+        data: w.existing
+          ? [{ conversation_id: CONV, conversation: { id: CONV, is_group: false } }]
+          : [],
+      };
+    if (c.table === "conversation_participants")
+      return { data: w.existing ? [{ conversation_id: CONV }] : [] };
     if (c.table === "conversations" && has(c, "insert"))
       return w.insertConvError ? { error: { message: "insert" } } : { data: { id: NEW_CONV } };
     return undefined;
@@ -157,9 +175,13 @@ describe("who may open a chat (the follow rule)", () => {
     const peer = await refusal(openDirectConversation(admin as never, ME, CREATOR));
     expect(peer).toMatchObject({ message: OPEN_CHAT_WORDS.unavailable, code: "forbidden" });
     world({ follows: true, suspended: [ME] });
-    expect((await refusal(openDirectConversation(admin as never, ME, CREATOR))).code).toBe("suspended");
+    expect((await refusal(openDirectConversation(admin as never, ME, CREATOR))).code).toBe(
+      "suspended",
+    );
     world({ follows: true, suspensionReadError: true });
-    expect((await refusal(openDirectConversation(admin as never, ME, CREATOR))).code).toBe("unavailable");
+    expect((await refusal(openDirectConversation(admin as never, ME, CREATOR))).code).toBe(
+      "unavailable",
+    );
     expect(inserts()).toEqual([]);
   });
 
@@ -174,7 +196,10 @@ describe("who may open a chat (the follow rule)", () => {
     await openDirectConversation(admin as never, ME, CREATOR);
     const [conv, members] = inserts();
     expect(conv.table).toBe("conversations");
-    expect(conv.ops.find(([o]) => o === "insert")?.[1]).toEqual({ is_group: false, created_by: ME });
+    expect(conv.ops.find(([o]) => o === "insert")?.[1]).toEqual({
+      is_group: false,
+      created_by: ME,
+    });
     expect(members.table).toBe("conversation_participants");
     expect(members.ops.find(([o]) => o === "insert")?.[1]).toEqual([
       { conversation_id: NEW_CONV, user_id: ME },
@@ -200,10 +225,12 @@ describe("startDirectConversation (the server function the profile and the story
   it("never writes with the caller's own client", async () => {
     world({ follows: true });
     const userClient = client(false);
-    const out = await (chat.startDirectConversation as unknown as (a: unknown) => Promise<unknown>)({
-      data: { peer_id: CREATOR },
-      context: { supabase: userClient, userId: ME },
-    });
+    const out = await (chat.startDirectConversation as unknown as (a: unknown) => Promise<unknown>)(
+      {
+        data: { peer_id: CREATOR },
+        context: { supabase: userClient, userId: ME },
+      },
+    );
     expect(out).toEqual({ conversation_id: NEW_CONV });
     expect(calls.filter((c) => !c.admin)).toEqual([]);
   });
@@ -223,10 +250,14 @@ describe("startDirectConversation (the server function the profile and the story
 describe("sendMessage: members only, through the filter, written by the server", () => {
   const send = (body: string, member = true) => {
     answer = (c) => {
-      if (c.table === "conversation_participants" && !c.admin) return { data: member ? { user_id: ME } : null };
+      if (c.table === "conversation_participants" && !c.admin)
+        return { data: member ? { user_id: ME } : null };
       if (c.table === "messages" && has(c, "insert"))
-        return { data: { id: "m1", sender_id: ME, body: "hello", created_at: "2026-11-03T10:00:00Z" } };
-      if (c.table === "conversation_participants") return { data: [{ user_id: ME }, { user_id: CREATOR }] };
+        return {
+          data: { id: "m1", sender_id: ME, body: "hello", created_at: "2026-11-03T10:00:00Z" },
+        };
+      if (c.table === "conversation_participants")
+        return { data: [{ user_id: ME }, { user_id: CREATOR }] };
       if (c.table === "brand_identities") return { data: [] };
       return undefined;
     };
@@ -248,7 +279,9 @@ describe("sendMessage: members only, through the filter, written by the server",
     });
     const bump = calls.find((c) => c.table === "conversations" && has(c, "update"))!;
     expect(bump.admin).toBe(true);
-    expect(calls.filter((c) => !c.admin).map((c) => c.table)).toEqual(["conversation_participants"]);
+    expect(calls.filter((c) => !c.admin).map((c) => c.table)).toEqual([
+      "conversation_participants",
+    ]);
   });
 
   it("a non-member is told the chat isn't there and nothing is written", async () => {
