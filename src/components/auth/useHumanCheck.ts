@@ -4,7 +4,7 @@
 // ("Checking…") instead of sitting disabled.
 //
 // Rules:
-// - while no site key is set (`TURNSTILE_SITE_KEY`, src/lib/auth/humanCheck.ts) the check is off:
+// - while no site key is set (`TURNSTILE_SITE_KEY` in ./TurnstileWidget.tsx) the check is off:
 //   no widget, no waiting, and every request goes exactly as before (`sendWithToken(null, …)`);
 // - with it on, nothing guarded is sent without a token;
 // - a token is single-use, so after every request that took one, success or failure, fresh() drops
@@ -14,8 +14,8 @@
 // HumanCheck is plain TypeScript (unit-tested with a fake widget API); useHumanCheck() binds one to
 // React and to the TurnstileWidget's props.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { TURNSTILE_SITE_KEY, humanCheckOn } from "@/lib/auth/humanCheck";
-import type { HumanAction } from "./TurnstileWidget";
+import { humanCheckOn } from "@/lib/auth/humanCheck";
+import { TURNSTILE_SITE_KEY, type HumanAction } from "./TurnstileWidget";
 
 export type HumanCheckStatus =
   | "running"

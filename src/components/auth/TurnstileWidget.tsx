@@ -1,8 +1,17 @@
 import { useEffect, useRef } from "react";
 
 // The human-check widget, ported from SokoSauti's src/components/auth/TurnstileWidget.tsx (the same
-// explicit render, script retry and callbacks). The site key comes in as a prop
-// (`TURNSTILE_SITE_KEY` in src/lib/auth/humanCheck.ts); with none, nothing loads and nothing is drawn.
+// explicit render, script retry and callbacks, and the site key in the same place, under the same
+// name). The forms take the key through useHumanCheck; with none, nothing loads and nothing is drawn.
+
+/**
+ * Public site key of the human-check widget (safe in the browser; SokoSauti's is in the same file
+ * there). It is also the switch: empty, no widget is drawn, nothing waits for a token and every auth
+ * call is exactly as before. Set it only once the widget allows this app's hostnames, and only
+ * before the owner turns CAPTCHA on in this project's sign-in settings (auth-hardening
+ * BUILD-NOTES-creators.md has the order).
+ */
+export const TURNSTILE_SITE_KEY: string = "";
 
 type TurnstileApi = {
   render: (el: HTMLElement, opts: Record<string, unknown>) => string;

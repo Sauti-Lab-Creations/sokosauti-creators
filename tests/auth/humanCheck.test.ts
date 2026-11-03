@@ -8,12 +8,8 @@ import {
   sendWithToken,
   type TokenSource,
 } from "../../src/components/auth/useHumanCheck";
-import {
-  TURNSTILE_SITE_KEY,
-  humanCheckOn,
-  isCaptchaRefusal,
-  withCaptcha,
-} from "../../src/lib/auth/humanCheck";
+import { humanCheckOn, isCaptchaRefusal, withCaptcha } from "../../src/lib/auth/humanCheck";
+import { TURNSTILE_SITE_KEY } from "../../src/components/auth/TurnstileWidget";
 import { forgotProblem, signInProblem, signUpProblem } from "../../src/components/auth/authErrors";
 import { authCopy } from "../../src/components/auth/copy";
 
@@ -46,6 +42,19 @@ describe("the switch", () => {
   it("is off today: no site key is set (setting one turns the check on; see BUILD-NOTES)", () => {
     expect(TURNSTILE_SITE_KEY).toBe("");
     expect(humanCheckOn(TURNSTILE_SITE_KEY)).toBe(false);
+  });
+
+  it("the key lives where SokoSauti keeps its own: one public constant, never an env var", () => {
+    const widget = read("components/auth/TurnstileWidget.tsx");
+    expect(widget).toMatch(/^export const TURNSTILE_SITE_KEY: string = "[^"]*";$/m);
+    // The forms read it through useHumanCheck; nothing else declares a key or reads one from env.
+    expect(read("components/auth/useHumanCheck.ts")).toMatch(
+      /import \{ TURNSTILE_SITE_KEY, type HumanAction \} from "\.\/TurnstileWidget";/,
+    );
+    expect(read("lib/auth/humanCheck.ts")).not.toMatch(
+      /TURNSTILE_SITE_KEY\s*[:=]|import\.meta\.env/,
+    );
+    expect(widget).not.toMatch(/import\.meta\.env|process\.env/);
   });
 
   it("is on for any site key, off for an empty or blank one", () => {

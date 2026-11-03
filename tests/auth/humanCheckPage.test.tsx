@@ -14,15 +14,6 @@ const h = vi.hoisted(() => ({
   capture: false,
 }));
 
-vi.mock("@/lib/auth/humanCheck", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/auth/humanCheck")>();
-  return {
-    ...actual,
-    get TURNSTILE_SITE_KEY() {
-      return h.key;
-    },
-  };
-});
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   return {
@@ -62,8 +53,12 @@ vi.mock("@/hooks/use-session", () => ({ useSession: () => ({ user: null, loading
 vi.mock("@/lib/auth.functions", () => ({ recordLegalConsent: sb.recordLegalConsent }));
 vi.mock("@/lib/posts.functions", () => ({ checkHandleAvailable: sb.checkHandleAvailable }));
 vi.mock("@/lib/brand-auth.functions", () => ({ unifiedSignIn: sb.unifiedSignIn }));
-// The widget draws a marker with the props it got (its effect never runs in a server render).
+// The site key (the switch) is `h.key`; the widget draws a marker with the props it got (its
+// effect never runs in a server render).
 vi.mock("../../src/components/auth/TurnstileWidget", () => ({
+  get TURNSTILE_SITE_KEY() {
+    return h.key;
+  },
   TurnstileWidget: (p: Record<string, unknown>) =>
     createElement("div", {
       "data-widget": p.action,

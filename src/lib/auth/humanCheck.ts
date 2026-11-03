@@ -1,15 +1,10 @@
-// The human check on /auth (sign-in, sign-up step 2, forgot password): its public site key, which is
-// also its switch, and how a token rides on an auth call. Supabase Auth's CAPTCHA setting checks the
-// token itself (`options.captchaToken`), so this app never needs the widget's secret. With the
-// setting off, Supabase ignores a token, so the code can ship before the owner turns it on.
-// Order, owner steps and merge notes: auth-hardening BUILD-NOTES-creators.md.
-
-/**
- * Public site key of the human-check widget (safe in the browser; SokoSauti keeps its own in
- * src/components/auth/TurnstileWidget.tsx). Empty: no widget is drawn, nothing waits for a token and
- * every auth call is exactly as it was. Set it only once the widget allows this app's hostnames.
- */
-export const TURNSTILE_SITE_KEY: string = "";
+// The human check on /auth (sign-in, sign-up step 2, forgot password): its switch and how a token
+// rides on an auth call, shared by the page and by unifiedSignIn on the server. The public site key
+// is `TURNSTILE_SITE_KEY` in src/components/auth/TurnstileWidget.tsx (where SokoSauti keeps its own).
+// Supabase Auth's CAPTCHA setting checks the token itself (`options.captchaToken`), so this app
+// never needs the widget's secret. With the setting off, Supabase ignores a token, so the code can
+// ship before the owner turns it on. Order, owner steps and merge notes: auth-hardening
+// BUILD-NOTES-creators.md.
 
 /** The switch: the check runs once a site key is set. */
 export function humanCheckOn(siteKey: string): boolean {
