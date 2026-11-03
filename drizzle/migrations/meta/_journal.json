@@ -176,6 +176,13 @@
       "when": 1792417085287,
       "tag": "0026_booked_rights_release",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1792417086287,
+      "tag": "0027_security_week1",
+      "breakpoints": true
     }
   ]
 }
