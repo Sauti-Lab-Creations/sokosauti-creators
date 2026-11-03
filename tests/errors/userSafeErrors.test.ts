@@ -9,18 +9,22 @@
 // allows and why; an allowance that no longer matches anything fails (no stale allowances).
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const SRC = resolve(__dirname, "../../src");
 
 const SUPPLIER =
   /\b(Resend|Supabase|Postgres(?:QL)?|PostgREST|OpenSMS|Infobip|Cloudflare|Turnstile|Lovable|OpenAI|Gemini|Anthropic|Claude|Higgsfield|ElevenLabs|Firecrawl|Deno|Vercel|Paystack)\b|Edge Function/;
+// A setting name with any number of parts before KEY/SECRET/TOKEN (PAYSTACK_SECRET_KEY,
+// DIRECTORY_WEBHOOK_SECRET, SUPABASE_PUBLISHABLE_KEY), and R1's "not configured".
 const SECRET =
-  /\b[A-Z][A-Z0-9]*_(?:API_)?(?:KEY|SECRET|TOKEN)S?\b|SERVICE_ROLE|\bAPI key\b|server secrets?/;
-// The policy's `${…status…}` is narrowed to a response's status: a variable named `status` here is a
-// word already ("Approved · preparing your payout") or a class-name switch, never an HTTP code.
+  /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:KEY|SECRET|TOKEN)S?\b|SERVICE_ROLE|\bAPI key\b|server secrets?|\b[Nn]ot configured\b/;
+// The policy's `${…status…}` is narrowed to a response's or an error's status: a variable named
+// `status` here is a word already ("Approved · preparing your payout") or a class-name switch,
+// never an HTTP code. Literal "HTTP 502", "status 500" and "Error 429" are R1's raw statuses.
 const STATUS =
-  /\((?:[1-5]\d\d)\)|Request failed with status|Email provider error|\bHTTP \$\{|\$\{[^}]*\b(?:res|resp|response)\??\.status\b[^}]*\}/;
+  /\((?:[1-5]\d\d)\)|Request failed with status|Email provider error|\bHTTP\s?\d{3}\b|\bstatus \d{3}\b|\bError \d{3}\b|\bHTTP \$\{|\$\{[^}]*\b(?:res|resp|response|err|error)\??\.status\b[^}]*\}/;
 const WORDS: Array<[string, RegExp]> = [
   ["supplier", SUPPLIER],
   ["secret", SECRET],
@@ -247,6 +251,17 @@ const isClientFile = (f: string) =>
   f.startsWith("hooks/") ||
   (f.startsWith("routes/") && f.endsWith(".tsx") && !f.startsWith("routes/lovable/"));
 
+/**
+ * Library code a screen renders as-is (view models, copy, status words, upload failure copy): every
+ * lib file that is not server code. Server code's own words are read where they can reach a person
+ * (our sentences, the maps below, route answers); its plain errors are replaced at the boundary.
+ */
+const isViewLibFile = (f: string) =>
+  f.startsWith("lib/") &&
+  !/\.(server|functions)\.ts$/.test(f) &&
+  !f.startsWith("lib/email-templates/") &&
+  !/^lib\/(error-capture|lovable-error-reporting|serverFnErrors)\.ts$/.test(f);
+
 const isServerFile = (f: string) =>
   /\.(server|functions)\.ts$/.test(f) || (f.startsWith("routes/api/") && f.endsWith(".ts"));
 
@@ -290,6 +305,11 @@ const ALLOW: Allow[] = [
     why: "legal pages disclose the sub-processors (policy R2)",
   },
   {
+    file: /^lib\/appMode\.ts$/,
+    match: /^\(function\(\)\{try\{var k=\$\{JSON\.stringify\(APP_MODE_KEY\)\}/,
+    why: "the inline boot script's code reads the storage key by its constant's name; not words",
+  },
+  {
     file: /^components\/VideoNormalizerWorker\.tsx$/,
     match: /^fetch \$\{resp\.status\}$/,
     why: "the background normaliser only logs its errors (console.error), it never shows them",
@@ -307,7 +327,7 @@ function hitsOf(texts: Text[]) {
 describe("words (5B.3): no supplier, setting or status in what people read", () => {
   const constants = stringConstants();
   const screens = ALL.filter(isClientFile).flatMap(readable);
-  const copy = ALL.filter((f) => f.endsWith("/copy.ts")).flatMap(readable);
+  const copy = ALL.filter((f) => f.endsWith("/copy.ts") || isViewLibFile(f)).flatMap(readable);
   const thrown = ALL.filter((f) => f.startsWith("lib/") || f.startsWith("components/")).flatMap(
     (f) => ourSentences(f, constants),
   );
@@ -418,6 +438,222 @@ describe("passthrough (5B.4): no screen shows an error's own text", () => {
     const start = read("start.ts");
     expect(start).toMatch(/functionMiddleware:\s*\[attachSupabaseAuth,\s*sanitizeServerFnErrors\]/);
     expect(start).toMatch(/serializationAdapters:\s*\[userFacingErrorAdapter\]/);
+  });
+});
+
+// The passthrough rule read from the syntax tree, so a call over several lines, any error name or a
+// cast, an error's text kept in a variable first, String(e), a raw field in markup, or raw text
+// wrapped in our own sentence class (UserFacingError skips the boundary) is caught too.
+describe("passthrough, from the syntax tree: no sink receives an error's own text", () => {
+  /** An error's own text: `x.message` (any error name, a cast), `String(e)`. */
+  const ERROR_TEXT =
+    /\b(?:e|err|error|ex|\w+Err(?:or)?|failure|cause)\??\.(?:message|details|hint|detail)\b|\(\s*\w+\s+as\s+[\w<>]+\s*\)\??\.(?:message|details|hint|detail)\b|\bString\(\s*(?:e|err|error|ex|\w+Err(?:or)?)\s*\)/;
+  /** A raw field of an error shown in markup: `{serverError.raw}`, `{failure.detail}`. */
+  const RAW_JSX =
+    /^(?:e|ex|err|error|\w+Err(?:or)?|failure)\??\.(?:raw|detail|details|hint|message)$/;
+  const CLIENT_SINK = /^(?:toast(?:\.\w+)?|set(?!Timeout|Interval|Immediate)[A-Z]\w*)$/;
+  const SERVER_SINK = /^(?:json|syncJson|jsonResponse|\w+Json|reply|respond)$/;
+  /** Our sentence classes cross the boundary as written; a plain Error is replaced but still pinned. */
+  const SENTENCE_CLASS = /^(?:UserFacingError|AccountDeletionError|ReportError|BookingRefusal)$/;
+  const TRANSPARENT = /^(?:String|JSON\.stringify)$/;
+  const COMPARE = /^(?:===|!==|==|!=|in|instanceof)$/;
+  const FUNCTION_LIKE = (n: ts.Node) => ts.isArrowFunction(n) || ts.isFunctionExpression(n);
+  const MARKUP = (n: ts.Node) =>
+    ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n) || ts.isJsxFragment(n);
+  const tight = (t: string) => t.replace(/\s+/g, " ").replace(/\s*([.()?[\]])\s*/g, "$1");
+
+  type Sink = { line: number; text: string };
+
+  /** Where an error's own text reaches a sink in one file. */
+  function sinksIn(file: string, source: string, client: boolean): Sink[] {
+    const out: Sink[] = [];
+    const sf = ts.createSourceFile(
+      file,
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    const flat = (n: ts.Node) => n.getText(sf).replace(/\s+/g, " ");
+    // What reaches the sink as text: a call's arguments are the call's own business
+    // (userFacingMessage(e, …) maps it), a comparison is a yes or no, a ternary shows a branch.
+    const direct = (n: ts.Node): string => {
+      if (FUNCTION_LIKE(n)) return "fn";
+      if (MARKUP(n)) return "jsx";
+      if (ts.isBinaryExpression(n) && COMPARE.test(n.operatorToken.getText(sf))) return "cmp";
+      if (ts.isPrefixUnaryExpression(n) && n.operator === ts.SyntaxKind.ExclamationToken)
+        return "bool";
+      if (ts.isConditionalExpression(n)) return `${direct(n.whenTrue)} : ${direct(n.whenFalse)}`;
+      if (ts.isCallExpression(n)) {
+        const callee = n.expression.getText(sf);
+        if (TRANSPARENT.test(callee)) return `${callee}(${n.arguments.map(direct).join(", ")})`;
+        return `${direct(n.expression)}(…)`;
+      }
+      if (n.getChildCount(sf) === 0) return n.getText(sf);
+      return n
+        .getChildren(sf)
+        .map((c) => direct(c))
+        .join(" ");
+    };
+    const tainted = new Set<string>();
+    const collect = (n: ts.Node): void => {
+      if (
+        ts.isVariableDeclaration(n) &&
+        ts.isIdentifier(n.name) &&
+        n.initializer &&
+        !FUNCTION_LIKE(n.initializer) &&
+        ERROR_TEXT.test(tight(direct(n.initializer)))
+      )
+        tainted.add(n.name.text);
+      ts.forEachChild(n, collect);
+    };
+    collect(sf);
+    const usesTaint = (n: ts.Node): boolean => {
+      if (FUNCTION_LIKE(n) || MARKUP(n)) return false;
+      if (ts.isBinaryExpression(n) && COMPARE.test(n.operatorToken.getText(sf))) return false;
+      if (ts.isPrefixUnaryExpression(n) && n.operator === ts.SyntaxKind.ExclamationToken)
+        return false;
+      if (ts.isConditionalExpression(n)) return usesTaint(n.whenTrue) || usesTaint(n.whenFalse);
+      if (ts.isCallExpression(n) && !TRANSPARENT.test(n.expression.getText(sf)))
+        return usesTaint(n.expression);
+      if (ts.isPropertyAccessExpression(n)) return usesTaint(n.expression);
+      if (ts.isElementAccessExpression(n)) return usesTaint(n.expression);
+      if (ts.isPropertyAssignment(n)) return usesTaint(n.initializer);
+      if (ts.isIdentifier(n)) return tainted.has(n.text);
+      let found = false;
+      n.forEachChild((c) => {
+        if (!found && usesTaint(c)) found = true;
+      });
+      return found;
+    };
+    const leaks = (n: ts.Node) => ERROR_TEXT.test(tight(direct(n))) || usesTaint(n);
+    const hit = (n: ts.Node) =>
+      out.push({ line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, text: flat(n) });
+    const visit = (n: ts.Node): void => {
+      if (
+        ts.isCallExpression(n) &&
+        /^(?:console\.\w+|logTechnical)$/.test(n.expression.getText(sf))
+      )
+        return;
+      if (ts.isCallExpression(n)) {
+        const callee = n.expression.getText(sf);
+        if ((client ? CLIENT_SINK : SERVER_SINK).test(callee) && n.arguments.some(leaks)) hit(n);
+      }
+      if (ts.isNewExpression(n)) {
+        const name = n.expression.getText(sf);
+        const args = n.arguments ?? [];
+        const answer = !client && name === "Response";
+        const sentence = SENTENCE_CLASS.test(name);
+        const thrownError = name === "Error" && ts.isThrowStatement(n.parent);
+        if ((answer || sentence || thrownError) && args.some(leaks)) hit(n);
+      }
+      if (client && ts.isJsxExpression(n) && n.expression) {
+        const text = flat(n.expression);
+        const uncast = tight(text).replace(/\((\w+)(?: as [^()]+)+\)/g, "$1");
+        if (
+          RAW_JSX.test(uncast) ||
+          ERROR_TEXT.test(tight(direct(n.expression))) ||
+          (ts.isIdentifier(n.expression) && tainted.has(text))
+        )
+          hit(n);
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    return out;
+  }
+
+  /** Each names its file, the exact text it allows and why; a stale one fails. */
+  const SINK_ALLOW: Allow[] = [];
+  const used = new Set<Allow>();
+
+  it("finds no sink fed an error's own text", () => {
+    const hits: string[] = [];
+    for (const file of ALL.filter((f) => isClientFile(f) || isServerFile(f) || isViewLibFile(f))) {
+      for (const { line, text } of sinksIn(file, read(file), !isServerFile(file))) {
+        const allow = SINK_ALLOW.find((a) => a.file.test(file) && a.match.test(text));
+        if (allow) used.add(allow);
+        else hits.push(`${file}:${line} ${text.slice(0, 110)}`);
+      }
+    }
+    expect(hits).toEqual([]);
+    expect(SINK_ALLOW.filter((a) => !used.has(a)).map((a) => a.why)).toEqual([]);
+  });
+
+  // The pin's own patterns, fed the leaks a review planted, so they cannot quietly go narrow.
+  it("catches the planted passthrough forms, and not the safe ones", () => {
+    const client = (src: string) => sinksIn("plant.tsx", src, true).length;
+    const server = (src: string) => sinksIn("plant.server.ts", src, false).length;
+    // P02-P04: a cast, any name, the original C18 setter with a cast.
+    expect(client("function f(e: unknown) { toast.error((e as Error).message); }")).toBe(1);
+    expect(client("function f(failure: Error) { toast.error(failure.message); }")).toBe(1);
+    expect(client("function f(e: unknown) { setErr((e as Error).message); }")).toBe(1);
+    // Indirection, a call over several lines, markup.
+    expect(
+      client(
+        "function f(error: Error) { const msg = error.message; toast.error('x', { description: msg }); }",
+      ),
+    ).toBe(1);
+    expect(client("function f(e: Error) {\n  setError(\n    e.message,\n  );\n}")).toBe(1);
+    expect(client("const A = () => <p>{serverError.raw}</p>;")).toBe(1);
+    // P05, P06: raw text wrapped in our sentence class, which skips the boundary.
+    expect(
+      server(
+        'function f(error: Error) { throw new UserFacingError(error.message, "unavailable"); }',
+      ),
+    ).toBe(1);
+    expect(
+      server(
+        "function f(error: Error) { throw new UserFacingError(`Couldn't save: ${error.message}`); }",
+      ),
+    ).toBe(1);
+    // P10 and other answers.
+    expect(
+      server(
+        "function f(error: Error) { return reply({ ok: false, message: error.message }, 500); }",
+      ),
+    ).toBe(1);
+    expect(server("function f(e: unknown) { return json({ error: String(e) }); }")).toBe(1);
+    expect(server("function f(err: Error) { return new Response(err.message); }")).toBe(1);
+    expect(server("function f(error: Error) { throw new Error(error.message); }")).toBe(1);
+    // Safe: mapped, compared, logged.
+    expect(client("function f(e: Error) { toast.error(userFacingMessage(e, 'x')); }")).toBe(0);
+    expect(
+      client(
+        "function f(e: Error) { const outdated = e.message === TERMS_OUTDATED(); toast.error(outdated ? A : userFacingMessage(e, 'x')); }",
+      ),
+    ).toBe(0);
+    expect(client("function f(e: Error) { console.error('[x]', e.message); }")).toBe(0);
+  });
+
+  it("its word patterns catch every setting name and raw status form", () => {
+    for (const name of [
+      "RESEND_API_KEY",
+      "PAYSTACK_SECRET_KEY",
+      "DIRECTORY_WEBHOOK_SECRET",
+      "SUPABASE_PUBLISHABLE_KEY",
+      "PAYSTACK_RELAY_SECRET",
+      "BOOKING_CRON_SECRET",
+      "OAUTH_ENCRYPTION_KEY",
+      "Directory relay: secret not configured",
+    ])
+      expect(SECRET.test(name), name).toBe(true);
+    for (const text of [
+      "HTTP 502",
+      "(HTTP 500)",
+      "status 500",
+      "Error 429",
+      "(404)",
+      "`${res.status}`",
+    ])
+      expect(STATUS.test(text), text).toBe(true);
+    for (const f of [
+      "lib/collab/view.ts",
+      "lib/bookedPostCopy.ts",
+      "lib/billing/checkout-return.ts",
+      "lib/upload/errors.ts",
+    ])
+      expect(isViewLibFile(f), f).toBe(true);
   });
 });
 
