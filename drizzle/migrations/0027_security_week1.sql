@@ -6,11 +6,11 @@
 --    could create a conversation or group with any accounts straight through PostgREST
 --    (conversations_insert_own), skipping startDirectConversation's rule (a brand, or someone you
 --    follow) and sendMessage's moderateText/sanitizeText. Now:
---      conversations              SELECT for members (and the creator), as before. INSERT and DELETE:
---                                 nobody but the service role. UPDATE: only title and avatar_url, only
---                                 of a group chat, only by its members (nothing in the app renames a
---                                 chat or makes a group today, owner Q19). last_message_at is written
---                                 by the server with the service role (sendMessage, the SokoSauti relay).
+--      conversations              SELECT for members (and the creator), as before. INSERT, UPDATE and
+--                                 DELETE: nobody but the service role (nothing in the app renames a chat
+--                                 or makes a group today, owner Q19; a rename goes through a server
+--                                 function that moderates it: attack review ATK-C2). last_message_at is
+--                                 written by the server with the service role (sendMessage, the relay).
 --      conversation_participants  SELECT for members, as before. INSERT and DELETE: nobody but the
 --                                 service role (the app has no Leave; a later one goes through a
 --                                 server function). UPDATE: only last_read_at, only of your own row
@@ -24,6 +24,12 @@
 --    Every other table privilege anon and authenticated held on the three tables (Supabase's default
 --    ALL, TRUNCATE included) is revoked. Realtime's postgres_changes applies the subscriber's SELECT
 --    policy to each change, so a non-member, who can no longer become a member, gets nothing.
+--    Attack review (3 Nov 2026, afternoon): is_conversation_member and is_suspended answer only about the
+--    caller (as RPCs they named any chat's members and any suspended account to any signed-in user;
+--    every policy passes auth.uid(), so the policies are unchanged); conversations and
+--    conversation_participants leave the realtime publication (nothing subscribes to them, and a DELETE
+--    event's key reaches every subscriber unfiltered); and a pair gets one direct chat
+--    (one_direct_chat_per_pair: two openings at once made two).
 --
 -- 2. C-8 LOW. request_verification(uuid) was SECURITY DEFINER and set profiles.verified for its
 --    caller (as postgres, so protect_profile_sensitive_fields never ran); nothing in the app calls it:
@@ -34,6 +40,8 @@
 --    a row-level policy calls them as the signed-in user: is_conversation_member (chat policies),
 --    has_follow_link (stories_select_connected), is_suspended and is_booked_media (storage.objects'
 --    restrictive policies), and settle_my_premium (/billing calls it with the user's client).
+--    protect_profile_sensitive_fields guarded UPDATE only: a signed-in user's new profile row now starts
+--    unverified and not Premium too (protect_profile_sensitive_insert; attack review ATK-C4).
 --
 -- 3. CR-S3 MEDIUM, the community video normaliser. A Premium helper's re-encode of another creator's
 --    video went into the helper's own folder and the post was pointed at it, so the helper kept
@@ -48,7 +56,8 @@
 --    video_normalization_holds (review R1, service role only): posts the community queue leaves alone
 --    for a while, so a refused re-encode isn't offered again on the next poll (an hour, a day, then 30
 --    days; refusals counts them) and the oldest videos it can't take (a length it can't read, a booked
---    post) can't block the newer ones. Its rows go with their post.
+--    post) can't block the newer ones. Its rows go with their post. A helper holds one live claim at a
+--    time (one_live_claim_per_helper; attack review ATK-L1: one helper could hold every candidate).
 --
 -- 4. CR-S1 MEDIUM. sign_in_attempts: the @handle and email sign-in (unifiedSignIn) records each
 --    attempt by a keyed hash of the identifier and of the visitor's address (never either in clear),
@@ -68,8 +77,9 @@
 -- created_at = 1792417086287 (its "when" in meta/_journal.json) and hash = the sha256 of this file as
 -- committed (sha256sum drizzle/migrations/0027_security_week1.sql), only after it printed COMMIT. It
 -- takes brief locks on conversations, conversation_participants, messages, video_normalization_claims
--- (policies, grants, a column) and posts (the holds' foreign key); lock_timeout is 3 s, and a timeout changes
--- nothing: run it again. Safe to re-run. scripts/verify-0027/run.sh builds a local PostgreSQL from the
+-- (policies, grants, triggers, a column, the realtime publication), profiles (a trigger) and posts (the
+-- holds' foreign key); lock_timeout is 3 s, and a timeout changes nothing: run it again. Safe to re-run.
+-- Run it as postgres (the owner of the supabase_realtime publication, as the SQL editor is). scripts/verify-0027/run.sh builds a local PostgreSQL from the
 -- repo's migrations (production's order and grants), applies it twice, and proves every rule as anon,
 -- as signed-in users and as the service role, then rolls it back with scripts/verify-0027/down.sql
 -- and applies it again.
@@ -105,16 +115,14 @@ BEGIN
 END $$;
 
 -- 1. Chats. -----------------------------------------------------------------------------------------
--- conversations: members read; members of a group rename it; only the service role creates or deletes.
+-- conversations: members read; only the service role creates, renames or deletes (nothing in the app
+-- renames a chat; a later rename goes through a server function that moderates the name: attack review
+-- ATK-C2, a member could set any title of any length and any picture URL, even while suspended).
 DROP POLICY IF EXISTS conversations_insert_own ON public.conversations;
 DROP POLICY IF EXISTS conversations_update_member ON public.conversations;
 DROP POLICY IF EXISTS conversations_update_group_member ON public.conversations;
-CREATE POLICY conversations_update_group_member ON public.conversations FOR UPDATE TO authenticated
-  USING (is_group AND public.is_conversation_member(id, auth.uid()))
-  WITH CHECK (is_group AND public.is_conversation_member(id, auth.uid()));
 REVOKE ALL ON TABLE public.conversations FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.conversations TO authenticated;
-GRANT UPDATE (title, avatar_url) ON TABLE public.conversations TO authenticated;
 GRANT ALL ON TABLE public.conversations TO service_role;
 
 -- conversation_participants: members read; you move your own read mark; only the service role adds or
@@ -134,6 +142,97 @@ DROP POLICY IF EXISTS messages_insert_member ON public.messages;
 REVOKE ALL ON TABLE public.messages FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.messages TO authenticated;
 GRANT ALL ON TABLE public.messages TO service_role;
+
+-- The membership check answers only about the caller (attack review ATK-C1). It is also an RPC
+-- (POST /rest/v1/rpc/is_conversation_member) and every signed-in user can list every profile id, so
+-- answering about anyone named a chat's members to anyone who had its id. Every policy passes
+-- auth.uid() (pg_policies, 3 Nov 2026), so the policies keep working unchanged; the signature and the
+-- grants stay. is_suspended gets the same guard (the storage policies ask about auth.uid() only).
+CREATE OR REPLACE FUNCTION public.is_conversation_member(_conversation_id uuid, _user_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT _user_id IS NOT NULL
+     AND _user_id = auth.uid()
+     AND EXISTS (
+       SELECT 1 FROM public.conversation_participants
+        WHERE conversation_id = _conversation_id AND user_id = _user_id)
+$$;
+CREATE OR REPLACE FUNCTION public.is_suspended(_user_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT _user_id IS NOT NULL
+     AND _user_id = auth.uid()
+     AND EXISTS (SELECT 1 FROM public.account_suspensions WHERE user_id = _user_id)
+$$;
+
+-- One direct chat per pair (attack review ATK-C3): startDirectConversation looks for the pair's chat, then
+-- writes one, so two calls at once (a double tap, two tabs) each wrote one. When a direct chat reaches
+-- its two members, the pair is locked for the transaction and another direct chat of the same two
+-- refuses the insert (23505); the server then deletes its half-made chat and answers the existing one.
+CREATE OR REPLACE FUNCTION public.one_direct_chat_per_pair()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_members uuid[];
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.conversations c WHERE c.id = NEW.conversation_id AND NOT c.is_group) THEN
+    RETURN NULL;
+  END IF;
+  SELECT array_agg(p.user_id ORDER BY p.user_id) INTO v_members
+    FROM public.conversation_participants p
+   WHERE p.conversation_id = NEW.conversation_id;
+  IF coalesce(cardinality(v_members), 0) <> 2 THEN
+    RETURN NULL;
+  END IF;
+  -- Held to the end of the transaction; the check below runs after it, so it sees a chat another
+  -- transaction committed while this one waited.
+  PERFORM pg_advisory_xact_lock(hashtextextended('one_direct_chat_per_pair:' || v_members[1]::text || ':' || v_members[2]::text, 0));
+  IF EXISTS (
+    SELECT 1
+      FROM public.conversation_participants a
+      JOIN public.conversation_participants b
+        ON b.conversation_id = a.conversation_id AND b.user_id = v_members[2]
+      JOIN public.conversations c ON c.id = a.conversation_id AND NOT c.is_group
+     WHERE a.user_id = v_members[1]
+       AND a.conversation_id <> NEW.conversation_id) THEN
+    RAISE EXCEPTION USING ERRCODE = '23505', CONSTRAINT = 'one_direct_chat_per_pair',
+      MESSAGE = 'these two accounts already have a direct chat';
+  END IF;
+  RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION public.one_direct_chat_per_pair() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS conversation_participants_one_direct_per_pair ON public.conversation_participants;
+CREATE TRIGGER conversation_participants_one_direct_per_pair
+  AFTER INSERT ON public.conversation_participants
+  FOR EACH ROW EXECUTE FUNCTION public.one_direct_chat_per_pair();
+
+-- Realtime: nothing subscribes to conversations or conversation_participants (the chat pages listen to
+-- messages only), and Supabase sends a DELETE event's key to every subscriber unfiltered: a member pair
+-- for conversation_participants (attack review ATK-C1). messages stays published.
+DO $$
+DECLARE
+  t text;
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    FOREACH t IN ARRAY ARRAY['conversations', 'conversation_participants'] LOOP
+      IF EXISTS (SELECT 1 FROM pg_publication_tables
+                  WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = t) THEN
+        EXECUTE format('ALTER PUBLICATION supabase_realtime DROP TABLE public.%I', t);
+      END IF;
+    END LOOP;
+  END IF;
+END $$;
 
 -- 2. Verification and staff checks. ----------------------------------------------------------------
 DROP FUNCTION IF EXISTS public.request_verification(uuid);
@@ -157,6 +256,39 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Self-verify by INSERT (attack review ATK-C4). protect_profile_sensitive_fields puts the protected columns
+-- back on UPDATE only, and profiles_insert_own lets a session write any column of its own new row: a
+-- session whose profile row is gone (account deletion, between deleting the profile and deleting the
+-- sign-in) could insert itself verified and Premium. A new row from a signed-in user now starts with
+-- the defaults; the server (service role) and sign-up (handle_new_user, as postgres) are unaffected.
+CREATE OR REPLACE FUNCTION public.protect_profile_sensitive_insert()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF current_setting('request.jwt.claim.role', true) = 'service_role'
+     OR current_user IN ('postgres', 'supabase_admin', 'service_role')
+  THEN
+    RETURN NEW;
+  END IF;
+  NEW.verified := false;
+  NEW.is_premium := false;
+  NEW.tier := 'Starter';
+  NEW.verification_status := 'none';
+  NEW.verified_at := NULL;
+  NEW.verification_requested_at := NULL;
+  NEW.premium_expires_at := NULL;
+  NEW.disabled := false;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION public.protect_profile_sensitive_insert() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS profiles_protect_sensitive_insert ON public.profiles;
+CREATE TRIGGER profiles_protect_sensitive_insert
+  BEFORE INSERT ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.protect_profile_sensitive_insert();
+
 -- 3. The community normaliser's staging. -----------------------------------------------------------
 -- Private: no public URL. Only MP4, at most 500 MB (MAX_VIDEO_BYTES), the normaliser's output.
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -177,6 +309,33 @@ ALTER TABLE public.video_normalization_claims
 ALTER TABLE public.video_normalization_claims ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.video_normalization_claims FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.video_normalization_claims TO service_role;
+
+-- One live claim per helper (attack review ATK-L1): one Premium helper could hold every candidate at once
+-- (and then hold or skip each). A helper with a live claim on another post gets no second one (23505),
+-- also when two requests race (the helper is locked for the transaction before the check). Rows that
+-- exist when this runs are left as they are; expired claims are purged before each new claim.
+CREATE OR REPLACE FUNCTION public.one_live_claim_per_helper()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('one_live_claim_per_helper:' || NEW.claimed_by::text, 0));
+  IF EXISTS (SELECT 1 FROM public.video_normalization_claims c
+              WHERE c.claimed_by = NEW.claimed_by
+                AND c.post_id <> NEW.post_id
+                AND c.expires_at > now()) THEN
+    RAISE EXCEPTION USING ERRCODE = '23505', CONSTRAINT = 'one_live_claim_per_helper',
+      MESSAGE = 'a helper holds one live claim at a time';
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION public.one_live_claim_per_helper() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS video_normalization_claims_one_per_helper ON public.video_normalization_claims;
+CREATE TRIGGER video_normalization_claims_one_per_helper
+  BEFORE INSERT ON public.video_normalization_claims
+  FOR EACH ROW EXECUTE FUNCTION public.one_live_claim_per_helper();
 
 -- Posts the community queue leaves alone for a while (review R1): a refused re-encode (refusals counts
 -- them; an hour, a day, then 30 days), an original whose length couldn't be read (6 hours), a booked

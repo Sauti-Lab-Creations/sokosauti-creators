@@ -35,7 +35,8 @@ GRANT EXECUTE ON FUNCTION zz.touched(text) TO PUBLIC;
 
 -- Everything 0027 changes in the catalog, as one digest: the policies of the three chat tables and of
 -- storage.objects, the table and column privileges of the chat tables, the claims and the throttle,
--- the privileges and bodies of the functions it touches, the claims' columns and CHECKs, the staging
+-- the privileges, bodies and settings of the functions it touches, the triggers on profiles, the chat
+-- tables and the claims, the realtime publication's tables, the claims' columns and CHECKs, the staging
 -- bucket, the throttle table and the normaliser's holds. Privileges are compared exploded and sorted (an ACL's order can change with a regrant).
 CREATE TABLE IF NOT EXISTS zz.cat (name text PRIMARY KEY, digest text NOT NULL, body text NOT NULL);
 CREATE OR REPLACE FUNCTION zz.cat27(p_name text) RETURNS text LANGUAGE plpgsql AS $$
@@ -75,7 +76,15 @@ BEGIN
         AND p.proname IN ('request_verification', 'has_role', 'approved_verified_count', 'beta50_slots_remaining',
                           'is_handle_available', 'increment_post_views', 'normalize_staging_path_ok',
                           'is_conversation_member', 'has_follow_link', 'is_suspended', 'is_booked_media',
-                          'settle_my_premium')),
+                          'settle_my_premium', 'protect_profile_sensitive_insert', 'one_direct_chat_per_pair',
+                          'one_live_claim_per_helper')),
+    (SELECT string_agg(format('trigger %s.%s %s %s %s', c.relname, t.tgname, t.tgtype, t.tgfoid::regproc, t.tgenabled), E'\n'
+                       ORDER BY c.relname, t.tgname)
+       FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE NOT t.tgisinternal AND c.relnamespace = 'public'::regnamespace
+        AND c.relname IN ('profiles', 'conversations', 'conversation_participants', 'messages', 'video_normalization_claims')),
+    (SELECT string_agg(format('pub %s.%s', schemaname, tablename), E'\n' ORDER BY schemaname, tablename)
+       FROM pg_publication_tables WHERE pubname = 'supabase_realtime'),
     (SELECT string_agg(format('col %s %s %s', attname, format_type(atttypid, atttypmod), attnotnull), E'\n' ORDER BY attnum)
        FROM pg_attribute WHERE attrelid = 'public.video_normalization_claims'::regclass AND attnum > 0 AND NOT attisdropped),
     (SELECT string_agg(format('check %s %s', conname, pg_get_constraintdef(oid)), E'\n' ORDER BY conname)

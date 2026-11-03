@@ -69,14 +69,61 @@ describe("what 0027 promises", () => {
       expect(BODY).toContain(`DROP POLICY IF EXISTS ${p}`);
     }
     expect(BODY).toContain(
-      "GRANT UPDATE (title, avatar_url) ON TABLE public.conversations TO authenticated;",
-    );
-    expect(BODY).toContain(
       "GRANT UPDATE (last_read_at) ON TABLE public.conversation_participants TO authenticated;",
     );
+    // Attack review ATK-C2: no browser renames a chat (a rename goes through a server function).
+    expect(BODY).not.toMatch(/GRANT UPDATE[^;]*ON TABLE public\.conversations TO authenticated/);
+    expect(BODY).not.toMatch(/CREATE POLICY \w+ ON public\.conversations FOR UPDATE/);
+    expect(BODY).toContain("DROP POLICY IF EXISTS conversations_update_group_member");
+  });
+
+  it("answers membership and suspension only about the caller, and keeps chat pairs and claims single (attack review)", () => {
+    // ATK-C1: the policies' helpers are RPCs too; they answer only about auth.uid().
+    for (const f of [
+      "is_conversation_member(_conversation_id uuid, _user_id uuid)",
+      "is_suspended(_user_id uuid)",
+    ]) {
+      const at = BODY.indexOf(`CREATE OR REPLACE FUNCTION public.${f}`);
+      expect(at).toBeGreaterThan(0);
+      expect(BODY.slice(at, BODY.indexOf("$$;", at))).toMatch(
+        /_user_id IS NOT NULL\s+AND _user_id = auth\.uid\(\)/,
+      );
+    }
+    expect(BODY).toMatch(/ALTER PUBLICATION supabase_realtime DROP TABLE public\.%I/);
+    // ATK-C3, ATK-C4, ATK-L1: the three guards.
     expect(BODY).toMatch(
-      /conversations_update_group_member[\s\S]*USING \(is_group AND public\.is_conversation_member/,
+      /CREATE TRIGGER conversation_participants_one_direct_per_pair\s+AFTER INSERT ON public\.conversation_participants/,
     );
+    expect(BODY).toMatch(
+      /CREATE TRIGGER profiles_protect_sensitive_insert\s+BEFORE INSERT ON public\.profiles/,
+    );
+    expect(BODY).toMatch(
+      /CREATE TRIGGER video_normalization_claims_one_per_helper\s+BEFORE INSERT ON public\.video_normalization_claims/,
+    );
+    for (const f of [
+      "one_direct_chat_per_pair",
+      "protect_profile_sensitive_insert",
+      "one_live_claim_per_helper",
+    ]) {
+      expect(BODY).toContain(
+        `REVOKE ALL ON FUNCTION public.${f}() FROM PUBLIC, anon, authenticated;`,
+      );
+    }
+    // The server answers the winner's chat when 0027 refuses a second pair.
+    expect(read("src/lib/chat/openDirect.server.ts")).toMatch(
+      /code === "23505"[\s\S]*existingDirect/,
+    );
+    // down.sql puts every one of them back as production had it.
+    const down = read("scripts/verify-0027/down.sql");
+    for (const x of [
+      "DROP TRIGGER IF EXISTS conversation_participants_one_direct_per_pair",
+      "DROP TRIGGER IF EXISTS profiles_protect_sensitive_insert",
+      "DROP TRIGGER IF EXISTS video_normalization_claims_one_per_helper",
+      "ALTER PUBLICATION supabase_realtime ADD TABLE public.%I",
+      "SELECT EXISTS (\n    SELECT 1 FROM public.conversation_participants",
+    ]) {
+      expect(down).toContain(x);
+    }
   });
 
   it("drops request_verification and closes the staff check", () => {

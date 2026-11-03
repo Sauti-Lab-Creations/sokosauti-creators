@@ -64,6 +64,59 @@ q -d "$DB" -Atc "SELECT zz.cat27('after1'), zz.take27('after1')" > /dev/null
 echo "== T: after 0027 (every scenario rolled back)"
 q -d "$DB" -f "$HERE/sql/20_asserts.sql"
 
+# Two sessions at once, as two Worker requests would be (attack review ATK-C3 and ATK-L1). The first holds
+# its transaction open for 2 seconds after writing; the second starts 0.7 s in and must be refused once the
+# first commits, not slip past it. What the first committed is deleted again, so T9 compares the same rows.
+race() { # name, first session's SQL, second session's statement (run through zz.code), check, cleanup
+  q -d "$DB" -At > /dev/null <<SQL &
+BEGIN;
+SELECT zz.as_service();
+$2
+SELECT pg_sleep(2);
+COMMIT;
+SQL
+  local first=$!
+  sleep 0.7
+  local second
+  second=$(q -d "$DB" -At <<SQL | tail -1
+BEGIN;
+SELECT zz.as_service();
+SELECT zz.code(\$race\$$3\$race\$);
+ROLLBACK;
+SQL
+)
+  wait "$first"
+  ok "SELECT zz.ok('$second' = '23505' AND ($4), 'RACE $1 (the second session: $second)')"
+  q -d "$DB" -c "$5" > /dev/null
+}
+echo "== RACE: the same thing twice at once"
+race "two openings of one pair at once make one direct chat (H and S, ATK-C3)" \
+  "INSERT INTO public.conversations (id, is_group, created_by) VALUES ('a0000000-0000-4000-8000-000000000001', false, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
+   INSERT INTO public.conversation_participants (conversation_id, user_id) VALUES
+     ('a0000000-0000-4000-8000-000000000001', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'),
+     ('a0000000-0000-4000-8000-000000000001', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');" \
+  "WITH c AS (INSERT INTO public.conversations (id, is_group, created_by) VALUES ('a0000000-0000-4000-8000-000000000002', false, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc') RETURNING id)
+   INSERT INTO public.conversation_participants (conversation_id, user_id)
+   SELECT c.id, u FROM c, unnest(ARRAY['cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee']::uuid[]) u" \
+  "(SELECT count(*) FROM public.conversations c WHERE NOT c.is_group
+     AND EXISTS (SELECT 1 FROM public.conversation_participants p WHERE p.conversation_id = c.id AND p.user_id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee')
+     AND EXISTS (SELECT 1 FROM public.conversation_participants p WHERE p.conversation_id = c.id AND p.user_id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc')) = 1" \
+  "DELETE FROM public.conversation_participants WHERE conversation_id = 'a0000000-0000-4000-8000-000000000001';
+   DELETE FROM public.conversations WHERE id = 'a0000000-0000-4000-8000-000000000001';"
+q -d "$DB" -c "INSERT INTO public.posts (id, creator_id, type, title, cover_url, media_url, trailer_url, slides, video_normalized)
+  SELECT ('00000000-0000-4000-8000-00000000010' || n)::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Video', 'Race ' || n,
+         'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/10' || n || '-cover.jpg', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/10' || n || '.mp4',
+         'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/10' || n || '.mp4', '{}', false
+    FROM unnest(ARRAY[5, 6]) n" > /dev/null
+race "two claims by one helper at once leave one live claim (B, ATK-L1)" \
+  "INSERT INTO public.video_normalization_claims (post_id, claimed_by, source_duration_ms, expires_at)
+   VALUES ('00000000-0000-4000-8000-000000000105', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 15000, now() + interval '10 minutes');" \
+  "INSERT INTO public.video_normalization_claims (post_id, claimed_by, source_duration_ms, expires_at)
+   VALUES ('00000000-0000-4000-8000-000000000106', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 15000, now() + interval '10 minutes')" \
+  "(SELECT count(*) FROM public.video_normalization_claims WHERE claimed_by = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' AND expires_at > now()) = 1" \
+  "DELETE FROM public.video_normalization_claims WHERE claimed_by = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+   DELETE FROM public.posts WHERE id IN ('00000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-000000000106');"
+
 echo "== T9: apply 0027 a second time (safe to re-run)"
 q -d "$DB" -1 -f "$SQL_FILE"
 q -d "$DB" -Atc "SELECT zz.cat27('after2'), zz.take27('after2')" > /dev/null

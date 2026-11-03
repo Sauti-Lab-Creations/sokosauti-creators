@@ -54,7 +54,8 @@ INSERT INTO live_fns VALUES
   ('is_suspended(uuid)'), ('request_verification(uuid)'), ('settle_my_premium()');
 SELECT zz.ok(
   (SELECT array_agg(fn ORDER BY fn) FROM live_fns) =
-  (SELECT array_agg(replace(regexp_replace(p.oid::regprocedure::text, '^public\.', ''), ' ', '') ORDER BY 1)
+  (SELECT array_agg(replace(regexp_replace(p.oid::regprocedure::text, '^public\.', ''), ' ', '')
+                    ORDER BY replace(regexp_replace(p.oid::regprocedure::text, '^public\.', ''), ' ', ''))
      FROM pg_proc p
     WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef
       AND (has_function_privilege('authenticated', p.oid, 'EXECUTE') OR has_function_privilege('anon', p.oid, 'EXECUTE'))),
