@@ -4,10 +4,14 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { escapeLike } from "@/lib/likeEscape";
 import { UserFacingError } from "@/lib/userFacingError";
+import { CAPTCHA_TOKEN_MAX, HUMAN_CHECK_REFUSED, isCaptchaRefusal } from "@/lib/auth/humanCheck";
 
 const SignInSchema = z.object({
   identifier: z.string().trim().min(2).max(254),
   password: z.string().min(1).max(256),
+  // The browser's human-check token, forwarded to Supabase Auth on the creator path (never checked
+  // or spent here). Absent while the check is off; Supabase ignores it while its CAPTCHA is off.
+  captchaToken: z.string().min(1).max(CAPTCHA_TOKEN_MAX).optional(),
 });
 
 /** A brand sign-in SokoSauti could not judge (no answer, or a 5xx): never "wrong password". */
@@ -70,6 +74,7 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
       const { data: signedIn, error } = await authClient.auth.signInWithPassword({
         email: creatorEmail,
         password: data.password,
+        options: { captchaToken: data.captchaToken },
       });
       if (!error && signedIn.session) {
         return {
@@ -77,6 +82,12 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
           access_token: signedIn.session.access_token,
           refresh_token: signedIn.session.refresh_token,
         };
+      }
+      // Supabase Auth refused the human check (its CAPTCHA is on; the token is missing, spent or
+      // invalid): not a wrong password, and not a failed guess for any attempt limit.
+      if (isCaptchaRefusal(error)) {
+        console.error("[unifiedSignIn creator auth] human check refused", error?.message);
+        throw new UserFacingError(HUMAN_CHECK_REFUSED, "human_check");
       }
       // A matching creator account exists, so this is simply a wrong password.
       throw new UserFacingError("Incorrect username or password", "credentials");

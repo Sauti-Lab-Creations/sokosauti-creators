@@ -27,7 +27,14 @@ export function isNetworkError(e: unknown): boolean {
  * only from the brand path after SokoSauti has accepted the brand's password, so they say nothing
  * to anyone who doesn't know it (a suspended creator's sign-in is refused as "creds").
  */
-export type SignInProblem = "creds" | "rate" | "network" | "suspended" | "brandTaken" | "internal";
+export type SignInProblem =
+  | "creds"
+  | "rate"
+  | "network"
+  | "suspended"
+  | "brandTaken"
+  | "internal"
+  | "human";
 
 export function signInProblem(e: unknown): SignInProblem {
   const { message, status, code } = read(e);
@@ -36,6 +43,8 @@ export function signInProblem(e: unknown): SignInProblem {
   if (code === "rate_limited") return "rate";
   if (code === "suspended") return "suspended";
   if (code === "brand_taken") return "brandTaken";
+  // Supabase Auth refused the human check (unifiedSignIn's "human_check"): never "wrong password".
+  if (code === "human_check" || code === "captcha_failed") return "human";
   // Brand sign-in when SokoSauti didn't answer or failed (5xx): our outage, never "wrong password".
   if (code === "unavailable") return "internal";
   // A wrong password and an unknown name (creator or brand) end in the same words on the server.
