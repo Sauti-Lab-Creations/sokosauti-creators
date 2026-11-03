@@ -48,8 +48,10 @@ function authOutage(error: { status?: number; name?: string } | null): boolean {
  * src/lib/auth/signInThrottle.server.ts): in 15 minutes, 5 failures per identifier, and per visitor
  * address 100 (IPv4, often shared by a mobile carrier) or 20 (an IPv6 /64, or an unreadable address),
  * counted the same for a name nobody has, so the answers never say whether an account exists.
- * A wrong password and an unknown name stay failures; a success, and anything that gave no verdict on
- * the password, don't count.
+ * A wrong password, an unknown name and a right password for an address not confirmed yet are failures;
+ * a success, and anything that gave no verdict on the password, don't count. This covers the app's own
+ * sign-in only: Supabase Auth's password grant can be called directly with the public key, where only
+ * Supabase's own limits apply (attack review ATK-M2; Supabase Auth's CAPTCHA closes it).
  */
 export const unifiedSignIn = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => SignInSchema.parse(input))
@@ -64,7 +66,7 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     );
     if (attempt.locked) throw new UserFacingError(TOO_MANY_TRIES, "rate_limited");
     try {
-      const result = await signInOnce(data, attempt.forget);
+      const result = await signInOnce(data);
       await attempt.succeeded();
       return result;
     } catch (e) {
@@ -73,11 +75,8 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     }
   });
 
-/** One sign-in, after the throttle let it through. `uncounted` removes the attempt (no failure). */
-async function signInOnce(
-  data: SignInInput,
-  uncounted: () => Promise<void>,
-): Promise<SignInResult> {
+/** One sign-in, after the throttle let it through. */
+async function signInOnce(data: SignInInput): Promise<SignInResult> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const identifier = data.identifier.replace(/^@/, "").toLowerCase();
   let creatorEmail = data.identifier.includes("@") ? data.identifier.trim().toLowerCase() : null;
@@ -133,9 +132,9 @@ async function signInOnce(
       console.error("[unifiedSignIn creator auth] no verdict", error?.status);
       throw new UserFacingError(BRAND_SIGN_IN_DOWN, "unavailable");
     }
-    // Right password, address not confirmed yet: the same words as a wrong one (nothing says the
-    // account exists), but not a failed guess.
-    if (error && (error as { code?: string }).code === "email_not_confirmed") await uncounted();
+    // A wrong password, or a right one for an address not confirmed yet: the same words, and both
+    // count as a failure. Not counting the second let the lock show that a guess was right (attack
+    // review ATK-L2); the person still can't sign in before confirming.
     // A matching creator account exists, so this is simply a wrong password.
     throw new UserFacingError("Incorrect username or password", "credentials");
   }

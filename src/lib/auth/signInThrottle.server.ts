@@ -90,9 +90,16 @@ export async function keyedHash(kind: "ip" | "user", value: string): Promise<str
     .join("");
 }
 
-/** The identifier as the throttle keys it: lower case, no spaces around, one leading "@" dropped. */
+/**
+ * The identifier as the throttle keys it: lower case, no spaces around, one leading "@" dropped. A name
+ * that isn't an email keeps only [a-z0-9_], as SokoSauti reads a brand username (normalizeBrandUsername),
+ * so "a.cme" and "ac-me" share "acme"'s window (attack review ATK-L3: each spelling earned 5 more
+ * guesses here). Folding two creator handles together only counts them together, which is safe.
+ */
 export function throttleSubject(identifier: string): string {
-  return identifier.trim().replace(/^@/, "").toLowerCase();
+  const typed = identifier.trim().replace(/^@/, "").toLowerCase();
+  if (typed.includes("@")) return typed;
+  return typed.replace(/[^a-z0-9_]/g, "") || typed;
 }
 
 export type SignInAttempt = {

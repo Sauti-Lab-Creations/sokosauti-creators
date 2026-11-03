@@ -211,6 +211,34 @@ describe("the limits", () => {
     expect(await outcome("amina")).toBe(LOCKED);
   });
 
+  it("a brand name spelled with dots or dashes shares SokoSauti's window, as SokoSauti reads it (attack review ATK-L3)", async () => {
+    // SokoSauti keeps only [a-z0-9_] of a brand username, so "a.cme" and "ac-me" are its "acme": each
+    // spelling must not earn 5 more guesses here.
+    for (const typed of ["a.cme", "ac-me", "A.C.M.E", "acme.", ".acme"])
+      expect(await outcome(typed)).toBe(CREDS);
+    expect(await outcome("acme")).toBe(LOCKED);
+    expect(await outcome("a.c.m.e")).toBe(LOCKED);
+    // Five reached SokoSauti; the locked ones never did.
+    expect(brandCalls).toEqual(["a.cme", "ac-me", "a.c.m.e", "acme.", ".acme"]);
+    expect(throttle.throttleSubject("@A.Mina")).toBe("amina");
+    // An email keeps its dots: it is a different address, and Supabase reads it as typed.
+    expect(throttle.throttleSubject(" A.Mina@Example.com ")).toBe("a.mina@example.com");
+  });
+
+  it("an address not confirmed yet counts like a wrong password, so the lock can't tell a right guess (attack review ATK-L2)", async () => {
+    supabaseAnswer = (password) =>
+      password === "right"
+        ? {
+            data: { session: null },
+            error: { status: 400, code: "email_not_confirmed", message: "Email not confirmed" },
+          }
+        : passwordCheck(password);
+    expect(await outcome("amina", "right")).toBe(CREDS);
+    for (let i = 0; i < 4; i++) expect(await outcome("amina")).toBe(CREDS);
+    // Without counting the right guess, the 6th try would still be let through.
+    expect(await outcome("amina")).toBe(LOCKED);
+  });
+
   it("an IPv6 subscriber (/64): 20 failures across names, then that /64 is refused; another isn't", async () => {
     visitorIp = "2c0f:fe38:2001:5::1";
     for (let i = 0; i < 20; i++) {
