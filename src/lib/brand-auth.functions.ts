@@ -4,13 +4,20 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { escapeLike } from "@/lib/likeEscape";
 import { UserFacingError } from "@/lib/userFacingError";
-import { CAPTCHA_TOKEN_MAX, HUMAN_CHECK_REFUSED, isCaptchaRefusal } from "@/lib/auth/humanCheck";
+import {
+  CAPTCHA_TOKEN_MAX,
+  HUMAN_CHECK_REFUSED,
+  humanCheckOn,
+  isCaptchaRefusal,
+} from "@/lib/auth/humanCheck";
+import { TURNSTILE_SITE_KEY } from "@/components/auth/TurnstileWidget";
 
 const SignInSchema = z.object({
   identifier: z.string().trim().min(2).max(254),
   password: z.string().min(1).max(256),
-  // The browser's human-check token, forwarded to Supabase Auth on the creator path (never checked
-  // or spent here). Absent while the check is off; Supabase ignores it while its CAPTCHA is off.
+  // The browser's human-check token, forwarded to Supabase Auth on the creator path and relayed to
+  // SokoSauti's brand check on the brand path (never checked or spent here). Absent while the check
+  // is off; Supabase ignores it while its CAPTCHA is off.
   captchaToken: z.string().min(1).max(CAPTCHA_TOKEN_MAX).optional(),
 });
 
@@ -33,6 +40,10 @@ const BrandResponseSchema = z.object({
 export const unifiedSignIn = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => SignInSchema.parse(input))
   .handler(async ({ data }) => {
+    // With the check on the page always sends a token: a request without one is refused before any
+    // lookup, the same for every name, and is no attempt at all (audit ATK-1, ATK-2).
+    if (humanCheckOn(TURNSTILE_SITE_KEY) && !data.captchaToken)
+      throw new UserFacingError(HUMAN_CHECK_REFUSED, "human_check");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const identifier = data.identifier.replace(/^@/, "").toLowerCase();
     let creatorEmail = data.identifier.includes("@") ? data.identifier.trim().toLowerCase() : null;
@@ -104,6 +115,9 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
         username: identifier,
         password: data.password,
         client_ip: clientIp,
+        // SokoSauti checks it (this page runs its widget): its service-role key skips Supabase's own
+        // CAPTCHA, so without this the brand path would have no human check (audit ATK-1).
+        ...(data.captchaToken ? { captcha_token: data.captchaToken } : {}),
       });
     } catch (error) {
       // SokoSauti never answered: an outage, not a wrong password.
@@ -112,6 +126,12 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     }
     if (response.status === 429)
       throw new UserFacingError("Too many attempts. Please wait and try again.", "rate_limited");
+    if (response.status === 403) {
+      // SokoSauti refused the relayed human-check token: not a wrong password, never counted.
+      const refusal = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      if (refusal?.error === "human_check_failed")
+        throw new UserFacingError(HUMAN_CHECK_REFUSED, "human_check");
+    }
     if (response.status >= 500) {
       // SokoSauti's own outage or publish window (500 "Internal error", 503): the password was not
       // judged, so the person is not told it was wrong.

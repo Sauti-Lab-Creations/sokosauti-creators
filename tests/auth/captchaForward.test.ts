@@ -25,19 +25,35 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 vi.mock("@tanstack/react-start/server", () => ({ getRequest: () => undefined }));
 // No creator has a handle here, so a name goes to SokoSauti's brand check (an email never looks one up).
+const lookups = vi.hoisted(() => ({ tables: [] as string[] }));
 vi.mock("@/integrations/supabase/client.server", () => {
   const chain: Record<string, unknown> = {};
   for (const op of ["select", "ilike", "eq"]) chain[op] = () => chain;
   chain.maybeSingle = () => Promise.resolve({ data: null, error: null });
-  return { supabaseAdmin: { from: () => chain } };
+  return {
+    supabaseAdmin: {
+      from: (table: string) => {
+        lookups.tables.push(table);
+        return chain;
+      },
+    },
+  };
 });
 const relayed = vi.hoisted(() => [] as Array<{ path: string; body: unknown }>);
+const brandAnswer = vi.hoisted(() => ({ make: () => new Response(null, { status: 401 }) }));
 vi.mock("@/lib/sokosauti-sync.server", () => ({
   signedSokoSautiPost: async (path: string, body: unknown) => {
     relayed.push({ path, body });
-    return new Response(null, { status: 401 });
+    return brandAnswer.make();
   },
   brandInternalEmail: async () => "brand@example.invalid",
+}));
+// The site key (the switch): "" today; a test sets it to see the check on.
+const siteKey = vi.hoisted(() => ({ value: "" }));
+vi.mock("@/components/auth/TurnstileWidget", () => ({
+  get TURNSTILE_SITE_KEY() {
+    return siteKey.value;
+  },
 }));
 // security-week1's attempt limit (src/lib/auth/signInThrottle.server.ts, not on this branch yet) lets
 // every attempt through here, as in tests/auth/brandSignInOutage.test.ts, and records what each
@@ -97,6 +113,9 @@ const refusal = (reason: string) =>
 beforeEach(() => {
   calls = [];
   relayed.length = 0;
+  lookups.tables = [];
+  siteKey.value = "";
+  brandAnswer.make = () => new Response(null, { status: 401 });
   Object.assign(throttle, { started: 0, succeeded: 0, forgotten: 0 });
   answer = session;
   vi.stubEnv("SUPABASE_URL", URL_);
@@ -203,19 +222,87 @@ describe("unifiedSignIn forwards the human-check token to Supabase Auth", () => 
     }
   });
 
-  it("the brand path relays no token and spends none: SokoSauti answers for its own setting", async () => {
+  it("the brand path relays the token to SokoSauti, which checks it; this app spends none", async () => {
+    // SokoSauti's service-role key skips Supabase's own CAPTCHA there, so without this relay the
+    // brand sign-in would be a password check into every SokoSauti account with no human check
+    // (audit ATK-1). SokoSauti checks it with its own secret: this page runs SokoSauti's widget.
     await expect(
       signIn({ identifier: "acme_brand", password: "pw", captchaToken: "tok-1" }),
     ).rejects.toMatchObject({ code: "credentials" });
-    // The signed body is today's: the token never leaves this app.
     expect(relayed).toEqual([
       {
         path: "/api/public/creators/brand-auth",
-        body: { username: "acme_brand", password: "pw", client_ip: "" },
+        body: { username: "acme_brand", password: "pw", client_ip: "", captcha_token: "tok-1" },
       },
     ]);
     // Nothing went to this app's Supabase Auth (no password grant, no check of our own).
     expect(calls).toHaveLength(0);
+  });
+
+  it("with no token (the check off) the brand path's signed body is exactly today's", async () => {
+    await expect(signIn({ identifier: "acme_brand", password: "pw" })).rejects.toMatchObject({
+      code: "credentials",
+    });
+    expect(JSON.stringify(relayed[0]!.body)).toBe(
+      JSON.stringify({ username: "acme_brand", password: "pw", client_ip: "" }),
+    );
+  });
+
+  it("SokoSauti refusing the relayed token is the same human-check answer, never 'wrong password'", async () => {
+    brandAnswer.make = () =>
+      new Response(JSON.stringify({ ok: false, error: "human_check_failed" }), { status: 403 });
+    let error: { message: string; code?: string } | null = null;
+    try {
+      await signIn({ identifier: "acme_brand", password: "pw", captchaToken: "junk" });
+    } catch (e) {
+      error = e as { message: string; code?: string };
+    }
+    expect(error).toMatchObject({
+      code: "human_check",
+      message: "Check that you're human, then try again.",
+    });
+    expect(signInProblem(error)).toBe("human");
+    // With the attempt limit merged: never a failed guess.
+    if (throttle.started > 0) expect(throttle).toEqual({ started: 1, succeeded: 0, forgotten: 1 });
+    // Any other 403 stays the one wrong-password answer.
+    brandAnswer.make = () => new Response(JSON.stringify({ error: "nope" }), { status: 403 });
+    await expect(
+      signIn({ identifier: "acme_brand", password: "pw", captchaToken: "tok-2" }),
+    ).rejects.toMatchObject({ code: "credentials" });
+  });
+
+  it("with the check on, no token is one answer for every name, before any lookup (audit ATK-1, ATK-2)", async () => {
+    // The page always sends one then; a request without one is a script. It gets the human-check
+    // answer whatever it names (an email, a creator's @handle, a brand, nobody), so the answer
+    // tells no names apart, and it is never an attempt: nothing is looked up, relayed or counted.
+    siteKey.value = "0x4AAAAAAA-test-site-key";
+    for (const identifier of ["ian@example.com", "@ian", "acme_brand", "nobody_here"]) {
+      let error: { message: string; code?: string } | null = null;
+      try {
+        await signIn({ identifier, password: "pw" });
+      } catch (e) {
+        error = e as { message: string; code?: string };
+      }
+      expect(error, identifier).toMatchObject({
+        code: "human_check",
+        message: "Check that you're human, then try again.",
+      });
+    }
+    expect(lookups.tables).toEqual([]);
+    expect(relayed).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(throttle.started).toBe(0);
+    // With a token, sign-in goes on as before.
+    await expect(
+      signIn({ identifier: "ian@example.com", password: "pw", captchaToken: "tok-1" }),
+    ).resolves.toMatchObject({ kind: "creator" });
+  });
+
+  it("with the check off, no token is today's sign-in", async () => {
+    expect(siteKey.value).toBe("");
+    await expect(signIn({ identifier: "ian@example.com", password: "pw" })).resolves.toMatchObject({
+      kind: "creator",
+    });
   });
 
   it("refuses a token longer than any real one before any request", async () => {
