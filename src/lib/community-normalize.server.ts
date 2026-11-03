@@ -17,6 +17,14 @@
 // between the check and the post. What the helper re-encoded can still differ from the original in
 // content of the same length: the original stays in media_url, and the post's Report entry reaches a
 // moderator (see BUILD-NOTES).
+//
+// Holds (video_normalization_holds, migration 0027; review R1). A refused re-encode releases its claim,
+// so without a hold the same post would be offered again on the next poll, and helpers would download
+// and re-encode the same video over and over at the front of the queue. Before the claim goes, a
+// refusal of the file holds the post: an hour, then a day, then 30 days (left to its owner's own
+// normaliser, which a hold never touches). The queue also holds what it can't take, so the oldest
+// such videos never block the newer ones: an original whose length can't be read (6 hours), a booked
+// post or an original stored elsewhere (7 days). nextCommunityVideoToNormalize leaves held posts out.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MAX_VIDEO_BYTES } from "@/lib/media/limits";
 import { httpRangeReader, looksLikeMp4, mp4DurationMs } from "@/lib/media/mp4Duration";
@@ -27,6 +35,31 @@ export const PUBLIC_MEDIA_BUCKET = "creator-media";
 
 /** How far the re-encode's length may be from the original's: 1 s, or 3 % of a long video. */
 export const DURATION_TOLERANCE = { ms: 1000, ratio: 0.03 } as const;
+
+/** How long a claim lasts: 10 minutes to re-encode and submit. */
+export const COMMUNITY_CLAIM_TTL_SEC = 10 * 60;
+/** How many of the oldest candidates one claim looks at for one it can take. */
+export const COMMUNITY_CANDIDATES = 5;
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+export const HOLDS_TABLE = "video_normalization_holds";
+/** How long the queue leaves a post it can't take (review R1). */
+export const HOLD_MS = {
+  /** The original's length couldn't be read, so no re-encode of it could be checked. */
+  unreadable: 6 * HOUR_MS,
+  /** A booked post (0021) or an original stored elsewhere: the community never takes one. */
+  ineligible: 7 * DAY_MS,
+} as const;
+/** At most this many held posts are left out of one query (their ids go in the request). */
+const MAX_HELD_READ = 200;
+
+export type HoldReason = "refused" | "unreadable" | "ineligible";
+
+/** After the n-th refused re-encode of a post: an hour, then a day, then 30 days each time. */
+export function refusalHoldMs(refusals: number): number {
+  return refusals <= 1 ? HOUR_MS : refusals === 2 ? DAY_MS : 30 * DAY_MS;
+}
 
 /** The background worker reads none of these; they are plain in case a screen ever shows one. */
 export const NORMALIZE_WORDS = {
@@ -172,6 +205,198 @@ export async function purgeExpiredClaims(
   );
 }
 
+/**
+ * Holds a post for the community queue (service role). A refusal adds one to its count; a hold never
+ * shortens one already longer. Never throws: without the hold the post is simply offered again.
+ */
+export async function holdPost(
+  admin: SupabaseClient,
+  postId: string,
+  reason: HoldReason,
+  now: number = Date.now(),
+): Promise<void> {
+  try {
+    const { data, error } = await admin
+      .from(HOLDS_TABLE)
+      .select("refusals,hold_until")
+      .eq("post_id", postId)
+      .maybeSingle();
+    if (error) throw error;
+    const prev = data as { refusals?: number; hold_until?: string } | null;
+    const refusals = (prev?.refusals ?? 0) + (reason === "refused" ? 1 : 0);
+    const wanted = now + (reason === "refused" ? refusalHoldMs(refusals) : HOLD_MS[reason]);
+    const until = Math.max(wanted, Date.parse(prev?.hold_until ?? "") || 0);
+    const { error: upErr } = await admin.from(HOLDS_TABLE).upsert(
+      {
+        post_id: postId,
+        reason,
+        refusals,
+        hold_until: new Date(until).toISOString(),
+        updated_at: new Date(now).toISOString(),
+      },
+      { onConflict: "post_id" },
+    );
+    if (upErr) throw upErr;
+  } catch (e) {
+    console.warn("[normalize] hold not recorded", reason, e instanceof Error ? e.message : e);
+  }
+}
+
+/** Posts the queue leaves out now (the newest holds first, at most MAX_HELD_READ). Empty on a failure. */
+export async function heldPostIds(
+  admin: SupabaseClient,
+  now: number = Date.now(),
+): Promise<string[]> {
+  const { data, error } = await admin
+    .from(HOLDS_TABLE)
+    .select("post_id")
+    .gt("hold_until", new Date(now).toISOString())
+    .order("hold_until", { ascending: false })
+    .limit(MAX_HELD_READ);
+  if (error) {
+    console.warn("[normalize] holds not read", error.message);
+    return [];
+  }
+  return ((data ?? []) as { post_id: string }[]).map((h) => h.post_id);
+}
+
+/** What a helper's worker gets: one claimed video, or nothing to do. */
+export type CommunityClaim =
+  | { post: null }
+  | {
+      post: {
+        id: string;
+        source_url: string;
+        claim_token: string;
+        staging_bucket: string;
+        staging_path: string;
+      };
+    };
+
+/**
+ * Claims the oldest un-normalised Video or Reel of another creator that no one holds a claim on and
+ * the queue doesn't hold, for `helperId` (a Premium member; the caller checks). `admin` is the
+ * service-role client. Records the original's size and length on the claim and answers a 10-minute
+ * signed download URL and the claim's staging path.
+ */
+export async function claimNextCommunityVideo(
+  admin: SupabaseClient,
+  helperId: string,
+  opts: { fetchImpl?: typeof fetch; now?: number } = {},
+): Promise<CommunityClaim> {
+  const now = opts.now ?? Date.now();
+  // Expired claims go (with what their helpers staged), so their posts become claimable again.
+  await purgeExpiredClaims(admin, now);
+
+  const { data: activeClaims } = await admin.from("video_normalization_claims").select("post_id");
+  const excluded = new Set<string>([
+    ...((activeClaims ?? []) as { post_id: string }[]).map((c) => c.post_id),
+    ...(await heldPostIds(admin, now)),
+  ]);
+
+  // PostgREST refuses an empty list: an id no post has stands in when nothing is left out.
+  const leftOut = excluded.size > 0 ? [...excluded] : ["00000000-0000-0000-0000-000000000000"];
+  const { data: candidates, error } = await admin
+    .from("posts")
+    .select("id,media_url,creator_id,duration_ms")
+    .neq("creator_id", helperId)
+    .in("type", ["Video", "Reel"])
+    .eq("video_normalized", false)
+    .not("media_url", "is", null)
+    .not("id", "in", `(${leftOut.join(",")})`)
+    .order("created_at", { ascending: true })
+    .limit(COMMUNITY_CANDIDATES);
+  if (error) throw error;
+  // duration_ms is 0025's column.
+  const rows = (candidates ?? []) as {
+    id: string;
+    media_url: string;
+    creator_id: string;
+    duration_ms: number | null;
+  }[];
+  if (!rows.length) return { post: null };
+  const { data: bookedRows } = await admin
+    .from("post_bookings")
+    .select("post_id")
+    .in(
+      "post_id",
+      rows.map((r) => r.id),
+    );
+  const booked = new Set(((bookedRows ?? []) as { post_id: string }[]).map((b) => b.post_id));
+
+  for (const post of rows) {
+    // A booked post keeps the files its brand reviewed (0021); an original elsewhere isn't ours.
+    if (booked.has(post.id) || /^https?:\/\//.test(post.media_url)) {
+      await holdPost(admin, post.id, "ineligible", now);
+      continue;
+    }
+    // The original's size and length, which the re-encode is checked against. A video whose length
+    // can't be read is left to its owner's own normaliser for a while.
+    let meta: { size: number; mimetype: string } | null = null;
+    try {
+      meta = await objectMeta(admin, PUBLIC_MEDIA_BUCKET, post.media_url);
+    } catch {
+      /* size lookup is best-effort */
+    }
+    const durationMs =
+      post.duration_ms && post.duration_ms > 0
+        ? post.duration_ms
+        : meta
+          ? await storedVideoDurationMs(
+              admin,
+              PUBLIC_MEDIA_BUCKET,
+              post.media_url,
+              meta.size,
+              opts.fetchImpl,
+            )
+          : null;
+    if (!durationMs) {
+      await holdPost(admin, post.id, "unreadable", now);
+      continue;
+    }
+
+    // Insert claim atomically. If a concurrent helper grabbed the same post between the select and
+    // insert, the primary-key conflict aborts us and the next poll will pick a different post.
+    const { data: claim, error: cErr } = await admin
+      .from("video_normalization_claims")
+      .insert({
+        post_id: post.id,
+        claimed_by: helperId,
+        source_size: meta?.size ?? null,
+        source_duration_ms: durationMs,
+        expires_at: new Date(now + COMMUNITY_CLAIM_TTL_SEC * 1000).toISOString(),
+      })
+      .select("claim_token")
+      .single();
+    const token = (claim as { claim_token?: string } | null)?.claim_token;
+    if (cErr || !token) {
+      if (cErr) console.warn("[normalize] claim not taken", cErr.message);
+      return { post: null };
+    }
+
+    // A short-lived signed download URL scoped to this job, never the raw storage path. Only Premium
+    // members reach this (the caller's gate), so it can't bypass the paywall on the original.
+    const { data: signed } = await admin.storage
+      .from(PUBLIC_MEDIA_BUCKET)
+      .createSignedUrl(post.media_url, COMMUNITY_CLAIM_TTL_SEC);
+    if (!signed?.signedUrl) {
+      await admin.from("video_normalization_claims").delete().eq("post_id", post.id);
+      return { post: null };
+    }
+    return {
+      post: {
+        id: post.id,
+        source_url: signed.signedUrl,
+        claim_token: token,
+        // The one place this claim may upload its result (private; migration 0027).
+        staging_bucket: STAGING_BUCKET,
+        staging_path: stagingPath(helperId, post.id, token),
+      },
+    };
+  }
+  return { post: null };
+}
+
 type Claim = {
   post_id: string;
   claimed_by: string;
@@ -236,6 +461,12 @@ export async function acceptCommunityNormalized(
     await release();
     throw new UserFacingError(words, "refused");
   };
+  // The file itself failed a check: the post is held before its claim goes (review R1), so it isn't
+  // offered again on the next poll.
+  const refuseFile = async (why: string): Promise<never> => {
+    await holdPost(admin, postId, "refused", now);
+    return refuse(why);
+  };
 
   if (Date.parse(claim.expires_at) < now) return refuse("claim expired", NORMALIZE_WORDS.noClaim);
   // Claims made before migration 0027 have no source length to check against.
@@ -281,11 +512,11 @@ export async function acceptCommunityNormalized(
     throw new UserFacingError(NORMALIZE_WORDS.failed, "unavailable");
   }
   if (!meta) return refuse("nothing staged");
-  if (meta.mimetype !== "video/mp4") return refuse("staged file is not video/mp4");
+  if (meta.mimetype !== "video/mp4") return refuseFile("staged file is not video/mp4");
   const src = claim.source_size && claim.source_size > 0 ? claim.source_size : null;
   const min = Math.max(4096, src ? Math.floor(src * 0.1) : 0);
   const max = Math.min(MAX_VIDEO_BYTES, src ? src * 2 : MAX_VIDEO_BYTES);
-  if (meta.size < min || meta.size > max) return refuse("staged size out of range");
+  if (meta.size < min || meta.size > max) return refuseFile("staged size out of range");
 
   // Into the owner's own folder, where the helper has no write access. Every check below reads this copy.
   const dest = `${post.creator_id}/${now}-norm.mp4`;
@@ -302,12 +533,12 @@ export async function acceptCommunityNormalized(
   const head = await storedHead(admin, PUBLIC_MEDIA_BUCKET, dest, fetchImpl);
   if (!looksLikeMp4(head)) {
     await discardCopy();
-    return refuse("copy is not an MP4");
+    return refuseFile("copy is not an MP4");
   }
   const outMs = await storedVideoDurationMs(admin, PUBLIC_MEDIA_BUCKET, dest, meta.size, fetchImpl);
   if (outMs === null || !durationMatches(claim.source_duration_ms, outMs)) {
     await discardCopy();
-    return refuse(`length ${outMs ?? "unknown"} ms against ${claim.source_duration_ms} ms`);
+    return refuseFile(`length ${outMs ?? "unknown"} ms against ${claim.source_duration_ms} ms`);
   }
 
   // Only a post still waiting for it: the owner's own normaliser may have finished meanwhile.

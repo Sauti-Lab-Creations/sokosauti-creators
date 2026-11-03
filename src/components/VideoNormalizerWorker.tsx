@@ -43,6 +43,7 @@ import {
 } from "@/lib/android/deviceTier";
 import { readLastLive } from "@/lib/create/persist";
 import { MAX_VIDEO_BYTES } from "@/lib/media/limits";
+import { isUserFacingError } from "@/lib/userFacingError";
 import { cn } from "@/lib/utils";
 
 /**
@@ -162,7 +163,8 @@ export function VideoNormalizerWorker({ ui = "none" }: { ui?: "none" | "pill" | 
         if (ctl.signal.aborted || paused()) return;
         if (run.communityDone >= COMMUNITY_MAX_PER_SESSION) return;
         if (COMMUNITY_GATE && !communityGateOpen(signals)) return;
-        const comm = await nextCommunityFn();
+        // `staging: true`: this worker uploads to the claim's staging path (an older build gets nothing).
+        const comm = await nextCommunityFn({ data: { staging: true } });
         if (!comm.post || ctl.signal.aborted || paused()) return;
         await processCommunity(comm.post, ctl.signal);
       } catch {
@@ -313,6 +315,13 @@ export function VideoNormalizerWorker({ ui = "none" }: { ui?: "none" | "pill" | 
           return;
         }
         console.error("normalize (community) failed", err);
+        if (isUserFacingError(err) && err.code === "refused") {
+          // The server refused the result and holds the post (review R1): the encode counts as this
+          // session's work, and the post isn't tried again this session.
+          run.attempts.set(post.id, MAX_ATTEMPTS);
+          run.communityDone += 1;
+          return;
+        }
         if (attempt >= MAX_ATTEMPTS) {
           try {
             await skipCommunityFn({ data: { post_id: post.id, claim_token: post.claim_token } });

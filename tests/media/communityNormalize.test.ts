@@ -131,28 +131,86 @@ let claim: Record<string, unknown> | null;
 let post: Record<string, unknown> | null;
 let bookings: unknown[];
 let updateMatches: boolean;
+type Hold = { post_id: string; reason: string; refusals: number; hold_until: string };
+/** video_normalization_holds (review R1), by post id. */
+const holds = new Map<string, Hold>();
+/** The oldest un-normalised videos, as nextCommunityVideoToNormalize's query finds them. */
+let candidates: Array<{
+  id: string;
+  media_url: string;
+  creator_id: string;
+  duration_ms: number | null;
+}>;
+const insertedClaims: Record<string, unknown>[] = [];
+const NEW_TOKEN = "f9f9f9f9-f9f9-4f9f-8f9f-f9f9f9f9f9f9";
 
 function table(name: string) {
   const call: Call = { table: name, ops: [] };
   calls.push(call);
   const chain: Record<string, unknown> = {};
-  for (const op of ["select", "eq", "lt", "limit", "update", "delete", "insert", "in", "order"]) {
+  for (const op of [
+    "select",
+    "eq",
+    "neq",
+    "lt",
+    "gt",
+    "not",
+    "limit",
+    "update",
+    "delete",
+    "insert",
+    "upsert",
+    "in",
+    "order",
+  ]) {
     chain[op] = (...args: unknown[]) => {
       call.ops.push([op, ...args]);
       return chain;
     };
   }
   const has = (op: string) => call.ops.some(([o]) => o === op);
+  const arg = (op: string, i = 1) => call.ops.find(([o]) => o === op)?.[i];
   const answer = () => {
-    if (name === "video_normalization_claims")
-      return { data: has("delete") ? [] : claim, error: null };
+    if (name === "video_normalization_claims") {
+      if (has("insert")) {
+        insertedClaims.push(arg("insert") as Record<string, unknown>);
+        return { data: { claim_token: NEW_TOKEN }, error: null };
+      }
+      if (has("delete")) return { data: [], error: null };
+      if (has("eq")) return { data: claim, error: null };
+      return { data: claim ? [claim] : [], error: null };
+    }
+    if (name === "video_normalization_holds") {
+      if (has("upsert")) {
+        const row = arg("upsert") as Hold;
+        holds.set(row.post_id, { ...row });
+        return { data: null, error: null };
+      }
+      if (has("eq")) return { data: holds.get(String(arg("eq", 2))) ?? null, error: null };
+      const after = String(arg("gt", 2));
+      return {
+        data: [...holds.values()]
+          .filter((h) => h.hold_until > after)
+          .map((h) => ({ post_id: h.post_id })),
+        error: null,
+      };
+    }
     if (name === "posts" && has("update"))
       return { data: updateMatches ? [{ id: POST }] : [], error: null };
+    if (name === "posts" && has("order")) {
+      const not = call.ops.find(([o, col]) => o === "not" && col === "id")?.[3] as
+        | string
+        | undefined;
+      const left = new Set((not ?? "()").slice(1, -1).split(",").filter(Boolean));
+      const limit = Number(arg("limit") ?? Infinity);
+      return { data: candidates.filter((c) => !left.has(c.id)).slice(0, limit), error: null };
+    }
     if (name === "posts") return { data: post, error: null };
     if (name === "post_bookings") return { data: bookings, error: null };
     return { data: null, error: null };
   };
   chain.maybeSingle = () => Promise.resolve(answer());
+  chain.single = () => Promise.resolve(answer());
   chain.then = (res: (v: unknown) => unknown) => Promise.resolve(answer()).then(res);
   return chain;
 }
@@ -202,8 +260,16 @@ const fetchImpl = (async (url: string, init?: { headers?: Record<string, string>
   return new Response(f.bytes.slice(s, e + 1), { status: m ? 206 : 200 });
 }) as unknown as typeof fetch;
 
-const { acceptCommunityNormalized, durationMatches, NORMALIZE_WORDS, stagingPath } =
-  await import("../../src/lib/community-normalize.server");
+const {
+  acceptCommunityNormalized,
+  claimNextCommunityVideo,
+  durationMatches,
+  HOLD_MS,
+  holdPost,
+  NORMALIZE_WORDS,
+  refusalHoldMs,
+  stagingPath,
+} = await import("../../src/lib/community-normalize.server");
 const accept = (helper = HELPER, token = TOKEN) =>
   acceptCommunityNormalized(admin as never, helper, POST, token, { fetchImpl, now: NOW });
 async function refusal(p: Promise<unknown>) {
@@ -229,6 +295,9 @@ beforeEach(() => {
   calls.length = 0;
   storageOps.length = 0;
   files.clear();
+  holds.clear();
+  insertedClaims.length = 0;
+  candidates = [];
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   claim = {
@@ -360,6 +429,165 @@ describe("the community normaliser's server check", () => {
   });
 });
 
+const HOUR = 3_600_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+const callIndex = (tableName: string, op: string) =>
+  calls.findIndex((c) => c.table === tableName && c.ops.some(([o]) => o === op));
+
+describe("a refused re-encode is not offered again straight away (review R1)", () => {
+  const stageOtherLength = () =>
+    files.set(`normalize-staging/${STAGED}`, {
+      bytes: mp4(42_000, { mdatBytes: 300_000 }),
+      mimetype: "video/mp4",
+    });
+
+  it("the post is held before its claim goes: an hour, then a day, then 30 days", async () => {
+    stageOtherLength();
+    await refusal(accept());
+    expect(holds.get(POST)).toMatchObject({
+      reason: "refused",
+      refusals: 1,
+      hold_until: iso(NOW + HOUR),
+    });
+    // Held first, released after: no poll can find the post with neither a claim nor a hold.
+    const held = callIndex("video_normalization_holds", "upsert");
+    expect(held).toBeGreaterThanOrEqual(0);
+    expect(held).toBeLessThan(callIndex("video_normalization_claims", "delete"));
+
+    stageOtherLength();
+    await refusal(accept());
+    expect(holds.get(POST)).toMatchObject({ refusals: 2, hold_until: iso(NOW + 24 * HOUR) });
+    stageOtherLength();
+    await refusal(accept());
+    expect(holds.get(POST)).toMatchObject({ refusals: 3, hold_until: iso(NOW + 30 * 24 * HOUR) });
+    expect([1, 2, 3, 9].map(refusalHoldMs)).toEqual([HOUR, 24 * HOUR, 720 * HOUR, 720 * HOUR]);
+  });
+
+  it("every check on the file holds the post: not an MP4, an implausible size, a copy that isn't a video", async () => {
+    files.set(`normalize-staging/${STAGED}`, {
+      bytes: mp4(15_000, { mdatBytes: 300_000 }),
+      mimetype: "video/quicktime",
+    });
+    await refusal(accept());
+    expect(holds.get(POST)?.refusals).toBe(1);
+    files.set(`normalize-staging/${STAGED}`, {
+      bytes: mp4(15_000, { mdatBytes: 900_000 }),
+      mimetype: "video/mp4",
+    });
+    await refusal(accept());
+    expect(holds.get(POST)?.refusals).toBe(2);
+    files.set(`normalize-staging/${STAGED}`, {
+      bytes: new TextEncoder().encode("<svg>" + "x".repeat(60_000) + "</svg>"),
+      mimetype: "video/mp4",
+    });
+    await refusal(accept());
+    expect(holds.get(POST)?.refusals).toBe(3);
+  });
+
+  it("a refusal that isn't about the file holds nothing: nothing staged, a claim from before 0027, an expired claim", async () => {
+    files.clear();
+    await refusal(accept());
+    claim!.source_duration_ms = null;
+    await refusal(accept());
+    claim!.source_duration_ms = 15_000;
+    claim!.expires_at = iso(NOW - 1000);
+    await refusal(accept());
+    expect(holds.size).toBe(0);
+  });
+
+  it("an accepted re-encode holds nothing", async () => {
+    expect(await accept()).toEqual({ ok: true });
+    expect(holds.size).toBe(0);
+  });
+});
+
+describe("the queue: held posts are left out, and what can't be taken is held (review R1)", () => {
+  const P = (n: number) => `00000000-0000-4000-8000-00000000020${n}`;
+  const claimNext = () => claimNextCommunityVideo(admin as never, HELPER, { fetchImpl, now: NOW });
+
+  beforeEach(() => {
+    claim = null;
+    bookings = [];
+  });
+
+  it("an original whose length can't be read is held for 6 hours, so the oldest can't block the newer ones", async () => {
+    candidates = [
+      { id: P(1), media_url: `${OWNER}/1.mp4`, creator_id: OWNER, duration_ms: null },
+      { id: P(2), media_url: `${OWNER}/2.mp4`, creator_id: OWNER, duration_ms: null },
+    ];
+    files.set(`creator-media/${OWNER}/1.mp4`, {
+      bytes: new TextEncoder().encode("<html>" + "x".repeat(5000) + "</html>"),
+      mimetype: "video/mp4",
+    });
+    files.set(`creator-media/${OWNER}/2.mp4`, { bytes: mp4(20_000), mimetype: "video/mp4" });
+    const got = await claimNext();
+    expect(got.post?.id).toBe(P(2));
+    expect(holds.get(P(1))).toMatchObject({
+      reason: "unreadable",
+      refusals: 0,
+      hold_until: iso(NOW + HOLD_MS.unreadable),
+    });
+    expect(HOLD_MS.unreadable).toBe(6 * HOUR);
+    expect(insertedClaims).toHaveLength(1);
+    expect(insertedClaims[0]).toMatchObject({ post_id: P(2), source_duration_ms: 20_000 });
+    expect(got.post?.staging_path).toBe(`${HELPER}/${P(2)}/${NEW_TOKEN}.mp4`);
+  });
+
+  it("a held post is left out of the query, so the next one is offered", async () => {
+    candidates = [
+      { id: P(1), media_url: `${OWNER}/1.mp4`, creator_id: OWNER, duration_ms: 15_000 },
+      { id: P(2), media_url: `${OWNER}/2.mp4`, creator_id: OWNER, duration_ms: 20_000 },
+    ];
+    holds.set(P(1), { post_id: P(1), reason: "refused", refusals: 1, hold_until: iso(NOW + HOUR) });
+    expect((await claimNext()).post?.id).toBe(P(2));
+    // Once the hold has passed, the post is offered again.
+    holds.set(P(1), { post_id: P(1), reason: "refused", refusals: 1, hold_until: iso(NOW - 1) });
+    expect((await claimNext()).post?.id).toBe(P(1));
+  });
+
+  it("a booked post, or an original stored elsewhere, is held for 7 days instead of being skipped on every poll", async () => {
+    candidates = [
+      { id: P(1), media_url: `${OWNER}/1.mp4`, creator_id: OWNER, duration_ms: 15_000 },
+      {
+        id: P(2),
+        media_url: "https://elsewhere.invalid/2.mp4",
+        creator_id: OWNER,
+        duration_ms: 15_000,
+      },
+    ];
+    bookings = [{ post_id: P(1) }];
+    expect((await claimNext()).post).toBeNull();
+    expect(holds.get(P(1))).toMatchObject({
+      reason: "ineligible",
+      hold_until: iso(NOW + HOLD_MS.ineligible),
+    });
+    expect(holds.get(P(2))?.reason).toBe("ineligible");
+    expect(HOLD_MS.ineligible).toBe(7 * 24 * HOUR);
+    expect(insertedClaims).toHaveLength(0);
+  });
+
+  it("holding never shortens a longer hold or forgets the refusals", async () => {
+    holds.set(P(1), {
+      post_id: P(1),
+      reason: "refused",
+      refusals: 3,
+      hold_until: iso(NOW - 1),
+    });
+    candidates = [{ id: P(1), media_url: `${OWNER}/1.mp4`, creator_id: OWNER, duration_ms: null }];
+    expect((await claimNext()).post).toBeNull();
+    expect(holds.get(P(1))).toMatchObject({ refusals: 3, reason: "unreadable" });
+    // A 30-day refusal hold stays 30 days when the queue later finds the length unreadable.
+    holds.set(P(1), {
+      post_id: P(1),
+      reason: "refused",
+      refusals: 3,
+      hold_until: iso(NOW + 720 * HOUR),
+    });
+    await holdPost(admin as never, P(1), "unreadable", NOW);
+    expect(holds.get(P(1))).toMatchObject({ refusals: 3, hold_until: iso(NOW + 720 * HOUR) });
+  });
+});
+
 describe("submitCommunityNormalizedMedia", () => {
   it("takes no path from the browser: an old client's trailer_url is ignored, the claim's staging is read", async () => {
     vi.resetModules();
@@ -398,5 +626,61 @@ describe("submitCommunityNormalizedMedia", () => {
       context: { supabase: {}, userId: HELPER },
     });
     expect(seen).toEqual([[HELPER, POST, TOKEN]]);
+  });
+
+  it("an old tab (it asks with nothing) gets no claim: it would upload into its own folder, which nobody reads (review R2)", async () => {
+    vi.resetModules();
+    vi.doMock("@tanstack/react-start", () => ({
+      createServerFn: () => {
+        let validate = (d: unknown) => d;
+        const builder = {
+          middleware: () => builder,
+          inputValidator: (v: (d: unknown) => unknown) => {
+            validate = v;
+            return builder;
+          },
+          handler:
+            (fn: (a: { data: unknown; context: unknown }) => unknown) =>
+            (arg: { data?: unknown; context: unknown }) =>
+              fn({ data: validate(arg.data), context: arg.context }),
+        };
+        return builder;
+      },
+    }));
+    vi.doMock("@tanstack/react-start/server", () => ({ getCookie: () => undefined }));
+    vi.doMock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
+    vi.doMock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: admin }));
+    const asked: string[] = [];
+    vi.doMock("@/lib/community-normalize.server", async (orig) => ({
+      ...(await orig<typeof import("../../src/lib/community-normalize.server")>()),
+      claimNextCommunityVideo: async (_admin: unknown, helper: string) => {
+        asked.push(helper);
+        return { post: { id: POST } };
+      },
+    }));
+    const { nextCommunityVideoToNormalize } = await import("../../src/lib/posts.functions");
+    const premium = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: { is_premium: true } }) }),
+        }),
+      }),
+    };
+    const next = nextCommunityVideoToNormalize as unknown as (a: unknown) => Promise<{
+      post: unknown;
+    }>;
+    const context = { supabase: premium, userId: HELPER };
+    expect((await next({ context })).post).toBeNull();
+    expect((await next({ data: {}, context })).post).toBeNull();
+    expect(asked).toEqual([]);
+    expect((await next({ data: { staging: true }, context })).post).toEqual({ id: POST });
+    expect(asked).toEqual([HELPER]);
+    const worker = await import("node:fs").then((fs) =>
+      fs.readFileSync(
+        new URL("../../src/components/VideoNormalizerWorker.tsx", import.meta.url),
+        "utf8",
+      ),
+    );
+    expect(worker).toContain("nextCommunityFn({ data: { staging: true } })");
   });
 });

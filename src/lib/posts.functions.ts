@@ -23,6 +23,7 @@ import {
 import type { PaidLabel } from "@/lib/paidLabel";
 import { badgeCreator, showsVerifiedBadge, withBadge } from "@/lib/verifiedBadge";
 import type { DeleteOutcome, OwnerBooking } from "@/lib/booked-posts.server";
+import type { CommunityClaim } from "@/lib/community-normalize.server";
 import { UserFacingError } from "@/lib/userFacingError";
 
 export type FeedPost = {
@@ -526,17 +527,17 @@ export const markMyPostNormalized = createServerFn({ method: "POST" })
 // swaps only the `trailer_url` pointer; `media_url`, the original, is kept
 // for rollback. The helper never keeps write access to a file a post plays.
 // Rules and checks: src/lib/community-normalize.server.ts.
-const COMMUNITY_CLAIM_TTL_SEC = 10 * 60; // 10 minutes to re-encode and submit
-/** How many of the oldest candidates a claim looks at for one whose length can be read. */
-const COMMUNITY_CANDIDATES = 5;
-
 export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  // Only a worker that uploads to the claim's staging path asks with `staging: true`. A tab still
+  // running an older build asks with nothing and gets nothing to do: it would upload into its own
+  // creator-media folder, which the server no longer reads, and leave the file there (review R2).
+  .inputValidator((d: unknown) => ({
+    staging: z.object({ staging: z.literal(true) }).safeParse(d).success,
+  }))
+  .handler(async ({ data, context }): Promise<CommunityClaim> => {
+    if (!data.staging) return { post: null };
     const { userId, supabase } = context;
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const admin = supabaseAdmin as unknown as SupabaseClient;
-    const cn = await import("@/lib/community-normalize.server");
 
     // Access gate: only active premium members may participate in community
     // normalization. This prevents non-subscribers from using the claim flow
@@ -550,113 +551,13 @@ export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
       .select("is_premium")
       .eq("id", userId)
       .maybeSingle();
-    if (!me?.is_premium) return { post: null as null };
+    if (!me?.is_premium) return { post: null };
 
-    // Purge expired claims (and what their helpers staged) so their posts become claimable again.
-    await cn.purgeExpiredClaims(admin);
-
-    // Only offer un-normalized Video/Reel posts of other creators that no one is
-    // currently holding a claim on, and that no booking froze (0021).
-    const { data: activeClaims } = await supabaseAdmin
-      .from("video_normalization_claims")
-      .select("post_id");
-    const excluded = (activeClaims ?? []).map((c: any) => c.post_id as string);
-
-    let q = supabaseAdmin
-      .from("posts")
-      .select("id,media_url,cover_url,creator_id,duration_ms")
-      .neq("creator_id", userId)
-      .in("type", ["Video", "Reel"])
-      .eq("video_normalized", false)
-      .not("media_url", "is", null)
-      .order("created_at", { ascending: true })
-      .limit(COMMUNITY_CANDIDATES);
-    if (excluded.length > 0) q = q.not("id", "in", `(${excluded.join(",")})`);
-    const { data: candidates, error } = await q;
-    if (error) throw error;
-    // duration_ms is 0025's column (types.ts predates it, as posts.server.ts reads it).
-    const rows = (candidates ?? []) as unknown as {
-      id: string;
-      media_url: string;
-      creator_id: string;
-      duration_ms: number | null;
-    }[];
-    if (!rows.length) return { post: null as null };
-    const { data: bookedRows } = await supabaseAdmin
-      .from("post_bookings")
-      .select("post_id")
-      .in(
-        "post_id",
-        rows.map((r) => r.id),
-      );
-    const booked = new Set(((bookedRows ?? []) as { post_id: string }[]).map((b) => b.post_id));
-
-    for (const post of rows) {
-      if (booked.has(post.id) || /^https?:\/\//.test(post.media_url)) continue;
-      // The original's size and length, which the re-encode is checked against. A video whose length
-      // can't be read is left to its owner's own normaliser.
-      let meta: { size: number; mimetype: string } | null = null;
-      try {
-        meta = await cn.objectMeta(admin, cn.PUBLIC_MEDIA_BUCKET, post.media_url);
-      } catch {
-        /* size lookup is best-effort */
-      }
-      const durationMs =
-        post.duration_ms && post.duration_ms > 0
-          ? post.duration_ms
-          : meta
-            ? await cn.storedVideoDurationMs(
-                admin,
-                cn.PUBLIC_MEDIA_BUCKET,
-                post.media_url,
-                meta.size,
-              )
-            : null;
-      if (!durationMs) continue;
-
-      // Insert claim atomically. If a concurrent helper grabbed the same post
-      // between the select and insert, the primary-key conflict aborts us and
-      // the next poll will pick a different post.
-      const { data: claim, error: cErr } = await supabaseAdmin
-        .from("video_normalization_claims")
-        .insert({
-          post_id: post.id,
-          claimed_by: userId,
-          source_size: meta?.size ?? null,
-          source_duration_ms: durationMs,
-          expires_at: new Date(Date.now() + COMMUNITY_CLAIM_TTL_SEC * 1000).toISOString(),
-        })
-        .select("claim_token")
-        .single();
-      if (cErr || !claim) {
-        if (cErr) console.warn("[normalize] claim not taken", cErr.message);
-        return { post: null as null };
-      }
-
-      // Return a short-lived signed download URL scoped to this normalization
-      // job — never the raw storage path. Only active premium members reach
-      // this branch (gate above), so this cannot be used to bypass the
-      // subscription paywall on the creator's un-normalized master file.
-      const { data: signed } = await supabaseAdmin.storage
-        .from(cn.PUBLIC_MEDIA_BUCKET)
-        .createSignedUrl(post.media_url, COMMUNITY_CLAIM_TTL_SEC);
-      if (!signed?.signedUrl) {
-        await supabaseAdmin.from("video_normalization_claims").delete().eq("post_id", post.id);
-        return { post: null as null };
-      }
-
-      return {
-        post: {
-          id: post.id,
-          source_url: signed.signedUrl,
-          claim_token: claim.claim_token as string,
-          // The one place this claim may upload its result (private; migration 0027).
-          staging_bucket: cn.STAGING_BUCKET,
-          staging_path: cn.stagingPath(userId, post.id, claim.claim_token as string),
-        },
-      };
-    }
-    return { post: null as null };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { claimNextCommunityVideo } = await import("@/lib/community-normalize.server");
+    // Booked posts, held posts (a refused re-encode, a length that can't be read) and posts someone
+    // holds a claim on are never offered.
+    return await claimNextCommunityVideo(supabaseAdmin as unknown as SupabaseClient, userId);
   });
 
 export const submitCommunityNormalizedMedia = createServerFn({ method: "POST" })
