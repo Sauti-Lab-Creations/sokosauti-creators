@@ -70,8 +70,9 @@ describe("auth copy", () => {
     expect(en["agree.privacy"]).toBe("I agree to the [Privacy Policy]");
     expect(en["agree.terms"]).toBe("I agree to the [Terms & Conditions]");
     expect(en["err.creds.title"]).toBe("Incorrect username or password.");
+    // The sign-in throttle's own sentence (security week 1, CR-S1: 15-minute windows).
     expect(en["err.rate.title"] + " " + en["err.rate.body"]).toBe(
-      "Too many attempts. Please wait and try again.",
+      "Too many tries. Wait 15 minutes and try again.",
     );
     expect(en["reset.done"]).toBe("Password updated. You're signed in.");
   });

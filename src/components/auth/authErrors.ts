@@ -40,7 +40,7 @@ export function signInProblem(e: unknown): SignInProblem {
   if (code === "unavailable") return "internal";
   // A wrong password and an unknown name (creator or brand) end in the same words on the server.
   if (/incorrect username or password/i.test(message)) return "creds";
-  if (status === 429 || /too many attempts/i.test(message)) return "rate";
+  if (status === 429 || /too many (attempts|tries)/i.test(message)) return "rate";
   if (/this account is suspended/i.test(message)) return "suspended";
   if (/brand username is already used/i.test(message)) return "brandTaken";
   if (isNetworkError(e)) return "network";

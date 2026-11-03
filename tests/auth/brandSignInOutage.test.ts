@@ -32,6 +32,11 @@ vi.mock("@/integrations/supabase/client.server", () => {
   chain.maybeSingle = () => Promise.resolve({ data: null, error: null });
   return { supabaseAdmin: { from: () => chain } };
 });
+// The sign-in throttle (tests/auth/signInThrottle.test.ts) lets every attempt through here.
+vi.mock("@/lib/auth/signInThrottle.server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/auth/signInThrottle.server")>()),
+  startSignInAttempt: async () => ({ locked: false, succeeded: async () => {}, forget: async () => {} }),
+}));
 vi.mock("@/lib/sokosauti-sync.server", () => ({
   signedSokoSautiPost: () => answer(),
   brandInternalEmail: async () => "brand@example.invalid",
@@ -103,10 +108,11 @@ describe("brand sign-in refusals that are about the password", () => {
     expect(signInProblem(e)).toBe("creds");
   });
 
-  it("a 429 is the throttle", async () => {
+  it("a 429 is the throttle, in the same words as this app's own", async () => {
     answer = () => Promise.resolve(new Response(null, { status: 429 }));
     const e = await refusal();
     expect(e.code).toBe("rate_limited");
+    expect(e.message).toBe("Too many tries. Wait 15 minutes and try again.");
     expect(signInProblem(e)).toBe("rate");
   });
 });
