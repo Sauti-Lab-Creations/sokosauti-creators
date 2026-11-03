@@ -1,7 +1,8 @@
 // A post's stored shape (create-v3 v3b, migration 0025, MEDIA_SHAPE_ENABLED): what the phone sends
 // (postedShape, newPostInput), what createPost writes (the plain and the booked path; it refuses no
 // shape or length beyond CreateSchema's, which are 0025's CHECKs), and
-// what the reads name. With the flag off, nothing about the four columns reaches the database.
+// what the reads name. The flag is on since 0025 was applied (3 Nov 2026) and stays the kill switch:
+// with it off, nothing about the four columns reaches the database.
 import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,16 +10,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 
 import type { CheckedBooking } from "../../src/lib/booked-posts.server";
-import { newPostInput, postedShape } from "../../src/lib/create/postFields";
+import { postedShape } from "../../src/lib/create/postFields";
 import {
   CreateSchema,
   MEDIA_SHAPE_COLUMNS,
-  feedPostColumns,
-  mediaShapeOf,
   type CreatePostInput,
 } from "../../src/lib/posts.functions";
 import { fitLongEdge, wholeLongEdge } from "../../src/lib/create/compressImage";
-import { createPostForUser, shapeColumns } from "../../src/lib/posts.server";
+import { shapeColumns } from "../../src/lib/posts.server";
 import { draft, photo, video } from "../create/fixtures";
 
 type Row = Record<string, unknown>;
@@ -102,12 +101,12 @@ const photoInput = (w: number, h: number, cover = `${ME}/1-abcde-cover.jpg`) =>
     media_height: h,
   });
 
-/** posts.server and posts.functions with MEDIA_SHAPE_ENABLED on. */
-async function withShapeOn() {
+/** posts.server, posts.functions and postFields with MEDIA_SHAPE_ENABLED set to `on`. */
+async function withShape(on: boolean) {
   vi.resetModules();
   vi.doMock("@/components/create/flags", async (importOriginal) => ({
     ...(await importOriginal<object>()),
-    MEDIA_SHAPE_ENABLED: true,
+    MEDIA_SHAPE_ENABLED: on,
   }));
   return {
     server: await import("../../src/lib/posts.server"),
@@ -115,6 +114,10 @@ async function withShapeOn() {
     fields: await import("../../src/lib/create/postFields"),
   };
 }
+/** MEDIA_SHAPE_ENABLED on, as it ships since 3 Nov 2026. */
+const withShapeOn = () => withShape(true);
+/** MEDIA_SHAPE_ENABLED off: the kill switch, as before 0025 was applied. */
+const withShapeOff = () => withShape(false);
 
 afterEach(() => {
   vi.doUnmock("@/components/create/flags");
@@ -187,11 +190,14 @@ describe("the stored shape (create-v3 7)", () => {
   });
 });
 
-describe("createPost with MEDIA_SHAPE_ENABLED off (ships off until 0025 is applied)", () => {
+describe("createPost with MEDIA_SHAPE_ENABLED off (the kill switch)", () => {
   it("drops the shape before the insert and checks nothing", async () => {
+    const { server } = await withShapeOff();
     const f = fakes();
-    await createPostForUser(f.supabase, ME, photoInput(1440, 480), { admin: f.admin });
-    await createPostForUser(f.supabase, ME, input({ duration_ms: 200_000 }), { admin: f.admin });
+    await server.createPostForUser(f.supabase, ME, photoInput(1440, 480), { admin: f.admin });
+    await server.createPostForUser(f.supabase, ME, input({ duration_ms: 200_000 }), {
+      admin: f.admin,
+    });
     for (const row of f.inserts) {
       expect(row).not.toHaveProperty("media_width");
       expect(row).not.toHaveProperty("media_height");
@@ -201,19 +207,21 @@ describe("createPost with MEDIA_SHAPE_ENABLED off (ships off until 0025 is appli
     expect(f.inserts).toHaveLength(2);
   });
 
-  it("the reads name none of 0025's columns", () => {
-    expect(feedPostColumns()).not.toMatch(/media_width|duration_ms|caption_edited_at/);
-    expect(feedPostColumns({ watchStats: true })).not.toMatch(/media_width/);
-    expect(mediaShapeOf({ media_width: 1, media_height: 2, duration_ms: 3 })).toEqual({});
+  it("the reads name none of 0025's columns", async () => {
+    const { functions } = await withShapeOff();
+    expect(functions.feedPostColumns()).not.toMatch(/media_width|duration_ms|caption_edited_at/);
+    expect(functions.feedPostColumns({ watchStats: true })).not.toMatch(/media_width/);
+    expect(functions.mediaShapeOf({ media_width: 1, media_height: 2, duration_ms: 3 })).toEqual({});
   });
 
-  it("the phone sends none of it", () => {
+  it("the phone sends none of it", async () => {
+    const { fields } = await withShapeOff();
     const d = draft({ kind: "Reel", media: [video({ duration: 41.5 })] });
-    const sent = newPostInput(
+    const sent = fields.newPostInput(
       d,
       { cover: "u/c.jpg", media: "u/v.mp4", slides: [] },
       "Amina",
-      postedShape(d, { width: 1080, height: 1920 }),
+      fields.postedShape(d, { width: 1080, height: 1920 }),
     );
     expect(sent).not.toHaveProperty("media_width");
     expect(sent).not.toHaveProperty("duration_ms");

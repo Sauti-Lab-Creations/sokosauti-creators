@@ -80,24 +80,30 @@ describe("a video's or a reel's length (migration 0025)", () => {
   // A stored Video: a reel in the Reels tab (src/lib/vocabulary.ts).
   const video: TilePost = { ...base, type: "Video", duration_ms: 724_000 };
 
-  it("isn't drawn while MEDIA_SHAPE_ENABLED is off", () => {
-    expect(render(video)).not.toContain("12:04");
-  });
-
-  it("is drawn bottom-right once it is on, on both video kinds; never on a photo", async () => {
+  /** A renderer for PostTile with MEDIA_SHAPE_ENABLED set to `on`. */
+  async function tileWith(on: boolean) {
     vi.resetModules();
     vi.doMock("@/components/create/flags", async (importOriginal) => ({
       ...(await importOriginal<object>()),
-      MEDIA_SHAPE_ENABLED: true,
+      MEDIA_SHAPE_ENABLED: on,
     }));
     const { PostTile: Tile } = await import("../../src/components/posts/PostTile");
     const { QueryClient: QC, QueryClientProvider: QCP } = await import("@tanstack/react-query");
-    const draw = (post: TilePost) =>
+    return (post: TilePost) =>
       renderToStaticMarkup(
         <QCP client={new QC()}>
           <Tile post={post} />
         </QCP>,
       );
+  }
+
+  it("isn't drawn while MEDIA_SHAPE_ENABLED is off (the kill switch)", async () => {
+    const draw = await tileWith(false);
+    expect(draw(video)).not.toContain("12:04");
+  });
+
+  it("is drawn bottom-right once it is on, on both video kinds; never on a photo", async () => {
+    const draw = await tileWith(true);
     const badge =
       /<span aria-hidden="true" class="[^"]*bottom-1\.5[^"]*right-1\.5[^"]*">12:04<\/span>/;
     const reel = draw(video);

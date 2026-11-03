@@ -130,8 +130,9 @@ describe("what 0025 does", () => {
     expect(rollback).toContain("DROP CONSTRAINT IF EXISTS posts_duration_check");
   });
 
-  // Lovable regenerates the types from the live database, so the columns appear there only once
-  // 0025 is applied by hand; until then the app names them only behind MEDIA_SHAPE_ENABLED.
+  // Lovable regenerates the types from the live database, so the columns appear there only once it
+  // does so after 0025 was applied by hand (3 Nov 2026); the app names them only behind
+  // MEDIA_SHAPE_ENABLED, its kill switch.
   it("follows the live database in the generated types for posts", () => {
     const types = read("src/integrations/supabase/types.ts");
     const posts = types.slice(
