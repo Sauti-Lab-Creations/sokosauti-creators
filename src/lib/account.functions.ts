@@ -153,7 +153,10 @@ export const disableAccount = createServerFn({ method: "POST" })
       .from("profiles")
       .update({ disabled: true })
       .eq("id", userId);
-    if (error) throw new UserFacingError("Couldn't disable your account", "unavailable");
+    if (error) {
+      console.error("[account] disable failed", error);
+      throw new UserFacingError("Couldn't disable your account", "unavailable");
+    }
     return { ok: true };
   });
 

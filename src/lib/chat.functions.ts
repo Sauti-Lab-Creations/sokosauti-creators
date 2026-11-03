@@ -92,7 +92,10 @@ export const listConversations = createServerFn({ method: "POST" })
       .from("conversation_participants")
       .select("conversation_id,last_read_at")
       .eq("user_id", userId);
-    if (error) throw new UserFacingError("Couldn't load conversations", "unavailable");
+    if (error) {
+      console.error("[chat] conversations read failed", error);
+      throw new UserFacingError("Couldn't load conversations", "unavailable");
+    }
     const ids = (mine ?? []).map((m) => m.conversation_id);
     if (!ids.length) return [];
     const readMap = new Map((mine ?? []).map((m) => [m.conversation_id, m.last_read_at]));
@@ -250,7 +253,10 @@ export const sendMessage = createServerFn({ method: "POST" })
       .insert({ conversation_id: data.conversation_id, sender_id: userId, body })
       .select("id,sender_id,body,created_at")
       .single();
-    if (error) throw new UserFacingError("Couldn't send message", "unavailable");
+    if (error) {
+      console.error("[chat] message insert failed", error);
+      throw new UserFacingError("Couldn't send message", "unavailable");
+    }
 
     await supabase
       .from("conversations")
@@ -384,13 +390,19 @@ export const startDirectConversation = createServerFn({ method: "POST" })
       .insert({ is_group: false, created_by: userId })
       .select("id")
       .single();
-    if (error || !conv) throw new UserFacingError("Couldn't start conversation", "unavailable");
+    if (error || !conv) {
+      console.error("[chat] conversation insert failed", error);
+      throw new UserFacingError("Couldn't start conversation", "unavailable");
+    }
 
     const { error: pErr } = await supabase.from("conversation_participants").insert([
       { conversation_id: conv.id, user_id: userId },
       { conversation_id: conv.id, user_id: data.peer_id },
     ]);
-    if (pErr) throw new UserFacingError("Couldn't start conversation", "unavailable");
+    if (pErr) {
+      console.error("[chat] participants insert failed", pErr);
+      throw new UserFacingError("Couldn't start conversation", "unavailable");
+    }
 
     return { conversation_id: conv.id };
   });
@@ -488,7 +500,10 @@ export const createStory = createServerFn({ method: "POST" })
       media_type: data.media_type,
       caption,
     });
-    if (error) throw new UserFacingError("Couldn't publish story", "unavailable");
+    if (error) {
+      console.error("[chat] story insert failed", error);
+      throw new UserFacingError("Couldn't publish story", "unavailable");
+    }
     return { ok: true };
   });
 
@@ -533,7 +548,10 @@ async function ownStory(
     .eq("id", storyId)
     .eq("user_id", userId)
     .maybeSingle();
-  if (error) throw new UserFacingError("Couldn't read the story", "unavailable");
+  if (error) {
+    console.error("[chat] story read failed", error);
+    throw new UserFacingError("Couldn't read the story", "unavailable");
+  }
   const row = data as { id: string; user_id: string; media_url: string } | null;
   return row && row.id === storyId && row.user_id === userId ? row : null;
 }
@@ -677,7 +695,10 @@ export const deleteStory = createServerFn({ method: "POST" })
       .eq("id", story.id)
       .eq("user_id", userId);
     if (suspendedRefusal(error)) return { ok: false, reason: "refused" };
-    if (error) throw new UserFacingError("Couldn't delete the story", "unavailable");
+    if (error) {
+      console.error("[chat] story delete failed", error);
+      throw new UserFacingError("Couldn't delete the story", "unavailable");
+    }
     if (count === 0) return { ok: false, reason: "gone" };
 
     const { PUBLIC_BUCKET, storagePath } = await import("@/lib/reports.server");

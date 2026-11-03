@@ -15,6 +15,9 @@ export const recordLegalConsent = createServerFn({ method: "POST" })
         accepted_terms_at: now,
       } as any)
       .eq("id", userId);
-    if (error) throw new UserFacingError("Failed to record consent", "unavailable");
+    if (error) {
+      console.error("[auth] consent write failed", error);
+      throw new UserFacingError("Failed to record consent", "unavailable");
+    }
     return { ok: true };
   });

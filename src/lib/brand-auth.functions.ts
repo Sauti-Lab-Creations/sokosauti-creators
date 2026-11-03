@@ -57,8 +57,12 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     if (creatorEmail) {
       const url = process.env["SUPABASE_URL"];
       const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
-      if (!url || !key)
+      if (!url || !key) {
+        console.error(
+          "[config] brand sign-in: SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY is not set",
+        );
         throw new UserFacingError("Sign-in is temporarily unavailable", "unavailable");
+      }
       const authClient = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
       const { data: signedIn, error } = await authClient.auth.signInWithPassword({
         email: creatorEmail,
@@ -133,8 +137,10 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
           provider: "sokosauti_brand",
         },
       });
-      if (error || !created.user)
+      if (error || !created.user) {
+        console.error("[brand-auth] createUser failed", error);
         throw new UserFacingError("Couldn't create the linked brand account", "unavailable");
+      }
       userId = created.user.id;
     }
 
@@ -162,7 +168,10 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
       logo_url: brand.logo_url ?? null,
       updated_at: new Date().toISOString(),
     }, { onConflict: "sokosauti_brand_user_id" });
-    if (identityError) throw new UserFacingError("Couldn't link the brand account", "unavailable");
+    if (identityError) {
+      console.error("[brand-auth] identity upsert failed", identityError);
+      throw new UserFacingError("Couldn't link the brand account", "unavailable");
+    }
 
     // A moderator's "Clear profile" (a profile report with a "removed" action) took the logo down:
     // sign-in never puts it back. A failed lookup counts as cleared. The jsonb value goes as a
@@ -186,8 +195,10 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
         ...(keepLogoOff ? {} : { avatar_url: brand.logo_url ?? null }),
       })
       .eq("id", userId);
-    if (profileError)
+    if (profileError) {
+      console.error("[brand-auth] profile refresh failed", profileError);
       throw new UserFacingError("Couldn't refresh the brand profile", "unavailable");
+    }
 
     await supabaseAdmin.from("user_roles").upsert(
       { user_id: userId, role: "brand" },
@@ -195,7 +206,9 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     );
 
     const { data: link, error: linkError } = await supabaseAdmin.auth.admin.generateLink({ type: "magiclink", email });
-    if (linkError || !link.properties?.hashed_token)
+    if (linkError || !link.properties?.hashed_token) {
+      console.error("[brand-auth] generateLink failed", linkError);
       throw new UserFacingError("Couldn't start the brand session", "unavailable");
+    }
     return { kind: "brand" as const, token_hash: link.properties.hashed_token };
   });
