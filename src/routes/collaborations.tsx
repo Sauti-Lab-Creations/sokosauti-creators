@@ -116,6 +116,7 @@ import {
 import { myDirectoryListingStatus } from "@/lib/paystack.functions";
 import { myProfile } from "@/lib/posts.functions";
 import { deliveringFor, uploadActions, uploads } from "@/lib/upload/manager";
+import { errorKind, userFacingMessage } from "@/lib/userFacingError";
 
 /** `?booking={id}`: a booked post's Post options opened Collabs at its booking. */
 const CollabsSearch = z.object({ booking: z.string().uuid().optional().catch(undefined) });
@@ -373,7 +374,7 @@ function PremiumCollabs({
     },
     onError: (e: Error, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["availability"], ctx.prev);
-      toast.error(e.message || "Couldn't save your availability");
+      toast.error(userFacingMessage(e, "Couldn't save your availability. Try again."));
     },
   });
 
@@ -392,7 +393,8 @@ function PremiumCollabs({
       refetchRate();
       setSheet(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) =>
+      toast.error(userFacingMessage(e, "Couldn't save your rates. Try again.")),
   });
 
   // ---- What the screen knows ----
@@ -442,11 +444,22 @@ function PremiumCollabs({
       // The booking's licence is no longer the newest in force (licence_outdated): said with the
       // brand's name, and the sheet closes; the reload shows the booking can't be accepted.
       const outdated = e.message === TERMS_OUTDATED();
-      toast.error(outdated ? TERMS_OUTDATED(brandWordOf(v.booking)) : e.message);
+      toast.error(
+        outdated
+          ? TERMS_OUTDATED(brandWordOf(v.booking))
+          : userFacingMessage(
+              e,
+              v.status === "accepted"
+                ? "Couldn't accept this booking. Try again."
+                : "Couldn't decline this booking. Try again.",
+            ),
+      );
       if (outdated) setSheet((s) => (s?.kind === "accept" && s.id === v.booking.id ? null : s));
       // The terms may have changed (licence_changed, licence_outdated, or a sheet of another
       // version, SHEET_CHANGED): the sheet shows the booking's current ones after the reload.
-      if (v.adTerms || outdated || e.message === SHEET_CHANGED) {
+      // The booking itself moved on, or SokoSauti refused for good (code conflict, RELAY_WORDS
+      // changed / refused): the list reloads, as the sentence asks.
+      if (v.adTerms || outdated || e.message === SHEET_CHANGED || errorKind(e) === "conflict") {
         qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
       }
       // A one-tap accept of a booking that carries the licence (licence_required): reloaded, and

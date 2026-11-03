@@ -5,11 +5,15 @@ import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  RELAY_WORDS,
+  RelayError,
   WORKER_RELAY_PATH,
   getRateCardForUser,
   listBookingsForUser,
+  relayFailure,
   relayUrl,
 } from "../../src/lib/collab.server";
+import { UserFacingError } from "../../src/lib/userFacingError";
 
 const USER = "11111111-2222-3333-4444-555555555555";
 const RELAY_URL = "https://sokosauti.test/api/public/creators/collab-relay";
@@ -148,13 +152,83 @@ describe("callRelay: signing secret", () => {
     expect(call.signature).toBe(hmac("directory-secret", call.body));
   });
 
-  it("refuses to call without the secret and names it", async () => {
+  it("refuses to call without the secret and names it in the log, never to the person", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     for (const secret of [undefined, ""]) {
       vi.stubEnv("DIRECTORY_WEBHOOK_SECRET", secret);
       await expect(getRateCardForUser(USER)).rejects.toThrow(
-        "Directory relay: DIRECTORY_WEBHOOK_SECRET not configured",
+        "Collabs isn't available right now. Try again later.",
       );
     }
+    expect(log).toHaveBeenCalledWith(
+      "[config] Directory relay: DIRECTORY_WEBHOOK_SECRET not configured",
+    );
+    log.mockRestore();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// user-safe-errors C07-C08: what a Collabs server function's caller reads when the relay fails.
+describe("relayFailure: the relay's words never reach the page", () => {
+  const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
+
+  it("maps the relay's codes to our sentences", () => {
+    const log = quiet();
+    const relay = (status: number, code: string | null) =>
+      new RelayError(
+        "booking.update_status",
+        status,
+        code ?? `HTTP ${status}`,
+        code ? { error: code } : null,
+      );
+    expect(relayFailure(relay(409, "invalid_booking_or_status"))).toMatchObject({
+      message: RELAY_WORDS.changed,
+    });
+    expect(relayFailure(relay(409, "booking_funded"))).toMatchObject({
+      message: RELAY_WORDS.changed,
+    });
+    expect(relayFailure(relay(404, "creator_not_synced"))).toMatchObject({
+      message: RELAY_WORDS.syncing,
+    });
+    // The booking moved on while the creator was looking (answered in another tab, cancelled).
+    expect(relayFailure(relay(409, "booking_status_changed"))).toMatchObject({
+      message: RELAY_WORDS.changed,
+      code: "conflict",
+    });
+    expect(relayFailure(relay(404, "booking_not_found"))).toMatchObject({
+      message: RELAY_WORDS.changed,
+      code: "conflict",
+    });
+    // A refusal a retry cannot fix is never "couldn't reach SokoSauti".
+    for (const code of ["invalid_ad_terms", "media_not_creator_owned", "missing_media_url"])
+      expect(relayFailure(relay(400, code)), code).toMatchObject({
+        message: RELAY_WORDS.refused,
+        code: "conflict",
+      });
+    // Our own signature or clock (401), a busy or failing SokoSauti: try again later.
+    expect(relayFailure(relay(401, "invalid_signature"))).toMatchObject({
+      message: RELAY_WORDS.unreachable,
+    });
+    expect(relayFailure(relay(429, null))).toMatchObject({ message: RELAY_WORDS.unreachable });
+    expect(relayFailure(relay(502, null))).toMatchObject({ message: RELAY_WORDS.unreachable });
+    expect(relayFailure(new TypeError("fetch failed"))).toMatchObject({
+      message: RELAY_WORDS.unreachable,
+    });
+    log.mockRestore();
+  });
+
+  it("lets our own sentence and anything else through (the boundary handles the rest)", () => {
+    const mine = new UserFacingError("Rate cards come with Creator Premium.", "forbidden");
+    expect(relayFailure(mine)).toBe(mine);
+    const other = new Error("boom");
+    expect(relayFailure(other)).toBe(other);
+  });
+
+  it("a network failure after every retry becomes our sentence", async () => {
+    skipRetryWaits();
+    const log = quiet();
+    replies[RELAY_URL] = ["network error", "network error", "network error"];
+    await expect(getRateCardForUser(USER)).rejects.toThrow(RELAY_WORDS.unreachable);
+    log.mockRestore();
   });
 });

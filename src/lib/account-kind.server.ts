@@ -14,7 +14,14 @@ export async function accountKind(admin: SupabaseClient, userId: string): Promis
     admin.from("brand_identities").select("user_id").eq("user_id", userId).limit(1),
     admin.from("user_roles").select("user_id").eq("user_id", userId).eq("role", "brand").limit(1),
   ]);
-  if (identity.error) throw new Error(`brand_identities read failed: ${identity.error.message}`);
-  if (role.error) throw new Error(`user_roles read failed: ${role.error.message}`);
+  // The database's words go to the log; the thrown error is plain (user-safe-errors C27).
+  if (identity.error) {
+    console.error("[account-kind] brand identity read failed", identity.error);
+    throw new Error("account kind read failed");
+  }
+  if (role.error) {
+    console.error("[account-kind] role read failed", role.error);
+    throw new Error("account kind read failed");
+  }
   return (identity.data?.length ?? 0) > 0 || (role.data?.length ?? 0) > 0 ? "brand" : "creator";
 }

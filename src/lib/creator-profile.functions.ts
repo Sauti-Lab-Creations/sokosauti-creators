@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { MEDIA_SHAPE_ENABLED } from "@/components/create/flags";
 import type { PaidLabel } from "@/lib/paidLabel";
+import { UserFacingError } from "@/lib/userFacingError";
 
 export type PublicCreator = {
   id: string;
@@ -145,7 +146,8 @@ export const toggleFollow = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ creator_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    if (userId === data.creator_id) throw new Error("You can't follow yourself");
+    if (userId === data.creator_id)
+      throw new UserFacingError("You can't follow yourself", "refused");
     const { data: existing } = await supabase
       .from("follows")
       .select("follower_id")
@@ -232,7 +234,8 @@ export const listFollowers = createServerFn({ method: "POST" })
         .eq("follower_id", userId)
         .eq("following_id", data.creator_id)
         .maybeSingle();
-      if (!row) throw new Error("Follow this creator to view their followers");
+      if (!row)
+        throw new UserFacingError("Follow this creator to view their followers", "forbidden");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: rows } = await supabaseAdmin
@@ -252,15 +255,6 @@ export const listFollowers = createServerFn({ method: "POST" })
         verified: !!f.verified,
         is_premium: !!f.is_premium,
       }));
-  });
-
-export const requestVerification = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const { supabase, userId } = context;
-    const { data, error } = await supabase.rpc("request_verification", { _user_id: userId });
-    if (error) throw error;
-    return { status: data as string };
   });
 
 export const foundingVerifiedCount = createServerFn({ method: "GET" }).handler(async () => {

@@ -111,7 +111,10 @@ export async function loadCreatorPayload(creatorId: string, kind: AccountKind | 
         .maybeSingle(),
     ]);
   // A failed read must not delist anyone: push nothing rather than a false "not premium".
-  if (premiumErr) throw new Error(`premium_subscriptions read failed: ${premiumErr.message}`);
+  if (premiumErr) {
+    console.error("[directory] premium read failed", premiumErr);
+    throw new Error("premium read failed");
+  }
   const premium = premiumMirror(premiumRow as PremiumRowLike);
 
   const platforms: Array<Record<string, unknown>> = [];

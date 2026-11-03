@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { beta50AuditLog } from "@/lib/audit.functions";
+import { userFacingMessage } from "@/lib/userFacingError";
 
 export const Route = createFileRoute("/_authenticated/admin/beta50-audit")({
   component: Beta50AuditPage,
@@ -14,7 +15,9 @@ export const Route = createFileRoute("/_authenticated/admin/beta50-audit")({
     ],
   }),
   errorComponent: ({ error }) => (
-    <div className="p-6 text-sm text-destructive">{error instanceof Error ? error.message : "Something went wrong"}</div>
+    <div className="p-6 text-sm text-destructive">
+      {userFacingMessage(error, "Something went wrong. Reload the page to try again.")}
+    </div>
   ),
   notFoundComponent: () => <div className="p-6 text-sm">Not found</div>,
 });
@@ -51,7 +54,10 @@ function Beta50AuditPage() {
 
       {error && (
         <div className="rounded-2xl bg-destructive/10 p-4 text-sm text-destructive">
-          {(error as Error).message}
+          {userFacingMessage(
+            error,
+            "We couldn't load the audit log. Reload the page to try again.",
+          )}
         </div>
       )}
 

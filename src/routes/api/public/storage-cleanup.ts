@@ -31,7 +31,7 @@ export const Route = createFileRoute("/api/public/storage-cleanup")({
         });
         if (checkError) {
           console.error("[storage-cleanup] token check failed", checkError.message);
-          return new Response("token check unavailable", { status: 503 });
+          return new Response("Unavailable", { status: 503 });
         }
         if (valid !== true) {
           return new Response("Unauthorized", { status: 401 });

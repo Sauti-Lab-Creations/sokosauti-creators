@@ -1,5 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { UserFacingError } from "@/lib/userFacingError";
+
+/** Anyone who isn't on the team, or whose role can't be read, gets this (C49). */
+const STAFF_ONLY = "This page is for the SokoSauti team.";
 
 export const beta50AuditLog = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -9,15 +13,22 @@ export const beta50AuditLog = createServerFn({ method: "GET" })
       _user_id: userId,
       _role: "admin",
     });
-    if (roleErr) throw new Error(roleErr.message);
-    if (!isAdmin) throw new Error("Forbidden — admin access required.");
+    if (roleErr) {
+      // Before the admin check: the database's words go to the log, never to the page.
+      console.error("[audit] role check failed", roleErr);
+      throw new UserFacingError(STAFF_ONLY, "forbidden");
+    }
+    if (!isAdmin) throw new UserFacingError(STAFF_ONLY, "forbidden");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data, error } = await supabaseAdmin
       .from("beta50_audit_log" as never)
       .select("*")
       .order("redeemed_at", { ascending: false });
-    if (error) throw new Error(error.message);
+    if (error) {
+      console.error("[audit] beta50 log read failed", error);
+      throw new Error("audit log read failed");
+    }
 
     const rows = (data ?? []) as Array<{
       redemption_id: string;

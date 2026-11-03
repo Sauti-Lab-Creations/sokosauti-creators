@@ -5,6 +5,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { moderateText, sanitizeText } from "@/lib/moderation";
 import { groupStories, type StoryRow } from "@/lib/chat/storyOrder";
 import type { ChatPeer, StoryGroup } from "@/lib/chat/types";
+import { MAX_MESSAGE_LENGTH } from "@/lib/chat/limits";
+import { UserFacingError } from "@/lib/userFacingError";
 
 export type { ChatPeer, StoryGroup, StoryItem } from "@/lib/chat/types";
 
@@ -90,7 +92,10 @@ export const listConversations = createServerFn({ method: "POST" })
       .from("conversation_participants")
       .select("conversation_id,last_read_at")
       .eq("user_id", userId);
-    if (error) throw new Error("Couldn't load conversations");
+    if (error) {
+      console.error("[chat] conversations read failed", error);
+      throw new UserFacingError("Couldn't load conversations", "unavailable");
+    }
     const ids = (mine ?? []).map((m) => m.conversation_id);
     if (!ids.length) return [];
     const readMap = new Map((mine ?? []).map((m) => [m.conversation_id, m.last_read_at]));
@@ -194,7 +199,7 @@ export const getConversation = createServerFn({ method: "POST" })
       .select("id,is_group,title,avatar_url,last_message_at")
       .eq("id", data.conversation_id)
       .maybeSingle();
-    if (!conv) throw new Error("Conversation not found");
+    if (!conv) throw new UserFacingError("Conversation not found", "not_found");
 
     const [{ data: parts }, { data: msgs }] = await Promise.all([
       supabase
@@ -230,20 +235,28 @@ export const getConversation = createServerFn({ method: "POST" })
 export const sendMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ conversation_id: z.string().uuid(), body: z.string().trim().min(1).max(2000) }).parse(d),
+    z
+      .object({
+        conversation_id: z.string().uuid(),
+        body: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }): Promise<ChatMessage & { brand_sync_failed: boolean }> => {
     const { supabase, userId } = context;
     const body = sanitizeText(data.body);
     const verdict = moderateText(body);
-    if (!verdict.ok) throw new Error(verdict.reason ?? "Message blocked");
+    if (!verdict.ok) throw new UserFacingError(verdict.reason ?? "Message blocked", "invalid");
 
     const { data: row, error } = await supabase
       .from("messages")
       .insert({ conversation_id: data.conversation_id, sender_id: userId, body })
       .select("id,sender_id,body,created_at")
       .single();
-    if (error) throw new Error("Couldn't send message");
+    if (error) {
+      console.error("[chat] message insert failed", error);
+      throw new UserFacingError("Couldn't send message", "unavailable");
+    }
 
     await supabase
       .from("conversations")
@@ -345,7 +358,7 @@ export const startDirectConversation = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ peer_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }): Promise<{ conversation_id: string }> => {
     const { supabase, userId } = context;
-    if (data.peer_id === userId) throw new Error("You can't message yourself");
+    if (data.peer_id === userId) throw new UserFacingError("You can't message yourself", "refused");
 
     if (!(await isBrandAccount(data.peer_id))) {
       const { data: follow } = await supabase
@@ -354,7 +367,7 @@ export const startDirectConversation = createServerFn({ method: "POST" })
         .eq("follower_id", userId)
         .eq("following_id", data.peer_id)
         .maybeSingle();
-      if (!follow) throw new Error("Follow this creator to message them");
+      if (!follow) throw new UserFacingError("Follow this creator to message them", "forbidden");
     }
 
     const { data: mine } = await supabase
@@ -377,13 +390,19 @@ export const startDirectConversation = createServerFn({ method: "POST" })
       .insert({ is_group: false, created_by: userId })
       .select("id")
       .single();
-    if (error || !conv) throw new Error("Couldn't start conversation");
+    if (error || !conv) {
+      console.error("[chat] conversation insert failed", error);
+      throw new UserFacingError("Couldn't start conversation", "unavailable");
+    }
 
     const { error: pErr } = await supabase.from("conversation_participants").insert([
       { conversation_id: conv.id, user_id: userId },
       { conversation_id: conv.id, user_id: data.peer_id },
     ]);
-    if (pErr) throw new Error("Couldn't start conversation");
+    if (pErr) {
+      console.error("[chat] participants insert failed", pErr);
+      throw new UserFacingError("Couldn't start conversation", "unavailable");
+    }
 
     return { conversation_id: conv.id };
   });
@@ -473,7 +492,7 @@ export const createStory = createServerFn({ method: "POST" })
     const caption = data.caption ? sanitizeText(data.caption) : null;
     if (caption) {
       const verdict = moderateText(caption);
-      if (!verdict.ok) throw new Error(verdict.reason ?? "Caption blocked");
+      if (!verdict.ok) throw new UserFacingError(verdict.reason ?? "Caption blocked", "invalid");
     }
     const { error } = await supabase.from("stories").insert({
       user_id: userId,
@@ -481,7 +500,10 @@ export const createStory = createServerFn({ method: "POST" })
       media_type: data.media_type,
       caption,
     });
-    if (error) throw new Error("Couldn't publish story");
+    if (error) {
+      console.error("[chat] story insert failed", error);
+      throw new UserFacingError("Couldn't publish story", "unavailable");
+    }
     return { ok: true };
   });
 
@@ -526,7 +548,10 @@ async function ownStory(
     .eq("id", storyId)
     .eq("user_id", userId)
     .maybeSingle();
-  if (error) throw new Error("Couldn't read the story");
+  if (error) {
+    console.error("[chat] story read failed", error);
+    throw new UserFacingError("Couldn't read the story", "unavailable");
+  }
   const row = data as { id: string; user_id: string; media_url: string } | null;
   return row && row.id === storyId && row.user_id === userId ? row : null;
 }
@@ -542,7 +567,7 @@ export const listStoryViewers = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<StoryViewers> => {
     const { supabase, userId } = context;
     const story = await ownStory(supabase, userId, data.story_id);
-    if (!story) throw new Error("Story not found");
+    if (!story) throw new UserFacingError("Story not found", "not_found");
 
     const [counted, listed] = await Promise.all([
       supabase
@@ -558,7 +583,8 @@ export const listStoryViewers = createServerFn({ method: "POST" })
         .order("created_at", { ascending: false })
         .limit(STORY_VIEWERS_LIMIT),
     ]);
-    if (counted.error || listed.error) throw new Error("Couldn't load who viewed your story");
+    if (counted.error || listed.error)
+      throw new UserFacingError("Couldn't load who viewed your story", "unavailable");
     const rows = (listed.data ?? []) as { viewer_id: string; created_at: string }[];
     const peers = await fetchPeers(
       supabase,
@@ -669,7 +695,10 @@ export const deleteStory = createServerFn({ method: "POST" })
       .eq("id", story.id)
       .eq("user_id", userId);
     if (suspendedRefusal(error)) return { ok: false, reason: "refused" };
-    if (error) throw new Error("Couldn't delete the story");
+    if (error) {
+      console.error("[chat] story delete failed", error);
+      throw new UserFacingError("Couldn't delete the story", "unavailable");
+    }
     if (count === 0) return { ok: false, reason: "gone" };
 
     const { PUBLIC_BUCKET, storagePath } = await import("@/lib/reports.server");

@@ -195,7 +195,7 @@ describe("checkCancelledReturn (the page's one verify call)", () => {
   it("is unconfirmed, never not_charged, when the call fails or there is no reference", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const failing = vi.fn(async (): Promise<V> => {
-      throw new Error("Couldn't confirm this payment with Paystack yet.");
+      throw new Error("We couldn't confirm this payment yet.");
     });
     expect(await checkCancelledReturn("SSC-PREMIUM-4", failing)).toEqual({
       outcome: "unconfirmed",

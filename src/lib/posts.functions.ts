@@ -9,9 +9,12 @@ import { rankFeed, type WatchStats } from "@/lib/feed-rank";
 import { cookieTops, TOPS_COOKIE } from "@/lib/feed-taste";
 import { LOCATION_ENABLED, MEDIA_SHAPE_ENABLED } from "@/components/create/flags";
 import {
+  CAPTION_ERROR_MESSAGE,
   captionEditCode,
+  DELETE_ERROR_MESSAGE,
   deleteErrorCode,
   MAX_CAPTION_LENGTH,
+  MAX_COMMENT_LENGTH,
   MAX_DURATION_MS,
   MAX_LOCATION_LENGTH,
   MAX_MEDIA_SIDE,
@@ -20,6 +23,7 @@ import {
 import type { PaidLabel } from "@/lib/paidLabel";
 import { badgeCreator, showsVerifiedBadge, withBadge } from "@/lib/verifiedBadge";
 import type { DeleteOutcome, OwnerBooking } from "@/lib/booked-posts.server";
+import { UserFacingError } from "@/lib/userFacingError";
 
 export type FeedPost = {
   id: string;
@@ -189,7 +193,7 @@ export const listPosts = createServerFn({ method: "GET" })
   const { data: rows, error } = await q;
   if (error) {
     console.error("listPosts failed", error);
-    throw new Error("Failed to load feed");
+    throw new UserFacingError("Failed to load feed", "unavailable");
   }
   const feedRows = (data.scope === "videos" || data.scope === "watch")
     ? (rows ?? []).filter((p: { trailer_url?: string | null }) => isPlayableVideoPath(p.trailer_url))
@@ -288,7 +292,7 @@ export const getPostById = createServerFn({ method: "GET" })
       .maybeSingle();
     if (error) {
       console.error("getPostById failed", error);
-      throw new Error("Failed to load post");
+      throw new UserFacingError("Failed to load post", "unavailable");
     }
     if (!p) return null;
     const [{ count: likes }, { count: comments }, { count: subs }, signed] = await Promise.all([
@@ -471,7 +475,8 @@ export const replaceMyPostMedia = createServerFn({ method: "POST" })
       .eq("id", data.post_id)
       .maybeSingle();
     if (gErr) throw gErr;
-    if (!post || post.creator_id !== userId) throw new Error("Not authorized");
+    if (!post || post.creator_id !== userId)
+      throw new UserFacingError("Not authorized", "forbidden");
     const { error } = await supabase
       .from("posts")
       .update({
@@ -791,7 +796,8 @@ export const deletePost = createServerFn({ method: "POST" })
     } catch (e) {
       const code = deleteErrorCode(e);
       if (code === "failed") console.error("deletePost failed", data.post_id, e);
-      throw new Error(code);
+      // The code rides on the error (the Delete sheet picks its words by it); the message is ours.
+      throw new UserFacingError(DELETE_ERROR_MESSAGE[code], code);
     }
   });
 
@@ -868,8 +874,8 @@ export const getPostManageInfo = createServerFn({ method: "GET" })
 
 // Edit caption (create-v3 3.7, CAPTION_EDIT): the owner's caption and the title made from it,
 // through their own session (src/lib/posts.server.ts updateCaptionForUser). A failure is thrown as
-// its code only (CaptionEditCode: links, account_suspended, not_authorized, gone,
-// booked_post_locked, failed).
+// a UserFacingError carrying its code (CaptionEditCode: links, account_suspended, not_authorized,
+// gone, booked_post_locked, failed) with the sentence in CAPTION_ERROR_MESSAGE.
 export const updatePostCaption = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
@@ -886,7 +892,9 @@ export const updatePostCaption = createServerFn({ method: "POST" })
     } catch (e) {
       const code = captionEditCode(e);
       if (code === "failed") console.error("updatePostCaption failed", data.post_id, e);
-      throw new Error(code);
+      // Our sentence with its code: a plain Error would be replaced at the error boundary, and the
+      // sheet would lose the code it picks its words by (locked, gone, suspended, not yours).
+      throw new UserFacingError(CAPTION_ERROR_MESSAGE[code], code);
     }
   });
 
@@ -968,17 +976,19 @@ export const toggleSave = createServerFn({ method: "POST" })
 export const addComment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({
-      post_id: z.string().uuid(),
-      body: z.string().min(1).max(1000),
-      parent_id: z.string().uuid().nullable().optional(),
-    }).parse(d),
+    z
+      .object({
+        post_id: z.string().uuid(),
+        body: z.string().min(1).max(MAX_COMMENT_LENGTH),
+        parent_id: z.string().uuid().nullable().optional(),
+      })
+      .parse(d),
   )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     // Comments can't contain links — hard spam gate.
     if (containsLink(data.body)) {
-      throw new Error("Links aren't allowed in comments.");
+      throw new UserFacingError("Links aren't allowed in comments.", "invalid");
     }
     // Silent scrub of sexual/adult terms; the comment still posts.
     const cleanBody = sanitizeText(data.body);
@@ -988,7 +998,17 @@ export const addComment = createServerFn({ method: "POST" })
       body: cleanBody,
       parent_id: data.parent_id ?? null,
     } as any);
-    if (error) throw error;
+    if (error) {
+      // 0018's suspension guard, a policy or a key: the database's words go to the log (C39).
+      if (/account_suspended/.test(error.message ?? "")) {
+        throw new UserFacingError(
+          "Your account is suspended, so you can't comment right now.",
+          "suspended",
+        );
+      }
+      console.error("addComment failed", error);
+      throw new Error("comment insert failed");
+    }
     // Notifications: post owner + parent comment author (if reply)
     try {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -1056,7 +1076,7 @@ export const listComments = createServerFn({ method: "POST" })
       .limit(200);
     if (error) {
       console.error("listComments failed", error);
-      throw new Error("Failed to load comments");
+      throw new UserFacingError("Failed to load comments", "unavailable");
     }
 
     const comments = ((rows ?? []) as unknown) as Array<{ id: string; body: string; created_at: string; user_id: string; parent_id: string | null }>;
@@ -1192,7 +1212,7 @@ export const myPosts = createServerFn({ method: "GET" })
       .order("created_at", { ascending: false });
     if (error) {
       console.error("myPosts failed", error);
-      throw new Error("Failed to load posts");
+      throw new UserFacingError("Failed to load posts", "unavailable");
     }
     // The slides are only counted (never signed): the grid shows covers.
     const rows = (data ?? []).map(({ slides, caption, duration_ms, ...p }) => ({

@@ -18,6 +18,7 @@
 // every conversation (the same chat rule as a creator, migration 0016).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { UserFacingError } from "@/lib/userFacingError";
 import type { Json } from "@/lib/collab.shared";
 import { listBookingsForUser } from "@/lib/collab.server";
 import { paystackRequest } from "@/lib/paystack.server";
@@ -54,12 +55,12 @@ const NOTHING_CHANGED: AccountDeletionOutcome = {
  * A refusal or failure of the deletion. `message` is what the person sees (the settings
  * page shows it as is); `status` and `outcome` are for logs and tests.
  */
-export class AccountDeletionError extends Error {
+export class AccountDeletionError extends UserFacingError {
   readonly status: 409 | 500 | 503;
   readonly outcome: AccountDeletionOutcome;
 
   constructor(status: 409 | 500 | 503, message: string, outcome: AccountDeletionOutcome) {
-    super(message);
+    super(message, status === 409 ? "refused" : "unavailable");
     this.name = "AccountDeletionError";
     this.status = status;
     this.outcome = outcome;
@@ -437,10 +438,17 @@ export async function deleteCreatorAccount(admin: SupabaseClient, userId: string
   }
 
   // 1. Money held or owed: refuse, changing nothing.
-  const { data: blocker, error: blockerError } = await admin.rpc("creator_deletion_blocker", {
-    _user_id: userId,
-  });
-  if (blockerError || !blocker) {
+  // A thrown call (a dropped connection) is the same refusal as a failed one (C37).
+  let blocker: unknown;
+  try {
+    const answer = await admin.rpc("creator_deletion_blocker", { _user_id: userId });
+    if (answer.error) throw answer.error;
+    blocker = answer.data;
+  } catch (e) {
+    console.error("[account deletion] blocker check failed", e);
+    throw new AccountDeletionError(503, COULD_NOT_CHECK, NOTHING_CHANGED);
+  }
+  if (!blocker) {
     throw new AccountDeletionError(503, COULD_NOT_CHECK, NOTHING_CHANGED);
   }
   const blockerState = blocker as {
@@ -469,7 +477,7 @@ export async function deleteCreatorAccount(admin: SupabaseClient, userId: string
       stoppedSome
         ? `Your Premium subscription was cancelled, but we couldn't confirm that all of your Premium billing had stopped, so your account was not deleted and no data was removed. Try again in a few minutes, or email ${SUPPORT_EMAIL} so the rest can be checked.`
         : billing.mayHaveStopped
-          ? `Paystack accepted the cancellation of your Premium subscription, but we couldn't confirm it, so it may already have stopped. Your account was not deleted and no data was removed. Try again in a few minutes to finish, or email ${SUPPORT_EMAIL}.`
+          ? `Your Premium cancellation was accepted, but we couldn't confirm it yet, so it may already have stopped. Your account was not deleted and no data was removed. Try again in a few minutes to finish, or email ${SUPPORT_EMAIL}.`
           : `We couldn't confirm that your Premium billing had stopped, so your account was not deleted and nothing was removed. Try again in a few minutes. If it keeps happening, email ${SUPPORT_EMAIL}.`,
       {
         ...NOTHING_CHANGED,

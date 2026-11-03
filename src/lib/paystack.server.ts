@@ -4,7 +4,11 @@ const PAYSTACK_BASE = "https://api.paystack.co";
 
 function secretKey(): string {
   const k = (process.env.PAYSTACK_SECRET_KEY ?? "").trim();
-  if (!k) throw new Error("PAYSTACK_SECRET_KEY is not configured");
+  if (!k) {
+    // Named in the log only; callers show their own sentence (user-safe-errors R3, C23).
+    console.error("[config] PAYSTACK_SECRET_KEY is not set");
+    throw new Error("PAYSTACK_SECRET_KEY is not configured");
+  }
   return k;
 }
 
@@ -98,7 +102,8 @@ export async function initializeTransaction(args: {
   });
   const json = (await res.json()) as InitResponse;
   if (!res.ok || !json.status) {
-    throw new Error(`Paystack init failed: ${json?.message ?? res.status}`);
+    console.error("[paystack] init failed", res.status, json?.message);
+    throw new Error("Paystack init failed");
   }
   return json.data;
 }
@@ -128,7 +133,8 @@ export async function verifyTransaction(reference: string): Promise<VerifyRespon
   });
   const json = (await res.json()) as VerifyResponse;
   if (!res.ok || !json.status) {
-    throw new Error(`Paystack verify failed: ${json?.message ?? res.status}`);
+    console.error("[paystack] verify failed", res.status, json?.message);
+    throw new Error("Paystack verify failed");
   }
   return json.data;
 }

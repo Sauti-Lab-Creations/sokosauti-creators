@@ -608,7 +608,9 @@ describe("Paystack stop is fail-closed", () => {
 
     expect(err.status).toBe(503);
     expect(err.outcome).toEqual({ ...NOTHING_CHANGED, subscriptionMayHaveStopped: true });
-    expect(err.message).toContain("Paystack accepted the cancellation");
+    // D1 default (user-safe errors C38): the supplier is not named to explain the wait.
+    expect(err.message).toContain("Your Premium cancellation was accepted");
+    expect(err.message).not.toContain("Paystack");
     expect(err.message).toContain("may already have stopped");
     expect(err.message).toContain("Your account was not deleted and no data was removed");
     expect(err.message).not.toContain("nothing was removed");

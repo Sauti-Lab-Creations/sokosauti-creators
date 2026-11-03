@@ -3,24 +3,35 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { PublishSchema, RateCardSchema, StatusSchema } from "@/lib/collab.shared";
+import { UserFacingError } from "@/lib/userFacingError";
 
 
 export { type Json } from "@/lib/collab.shared";
+
+// Every relay failure reaches the page as RELAY_WORDS (relayFailure), never the relay's own text.
 
 // ---------- Rate card ----------
 export const getRateCard = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { getRateCardForUser } = await import("@/lib/collab.server");
-    return await getRateCardForUser(context.userId);
+    const { getRateCardForUser, relayFailure } = await import("@/lib/collab.server");
+    try {
+      return await getRateCardForUser(context.userId);
+    } catch (e) {
+      throw relayFailure(e);
+    }
   });
 
 export const upsertRateCard = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => RateCardSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { saveRateCardForUser } = await import("@/lib/collab.server");
-    return await saveRateCardForUser(context.supabase, context.userId, data);
+    const { saveRateCardForUser, relayFailure } = await import("@/lib/collab.server");
+    try {
+      return await saveRateCardForUser(context.supabase, context.userId, data);
+    } catch (e) {
+      throw relayFailure(e);
+    }
   });
 
 // ---------- Availability ----------
@@ -51,7 +62,8 @@ export const setAvailability = createServerFn({ method: "POST" })
       .eq("id", context.userId)
       .select("availability_status")
       .single();
-    if (error || row?.availability_status !== data.status) throw new Error("Couldn't save your availability");
+    if (error || row?.availability_status !== data.status)
+      throw new UserFacingError("Couldn't save your availability", "unavailable");
     // Don't make the creator wait for the retry chain: wait at most ~2.5s for the
     // first result, then return; remaining retries continue in the background.
     let synced = false;
@@ -78,24 +90,36 @@ export const setAvailability = createServerFn({ method: "POST" })
 export const listBookings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { listBookingsForUser } = await import("@/lib/collab.server");
-    return await listBookingsForUser(context.userId);
+    const { listBookingsForUser, relayFailure } = await import("@/lib/collab.server");
+    try {
+      return await listBookingsForUser(context.userId);
+    } catch (e) {
+      throw relayFailure(e);
+    }
   });
 
 export const updateBookingStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => StatusSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { updateBookingForUser } = await import("@/lib/collab.server");
-    return await updateBookingForUser(context.userId, data);
+    const { updateBookingForUser, relayFailure } = await import("@/lib/collab.server");
+    try {
+      return await updateBookingForUser(context.userId, data);
+    } catch (e) {
+      throw relayFailure(e);
+    }
   });
 
 export const publishDeliverable = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => PublishSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { publishDeliverableForUser } = await import("@/lib/collab.server");
-    return await publishDeliverableForUser(context.userId, data);
+    const { publishDeliverableForUser, relayFailure } = await import("@/lib/collab.server");
+    try {
+      return await publishDeliverableForUser(context.userId, data);
+    } catch (e) {
+      throw relayFailure(e);
+    }
   });
 
 // Whether the creator may deliver for this booking now (SokoSauti's deliverable.check). The create
@@ -112,6 +136,14 @@ export const checkDeliverable = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => CheckDeliverableSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { checkDeliverableForUser } = await import("@/lib/collab.server");
-    return await checkDeliverableForUser(context.userId, data.bookingId, data.contentType ?? null);
+    const { checkDeliverableForUser, relayFailure } = await import("@/lib/collab.server");
+    try {
+      return await checkDeliverableForUser(
+        context.userId,
+        data.bookingId,
+        data.contentType ?? null,
+      );
+    } catch (e) {
+      throw relayFailure(e);
+    }
   });

@@ -14,6 +14,7 @@ import {
   type ListingGap,
   type ListingProfile,
 } from "./listing-readiness";
+import { UserFacingError } from "@/lib/userFacingError";
 
 /** The listing fields of a creator's profile, read with the admin client (never from the request). */
 export async function readListingProfile(
@@ -25,7 +26,10 @@ export async function readListingProfile(
     .select(LISTING_PROFILE_SELECT)
     .eq("id", userId)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("[billing] listing profile read failed", error);
+    throw new Error("listing profile read failed");
+  }
   return (data as ListingProfile | null) ?? null;
 }
 
@@ -53,5 +57,5 @@ export async function assertCanStartPremium(
   now: Date = new Date(),
 ): Promise<void> {
   const gaps = await premiumStartGapsFor(admin, userId, now);
-  if (gaps.length > 0) throw new Error(listingGapsMessage(gaps));
+  if (gaps.length > 0) throw new UserFacingError(listingGapsMessage(gaps), "refused");
 }

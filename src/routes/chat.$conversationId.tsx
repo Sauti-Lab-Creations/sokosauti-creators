@@ -23,7 +23,9 @@ import {
 } from "@/lib/chat.functions";
 import { chatDay, clockTime, sameDay } from "@/lib/chat/chatTime";
 import { firstName } from "@/lib/chat/chatFilters";
+import { MAX_MESSAGE_LENGTH } from "@/lib/chat/limits";
 import { openAt, type StoryPos } from "@/lib/chat/storyOrder";
+import { userFacingMessage } from "@/lib/userFacingError";
 
 export const Route = createFileRoute("/chat/$conversationId")({
   head: () => ({
@@ -130,7 +132,7 @@ function ConversationPage() {
       qc.invalidateQueries({ queryKey: ["conversations"] });
       inputRef.current?.focus();
     },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : t("convo.sendFailed")),
+    onError: (e: unknown) => toast.error(userFacingMessage(e, t("convo.sendFailed"))),
   });
 
   const hasText = draft.trim().length > 0;
@@ -319,6 +321,7 @@ function ConversationPage() {
             if (e.key === "Enter" && !e.shiftKey) submit(e);
           }}
           rows={1}
+          maxLength={MAX_MESSAGE_LENGTH}
           placeholder={t("convo.ph")}
           aria-label={t("convo.ph")}
           enterKeyHint="send"

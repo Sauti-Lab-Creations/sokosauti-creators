@@ -18,6 +18,7 @@
 import { t } from "@/components/posts/copy";
 import type { BookingState, DeleteOutcome, OwnerBooking } from "@/lib/booked-posts.server";
 import { brandMention, partnershipLine, type PaidBrand, type PaidLabel } from "@/lib/paidLabel";
+import { deleteErrorCode } from "@/lib/posts.shared";
 import { FORMAT_KIND, kindLabel, kindNoun, postKindOf } from "@/lib/vocabulary";
 
 /**
@@ -373,13 +374,12 @@ export function deletedToast(
 
 /**
  * A failed delete, in words (phase 1b's tile dialog, the POST_MENU rollback): the delete guard's
- * code never reaches the creator, nor deletePost's own codes (create-v3 3.6).
+ * code never reaches the creator, nor deletePost's own codes (create-v3 3.6), nor any other error's
+ * text (user-safe-errors C46): only deletePost's code picks the words.
  */
 export function deleteErrorText(e: unknown): string {
-  const m = e instanceof Error ? e.message : typeof e === "string" ? e : "";
-  if (!m || /booked_post_locked|42501|^failed$/.test(m))
-    return "Couldn't delete this post. Try again.";
-  if (m === "account_suspended") return t("delete.err.suspended");
-  if (m === "not_authorized") return "Not authorized";
-  return m;
+  const code = deleteErrorCode(e);
+  if (code === "account_suspended") return t("delete.err.suspended");
+  if (code === "not_authorized") return "Not authorized";
+  return "Couldn't delete this post. Try again.";
 }

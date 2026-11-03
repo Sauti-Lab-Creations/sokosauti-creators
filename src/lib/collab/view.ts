@@ -365,6 +365,16 @@ export type DetailView = {
   brandStart: string;
 };
 
+/**
+ * A saved payout account that isn't verified yet, in words (the pill on Get paid): SokoSauti's
+ * status is a code and is never shown as written (user-safe-errors C19).
+ */
+export function payoutAccountStatusWord(status: string): string {
+  if (status === "pending") return "Checking";
+  if (status === "failed") return "Couldn't verify";
+  return "Not ready";
+}
+
 function payoutWord(status: string, acct: AcctState): string {
   switch (status) {
     case "paid":
@@ -379,7 +389,8 @@ function payoutWord(status: string, acct: AcctState): string {
     case "reversed":
       return "Returned";
     default:
-      return status.charAt(0).toUpperCase() + status.slice(1).replace(/_/g, " ");
+      // A status this build doesn't know is a code: never shown as written (user-safe-errors C20).
+      return "In progress";
   }
 }
 

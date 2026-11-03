@@ -8,6 +8,7 @@ import {
 } from "@/lib/billing.functions";
 import { checkoutReturnUrls } from "@/lib/billing/checkout-return";
 import type { Billing, Currency } from "@/lib/billing/pricing";
+import { UserFacingError, userFacingMessage } from "@/lib/userFacingError";
 
 // Paystack Inline v2: https://js.paystack.co/v2/inline.js
 declare global {
@@ -19,6 +20,10 @@ declare global {
 }
 
 const SCRIPT_SRC = "https://js.paystack.co/v2/inline.js";
+
+/** What a payment verify that failed says when the error isn't one of our sentences (C21, C22). */
+export const UNCONFIRMED =
+  "We'll update your plan as soon as the payment is confirmed. Check back in a few minutes.";
 
 interface PaystackTransaction {
   reference?: string;
@@ -113,8 +118,9 @@ function openPaystack(
     window.location.assign(data.authorization_url);
     return;
   }
+  // Our sentence, shown as-is (D1: it names the checkout the person opened).
   if (typeof window.PaystackPop !== "function")
-    throw new Error("Paystack didn't load. Please try again.");
+    throw new UserFacingError("Paystack didn't load. Please try again.", "unavailable");
   new window.PaystackPop().resumeTransaction(data.access_code, callbacks);
 }
 
@@ -176,7 +182,7 @@ export function usePaystackCheckout() {
               try {
                 verified = await verifyFn({ data: { reference: ref } });
               } catch (e) {
-                error = e instanceof Error ? e.message : "Couldn't confirm the payment yet.";
+                error = userFacingMessage(e, UNCONFIRMED);
                 console.warn("[billing] verify after checkout failed", e);
               }
               opts.onSuccess?.(ref, verified, error);
@@ -194,7 +200,10 @@ export function usePaystackCheckout() {
       } catch (e: unknown) {
         console.error("[billing] checkout error", e);
         toast.error("Couldn't open checkout", {
-          description: e instanceof Error ? e.message : "Please try again or contact support.",
+          description: userFacingMessage(
+            e,
+            "Checkout didn't open. Nothing was charged. Try again in a few minutes.",
+          ),
         });
         return null;
       } finally {

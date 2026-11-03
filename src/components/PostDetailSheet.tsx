@@ -41,6 +41,8 @@ import { labelOf } from "@/lib/paidLabel";
 import { useWatchTracker } from "@/hooks/use-watch-tracker";
 import { noteAttention, similarity, SIGNAL, tastePayload } from "@/lib/feed-taste";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
+import { MAX_COMMENT_LENGTH } from "@/lib/posts.shared";
+import { userFacingMessage } from "@/lib/userFacingError";
 
 const exploreQuery = queryOptions({
   queryKey: ["posts", "explore"],
@@ -240,7 +242,7 @@ export function PostDetailSheet({
     },
     onError: (e: any, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["comments", post.id, user?.id ?? "anon"], ctx.prev);
-      toast.error(e?.message ?? "Could not post comment");
+      toast.error(userFacingMessage(e, "Could not post your comment. Try again."));
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["comments", post.id] });
@@ -705,7 +707,7 @@ export function PostDetailSheet({
                   <input
                     value={commentText}
                     onChange={(e) => setCommentText(e.target.value)}
-                    maxLength={1000}
+                    maxLength={MAX_COMMENT_LENGTH}
                     placeholder={replyTo ? `Reply to ${replyTo.name}…` : "Add a comment…"}
                     className="flex-1 rounded-full bg-surface-elevated px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
                   />

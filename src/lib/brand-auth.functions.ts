@@ -3,11 +3,15 @@ import { getRequest } from "@tanstack/react-start/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { escapeLike } from "@/lib/likeEscape";
+import { UserFacingError } from "@/lib/userFacingError";
 
 const SignInSchema = z.object({
   identifier: z.string().trim().min(2).max(254),
   password: z.string().min(1).max(256),
 });
+
+/** A brand sign-in SokoSauti could not judge (no answer, or a 5xx): never "wrong password". */
+const BRAND_SIGN_IN_DOWN = "Sign-in is temporarily unavailable. Try again in a few minutes.";
 
 /** The characters a handle is made of (lower-cased); only such a name is looked up by `ilike`. */
 const HANDLE_LOOKUP = /^[a-z0-9_.]{2,40}$/;
@@ -56,7 +60,12 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     if (creatorEmail) {
       const url = process.env["SUPABASE_URL"];
       const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
-      if (!url || !key) throw new Error("Sign-in is temporarily unavailable");
+      if (!url || !key) {
+        console.error(
+          "[config] brand sign-in: SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY is not set",
+        );
+        throw new UserFacingError("Sign-in is temporarily unavailable", "unavailable");
+      }
       const authClient = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
       const { data: signedIn, error } = await authClient.auth.signInWithPassword({
         email: creatorEmail,
@@ -70,7 +79,7 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
         };
       }
       // A matching creator account exists, so this is simply a wrong password.
-      throw new Error("Incorrect username or password");
+      throw new UserFacingError("Incorrect username or password", "credentials");
     }
 
     const { signedSokoSautiPost, brandInternalEmail } = await import("@/lib/sokosauti-sync.server");
@@ -86,14 +95,19 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
         client_ip: clientIp,
       });
     } catch (error) {
+      // SokoSauti never answered: an outage, not a wrong password.
       console.error("[unifiedSignIn brand auth]", error);
-      throw new Error("Incorrect username or password");
+      throw new UserFacingError(BRAND_SIGN_IN_DOWN, "unavailable");
     }
-    if (response.status === 429) throw new Error("Too many attempts. Please wait and try again.");
-    if (!response.ok) {
-      if (response.status >= 500) console.error("[unifiedSignIn brand auth] status", response.status);
-      throw new Error("Incorrect username or password");
+    if (response.status === 429)
+      throw new UserFacingError("Too many attempts. Please wait and try again.", "rate_limited");
+    if (response.status >= 500) {
+      // SokoSauti's own outage or publish window (500 "Internal error", 503): the password was not
+      // judged, so the person is not told it was wrong.
+      console.error("[unifiedSignIn brand auth] status", response.status);
+      throw new UserFacingError(BRAND_SIGN_IN_DOWN, "unavailable");
     }
+    if (!response.ok) throw new UserFacingError("Incorrect username or password", "credentials");
 
     const parsed = BrandResponseSchema.safeParse(await response.json());
     if (!parsed.success) throw new Error("Brand sign-in returned an invalid response");
@@ -114,7 +128,11 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
         .select("id")
         .ilike("handle", escapeLike(brandUsername))
         .maybeSingle();
-      if (clash) throw new Error("This brand username is already used by a creator account");
+      if (clash)
+        throw new UserFacingError(
+          "This brand username is already used by a creator account",
+          "brand_taken",
+        );
 
       const { data: created, error } = await supabaseAdmin.auth.admin.createUser({
         email,
@@ -126,7 +144,10 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
           provider: "sokosauti_brand",
         },
       });
-      if (error || !created.user) throw new Error("Couldn't create the linked brand account");
+      if (error || !created.user) {
+        console.error("[brand-auth] createUser failed", error);
+        throw new UserFacingError("Couldn't create the linked brand account", "unavailable");
+      }
       userId = created.user.id;
     }
 
@@ -136,7 +157,11 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
       .ilike("handle", escapeLike(brandUsername))
       .neq("id", userId)
       .maybeSingle();
-    if (usernameOwner) throw new Error("This brand username is already used by another account");
+    if (usernameOwner)
+      throw new UserFacingError(
+        "This brand username is already used by another account",
+        "brand_taken",
+      );
 
     // A suspended account (child safety moderation) cannot sign in, and its profile is not refreshed.
     const { refuseIfSuspended } = await import("@/lib/reports.server");
@@ -150,7 +175,10 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
       logo_url: brand.logo_url ?? null,
       updated_at: new Date().toISOString(),
     }, { onConflict: "sokosauti_brand_user_id" });
-    if (identityError) throw new Error("Couldn't link the brand account");
+    if (identityError) {
+      console.error("[brand-auth] identity upsert failed", identityError);
+      throw new UserFacingError("Couldn't link the brand account", "unavailable");
+    }
 
     // A moderator's "Clear profile" (a profile report with a "removed" action) took the logo down:
     // sign-in never puts it back. A failed lookup counts as cleared. The jsonb value goes as a
@@ -174,7 +202,10 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
         ...(keepLogoOff ? {} : { avatar_url: brand.logo_url ?? null }),
       })
       .eq("id", userId);
-    if (profileError) throw new Error("Couldn't refresh the brand profile");
+    if (profileError) {
+      console.error("[brand-auth] profile refresh failed", profileError);
+      throw new UserFacingError("Couldn't refresh the brand profile", "unavailable");
+    }
 
     await supabaseAdmin.from("user_roles").upsert(
       { user_id: userId, role: "brand" },
@@ -182,6 +213,9 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
     );
 
     const { data: link, error: linkError } = await supabaseAdmin.auth.admin.generateLink({ type: "magiclink", email });
-    if (linkError || !link.properties?.hashed_token) throw new Error("Couldn't start the brand session");
+    if (linkError || !link.properties?.hashed_token) {
+      console.error("[brand-auth] generateLink failed", linkError);
+      throw new UserFacingError("Couldn't start the brand session", "unavailable");
+    }
     return { kind: "brand" as const, token_hash: link.properties.hashed_token };
   });
