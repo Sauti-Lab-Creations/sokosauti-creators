@@ -248,26 +248,42 @@ export const sendMessage = createServerFn({ method: "POST" })
     const verdict = moderateText(body);
     if (!verdict.ok) throw new UserFacingError(verdict.reason ?? "Message blocked", "invalid");
 
-    const { data: row, error } = await supabase
+    // Only a member posts (migration 0027: the browser can no longer insert a message, so nothing
+    // skips the filter above). Membership is read with the caller's own client, RLS included.
+    const { data: member, error: memberErr } = await supabase
+      .from("conversation_participants")
+      .select("user_id")
+      .eq("conversation_id", data.conversation_id)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (memberErr) {
+      console.error("[chat] membership read failed", memberErr);
+      throw new UserFacingError("Couldn't send message", "unavailable");
+    }
+    if (!member) throw new UserFacingError("Conversation not found", "not_found");
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // The service role writes; 0018's trigger still refuses a suspended sender.
+    const { data: row, error } = await supabaseAdmin
       .from("messages")
       .insert({ conversation_id: data.conversation_id, sender_id: userId, body })
       .select("id,sender_id,body,created_at")
       .single();
-    if (error) {
+    if (error || !row) {
       console.error("[chat] message insert failed", error);
       throw new UserFacingError("Couldn't send message", "unavailable");
     }
 
-    await supabase
+    const { error: bumpErr } = await supabaseAdmin
       .from("conversations")
       .update({ last_message_at: row.created_at })
       .eq("id", data.conversation_id);
+    if (bumpErr) console.error("[chat] last_message_at not moved", bumpErr);
 
     // Brand threads are mirrored to the SokoSauti.com Inbox. The local save
     // remains authoritative and must not be lost when the remote inbox is down.
     let brandSyncFailed = false;
     try {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { data: participants } = await supabaseAdmin
         .from("conversation_participants")
         .select("user_id")
@@ -351,60 +367,22 @@ export const getMessagingRule = createServerFn({ method: "POST" })
     is_brand: await isBrandAccount(data.peer_id),
   }));
 
-// Opens (or creates) a direct conversation. Brands can be messaged by anyone;
-// creators can only be messaged by their followers.
+// Opens (or reuses) a direct conversation: the only way a chat starts (migration 0027 took the
+// browser's INSERT on conversations and conversation_participants away). Brands can be messaged by
+// anyone; creators only by their followers; never yourself, a suspended or a disabled account. The
+// rule and the writes are in src/lib/chat/openDirect.server.ts (service role).
 export const startDirectConversation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ peer_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }): Promise<{ conversation_id: string }> => {
-    const { supabase, userId } = context;
-    if (data.peer_id === userId) throw new UserFacingError("You can't message yourself", "refused");
-
-    if (!(await isBrandAccount(data.peer_id))) {
-      const { data: follow } = await supabase
-        .from("follows")
-        .select("follower_id")
-        .eq("follower_id", userId)
-        .eq("following_id", data.peer_id)
-        .maybeSingle();
-      if (!follow) throw new UserFacingError("Follow this creator to message them", "forbidden");
-    }
-
-    const { data: mine } = await supabase
-      .from("conversation_participants")
-      .select("conversation_id")
-      .eq("user_id", userId);
-    const myIds = (mine ?? []).map((m) => m.conversation_id);
-    if (myIds.length) {
-      const { data: shared } = await supabase
-        .from("conversation_participants")
-        .select("conversation_id,conversation:conversations!inner(id,is_group)")
-        .eq("user_id", data.peer_id)
-        .in("conversation_id", myIds);
-      const existing = ((shared ?? []) as Record<string, any>[]).find((r) => r.conversation?.is_group === false);
-      if (existing) return { conversation_id: existing.conversation_id };
-    }
-
-    const { data: conv, error } = await supabase
-      .from("conversations")
-      .insert({ is_group: false, created_by: userId })
-      .select("id")
-      .single();
-    if (error || !conv) {
-      console.error("[chat] conversation insert failed", error);
-      throw new UserFacingError("Couldn't start conversation", "unavailable");
-    }
-
-    const { error: pErr } = await supabase.from("conversation_participants").insert([
-      { conversation_id: conv.id, user_id: userId },
-      { conversation_id: conv.id, user_id: data.peer_id },
-    ]);
-    if (pErr) {
-      console.error("[chat] participants insert failed", pErr);
-      throw new UserFacingError("Couldn't start conversation", "unavailable");
-    }
-
-    return { conversation_id: conv.id };
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { openDirectConversation } = await import("@/lib/chat/openDirect.server");
+    const conversationId = await openDirectConversation(
+      supabaseAdmin as unknown as SupabaseClient,
+      context.userId,
+      data.peer_id,
+    );
+    return { conversation_id: conversationId };
   });
 
 export const listStories = createServerFn({ method: "POST" })

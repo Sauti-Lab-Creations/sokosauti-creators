@@ -8,8 +8,11 @@ const STAFF_ONLY = "This page is for the SokoSauti team.";
 export const beta50AuditLog = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { supabase, userId } = context;
-    const { data: isAdmin, error: roleErr } = await supabase.rpc("has_role", {
+    const { userId } = context;
+    // has_role runs for the service role only (migration 0027, audit C-8: any signed-in user could ask
+    // it which accounts are staff). The id is the caller's own, from the verified JWT.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: isAdmin, error: roleErr } = await supabaseAdmin.rpc("has_role", {
       _user_id: userId,
       _role: "admin",
     });
@@ -20,7 +23,6 @@ export const beta50AuditLog = createServerFn({ method: "GET" })
     }
     if (!isAdmin) throw new UserFacingError(STAFF_ONLY, "forbidden");
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data, error } = await supabaseAdmin
       .from("beta50_audit_log" as never)
       .select("*")

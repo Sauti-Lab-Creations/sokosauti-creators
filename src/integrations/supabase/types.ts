@@ -1418,6 +1418,30 @@ export type Database = {
           },
         ]
       }
+      sign_in_attempts: {
+        Row: {
+          created_at: string
+          id: string
+          ip_hash: string
+          subject_hash: string
+          succeeded: boolean
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          ip_hash: string
+          subject_hash: string
+          succeeded?: boolean
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          ip_hash?: string
+          subject_hash?: string
+          succeeded?: boolean
+        }
+        Relationships: []
+      }
       storage_cleanup_queue: {
         Row: {
           attempts: number
@@ -1600,6 +1624,7 @@ export type Database = {
           claimed_by: string
           expires_at: string
           post_id: string
+          source_duration_ms: number | null
           source_size: number | null
         }
         Insert: {
@@ -1608,6 +1633,7 @@ export type Database = {
           claimed_by: string
           expires_at: string
           post_id: string
+          source_duration_ms?: number | null
           source_size?: number | null
         }
         Update: {
@@ -1616,11 +1642,44 @@ export type Database = {
           claimed_by?: string
           expires_at?: string
           post_id?: string
+          source_duration_ms?: number | null
           source_size?: number | null
         }
         Relationships: [
           {
             foreignKeyName: "video_normalization_claims_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: true
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      video_normalization_holds: {
+        Row: {
+          hold_until: string
+          post_id: string
+          reason: string
+          refusals: number
+          updated_at: string
+        }
+        Insert: {
+          hold_until: string
+          post_id: string
+          reason: string
+          refusals?: number
+          updated_at?: string
+        }
+        Update: {
+          hold_until?: string
+          post_id?: string
+          reason?: string
+          refusals?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_normalization_holds_post_id_fkey"
             columns: ["post_id"]
             isOneToOne: true
             referencedRelation: "posts"
@@ -1803,6 +1862,7 @@ export type Database = {
       is_handle_available: { Args: { _handle: string }; Returns: boolean }
       is_suspended: { Args: { _user_id: string }; Returns: boolean }
       paystack_event_keep_payload: { Args: { _payload: Json }; Returns: Json }
+      normalize_staging_path_ok: { Args: { p_name: string }; Returns: boolean }
       purge_brand_ad_copy: {
         Args: {
           p_asset: string
@@ -1844,7 +1904,6 @@ export type Database = {
         Args: { _report_id: string; _token: string }
         Returns: undefined
       }
-      request_verification: { Args: { _user_id: string }; Returns: string }
       revoke_user_sessions: { Args: { _user_id: string }; Returns: number }
       settle_my_premium: { Args: never; Returns: Json }
       settle_premium_periods: { Args: { _user_id?: string }; Returns: Json }

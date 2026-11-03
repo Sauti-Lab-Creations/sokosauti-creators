@@ -578,7 +578,9 @@ describe("passthrough, from the syntax tree: no sink receives an error's own tex
   const SINK_ALLOW: Allow[] = [];
   const used = new Set<Allow>();
 
-  it("finds no sink fed an error's own text", () => {
+  // Parses every source file's syntax tree: about 4 s alone, over vitest's 5 s default under a full
+  // parallel run on 4 cores, so it gets its own time.
+  it("finds no sink fed an error's own text", { timeout: 30_000 }, () => {
     const hits: string[] = [];
     for (const file of ALL.filter((f) => isClientFile(f) || isServerFile(f) || isViewLibFile(f))) {
       for (const { line, text } of sinksIn(file, read(file), !isServerFile(file))) {
