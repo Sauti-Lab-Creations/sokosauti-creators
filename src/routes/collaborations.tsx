@@ -116,7 +116,7 @@ import {
 import { myDirectoryListingStatus } from "@/lib/paystack.functions";
 import { myProfile } from "@/lib/posts.functions";
 import { deliveringFor, uploadActions, uploads } from "@/lib/upload/manager";
-import { userFacingMessage } from "@/lib/userFacingError";
+import { errorKind, userFacingMessage } from "@/lib/userFacingError";
 
 /** `?booking={id}`: a booked post's Post options opened Collabs at its booking. */
 const CollabsSearch = z.object({ booking: z.string().uuid().optional().catch(undefined) });
@@ -457,7 +457,9 @@ function PremiumCollabs({
       if (outdated) setSheet((s) => (s?.kind === "accept" && s.id === v.booking.id ? null : s));
       // The terms may have changed (licence_changed, licence_outdated, or a sheet of another
       // version, SHEET_CHANGED): the sheet shows the booking's current ones after the reload.
-      if (v.adTerms || outdated || e.message === SHEET_CHANGED) {
+      // The booking itself moved on, or SokoSauti refused for good (code conflict, RELAY_WORDS
+      // changed / refused): the list reloads, as the sentence asks.
+      if (v.adTerms || outdated || e.message === SHEET_CHANGED || errorKind(e) === "conflict") {
         qc.invalidateQueries({ queryKey: ["collab", "bookings"] });
       }
       // A one-tap accept of a booking that carries the licence (licence_required): reloaded, and

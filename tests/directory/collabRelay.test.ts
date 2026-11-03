@@ -190,6 +190,26 @@ describe("relayFailure: the relay's words never reach the page", () => {
     expect(relayFailure(relay(404, "creator_not_synced"))).toMatchObject({
       message: RELAY_WORDS.syncing,
     });
+    // The booking moved on while the creator was looking (answered in another tab, cancelled).
+    expect(relayFailure(relay(409, "booking_status_changed"))).toMatchObject({
+      message: RELAY_WORDS.changed,
+      code: "conflict",
+    });
+    expect(relayFailure(relay(404, "booking_not_found"))).toMatchObject({
+      message: RELAY_WORDS.changed,
+      code: "conflict",
+    });
+    // A refusal a retry cannot fix is never "couldn't reach SokoSauti".
+    for (const code of ["invalid_ad_terms", "media_not_creator_owned", "missing_media_url"])
+      expect(relayFailure(relay(400, code)), code).toMatchObject({
+        message: RELAY_WORDS.refused,
+        code: "conflict",
+      });
+    // Our own signature or clock (401), a busy or failing SokoSauti: try again later.
+    expect(relayFailure(relay(401, "invalid_signature"))).toMatchObject({
+      message: RELAY_WORDS.unreachable,
+    });
+    expect(relayFailure(relay(429, null))).toMatchObject({ message: RELAY_WORDS.unreachable });
     expect(relayFailure(relay(502, null))).toMatchObject({ message: RELAY_WORDS.unreachable });
     expect(relayFailure(new TypeError("fetch failed"))).toMatchObject({
       message: RELAY_WORDS.unreachable,

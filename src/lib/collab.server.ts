@@ -48,26 +48,43 @@ export class RelayError extends Error {
  */
 export const RELAY_WORDS = {
   changed: "This booking has changed. Reload Collabs to see where it stands.",
+  refused: "This booking can't be updated from here. Reload Collabs to see where it stands.",
   syncing: "Your profile is still syncing with SokoSauti. Try again in a few minutes.",
   unreachable: "We couldn't reach SokoSauti. Try again in a few minutes.",
   closed: "Collabs isn't available right now. Try again later.",
   bookingUnread: "We couldn't load this booking. Try again.",
 } as const;
 
+/** SokoSauti's answers that mean the booking moved on (answered elsewhere, cancelled, funded, gone). */
+const BOOKING_CHANGED = new Set([
+  "invalid_booking_or_status",
+  "booking_funded",
+  "booking_status_changed",
+  "booking_not_found",
+]);
+
 /**
  * A Collabs server function's failure as the page may show it: a RelayError or a network failure
  * becomes RELAY_WORDS (logged first); our own sentences and anything else pass on (the server
  * function boundary replaces anything else with a plain sentence).
+ *
+ * - The booking moved on: "changed" (code conflict; the page reloads the list).
+ * - SokoSauti refused this request for good (any other 4xx but a signature or clock problem):
+ *   "refused" (code conflict too, so the list reloads); trying again cannot help.
+ * - A retryable answer, a 5xx, our own signature or clock (401) or no answer: "unreachable".
  */
 export function relayFailure(e: unknown): unknown {
   if (isUserFacingError(e)) return e;
   if (e instanceof RelayError) {
     console.error("[collab.relay]", e.message, e.status);
-    if (e.code === "invalid_booking_or_status" || e.code === "booking_funded") {
+    if (e.code && BOOKING_CHANGED.has(e.code)) {
       return new UserFacingError(RELAY_WORDS.changed, "conflict");
     }
     if (e.code === "creator_not_synced")
       return new UserFacingError(RELAY_WORDS.syncing, "unavailable");
+    if (!e.retryable && e.status >= 400 && e.status < 500 && e.status !== 401) {
+      return new UserFacingError(RELAY_WORDS.refused, "conflict");
+    }
     return new UserFacingError(RELAY_WORDS.unreachable, "unavailable");
   }
   if (e instanceof TypeError) {
