@@ -65,11 +65,11 @@ export const CAPTION_EDIT: boolean = true;
  * Migration 0025 (create-v3 v3b, 7): createPost writes posts.media_width, media_height and
  * duration_ms, updatePostCaption stamps caption_edited_at, and the reads return them, so Home, the
  * post sheet and the Reels tab size a box before its media loads, video and reel tiles show their
- * length and the post sheet says "Edited". Turned on only after 0025 is applied in production:
- * while it is off the server never selects or writes the columns and every surface measures media
- * on load.
+ * length and the post sheet says "Edited". On since 3 Nov 2026, after 0025 was applied in
+ * production (drizzle row 24). It is also the kill switch: off, the server never selects or writes
+ * the columns and every surface measures media on load, so it can go off again at any time.
  */
-export const MEDIA_SHAPE_ENABLED: boolean = false;
+export const MEDIA_SHAPE_ENABLED: boolean = true;
 
 /**
  * The tools row under the stage and the Edit layer (create-v3 5.2 and 5.3): Looks, Light, Crop and
