@@ -24,7 +24,21 @@ vi.mock("@tanstack/react-start", () => ({
   },
 }));
 vi.mock("@tanstack/react-start/server", () => ({ getRequest: () => undefined }));
-vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: {} }));
+// No creator has a handle here, so a name goes to SokoSauti's brand check (an email never looks one up).
+vi.mock("@/integrations/supabase/client.server", () => {
+  const chain: Record<string, unknown> = {};
+  for (const op of ["select", "ilike", "eq"]) chain[op] = () => chain;
+  chain.maybeSingle = () => Promise.resolve({ data: null, error: null });
+  return { supabaseAdmin: { from: () => chain } };
+});
+const relayed = vi.hoisted(() => [] as Array<{ path: string; body: unknown }>);
+vi.mock("@/lib/sokosauti-sync.server", () => ({
+  signedSokoSautiPost: async (path: string, body: unknown) => {
+    relayed.push({ path, body });
+    return new Response(null, { status: 401 });
+  },
+  brandInternalEmail: async () => "brand@example.invalid",
+}));
 // security-week1's attempt limit (src/lib/auth/signInThrottle.server.ts, not on this branch yet) lets
 // every attempt through here, as in tests/auth/brandSignInOutage.test.ts; nothing imports it before
 // that merge.
@@ -77,6 +91,7 @@ const refusal = (reason: string) =>
 
 beforeEach(() => {
   calls = [];
+  relayed.length = 0;
   answer = session;
   vi.stubEnv("SUPABASE_URL", URL_);
   vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test");
@@ -172,6 +187,21 @@ describe("unifiedSignIn forwards the human-check token to Supabase Auth", () => 
     await expect(
       signIn({ identifier: "ian@example.com", password: "nope", captchaToken: "tok-1" }),
     ).rejects.toMatchObject({ code: "credentials", message: "Incorrect username or password" });
+  });
+
+  it("the brand path relays no token and spends none: SokoSauti answers for its own setting", async () => {
+    await expect(
+      signIn({ identifier: "acme_brand", password: "pw", captchaToken: "tok-1" }),
+    ).rejects.toMatchObject({ code: "credentials" });
+    // The signed body is today's: the token never leaves this app.
+    expect(relayed).toEqual([
+      {
+        path: "/api/public/creators/brand-auth",
+        body: { username: "acme_brand", password: "pw", client_ip: "" },
+      },
+    ]);
+    // Nothing went to this app's Supabase Auth (no password grant, no check of our own).
+    expect(calls).toHaveLength(0);
   });
 
   it("refuses a token longer than any real one before any request", async () => {
