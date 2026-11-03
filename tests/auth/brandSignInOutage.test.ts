@@ -40,7 +40,8 @@ vi.mock("@/lib/sokosauti-sync.server", () => ({
 const { unifiedSignIn } = await import("../../src/lib/brand-auth.functions");
 const signIn = () =>
   (unifiedSignIn as unknown as (a: { data: unknown }) => Promise<unknown>)({
-    data: { identifier: "acme_brand", password: "not-checked" },
+    // With the human check on, the page always sends a token (and the server refuses none).
+    data: { identifier: "acme_brand", password: "not-checked", captchaToken: "tok-1" },
   });
 
 async function refusal(): Promise<{ message: string; code?: string }> {
