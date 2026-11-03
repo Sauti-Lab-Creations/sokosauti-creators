@@ -3,7 +3,7 @@
 --   psql -v ON_ERROR_STOP=1 -1 -f scripts/verify-0027/down.sql
 -- It reopens C-1, C-2 and C-8: run it only to go back to a build that writes chats with the user's
 -- own client, and re-apply 0027 as soon as that build is gone. Rows written while 0027 was in place
--- stay. The staging bucket is removed only when it holds no object (else a NOTICE says so; its files
+-- stay, but for the tables it added (sign_in_attempts, video_normalization_holds), which go. The staging bucket is removed only when it holds no object (else a NOTICE says so; its files
 -- go through the Storage API). scripts/verify-0027/run.sh proves down, then 0027 again.
 
 SET LOCAL lock_timeout = '3s';
@@ -104,6 +104,7 @@ BEGIN
     DELETE FROM storage.buckets WHERE id = 'normalize-staging';
   END IF;
 END $$;
+DROP TABLE IF EXISTS public.video_normalization_holds;
 ALTER TABLE public.video_normalization_claims
   DROP CONSTRAINT IF EXISTS video_normalization_claims_source_duration_check;
 ALTER TABLE public.video_normalization_claims DROP COLUMN IF EXISTS source_duration_ms;

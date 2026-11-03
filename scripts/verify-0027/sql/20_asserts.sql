@@ -30,7 +30,8 @@ SELECT zz.ok(NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.mes
              'T1 messages: no column a signed-in user may update');
 SELECT zz.ok(bool_and(has_table_privilege('service_role', t, p)), 'T1 the service role keeps every privilege on ' || t)
   FROM unnest(ARRAY['public.conversations', 'public.conversation_participants', 'public.messages',
-                    'public.video_normalization_claims', 'public.sign_in_attempts']) t,
+                    'public.video_normalization_claims', 'public.sign_in_attempts',
+                    'public.video_normalization_holds']) t,
        unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
  GROUP BY t ORDER BY t;
 SELECT zz.ok(
@@ -90,6 +91,15 @@ SELECT zz.ok(EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.video_n
              'T1 claims.source_duration_ms (integer, NULL for claims made before)');
 SELECT zz.ok(NOT has_table_privilege(r, 'public.video_normalization_claims', p), format('T1 %s has no %s on the claims', r, p))
   FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p ORDER BY 1;
+
+SELECT zz.ok((SELECT relrowsecurity FROM pg_class WHERE oid = 'public.video_normalization_holds'::regclass)
+             AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'video_normalization_holds'),
+             'T1 video_normalization_holds has RLS on and no policy');
+SELECT zz.ok(NOT has_table_privilege(r, 'public.video_normalization_holds', p), format('T1 %s has no %s on the holds', r, p))
+  FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) p ORDER BY 1;
+SELECT zz.ok((SELECT confdeltype FROM pg_constraint WHERE conrelid = 'public.video_normalization_holds'::regclass
+               AND contype = 'f' AND confrelid = 'public.posts'::regclass) = 'c',
+             'T1 a hold goes with its post (ON DELETE CASCADE)');
 
 SELECT zz.ok((SELECT relrowsecurity FROM pg_class WHERE oid = 'public.sign_in_attempts'::regclass), 'T1 sign_in_attempts has RLS on');
 SELECT zz.ok(NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'sign_in_attempts'),
@@ -335,6 +345,27 @@ SELECT zz.ok(zz.code($$UPDATE public.video_normalization_claims SET source_durat
              AND zz.code($$UPDATE public.video_normalization_claims SET source_duration_ms = 21600001$$) = '23514'
              AND zz.code($$UPDATE public.video_normalization_claims SET source_duration_ms = 15000$$) = 'none',
              'T7 a source length is 1 ms to 6 hours');
+ROLLBACK;
+-- The queue's holds (review R1): the server's only.
+BEGIN;
+SELECT zz.as_user('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
+SELECT zz.ok(zz.code('SELECT count(*) FROM public.video_normalization_holds') = '42501'
+             AND zz.code($$INSERT INTO public.video_normalization_holds (post_id, reason, hold_until)
+                           VALUES ('00000000-0000-4000-8000-000000000101', 'refused', now())$$) = '42501'
+             AND zz.code($$DELETE FROM public.video_normalization_holds$$) = '42501',
+             'T7 a helper can neither read, add nor clear a hold (no one lifts a hold on a post they want)');
+SELECT zz.as_anon();
+SELECT zz.ok(zz.code('SELECT count(*) FROM public.video_normalization_holds') = '42501', 'T7 nor can a visitor');
+SELECT zz.as_service();
+SELECT zz.ok(zz.code($$INSERT INTO public.video_normalization_holds (post_id, reason, refusals, hold_until)
+                       VALUES ('00000000-0000-4000-8000-000000000101', 'refused', 1, now() + interval '1 hour')
+                       ON CONFLICT (post_id) DO UPDATE SET refusals = EXCLUDED.refusals$$) = 'none',
+             'T7 the server holds a post');
+SELECT zz.ok(zz.code($$UPDATE public.video_normalization_holds SET reason = 'bored'$$) = '23514'
+             AND zz.code($$UPDATE public.video_normalization_holds SET refusals = -1$$) = '23514',
+             'T7 ... with a known reason and a count that can''t go below 0');
+DELETE FROM public.posts WHERE id = '00000000-0000-4000-8000-000000000101';
+SELECT zz.ok((SELECT count(*) FROM public.video_normalization_holds) = 0, 'T7 ... and the hold goes with its post');
 ROLLBACK;
 
 -- T8 The sign-in throttle (CR-S1). ------------------------------------------------------------------

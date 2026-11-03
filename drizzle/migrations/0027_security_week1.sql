@@ -45,10 +45,15 @@
 --    the post at the copy and removes the staged file. Nobody but the uploader can read a staged
 --    file, and no post can play one (posts name creator-media paths only). video_normalization_claims
 --    gets source_duration_ms (the original's length, read when the claim is made).
+--    video_normalization_holds (review R1, service role only): posts the community queue leaves alone
+--    for a while, so a refused re-encode isn't offered again on the next poll (an hour, a day, then 30
+--    days; refusals counts them) and the oldest videos it can't take (a length it can't read, a booked
+--    post) can't block the newer ones. Its rows go with their post.
 --
 -- 4. CR-S1 MEDIUM. sign_in_attempts: the @handle and email sign-in (unifiedSignIn) records each
 --    attempt by a keyed hash of the identifier and of the visitor's address (never either in clear),
---    and refuses after 5 failures per identifier or 20 per address in 15 minutes, as SokoSauti's
+--    and refuses after 5 failures per identifier, or per address 100 (an IPv4 address, often shared by
+--    a mobile carrier) or 20 (an IPv6 /64, or an unreadable address), in 15 minutes, as SokoSauti's
 --    brand_auth_attempts does. Service role only; rows older than 7 days go daily (pg_cron, when the
 --    database has it).
 --
@@ -62,8 +67,8 @@
 -- 0027_security_week1.sql (or the SQL editor). Record it in drizzle.__drizzle_migrations with
 -- created_at = 1792417086287 (its "when" in meta/_journal.json) and hash = the sha256 of this file as
 -- committed (sha256sum drizzle/migrations/0027_security_week1.sql), only after it printed COMMIT. It
--- takes brief locks on conversations, conversation_participants, messages and
--- video_normalization_claims (policies, grants, a column); lock_timeout is 3 s, and a timeout changes
+-- takes brief locks on conversations, conversation_participants, messages, video_normalization_claims
+-- (policies, grants, a column) and posts (the holds' foreign key); lock_timeout is 3 s, and a timeout changes
 -- nothing: run it again. Safe to re-run. scripts/verify-0027/run.sh builds a local PostgreSQL from the
 -- repo's migrations (production's order and grants), applies it twice, and proves every rule as anon,
 -- as signed-in users and as the service role, then rolls it back with scripts/verify-0027/down.sql
@@ -80,6 +85,7 @@
 --   SELECT has_function_privilege('authenticated', 'public.has_role(uuid, public.app_role)', 'EXECUTE'); -- f
 --   SELECT public, allowed_mime_types FROM storage.buckets WHERE id = 'normalize-staging';   -- f, {video/mp4}
 --   SELECT has_table_privilege('anon', 'public.sign_in_attempts', 'SELECT');                  -- f
+--   SELECT has_table_privilege('authenticated', 'public.video_normalization_holds', 'SELECT'); -- f
 --   ROLLBACK;
 --
 -- Rollback: scripts/verify-0027/down.sql (one transaction). It restores 0026's state of the chat
@@ -172,6 +178,22 @@ ALTER TABLE public.video_normalization_claims ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.video_normalization_claims FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.video_normalization_claims TO service_role;
 
+-- Posts the community queue leaves alone for a while (review R1): a refused re-encode (refusals counts
+-- them; an hour, a day, then 30 days), an original whose length couldn't be read (6 hours), a booked
+-- post or an original stored elsewhere (7 days). Only the server reads or writes it.
+CREATE TABLE IF NOT EXISTS public.video_normalization_holds (
+  post_id uuid PRIMARY KEY REFERENCES public.posts(id) ON DELETE CASCADE,
+  reason text NOT NULL CHECK (reason IN ('refused', 'unreadable', 'ineligible')),
+  refusals integer NOT NULL DEFAULT 0 CHECK (refusals BETWEEN 0 AND 1000),
+  hold_until timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS video_normalization_holds_until
+  ON public.video_normalization_holds (hold_until);
+ALTER TABLE public.video_normalization_holds ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.video_normalization_holds FROM PUBLIC, anon, authenticated;
+GRANT ALL ON TABLE public.video_normalization_holds TO service_role;
+
 -- True when the signed-in caller holds a live claim and `p_name` is that claim's staging path,
 -- <claimed_by>/<post_id>/<claim_token>.mp4. Compared as text: a malformed name is simply false.
 CREATE OR REPLACE FUNCTION public.normalize_staging_path_ok(p_name text)
@@ -225,7 +247,7 @@ ALTER TABLE public.sign_in_attempts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.sign_in_attempts FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.sign_in_attempts TO service_role;
 COMMENT ON TABLE public.sign_in_attempts IS
-  'unifiedSignIn throttle (0027): keyed hashes only; 5 failures per identifier, 20 per address, 15 minutes. Service role only.';
+  'unifiedSignIn throttle (0027): keyed hashes only; in 15 minutes 5 failures per identifier, per address 100 (IPv4) or 20 (IPv6 /64, unreadable). Service role only.';
 
 -- Rows older than 7 days go daily at 03:23 UTC (the window is 15 minutes), when pg_cron is there.
 DO $$

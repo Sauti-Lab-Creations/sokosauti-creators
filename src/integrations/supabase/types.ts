@@ -1655,6 +1655,38 @@ export type Database = {
           },
         ]
       }
+      video_normalization_holds: {
+        Row: {
+          hold_until: string
+          post_id: string
+          reason: string
+          refusals: number
+          updated_at: string
+        }
+        Insert: {
+          hold_until: string
+          post_id: string
+          reason: string
+          refusals?: number
+          updated_at?: string
+        }
+        Update: {
+          hold_until?: string
+          post_id?: string
+          reason?: string
+          refusals?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "video_normalization_holds_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: true
+            referencedRelation: "posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       beta50_audit_log: {

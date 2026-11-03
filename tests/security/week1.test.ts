@@ -120,6 +120,22 @@ describe("what 0027 promises", () => {
     expect(BODY).not.toMatch(/normalize-staging[^;]*TO anon/);
   });
 
+  it("keeps the normaliser's holds for the service role only (review R1)", () => {
+    expect(BODY).toContain(
+      "ALTER TABLE public.video_normalization_holds ENABLE ROW LEVEL SECURITY;",
+    );
+    expect(BODY).toContain(
+      "REVOKE ALL ON TABLE public.video_normalization_holds FROM PUBLIC, anon, authenticated;",
+    );
+    expect(BODY).toMatch(
+      /post_id uuid PRIMARY KEY REFERENCES public\.posts\(id\) ON DELETE CASCADE,\n {2}reason text NOT NULL CHECK \(reason IN \('refused', 'unreadable', 'ineligible'\)\)/,
+    );
+    expect(BODY).not.toMatch(/CREATE POLICY \w+ ON public\.video_normalization_holds/);
+    expect(read("scripts/verify-0027/down.sql")).toContain(
+      "DROP TABLE IF EXISTS public.video_normalization_holds;",
+    );
+  });
+
   it("keeps the sign-in throttle's table for the service role only, with keyed hashes", () => {
     expect(BODY).toContain("ALTER TABLE public.sign_in_attempts ENABLE ROW LEVEL SECURITY;");
     expect(BODY).toContain(

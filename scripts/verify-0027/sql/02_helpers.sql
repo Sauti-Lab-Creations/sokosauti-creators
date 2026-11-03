@@ -36,7 +36,7 @@ GRANT EXECUTE ON FUNCTION zz.touched(text) TO PUBLIC;
 -- Everything 0027 changes in the catalog, as one digest: the policies of the three chat tables and of
 -- storage.objects, the table and column privileges of the chat tables, the claims and the throttle,
 -- the privileges and bodies of the functions it touches, the claims' columns and CHECKs, the staging
--- bucket. Privileges are compared exploded and sorted (an ACL's order can change with a regrant).
+-- bucket, the throttle table and the normaliser's holds. Privileges are compared exploded and sorted (an ACL's order can change with a regrant).
 CREATE TABLE IF NOT EXISTS zz.cat (name text PRIMARY KEY, digest text NOT NULL, body text NOT NULL);
 CREATE OR REPLACE FUNCTION zz.cat27(p_name text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE b text;
@@ -47,14 +47,15 @@ BEGIN
                        ORDER BY schemaname, tablename, policyname)
        FROM pg_policies
       WHERE (schemaname = 'public' AND tablename IN ('conversations', 'conversation_participants', 'messages',
-                                                      'video_normalization_claims', 'sign_in_attempts'))
+                                                      'video_normalization_claims', 'sign_in_attempts',
+                                                      'video_normalization_holds'))
          OR (schemaname = 'storage' AND tablename = 'objects')),
     (SELECT string_agg(format('grant %s %s %s', c.relname, a.grantee::regrole, a.privilege_type), E'\n'
                        ORDER BY c.relname, a.grantee::regrole::text, a.privilege_type)
        FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
       WHERE c.relnamespace = 'public'::regnamespace
         AND c.relname IN ('conversations', 'conversation_participants', 'messages',
-                          'video_normalization_claims', 'sign_in_attempts')
+                          'video_normalization_claims', 'sign_in_attempts', 'video_normalization_holds')
         AND a.grantee <> 0),
     (SELECT string_agg(format('colgrant %s.%s %s %s', c.relname, t.attname, a.grantee::regrole, a.privilege_type), E'\n'
                        ORDER BY c.relname, t.attname, a.grantee::regrole::text, a.privilege_type)
@@ -81,7 +82,8 @@ BEGIN
        FROM pg_constraint WHERE conrelid = 'public.video_normalization_claims'::regclass),
     (SELECT string_agg(format('bucket %s %s %s %s', id, public, file_size_limit, allowed_mime_types), E'\n' ORDER BY id)
        FROM storage.buckets WHERE id = 'normalize-staging'),
-    'throttle ' || coalesce(to_regclass('public.sign_in_attempts')::text, 'absent'))
+    'throttle ' || coalesce(to_regclass('public.sign_in_attempts')::text, 'absent'),
+    'holds ' || coalesce(to_regclass('public.video_normalization_holds')::text, 'absent'))
   INTO b;
   INSERT INTO zz.cat VALUES (p_name, md5(b), b)
   ON CONFLICT (name) DO UPDATE SET digest = EXCLUDED.digest, body = EXCLUDED.body;
