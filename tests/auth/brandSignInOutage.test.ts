@@ -35,7 +35,11 @@ vi.mock("@/integrations/supabase/client.server", () => {
 // The sign-in throttle (tests/auth/signInThrottle.test.ts) lets every attempt through here.
 vi.mock("@/lib/auth/signInThrottle.server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/auth/signInThrottle.server")>()),
-  startSignInAttempt: async () => ({ locked: false, succeeded: async () => {}, forget: async () => {} }),
+  startSignInAttempt: async () => ({
+    locked: false,
+    succeeded: async () => {},
+    forget: async () => {},
+  }),
 }));
 vi.mock("@/lib/sokosauti-sync.server", () => ({
   signedSokoSautiPost: () => answer(),

@@ -605,7 +605,12 @@ export const nextCommunityVideoToNormalize = createServerFn({ method: "GET" })
         post.duration_ms && post.duration_ms > 0
           ? post.duration_ms
           : meta
-            ? await cn.storedVideoDurationMs(admin, cn.PUBLIC_MEDIA_BUCKET, post.media_url, meta.size)
+            ? await cn.storedVideoDurationMs(
+                admin,
+                cn.PUBLIC_MEDIA_BUCKET,
+                post.media_url,
+                meta.size,
+              )
             : null;
       if (!durationMs) continue;
 
@@ -666,9 +671,8 @@ export const submitCommunityNormalizedMedia = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
-    const { assertCommunityHelper, acceptCommunityNormalized } = await import(
-      "@/lib/community-normalize.server"
-    );
+    const { assertCommunityHelper, acceptCommunityNormalized } =
+      await import("@/lib/community-normalize.server");
     await assertCommunityHelper(context.supabase, userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     // The file is read from the claim's staging path, never from a path the browser names.
@@ -701,7 +705,9 @@ export const markCommunityVideoUnprocessable = createServerFn({ method: "POST" }
       throw new UserFacingError(NORMALIZE_WORDS.noClaim, "not_found");
     }
     // Anything the helper staged for this claim goes with it.
-    await removeQuietly(admin, STAGING_BUCKET, [stagingPath(userId, data.post_id, data.claim_token)]);
+    await removeQuietly(admin, STAGING_BUCKET, [
+      stagingPath(userId, data.post_id, data.claim_token),
+    ]);
     if (new Date(claim.expires_at as string).getTime() < Date.now()) {
       await supabaseAdmin.from("video_normalization_claims").delete().eq("post_id", data.post_id);
       throw new UserFacingError(NORMALIZE_WORDS.noClaim, "not_found");
