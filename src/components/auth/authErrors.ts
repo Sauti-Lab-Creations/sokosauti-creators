@@ -36,6 +36,8 @@ export function signInProblem(e: unknown): SignInProblem {
   if (code === "rate_limited") return "rate";
   if (code === "suspended") return "suspended";
   if (code === "brand_taken") return "brandTaken";
+  // Brand sign-in when SokoSauti didn't answer or failed (5xx): our outage, never "wrong password".
+  if (code === "unavailable") return "internal";
   // A wrong password and an unknown name (creator or brand) end in the same words on the server.
   if (/incorrect username or password/i.test(message)) return "creds";
   if (status === 429 || /too many attempts/i.test(message)) return "rate";

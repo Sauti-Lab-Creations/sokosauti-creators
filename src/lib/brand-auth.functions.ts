@@ -10,6 +10,9 @@ const SignInSchema = z.object({
   password: z.string().min(1).max(256),
 });
 
+/** A brand sign-in SokoSauti could not judge (no answer, or a 5xx): never "wrong password". */
+const BRAND_SIGN_IN_DOWN = "Sign-in is temporarily unavailable. Try again in a few minutes.";
+
 /** The characters a handle is made of (lower-cased); only such a name is looked up by `ilike`. */
 const HANDLE_LOOKUP = /^[a-z0-9_.]{2,40}$/;
 
@@ -92,15 +95,19 @@ export const unifiedSignIn = createServerFn({ method: "POST" })
         client_ip: clientIp,
       });
     } catch (error) {
+      // SokoSauti never answered: an outage, not a wrong password.
       console.error("[unifiedSignIn brand auth]", error);
-      throw new UserFacingError("Incorrect username or password", "credentials");
+      throw new UserFacingError(BRAND_SIGN_IN_DOWN, "unavailable");
     }
     if (response.status === 429)
       throw new UserFacingError("Too many attempts. Please wait and try again.", "rate_limited");
-    if (!response.ok) {
-      if (response.status >= 500) console.error("[unifiedSignIn brand auth] status", response.status);
-      throw new UserFacingError("Incorrect username or password", "credentials");
+    if (response.status >= 500) {
+      // SokoSauti's own outage or publish window (500 "Internal error", 503): the password was not
+      // judged, so the person is not told it was wrong.
+      console.error("[unifiedSignIn brand auth] status", response.status);
+      throw new UserFacingError(BRAND_SIGN_IN_DOWN, "unavailable");
     }
+    if (!response.ok) throw new UserFacingError("Incorrect username or password", "credentials");
 
     const parsed = BrandResponseSchema.safeParse(await response.json());
     if (!parsed.success) throw new Error("Brand sign-in returned an invalid response");
