@@ -79,7 +79,7 @@ export function PostTile({
     return tileSize(vw).w * (saveData() ? 1 : 2);
   });
   const src = useMemo(() => thumb(post.cover_url, tileW), [post.cover_url, tileW]);
-  // A video's or a reel's length, bottom-right, once migration 0025 stores it (MEDIA_SHAPE_ENABLED).
+  // A video's or a reel's length, bottom-right, when migration 0025 stored it (MEDIA_SHAPE_ENABLED).
   const length = tileLength(post);
 
   const open = async () => {
