@@ -1,8 +1,7 @@
-// Server-only adapter for the booking-request and payout-receipt triggers.
-// With RESEND_API_KEY set they go through SokoSauti's Resend account from
-// @sokosauti.com (owner decision, 28 Oct 2026). Otherwise they go through the
-// Lovable managed sender, which owns delivery, retry, suppression and unsubscribes.
-import { sendTemplateEmail } from "@/lib/email-templates/send-email";
+// Server-only adapter for the booking-request, payout-receipt and safety-report sends. Every send
+// goes through SokoSauti's Resend account from @sokosauti.com (owner decision, 28 Oct 2026); the
+// Lovable managed sender is gone (docs/migration/02-runbook.md P2.4). Without RESEND_API_KEY
+// nothing is sent: the send is recorded as failed and the caller keeps its claim.
 import { renderTemplateEmail } from "@/lib/email-templates/render";
 import { TEMPLATES } from "@/lib/email-templates/registry";
 import { recordEmailSend } from "@/lib/email/sendLog.server";
@@ -22,26 +21,13 @@ type AppEmailResult = { ok: boolean; reason?: string };
 export async function enqueueAppEmail(opts: AppEmail): Promise<AppEmailResult> {
   if (!TEMPLATES[opts.templateName]) return { ok: false, reason: "template_not_found" };
   const email = (TEMPLATES[opts.templateName].to || opts.recipientEmail).toLowerCase();
-  const resendKey = resendApiKey();
-  if (resendKey) return sendWithResend(resendKey, email, opts);
-  try {
-    const result = await sendTemplateEmail(opts.templateName, email, {
-      templateData: opts.templateData,
-      idempotencyKey: opts.idempotencyKey,
-      from: { name: opts.fromName, localPart: opts.fromLocalPart },
-    });
-    await recordEmailSend(opts.templateName, email, result.sent ? "sent" : "suppressed");
-    return result.sent ? { ok: true } : { ok: false, reason: "suppressed" };
-  } catch (error) {
-    // Provider messages can contain recipient details: keep logs privacy-safe.
-    const code =
-      error && typeof error === "object" && "code" in error && typeof error.code === "string"
-        ? error.code
-        : "send_failed";
-    await recordEmailSend(opts.templateName, email, "failed", code);
-    console.error("App email send failed", { code });
-    return { ok: false, reason: code };
+  const apiKey = resendApiKey();
+  if (!apiKey) {
+    console.error("[config] RESEND_API_KEY is not set: app email not sent");
+    await recordEmailSend(opts.templateName, email, "failed", "not_configured");
+    return { ok: false, reason: "not_configured" };
   }
+  return sendWithResend(apiKey, email, opts);
 }
 
 async function sendWithResend(
@@ -77,9 +63,10 @@ async function sendWithResend(
   return { ok: false, reason: result.code };
 }
 
-// Resend never sees the Lovable sender's bounces, complaints and unsubscribes;
-// /lovable/email/events copies them into suppressed_emails. A failed lookup
-// sends anyway: Resend still blocks its own bounced and complained addresses.
+// /api/public/resend-webhook copies Resend's bounces and complaints into suppressed_emails
+// (src/lib/email/events.server.ts), so a known-bad address is skipped, and recorded as suppressed,
+// before a send is attempted. A failed lookup sends anyway: Resend still blocks its own bounced
+// and complained addresses.
 async function isSuppressed(email: string): Promise<boolean> {
   try {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

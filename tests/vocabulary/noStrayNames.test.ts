@@ -97,14 +97,8 @@ function spelledKinds(source: string): string[] {
   return out;
 }
 
-/** Spelled kinds that are not a post's kind. */
-const SPELLED_ALLOW: Allow[] = [
-  {
-    file: "routes/lovable/email/auth/preview.ts",
-    match: /Unknown email type/,
-    reason: "an auth email template's type in an error for the preview tool, not a post kind",
-  },
-];
+/** Spelled kinds that are not a post's kind. Nothing needs an entry today. */
+const SPELLED_ALLOW: Allow[] = [];
 
 describe("no kind or place name is written into a screen", () => {
   it("finds the literals it reads (the scanner works)", () => {

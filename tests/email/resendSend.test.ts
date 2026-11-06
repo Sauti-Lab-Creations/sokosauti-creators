@@ -2,16 +2,11 @@ import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => ({
-  send: vi.fn(),
   fetch: vi.fn(),
   insert: vi.fn(),
   lookup: vi.fn(),
   from: vi.fn(),
 }));
-vi.mock("@lovable.dev/email-js", async (original) => {
-  const actual = await original<typeof import("@lovable.dev/email-js")>();
-  return { ...actual, sendLovableEmail: fake.send };
-});
 vi.mock("../../src/integrations/supabase/client.server", () => ({
   supabaseAdmin: { from: fake.from },
 }));
@@ -60,14 +55,12 @@ const logged = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("LOVABLE_API_KEY", "local-test-key");
   vi.stubEnv("RESEND_API_KEY", "re_test_key");
   vi.stubGlobal("crypto", webcrypto);
   vi.stubGlobal("fetch", fake.fetch);
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});
-  fake.send.mockResolvedValue({ success: true });
   fake.fetch.mockImplementation(async () => okResponse());
   fake.insert.mockResolvedValue({ error: null });
   fake.lookup.mockResolvedValue({ data: [], error: null });
@@ -87,7 +80,6 @@ describe("Resend app email sending", () => {
   it("sends the booking request once through Resend from bookings@sokosauti.com", async () => {
     await expect(enqueueAppEmail(booking)).resolves.toEqual({ ok: true });
     expect(fake.fetch).toHaveBeenCalledTimes(1);
-    expect(fake.send).not.toHaveBeenCalled();
     const { url, init, headers, body } = lastRequest();
     expect(url).toBe("https://api.resend.com/emails");
     expect(init.method).toBe("POST");
@@ -127,18 +119,6 @@ describe("Resend app email sending", () => {
       to: ["creator@example.test"],
       subject: "You've been paid for campaign SS-1",
     });
-    expect(fake.send).not.toHaveBeenCalled();
-  });
-
-  it("renders exactly what the Lovable sender would send", async () => {
-    await enqueueAppEmail(booking);
-    const viaResend = lastRequest().body;
-    vi.stubEnv("RESEND_API_KEY", "");
-    await enqueueAppEmail(booking);
-    const viaLovable = fake.send.mock.calls[0][0];
-    expect(viaResend.subject).toBe(viaLovable.subject);
-    expect(viaResend.html).toBe(viaLovable.html);
-    expect(viaResend.text).toBe(viaLovable.text);
   });
 
   it("honours a template-level fixed recipient", async () => {
@@ -152,21 +132,24 @@ describe("Resend app email sending", () => {
     expect(lastRequest().body.to).toEqual(["ops@example.test"]);
   });
 
-  it("keeps the Lovable path unchanged when the key is not set", async () => {
+  it("sends nothing, and records a failed send, when the key is not set", async () => {
     vi.stubEnv("RESEND_API_KEY", "");
-    await expect(enqueueAppEmail(booking)).resolves.toEqual({ ok: true });
+    await expect(enqueueAppEmail(booking)).resolves.toEqual({
+      ok: false,
+      reason: "not_configured",
+    });
     expect(fake.fetch).not.toHaveBeenCalled();
-    expect(fake.send).toHaveBeenCalledTimes(1);
-    expect(fake.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        to: "creator@example.test",
-        from: { name: "SokoSauti Bookings", address: "bookings@creators.sokosauti.com" },
-        sender_domain: "notify.creators.sokosauti.com",
-        idempotency_key: "booking-request-booking1",
-      }),
-      expect.objectContaining({ apiKey: "local-test-key" }),
-    );
+    // No suppression lookup either: only the audit row is written.
     expect(fake.from.mock.calls).toEqual([["email_send_log"]]);
+    expect(fake.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        template_name: "booking-request",
+        recipient_email: "creator@example.test",
+        status: "failed",
+        error_message: "not_configured",
+      }),
+    );
+    expect(logged()).not.toContain("@");
   });
 
   it("reports a Resend error as a failed send without logging the address", async () => {
@@ -202,7 +185,6 @@ describe("Resend app email sending", () => {
     fake.lookup.mockResolvedValue({ data: [{ id: "s1" }], error: null });
     await expect(enqueueAppEmail(payout)).resolves.toEqual({ ok: false, reason: "suppressed" });
     expect(fake.fetch).not.toHaveBeenCalled();
-    expect(fake.send).not.toHaveBeenCalled();
     expect(fake.insert).toHaveBeenCalledWith(expect.objectContaining({ status: "suppressed" }));
   });
 
@@ -353,8 +335,10 @@ describe("RESEND_API_KEY normalisation", () => {
   it.each([[""], ["   "], ['""'], ["Bearer "]])("treats %j as not set", async (raw) => {
     vi.stubEnv("RESEND_API_KEY", raw);
     expect(resendApiKey()).toBeUndefined();
-    await enqueueAppEmail(booking);
+    await expect(enqueueAppEmail(booking)).resolves.toEqual({
+      ok: false,
+      reason: "not_configured",
+    });
     expect(fake.fetch).not.toHaveBeenCalled();
-    expect(fake.send).toHaveBeenCalledTimes(1);
   });
 });
