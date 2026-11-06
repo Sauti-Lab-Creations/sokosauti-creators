@@ -47,3 +47,8 @@ Not needed: D1, KV (session state lives in Supabase), Durable Objects (no realti
 - `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (Workers Scripts:Edit, Workers Routes, DNS:Edit, AI Gateway:Edit, Workers AI:Read), Workers Paid plan.
 - AI Gateway named `sokosauti` with Unified Billing enabled and a credit top-up; decision on BYOK vs unified for Anthropic.
 - `GOOGLE_PLACES_API_KEY` (if lead search is kept).
+
+## 4. Decisions taken (2026-11-06)
+- Claude and all other models: **Unified Billing** on the AI Gateway; no Anthropic key stored.
+- The six HTTP-calling pg_cron jobs move to **Worker Cron Triggers**; pure-SQL jobs stay in pg_cron.
+- Lead search kept with **Firecrawl only**; the Google Places lookup is removed (no Places key).
