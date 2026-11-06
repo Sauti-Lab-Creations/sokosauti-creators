@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Globe } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable/index";
 import { useSession } from "@/hooks/use-session";
 import { recordLegalConsent } from "@/lib/auth.functions";
 import { checkHandleAvailable } from "@/lib/posts.functions";
@@ -187,10 +186,17 @@ export function AuthPage({
   const startGoogle = async (): Promise<boolean> => {
     rememberAfterSignIn(search.redirect);
     try {
-      const res = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: window.location.origin,
+      // Supabase Auth directly (the Lovable broker is gone with the move to our own
+      // project). The browser leaves for Google and comes back to the origin with the
+      // session in the URL fragment; the redirect remembered above takes over from there.
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: window.location.origin,
+          queryParams: { prompt: "select_account" },
+        },
       });
-      if (!res.error) return true;
+      if (!error) return true;
     } catch {
       /* shown as Google's failure below */
     }
