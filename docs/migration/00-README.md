@@ -41,7 +41,7 @@ P0 owner inputs 1-2 days elapsed; P1 schema 2-3 days; P2 code: SokoSauti 2-3 wee
 
 ## Decisions / inputs the owner must give before any write (ordered)
 
-1. **D1 Credentials for targets:** DB passwords (session-pooler URLs) and service-role keys for szfgcqhgkvxlcpmdohhj and jvtnztadnrvqcjwezyub; Cloudflare account id + API token (Workers, Routes, DNS) + Workers Paid confirmation.
+1. **D1 Credentials for targets:** DB passwords (session-pooler URLs, set as the cloud environment variables `SUPABASE_SOKOSAUTI_DB_URL` / `SUPABASE_CREATORS_DB_URL`, which `scripts/apply-baseline.sh` reads) and service-role keys for szfgcqhgkvxlcpmdohhj and jvtnztadnrvqcjwezyub; Cloudflare account id + API token (Workers, Routes, DNS) + Workers Paid confirmation.
 2. **D2 Every Lovable Cloud secret value** (names in 01-inventory.md) copied into a password manager, plus the three cross-app shared secrets and `AUTOMATION_DISPATCHER_API_KEY`; decision to rotate `BOOKING_CRON_SECRET` (leaked in cron.job) and the dispatcher key.
 3. **D3 Migration-history policy:** squashed baseline + repair (recommended) and retire drizzle hand-apply; what to do with pending drizzle 0043-0045 (SokoSauti) / 0020 (Creators) and the 3 unrecorded SokoSauti files.
 4. **D4 OAuth clients:** owner-owned Google OAuth client (both apps) and Apple Sign-in service id/key/team (SokoSauti), redirect `https://<ref>.supabase.co/auth/v1/callback`; confirm Microsoft stays off; accept Apple re-link handling for 4 users.

@@ -1,0 +1,18 @@
+# Worker secret names for sokosauti-creators (docs/migration/01-inventory.md "Runtime secret names").
+# Local: copy to .dev.vars (git-ignored) for `wrangler dev`. Production: `wrangler secret put <NAME>` per name.
+# Lovable-only names are gone: LOVABLE_API_KEY, LOVABLE_SEND_URL, LOVABLE_DB_MIGRATION_URL.
+SUPABASE_URL=
+SUPABASE_PUBLISHABLE_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+RESEND_API_KEY=
+PAYSTACK_SECRET_KEY=
+PAYSTACK_PUBLIC_KEY=
+PAYSTACK_RELAY_SECRET=
+PAYSTACK_ENABLED_CURRENCIES=
+DIRECTORY_WEBHOOK_SECRET=
+SOKOSAUTI_SYNC_SECRET=
+SOKOSAUTI_SYNC_URL=
+BOOKING_CRON_SECRET=
+LOGIN_THROTTLE_KEY=
+NODE_ENV=production
+# P2.4: RESEND_WEBHOOK_SECRET= (new Resend webhook route)
