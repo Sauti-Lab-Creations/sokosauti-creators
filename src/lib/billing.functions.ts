@@ -45,7 +45,7 @@ const DEFAULT_CALLBACK_URL = "https://creators.sokosauti.com/billing?checkout=su
 const DEFAULT_CANCEL_URL = "https://creators.sokosauti.com/billing?checkout=cancelled";
 const ALLOWED_CALLBACK_ORIGINS = [
   "https://creators.sokosauti.com",
-  "https://sokosauti-creators.lovable.app",
+  "https://sokosauti-creators.sokosauti.workers.dev", // staging Worker host; P4.7 drops it
 ];
 
 /**

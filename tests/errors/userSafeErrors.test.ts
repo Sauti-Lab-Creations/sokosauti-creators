@@ -260,7 +260,7 @@ const isViewLibFile = (f: string) =>
   f.startsWith("lib/") &&
   !/\.(server|functions)\.ts$/.test(f) &&
   !f.startsWith("lib/email-templates/") &&
-  !/^lib\/(error-capture|lovable-error-reporting|serverFnErrors)\.ts$/.test(f);
+  !/^lib\/(error-capture|serverFnErrors)\.ts$/.test(f);
 
 const isServerFile = (f: string) =>
   /\.(server|functions)\.ts$/.test(f) || (f.startsWith("routes/api/") && f.endsWith(".ts"));
