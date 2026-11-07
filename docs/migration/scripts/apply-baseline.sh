@@ -31,8 +31,18 @@ if [ "$SRVVER" -lt 170000 ]; then
   grep -v '^SET transaction_timeout' "$BASE" | sed -E 's/,MAINTAIN\b//; s/\bMAINTAIN,//' > "$WORK/baseline.sql"; BASE=$WORK/baseline.sql
 fi
 
+# Supabase gives anon/authenticated/service_role everything on whatever postgres creates in public (pg_default_acl).
+# pg_dump only writes grants on top of the built-in defaults, so without this every table, function and sequence
+# the source had kept from those roles would come out open to them. The baseline's own DEFAULT ACL blocks (after
+# its last GRANT) put the platform defaults back before the transaction commits.
+cat > "$WORK/prelude.sql" <<'SQL'
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated, service_role;
+SQL
+
 echo "== apply baseline in one transaction ($BASE)"
-psql "$URL" -v ON_ERROR_STOP=1 -q --single-transaction -f "$BASE"
+psql "$URL" -v ON_ERROR_STOP=1 -q --single-transaction -f "$WORK/prelude.sql" -f "$BASE"
 
 echo "== seed migration history so 'supabase db push' sees nothing pending"
 {
@@ -45,8 +55,11 @@ echo "history rows: $(Q "select count(*) from supabase_migrations.schema_migrati
 echo "history rows without a file (expect none):"
 Q "select version||' '||coalesce(name,'') from supabase_migrations.schema_migrations where version not in ($(ls $REPO/supabase/migrations/*.sql | xargs -n1 basename | sed -E "s/^([0-9]+)_.*/'\1'/" | paste -sd,) , '${EXTRA_VERSIONS%%|*}')"
 
-echo "== keep auth trigger disabled until P3 data load"
-Q "alter table auth.users disable trigger on_auth_user_created"
+echo "== keep the auth trigger off until P3 data load"
+# postgres may not ALTER auth.users (owned by supabase_auth_admin) but holds TRIGGER on it, so the trigger is dropped;
+# after the P3 load re-create it with the baseline's line:
+#   CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+Q "drop trigger on_auth_user_created on auth.users"
 
 echo "== verify"
 Q "select 'tables='||(select count(*) from pg_tables where schemaname='public')||' (expect $EXPECT_TABLES), functions='||(select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public')||', policies='||(select count(*) from pg_policies where schemaname='public')||', storage_policies='||(select count(*) from pg_policies where schemaname='storage')||', buckets='||(select count(*) from storage.buckets)||', publication_tables='||(select count(*) from pg_publication_tables where pubname='supabase_realtime')||', cron_jobs='||(select count(*) from cron.job)||', vault='||(select count(*) from vault.secrets)"
