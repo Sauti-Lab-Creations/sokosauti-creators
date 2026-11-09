@@ -1015,15 +1015,19 @@ export type Database = {
       posts: {
         Row: {
           caption: string | null
+          caption_edited_at: string | null
           category: string | null
           collab_brand: string | null
           cover_url: string
           created_at: string
           creator_id: string
+          duration_ms: number | null
           id: string
           industry: string | null
           is_hd: boolean
+          media_height: number | null
           media_url: string | null
+          media_width: number | null
           slides: string[]
           title: string
           trailer_url: string | null
@@ -1037,15 +1041,19 @@ export type Database = {
         }
         Insert: {
           caption?: string | null
+          caption_edited_at?: string | null
           category?: string | null
           collab_brand?: string | null
           cover_url: string
           created_at?: string
           creator_id: string
+          duration_ms?: number | null
           id?: string
           industry?: string | null
           is_hd?: boolean
+          media_height?: number | null
           media_url?: string | null
+          media_width?: number | null
           slides?: string[]
           title: string
           trailer_url?: string | null
@@ -1059,15 +1067,19 @@ export type Database = {
         }
         Update: {
           caption?: string | null
+          caption_edited_at?: string | null
           category?: string | null
           collab_brand?: string | null
           cover_url?: string
           created_at?: string
           creator_id?: string
+          duration_ms?: number | null
           id?: string
           industry?: string | null
           is_hd?: boolean
+          media_height?: number | null
           media_url?: string | null
+          media_width?: number | null
           slides?: string[]
           title?: string
           trailer_url?: string | null
@@ -1861,8 +1873,8 @@ export type Database = {
       }
       is_handle_available: { Args: { _handle: string }; Returns: boolean }
       is_suspended: { Args: { _user_id: string }; Returns: boolean }
-      paystack_event_keep_payload: { Args: { _payload: Json }; Returns: Json }
       normalize_staging_path_ok: { Args: { p_name: string }; Returns: boolean }
+      paystack_event_keep_payload: { Args: { _payload: Json }; Returns: Json }
       purge_brand_ad_copy: {
         Args: {
           p_asset: string
