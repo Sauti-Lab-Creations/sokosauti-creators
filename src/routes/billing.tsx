@@ -34,6 +34,7 @@ import {
 import { periodEnd } from "@/lib/billing/plan-lifecycle";
 import { YEARLY_ENABLED, type Billing } from "@/lib/billing/pricing";
 import { userFacingMessage } from "@/lib/userFacingError";
+import { PromoField } from '@/components/billing/PromoField';
 
 type BillingSearch = {
   reference?: string;
@@ -68,6 +69,7 @@ export const Route = createFileRoute("/billing")({
       { property: "og:description", content: "Your Premium plan, payments and renewals." },
       { property: "og:url", content: "https://creators.sokosauti.com/billing" },
       { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
     links: [{ rel: "canonical", href: "https://creators.sokosauti.com/billing" }],
   }),
@@ -557,7 +559,10 @@ function BillingPage() {
           {...viewProps}
           section="plans"
           notice={
-            needEmail ? <ReceiptEmailField value={billingEmail} onChange={setBillingEmail} /> : null
+            <>
+              {accountKind === 'creator' && <PromoField billing={billing} onApplied={refresh} />}
+              {needEmail && <ReceiptEmailField value={billingEmail} onChange={setBillingEmail} />}
+            </>
           }
         />
 

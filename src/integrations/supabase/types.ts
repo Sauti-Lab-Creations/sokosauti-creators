@@ -1910,6 +1910,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      redeem_creator_yearly_promo: {
+        Args: { _billing: string; _code: string }
+        Returns: Json
+      }
       release_booked_files: { Args: { p_limit?: number }; Returns: number }
       release_booked_files_detail: { Args: { p_limit?: number }; Returns: Json }
       release_report_action: {
