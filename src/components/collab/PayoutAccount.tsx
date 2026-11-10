@@ -11,6 +11,7 @@ import {
   payoutRemove,
   payoutResolve,
   payoutSave,
+  payoutSendCode,
   type PayoutAccount,
   type PayoutCurrency,
   type PayoutType,
@@ -46,6 +47,64 @@ function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 }
 
+type Proof = { password?: string; code?: string };
+
+/**
+ * Changing or removing a saved account needs the creator's password, or a
+ * code we email them (Google sign-in has no password). The server checks it.
+ */
+function ConfirmItsYou({ proof, onProof }: { proof: Proof; onProof: (p: Proof) => void }) {
+  const sendFn = useServerFn(payoutSendCode);
+  const [mode, setMode] = useState<"password" | "code">("password");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const ids = { password: useId(), code: useId() };
+  const send = useMutation({
+    mutationFn: () => sendFn(),
+    onSuccess: (r) => { setSentTo(r.sent_to); setMode("code"); onProof({}); },
+    onError: (e: unknown) => toast.error(userFacingMessage(e, "Couldn't send a code. Try again.")),
+  });
+  return (
+    <div className="mt-3 rounded-2xl bg-surface-elevated p-3.5">
+      <p className="text-[15px] font-semibold">Confirm it's you</p>
+      <p className="mt-0.5 text-[13px] text-muted-foreground">
+        To keep your earnings safe, changing where you're paid needs your password or a code from your email.
+      </p>
+      {mode === "password" ? (
+        <>
+          <label htmlFor={ids.password} className="mt-3 block text-[13px] font-semibold">Password</label>
+          <div className={`mt-1 ${FIELD_WELL}`}>
+            <input id={ids.password} type="password" autoComplete="current-password" value={proof.password ?? ""}
+              onChange={(e) => onProof({ password: e.target.value })} className={FIELD_INPUT} />
+          </div>
+          <button type="button" onClick={() => send.mutate()} disabled={send.isPending}
+            className="-ml-1 mt-1 inline-flex min-h-11 items-center px-1 text-[15px] font-semibold text-primary disabled:opacity-50">
+            {send.isPending ? "Sending…" : "No password? Email me a code"}
+          </button>
+        </>
+      ) : (
+        <>
+          <label htmlFor={ids.code} className="mt-3 block text-[13px] font-semibold">
+            Code sent to {sentTo ?? "your email"}
+          </label>
+          <div className={`mt-1 ${FIELD_WELL}`}>
+            <input id={ids.code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={proof.code ?? ""}
+              onChange={(e) => onProof({ code: e.target.value.replace(/\D/g, "") })} className={FIELD_INPUT} />
+          </div>
+          <div className="mt-1 flex gap-3">
+            <button type="button" onClick={() => send.mutate()} disabled={send.isPending}
+              className="-ml-1 inline-flex min-h-11 items-center px-1 text-[15px] font-semibold text-primary disabled:opacity-50">Send a new code</button>
+            <button type="button" onClick={() => { setMode("password"); onProof({}); }}
+              className="inline-flex min-h-11 items-center px-1 text-[15px] font-semibold text-muted-foreground">Use password</button>
+          </div>
+        </>
+      )}
+      <p className="mt-1 text-[13px] text-muted-foreground">Payouts to a changed account start 24 hours after the change, and we'll email you about it.</p>
+    </div>
+  );
+}
+
+const hasProof = (p: Proof) => !!(p.password || (p.code && p.code.length === 6));
+
 export function usePayoutAccount(enabled = true) {
   const getFn = useServerFn(payoutGet);
   return useQuery({ queryKey: PAYOUT_ACCOUNT_KEY, queryFn: () => getFn(), enabled, retry: 1 });
@@ -62,12 +121,16 @@ export function PayoutAccountSection({ bare = false }: { bare?: boolean } = {}) 
   const { data, isLoading, error } = usePayoutAccount();
   const removeFn = useServerFn(payoutRemove);
   const [flow, setFlow] = useState<Kind | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeProof, setRemoveProof] = useState<Proof>({});
   const account = data?.account ?? null;
 
   const remove = useMutation({
-    mutationFn: () => removeFn(),
+    mutationFn: () => removeFn({ data: removeProof }),
     onSuccess: () => {
       qc.setQueryData(PAYOUT_ACCOUNT_KEY, { account: null, receipt_email: data?.receipt_email ?? null });
+      setRemoving(false);
+      setRemoveProof({});
       toast.success("Payout account removed");
     },
     onError: (e: Error) =>
@@ -92,6 +155,7 @@ export function PayoutAccountSection({ bare = false }: { bare?: boolean } = {}) 
       {flow ? (
         <AddFlow
           kind={flow}
+          replacing={!!account}
           onCancel={() => setFlow(null)}
           onSaved={(acc) => {
             qc.setQueryData(PAYOUT_ACCOUNT_KEY, { account: acc, receipt_email: data?.receipt_email ?? null });
@@ -109,14 +173,27 @@ export function PayoutAccountSection({ bare = false }: { bare?: boolean } = {}) 
           )}
         </p>
       ) : account ? (
-        <SavedCard
-          account={account}
-          removing={remove.isPending}
-          onChange={() => setFlow(account.type === "mobile_money" ? "mobile" : "bank")}
-          onRemove={() => {
-            if (confirm("Remove this payout account? You won't be paid until you add a new one.")) remove.mutate();
-          }}
-        />
+        <>
+          <SavedCard
+            account={account}
+            removing={remove.isPending}
+            onChange={() => setFlow(account.type === "mobile_money" ? "mobile" : "bank")}
+            onRemove={() => setRemoving(true)}
+          />
+          {removing && (
+            <>
+              <ConfirmItsYou proof={removeProof} onProof={setRemoveProof} />
+              <p className="mt-2 text-[13px] text-muted-foreground">You won't be paid until you add a new account.</p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => { setRemoving(false); setRemoveProof({}); }} className={BTN_SOFT}>Keep it</button>
+                <button type="button" onClick={() => remove.mutate()} disabled={!hasProof(removeProof) || remove.isPending}
+                  className={`${BTN} bg-destructive text-destructive-foreground`}>
+                  {remove.isPending ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : "Remove account"}
+                </button>
+              </div>
+            </>
+          )}
+        </>
       ) : null}
       {!flow && account && data?.receipt_email ? (
         <div className="mt-3">
@@ -175,7 +252,7 @@ function SavedCard({ account, onChange, onRemove, removing }: { account: PayoutA
   );
 }
 
-function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void; onSaved: (a: PayoutAccount | null) => void }) {
+function AddFlow({ kind, replacing, onCancel, onSaved }: { kind: Kind; replacing: boolean; onCancel: () => void; onSaved: (a: PayoutAccount | null) => void }) {
   const providersFn = useServerFn(payoutProviders);
   const resolveFn = useServerFn(payoutResolve);
   const saveFn = useServerFn(payoutSave);
@@ -190,6 +267,7 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
   const [resolvedName, setResolvedName] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [proof, setProof] = useState<Proof>({});
 
   const type: PayoutType | null = country ? (kind === "mobile" ? "mobile_money" : country.bankType) : null;
 
@@ -226,7 +304,7 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
 
   const save = useMutation({
     mutationFn: () =>
-      saveFn({ data: { currency: country!.currency, type: type!, bank_code: provider!.code, account_number: accountNumber!, account_name: name.trim(), confirmed: true } }),
+      saveFn({ data: { currency: country!.currency, type: type!, bank_code: provider!.code, account_number: accountNumber!, account_name: name.trim(), confirmed: true, ...(replacing ? proof : {}) } }),
     onSuccess: (r) => {
       toast.success(kind === "mobile" ? "Mobile money verified ✓" : "Bank account verified ✓");
       onSaved(r.account);
@@ -363,7 +441,8 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
             <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="h-5 w-5 shrink-0 accent-[var(--primary)]" style={{ appearance: "auto", WebkitAppearance: "checkbox" }} />
             I confirm these details are mine and correct.
           </label>
-          <button type="button" onClick={() => { setErr(null); save.mutate(); }} disabled={!confirmed || save.isPending}
+          {replacing && <ConfirmItsYou proof={proof} onProof={setProof} />}
+          <button type="button" onClick={() => { setErr(null); save.mutate(); }} disabled={!confirmed || (replacing && !hasProof(proof)) || save.isPending}
             className={`mt-3 ${BTN_MAIN}`}>
             {save.isPending ? (<><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />Verifying…</>) : "Save payout account"}
           </button>

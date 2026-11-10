@@ -1,5 +1,7 @@
 import type { ComponentType } from 'react'
 import { template as bookingRequestTemplate } from './booking-request'
+import { template as payoutChangedTemplate } from './payout-changed'
+import { template as payoutCodeTemplate } from './payout-code'
 import { template as payoutReceiptTemplate } from './payout-receipt'
 import { template as safetyReportTemplate } from './safety-report'
 
@@ -22,6 +24,8 @@ export interface TemplateEntry {
  */
 export const TEMPLATES: Record<string, TemplateEntry> = {
   'booking-request': bookingRequestTemplate,
+  'payout-changed': payoutChangedTemplate,
+  'payout-code': payoutCodeTemplate,
   'payout-receipt': payoutReceiptTemplate,
   'safety-report': safetyReportTemplate,
 }
