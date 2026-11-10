@@ -19,6 +19,7 @@ import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
 import { UserFacingError, userFacingMessage } from "@/lib/userFacingError";
 import { kindLabel, kindNoun, kindPlural } from "@/lib/vocabulary";
 import type { CollabContext } from "./create/types";
+import { uploadType } from "@/lib/media/uploadType";
 
 const MEDIA_EXT_ALLOW = new Set([
   "jpg", "jpeg", "png", "gif", "webp", "heic", "heif",
@@ -172,7 +173,7 @@ export function CreatePostSheet({ open, onClose, collab }: { open: boolean; onCl
         }
         const ext = rawExt === "jpeg" ? "jpg" : rawExt;
         const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${kind}.${ext}`;
-        const { error } = await supabase.storage.from("creator-media").upload(path, f, { upsert: false, contentType: f.type });
+        const { error } = await supabase.storage.from("creator-media").upload(path, f, { upsert: false, contentType: uploadType(f) });
         if (error) throw error;
         await validateUploadedMedia({ data: { path } });
         return path;

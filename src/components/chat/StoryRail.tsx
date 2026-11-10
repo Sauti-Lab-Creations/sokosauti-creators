@@ -27,6 +27,7 @@ import {
 } from "./storyShare";
 import { useLongPress } from "./useLongPress";
 import { useStories } from "./useStories";
+import { uploadType } from "@/lib/media/uploadType";
 
 type Picked = StoryPick & { file: File; previewUrl: string };
 
@@ -85,7 +86,7 @@ export function StoryRail({ onOpen }: { onOpen?: (pos: StoryPos) => void }) {
           upload: async (path, file) => {
             const { error } = await supabase.storage
               .from("creator-media")
-              .upload(path, file, { contentType: file.type });
+              .upload(path, file, { contentType: uploadType(file) });
             if (error) throw error;
           },
           publicUrl: (path) =>

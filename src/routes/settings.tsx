@@ -42,6 +42,7 @@ import { SecuritySection } from "@/components/settings/SecuritySection";
 import { AccountSection } from "@/components/settings/AccountSection";
 import { SaveBar } from "@/components/settings/SaveBar";
 import { SectionCard } from "@/components/settings/SettingsPrimitives";
+import { uploadType } from "@/lib/media/uploadType";
 
 const IMAGE_EXT_ALLOW = new Set(["jpg", "jpeg", "png", "gif", "webp", "heic", "heif"]);
 const IMAGE_MIME_ALLOW = new Set([
@@ -332,7 +333,7 @@ function SettingsPage() {
           : `${user.id}/covers/${Date.now()}.${safeExt}`;
       const { error: upErr } = await supabase.storage
         .from("creator-media")
-        .upload(path, file, { upsert: true, contentType: file.type });
+        .upload(path, file, { upsert: true, contentType: uploadType(file) });
       if (upErr) {
         // Storage's own words ("Bucket not found", a policy, a size limit) stay in the console.
         console.error("[settings] photo upload failed", upErr);
