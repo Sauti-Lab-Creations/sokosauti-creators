@@ -197,6 +197,13 @@
       "when": 1794240300000,
       "tag": "0028_payout_step_up_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1794240400000,
+      "tag": "0029_creator_metric_and_profile_guards",
+      "breakpoints": true
     }
   ]
 }
