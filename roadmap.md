@@ -3,8 +3,8 @@
 - [x] Remove replaced legacy email files after validating replacements.
 - [x] Run focused tests and check preview health; do not publish.
 - [x] Connect Cloudflare API (new workspace).
-- [ ] Reconnect creators.sokosauti.com as the primary domain in the current workspace.
-- [ ] Connect Gmail in the current workspace.
-- [ ] Connect Google Search Console in the current workspace.
+- [x] Reconnect creators.sokosauti.com as the primary domain in the current workspace (setup finishing in background).
+- [ ] Connect Gmail in the current workspace (declined; waiting on user if they want to link it).
+- [x] Connect Google Search Console in the current workspace.
 - [ ] Add and verify betacreator-100: one free year of Creator Premium.
 - [ ] Send personalized launch-gift invitations from sokosauti@gmail.com once the code is usable on the live site.
