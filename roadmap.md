@@ -11,6 +11,6 @@
 - [x] Send personalized Play Store link + betacreator-100 redemption steps email to all creators from sokosauti@gmail.com.
 - [x] Measure project credit usage and current database health.
 - [x] Inspect slow queries, indexes, table sizes, and scheduled database work.
-- [ ] Apply and verify evidence-backed database optimizations without changing product behavior.
-- [ ] Re-measure query performance and separate performance gains from credit savings.
-- [ ] Remove the four approved duplicate indexes and verify equivalent indexes remain.
+- [x] Apply and verify evidence-backed database optimizations without changing product behavior.
+- [x] Re-measure query performance and separate performance gains from credit savings.
+- [ ] Remove the four approved duplicate indexes; blocked by the pre-existing migration-history collision (SQL was not run).
