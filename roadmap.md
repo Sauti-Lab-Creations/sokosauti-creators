@@ -8,3 +8,4 @@
 - [x] Connect Google Search Console in the current workspace.
 - [x] Add and verify betacreator-100: one free year of Creator Premium.
 - [x] Send personalized launch-gift invitations from sokosauti@gmail.com once the code is usable on the live site.
+- [x] Send personalized Play Store link + betacreator-100 redemption steps email to all creators from sokosauti@gmail.com.
