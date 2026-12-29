@@ -83,7 +83,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       // viewport-fit=cover: the page may draw under the Android bars; bottom bars pad with
       // env(safe-area-inset-bottom). The composer adds interactive-widget while it is open
       // (src/lib/android/viewportWidget.ts).
-      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" },
       // The status bar colour, the same as the Android app's (twa-manifest themeColor) and the page
       // background. The create flow changes it per screen (src/lib/android/themeColor.ts).
       { name: "theme-color", content: "#0B0907" },

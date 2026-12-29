@@ -59,13 +59,20 @@ export const getPostMetrics = createServerFn({ method: "GET" })
   })
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const [{ count: likes, error: likesError }, { count: comments, error: commentsError }, { data: post, error: postError }] = await Promise.all([
-      supabaseAdmin.from("likes").select("post_id", { count: "exact", head: true }).eq("post_id", data.postId),
-      supabaseAdmin.from("comments").select("id", { count: "exact", head: true }).eq("post_id", data.postId),
-      supabaseAdmin.from("posts").select("views").eq("id", data.postId).maybeSingle(),
-    ]);
-    if (likesError || commentsError || postError) throw likesError ?? commentsError ?? postError;
-    return { likes: likes ?? 0, comments: comments ?? 0, views: post?.views ?? 0 };
+    // One PostgREST request returns all three exact counters. The active-post
+    // refresh runs every 10 seconds, so separate count requests tripled its
+    // database round trips without providing fresher data.
+    const { data: post, error } = await supabaseAdmin
+      .from("posts")
+      .select("views, likes(count), comments(count)")
+      .eq("id", data.postId)
+      .maybeSingle();
+    if (error) throw error;
+    return {
+      likes: post?.likes[0]?.count ?? 0,
+      comments: post?.comments[0]?.count ?? 0,
+      views: post?.views ?? 0,
+    };
   });
 
 /**

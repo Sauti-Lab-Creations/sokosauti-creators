@@ -3,6 +3,14 @@
 - [x] Remove replaced legacy email files after validating replacements.
 - [x] Run focused tests and check preview health; do not publish.
 - [x] Connect Cloudflare API (new workspace).
-- [x] Reconnect creators.sokosauti.com as the primary domain.
-- [ ] Add and verify betacreator-100: one free year of Creator Premium.
-- [ ] Send personalized launch-gift invitations from sokosauti@gmail.com once the code is usable on the live site.
+- [x] Reconnect creators.sokosauti.com as the primary domain in the current workspace (setup finishing in background).
+- [ ] Connect Gmail in the current workspace (declined; waiting on user if they want to link it).
+- [x] Connect Google Search Console in the current workspace.
+- [x] Add and verify betacreator-100: one free year of Creator Premium.
+- [x] Send personalized launch-gift invitations from sokosauti@gmail.com once the code is usable on the live site.
+- [x] Send personalized Play Store link + betacreator-100 redemption steps email to all creators from sokosauti@gmail.com.
+- [x] Measure project credit usage and current database health.
+- [x] Inspect slow queries, indexes, table sizes, and scheduled database work.
+- [x] Apply and verify evidence-backed database optimizations without changing product behavior.
+- [x] Re-measure query performance and separate performance gains from credit savings.
+- [ ] Remove the four approved duplicate indexes; blocked by the pre-existing migration-history collision (SQL was not run).
