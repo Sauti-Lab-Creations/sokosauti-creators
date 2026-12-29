@@ -249,7 +249,7 @@ function stringConstants(): Map<string, string> {
 const isClientFile = (f: string) =>
   (f.startsWith("components/") && !f.startsWith("components/ui/")) ||
   f.startsWith("hooks/") ||
-  (f.startsWith("routes/") && f.endsWith(".tsx") && !f.startsWith("routes/lovable/"));
+  (f.startsWith("routes/") && f.endsWith(".tsx"));
 
 /**
  * Library code a screen renders as-is (view models, copy, status words, upload failure copy): every
@@ -260,7 +260,7 @@ const isViewLibFile = (f: string) =>
   f.startsWith("lib/") &&
   !/\.(server|functions)\.ts$/.test(f) &&
   !f.startsWith("lib/email-templates/") &&
-  !/^lib\/(error-capture|lovable-error-reporting|serverFnErrors)\.ts$/.test(f);
+  !/^lib\/(error-capture|serverFnErrors)\.ts$/.test(f);
 
 const isServerFile = (f: string) =>
   /\.(server|functions)\.ts$/.test(f) || (f.startsWith("routes/api/") && f.endsWith(".ts"));

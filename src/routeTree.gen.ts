@@ -32,16 +32,13 @@ import { Route as ChatConversationIdRouteImport } from './routes/chat.$conversat
 import { Route as AuthenticatedAdminBeta50AuditRouteImport } from './routes/_authenticated/admin.beta50-audit'
 import { Route as AuthenticatedAdminReportsRouteImport } from './routes/_authenticated/admin.reports'
 import { Route as ApiPublicDirectoryCollabRouteImport } from './routes/api/public/directory-collab'
+import { Route as ApiPublicResendWebhookRouteImport } from './routes/api/public/resend-webhook'
 import { Route as ApiPublicStorageCleanupRouteImport } from './routes/api/public/storage-cleanup'
-import { Route as LovableEmailEventsRouteImport } from './routes/lovable/email/events'
 import { Route as ApiPublicCronBookingInvitesRouteImport } from './routes/api/public/cron/booking-invites'
 import { Route as ApiPublicSokosautiAdsRouteImport } from './routes/api/public/sokosauti/ads'
 import { Route as ApiPublicSokosautiMessagesRouteImport } from './routes/api/public/sokosauti/messages'
 import { Route as ApiPublicWebhooksPaystackRouteImport } from './routes/api/public/webhooks/paystack'
 import { Route as ApiPublicWebhooksPaystackRelayRouteImport } from './routes/api/public/webhooks/paystack-relay'
-import { Route as LovableEmailAuthPreviewRouteImport } from './routes/lovable/email/auth/preview'
-import { Route as LovableEmailAuthWebhookRouteImport } from './routes/lovable/email/auth/webhook'
-import { Route as LovableEmailTransactionalPreviewRouteImport } from './routes/lovable/email/transactional/preview'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -160,14 +157,14 @@ const ApiPublicDirectoryCollabRoute =
     path: '/api/public/directory-collab',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicResendWebhookRoute = ApiPublicResendWebhookRouteImport.update({
+  id: '/api/public/resend-webhook',
+  path: '/api/public/resend-webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicStorageCleanupRoute = ApiPublicStorageCleanupRouteImport.update({
   id: '/api/public/storage-cleanup',
   path: '/api/public/storage-cleanup',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LovableEmailEventsRoute = LovableEmailEventsRouteImport.update({
-  id: '/lovable/email/events',
-  path: '/lovable/email/events',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicCronBookingInvitesRoute =
@@ -199,22 +196,6 @@ const ApiPublicWebhooksPaystackRelayRoute =
     path: '/api/public/webhooks/paystack-relay',
     getParentRoute: () => rootRouteImport,
   } as any)
-const LovableEmailAuthPreviewRoute = LovableEmailAuthPreviewRouteImport.update({
-  id: '/lovable/email/auth/preview',
-  path: '/lovable/email/auth/preview',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LovableEmailAuthWebhookRoute = LovableEmailAuthWebhookRouteImport.update({
-  id: '/lovable/email/auth/webhook',
-  path: '/lovable/email/auth/webhook',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LovableEmailTransactionalPreviewRoute =
-  LovableEmailTransactionalPreviewRouteImport.update({
-    id: '/lovable/email/transactional/preview',
-    path: '/lovable/email/transactional/preview',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -239,16 +220,13 @@ export interface FileRoutesByFullPath {
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/admin/reports': typeof AuthenticatedAdminReportsRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
+  '/api/public/resend-webhook': typeof ApiPublicResendWebhookRoute
   '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
-  '/lovable/email/events': typeof LovableEmailEventsRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/ads': typeof ApiPublicSokosautiAdsRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
-  '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
-  '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
-  '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -273,16 +251,13 @@ export interface FileRoutesByTo {
   '/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/admin/reports': typeof AuthenticatedAdminReportsRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
+  '/api/public/resend-webhook': typeof ApiPublicResendWebhookRoute
   '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
-  '/lovable/email/events': typeof LovableEmailEventsRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/ads': typeof ApiPublicSokosautiAdsRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
-  '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
-  '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
-  '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -309,16 +284,13 @@ export interface FileRoutesById {
   '/_authenticated/admin/beta50-audit': typeof AuthenticatedAdminBeta50AuditRoute
   '/_authenticated/admin/reports': typeof AuthenticatedAdminReportsRoute
   '/api/public/directory-collab': typeof ApiPublicDirectoryCollabRoute
+  '/api/public/resend-webhook': typeof ApiPublicResendWebhookRoute
   '/api/public/storage-cleanup': typeof ApiPublicStorageCleanupRoute
-  '/lovable/email/events': typeof LovableEmailEventsRoute
   '/api/public/cron/booking-invites': typeof ApiPublicCronBookingInvitesRoute
   '/api/public/sokosauti/ads': typeof ApiPublicSokosautiAdsRoute
   '/api/public/sokosauti/messages': typeof ApiPublicSokosautiMessagesRoute
   '/api/public/webhooks/paystack': typeof ApiPublicWebhooksPaystackRoute
   '/api/public/webhooks/paystack-relay': typeof ApiPublicWebhooksPaystackRelayRoute
-  '/lovable/email/auth/preview': typeof LovableEmailAuthPreviewRoute
-  '/lovable/email/auth/webhook': typeof LovableEmailAuthWebhookRoute
-  '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -345,16 +317,13 @@ export interface FileRouteTypes {
     | '/admin/beta50-audit'
     | '/admin/reports'
     | '/api/public/directory-collab'
+    | '/api/public/resend-webhook'
     | '/api/public/storage-cleanup'
-    | '/lovable/email/events'
     | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/ads'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
-    | '/lovable/email/auth/preview'
-    | '/lovable/email/auth/webhook'
-    | '/lovable/email/transactional/preview'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -379,16 +348,13 @@ export interface FileRouteTypes {
     | '/admin/beta50-audit'
     | '/admin/reports'
     | '/api/public/directory-collab'
+    | '/api/public/resend-webhook'
     | '/api/public/storage-cleanup'
-    | '/lovable/email/events'
     | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/ads'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
-    | '/lovable/email/auth/preview'
-    | '/lovable/email/auth/webhook'
-    | '/lovable/email/transactional/preview'
   id:
     | '__root__'
     | '/'
@@ -414,16 +380,13 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/beta50-audit'
     | '/_authenticated/admin/reports'
     | '/api/public/directory-collab'
+    | '/api/public/resend-webhook'
     | '/api/public/storage-cleanup'
-    | '/lovable/email/events'
     | '/api/public/cron/booking-invites'
     | '/api/public/sokosauti/ads'
     | '/api/public/sokosauti/messages'
     | '/api/public/webhooks/paystack'
     | '/api/public/webhooks/paystack-relay'
-    | '/lovable/email/auth/preview'
-    | '/lovable/email/auth/webhook'
-    | '/lovable/email/transactional/preview'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -448,16 +411,13 @@ export interface RootRouteChildren {
   ChatConversationIdRoute: typeof ChatConversationIdRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ApiPublicDirectoryCollabRoute: typeof ApiPublicDirectoryCollabRoute
+  ApiPublicResendWebhookRoute: typeof ApiPublicResendWebhookRoute
   ApiPublicStorageCleanupRoute: typeof ApiPublicStorageCleanupRoute
-  LovableEmailEventsRoute: typeof LovableEmailEventsRoute
   ApiPublicCronBookingInvitesRoute: typeof ApiPublicCronBookingInvitesRoute
   ApiPublicSokosautiAdsRoute: typeof ApiPublicSokosautiAdsRoute
   ApiPublicSokosautiMessagesRoute: typeof ApiPublicSokosautiMessagesRoute
   ApiPublicWebhooksPaystackRoute: typeof ApiPublicWebhooksPaystackRoute
   ApiPublicWebhooksPaystackRelayRoute: typeof ApiPublicWebhooksPaystackRelayRoute
-  LovableEmailAuthPreviewRoute: typeof LovableEmailAuthPreviewRoute
-  LovableEmailAuthWebhookRoute: typeof LovableEmailAuthWebhookRoute
-  LovableEmailTransactionalPreviewRoute: typeof LovableEmailTransactionalPreviewRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -623,18 +583,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicDirectoryCollabRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/resend-webhook': {
+      id: '/api/public/resend-webhook'
+      path: '/api/public/resend-webhook'
+      fullPath: '/api/public/resend-webhook'
+      preLoaderRoute: typeof ApiPublicResendWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/storage-cleanup': {
       id: '/api/public/storage-cleanup'
       path: '/api/public/storage-cleanup'
       fullPath: '/api/public/storage-cleanup'
       preLoaderRoute: typeof ApiPublicStorageCleanupRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/lovable/email/events': {
-      id: '/lovable/email/events'
-      path: '/lovable/email/events'
-      fullPath: '/lovable/email/events'
-      preLoaderRoute: typeof LovableEmailEventsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/cron/booking-invites': {
@@ -670,27 +630,6 @@ declare module '@tanstack/react-router' {
       path: '/api/public/webhooks/paystack-relay'
       fullPath: '/api/public/webhooks/paystack-relay'
       preLoaderRoute: typeof ApiPublicWebhooksPaystackRelayRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/lovable/email/auth/preview': {
-      id: '/lovable/email/auth/preview'
-      path: '/lovable/email/auth/preview'
-      fullPath: '/lovable/email/auth/preview'
-      preLoaderRoute: typeof LovableEmailAuthPreviewRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/lovable/email/auth/webhook': {
-      id: '/lovable/email/auth/webhook'
-      path: '/lovable/email/auth/webhook'
-      fullPath: '/lovable/email/auth/webhook'
-      preLoaderRoute: typeof LovableEmailAuthWebhookRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/lovable/email/transactional/preview': {
-      id: '/lovable/email/transactional/preview'
-      path: '/lovable/email/transactional/preview'
-      fullPath: '/lovable/email/transactional/preview'
-      preLoaderRoute: typeof LovableEmailTransactionalPreviewRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -731,16 +670,13 @@ const rootRouteChildren: RootRouteChildren = {
   ChatConversationIdRoute: ChatConversationIdRoute,
   ChatIndexRoute: ChatIndexRoute,
   ApiPublicDirectoryCollabRoute: ApiPublicDirectoryCollabRoute,
+  ApiPublicResendWebhookRoute: ApiPublicResendWebhookRoute,
   ApiPublicStorageCleanupRoute: ApiPublicStorageCleanupRoute,
-  LovableEmailEventsRoute: LovableEmailEventsRoute,
   ApiPublicCronBookingInvitesRoute: ApiPublicCronBookingInvitesRoute,
   ApiPublicSokosautiAdsRoute: ApiPublicSokosautiAdsRoute,
   ApiPublicSokosautiMessagesRoute: ApiPublicSokosautiMessagesRoute,
   ApiPublicWebhooksPaystackRoute: ApiPublicWebhooksPaystackRoute,
   ApiPublicWebhooksPaystackRelayRoute: ApiPublicWebhooksPaystackRelayRoute,
-  LovableEmailAuthPreviewRoute: LovableEmailAuthPreviewRoute,
-  LovableEmailAuthWebhookRoute: LovableEmailAuthWebhookRoute,
-  LovableEmailTransactionalPreviewRoute: LovableEmailTransactionalPreviewRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

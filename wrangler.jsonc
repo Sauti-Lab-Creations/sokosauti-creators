@@ -1,0 +1,19 @@
+{
+  // Cloudflare Worker for creators.sokosauti.com (docs/migration/02-runbook.md P2.2, 05-cloudflare-ai-compute.md §2).
+  // Build: `bun run build` (vite + nitro cloudflare-module). Deploy: `bun run deploy`. Check: `bun run deploy:dry-run`.
+  // Secrets: `wrangler secret put <NAME>` for every name in .dev.vars.example; never put values here.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sokosauti-creators",
+  "main": ".output/server/index.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // nitro already bundled the server; upload its module graph as-is instead of re-bundling.
+  "no_bundle": true,
+  "rules": [{ "type": "ESModule", "globs": ["**/*.mjs", "**/*.js"] }],
+  "assets": { "directory": ".output/public", "binding": "ASSETS" },
+  "observability": { "logs": { "enabled": true } },
+  // Staging: <name>.workers.dev until P4.7 binds the custom domain.
+  "workers_dev": true
+  // P4.7: "routes": [{ "pattern": "creators.sokosauti.com", "custom_domain": true }]
+  // P4.9: "triggers": { "crons": ["*/5 * * * *"] } for booking-invites and storage-cleanup (05 §2)
+}

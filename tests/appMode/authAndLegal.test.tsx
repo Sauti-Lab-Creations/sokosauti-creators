@@ -64,12 +64,10 @@ vi.mock("@/integrations/supabase/client", () => ({
       resetPasswordForEmail: vi.fn(),
       signUp: vi.fn(),
       setSession: vi.fn(),
+      signInWithOAuth: vi.fn(),
       verifyOtp: vi.fn(),
     },
   },
-}));
-vi.mock("@/integrations/lovable/index", () => ({
-  lovable: { auth: { signInWithOAuth: vi.fn() } },
 }));
 vi.mock("@/hooks/use-session", () => ({ useSession: () => ({ user: null, loading: false }) }));
 vi.mock("@/lib/auth.functions", () => ({ recordLegalConsent: vi.fn() }));

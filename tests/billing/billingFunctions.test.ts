@@ -62,14 +62,26 @@ describe("unsuccessfulReason (verify)", () => {
 });
 
 describe("hosted checkout return URLs (callback_url, metadata.cancel_action)", () => {
-  it("keeps the page's own callback on the creators origins, else the production one", () => {
+  it("keeps the page's own callback on the creators origin, else the production one", () => {
     expect(safeCallbackUrl("https://creators.sokosauti.com/billing?checkout=success")).toBe(
       "https://creators.sokosauti.com/billing?checkout=success",
     );
-    expect(safeCallbackUrl("https://sokosauti-creators.lovable.app/billing?checkout=success")).toBe(
+    // The staging Worker host returns to itself until P4.7 binds the custom domain.
+    expect(
+      safeCallbackUrl("https://sokosauti-creators.sokosauti.workers.dev/billing?checkout=success"),
+    ).toBe("https://sokosauti-creators.sokosauti.workers.dev/billing?checkout=success");
+    // The Lovable preview host is gone (docs/migration/02-runbook.md P2.5): it falls back too.
+    for (const bad of [
+      null,
+      undefined,
+      "",
+      "not a url",
+      "https://evil.example/billing",
       "https://sokosauti-creators.lovable.app/billing?checkout=success",
-    );
-    for (const bad of [null, undefined, "", "not a url", "https://evil.example/billing"]) {
+      // Only this app's own Worker: another workers.dev host, or plain http, falls back.
+      "https://evil.sokosauti.workers.dev/billing?checkout=success",
+      "http://sokosauti-creators.sokosauti.workers.dev/billing?checkout=success",
+    ]) {
       expect(safeCallbackUrl(bad)).toBe("https://creators.sokosauti.com/billing?checkout=success");
     }
   });
@@ -83,6 +95,9 @@ describe("hosted checkout return URLs (callback_url, metadata.cancel_action)", (
     expect(safeCancelUrl("https://creators.sokosauti.com/billing?checkout=cancelled")).toBe(
       "https://creators.sokosauti.com/billing?checkout=cancelled",
     );
+    expect(
+      safeCancelUrl("https://sokosauti-creators.sokosauti.workers.dev/billing?checkout=cancelled"),
+    ).toBe("https://sokosauti-creators.sokosauti.workers.dev/billing?checkout=cancelled");
     for (const bad of ["not a url", "https://evil.example/billing?checkout=cancelled"]) {
       expect(safeCancelUrl(bad)).toBe("https://creators.sokosauti.com/billing?checkout=cancelled");
     }
@@ -98,15 +113,16 @@ describe("hosted checkout return URLs (callback_url, metadata.cancel_action)", (
     expect(own).toBe(
       `https://creators.sokosauti.com/billing?checkout=cancelled&cancelled_ref=${ref}`,
     );
-    expect(
-      cancelActionUrl("https://sokosauti-creators.lovable.app/billing?checkout=cancelled", ref),
-    ).toBe(
-      `https://sokosauti-creators.lovable.app/billing?checkout=cancelled&cancelled_ref=${ref}`,
-    );
-    // Another origin falls back to production's /billing, still with the reference.
-    expect(cancelActionUrl("https://evil.example/billing?checkout=cancelled", ref)).toBe(
-      `https://creators.sokosauti.com/billing?checkout=cancelled&cancelled_ref=${ref}`,
-    );
+    // Another origin (the old Lovable preview host included) falls back to production's /billing,
+    // still with the reference.
+    for (const other of [
+      "https://evil.example/billing?checkout=cancelled",
+      "https://sokosauti-creators.lovable.app/billing?checkout=cancelled",
+    ]) {
+      expect(cancelActionUrl(other, ref)).toBe(
+        `https://creators.sokosauti.com/billing?checkout=cancelled&cancelled_ref=${ref}`,
+      );
+    }
     // What /billing reads back from it.
     const search = Object.fromEntries(new URL(own!).searchParams);
     expect(readCheckoutReturn(search)).toEqual({ kind: "cancelled", reference: ref });

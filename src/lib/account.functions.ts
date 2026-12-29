@@ -15,7 +15,6 @@ const ALLOWED_MEDIA_HOST_SUFFIXES = [
   ".supabase.in",
   ".googleusercontent.com", // OAuth-supplied avatars
   ".sokosauti.com",
-  ".lovable.app",
 ];
 const mediaUrl = z
   .string()

@@ -1,0 +1,58 @@
+name: Deploy Worker (staging)
+
+# Builds the app and deploys it to the Cloudflare Worker named in wrangler.jsonc
+# (docs/migration/02-runbook.md P2.6 / P2.7). Until P4.7 the Worker has no custom
+# domain, so this only updates the <name>.workers.dev staging host.
+#
+# Repository secrets: CLOUDFLARE_API_TOKEN (Workers Scripts:Edit), CLOUDFLARE_ACCOUNT_ID.
+# Repository variables (optional): VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY,
+# VITE_SUPABASE_PROJECT_ID override the target project baked into the client bundle.
+# Worker secrets (every name in .dev.vars.example) are set once with
+# `wrangler secret put <NAME>`; they are not part of this workflow.
+#
+# Staging runs on the free Workers plan: 10 ms CPU per request and a 3 MB compressed
+# script limit. Workers Paid (30 s CPU, 10 MB) is required before the cutover window.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - migration/supabase-cloudflare
+      - ccr-28044681-y73grh # the branch this workflow was written on; drop after merge
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://jvtnztadnrvqcjwezyub.supabase.co' }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_c5-kJSSCeBdGN8HPErKbEQ_wa5Im4Kk' }}
+      VITE_SUPABASE_PROJECT_ID: ${{ vars.VITE_SUPABASE_PROJECT_ID || 'jvtnztadnrvqcjwezyub' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bunx tsc --noEmit
+
+      - name: Build (vite + nitro cloudflare-module)
+        run: bun run build
+      - name: Dry run (size and config check)
+        run: bun run deploy:dry-run
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
