@@ -3,6 +3,7 @@
 // is never downloaded into a Worker with about 128 MB of memory.
 import { MAX_IMAGE_BYTES, MAX_REUPLOAD_BYTES, MAX_VIDEO_BYTES } from "./limits";
 import { SNIFF_BYTES, sniffMime } from "./sniff";
+import { UserFacingError } from "@/lib/userFacingError";
 
 export const NOT_FOUND = "Uploaded file not found";
 export const TOO_LARGE = "File is too large.";
@@ -44,12 +45,19 @@ async function readHead(
   fetchImpl: typeof fetch,
 ): Promise<Uint8Array> {
   const { data, error } = await bucket.createSignedUrl(path, HEAD_URL_SECONDS);
-  if (error || !data?.signedUrl) throw new Error(NOT_FOUND);
+  if (error || !data?.signedUrl) throw new UserFacingError(NOT_FOUND, "not_found");
   const res = await fetchImpl(data.signedUrl, {
     headers: { Range: `bytes=0-${SNIFF_BYTES - 1}` },
   });
-  if (res.status === 400 || res.status === 404) throw new Error(NOT_FOUND);
-  if (!res.ok || !res.body) throw new Error(`Couldn't read the uploaded file (${res.status}).`);
+  if (res.status === 400 || res.status === 404) throw new UserFacingError(NOT_FOUND, "not_found");
+  if (!res.ok || !res.body) {
+    // The storage status goes to the log only (user-safe-errors C32).
+    console.error("[media] uploaded file head read failed", res.status);
+    throw new UserFacingError(
+      "We couldn't read the uploaded file. Try uploading it again.",
+      "unavailable",
+    );
+  }
   const reader = res.body.getReader();
   const head = new Uint8Array(SNIFF_BYTES);
   let got = 0;
@@ -99,50 +107,53 @@ export async function validateStoredMedia(
   const name = path.slice(slash + 1);
   const { data: listed } = await bucket.list(dir, { search: name, limit: 10 });
   const meta = (listed ?? []).find((o) => o.name === name)?.metadata;
-  if (!meta) throw new Error(NOT_FOUND);
+  if (!meta) throw new UserFacingError(NOT_FOUND, "not_found");
   const size = Number(meta.size ?? 0);
   const stored =
     typeof meta.mimetype === "string" ? meta.mimetype.split(";")[0].trim().toLowerCase() : null;
 
   if (size > MAX_VIDEO_BYTES) {
     await bucket.remove([path]);
-    throw new Error(TOO_LARGE);
+    throw new UserFacingError(TOO_LARGE, "too_large");
   }
   const sniffed = sniffMime(await readHead(bucket, path, fetchImpl));
   if (!sniffed) {
     // Not a real image or video: remove it now so the public URL cannot serve it.
     await bucket.remove([path]);
-    throw new Error(UNSUPPORTED);
+    throw new UserFacingError(UNSUPPORTED, "invalid");
   }
   if (sniffed.startsWith("image/") && size > MAX_IMAGE_BYTES) {
     await bucket.remove([path]);
-    throw new Error(IMAGE_TOO_LARGE);
+    throw new UserFacingError(IMAGE_TOO_LARGE, "too_large");
   }
   if (stored !== sniffed) {
     if (size > MAX_REUPLOAD_BYTES) {
       if (videoUnderVideoType(stored, sniffed)) return { contentType: sniffed };
       await bucket.remove([path]);
-      throw new Error(MISMATCH);
+      throw new UserFacingError(MISMATCH, "invalid");
     }
     // Force the stored Content-Type to the sniffed value so a client-supplied "image/svg+xml" or
     // "text/html" cannot be served back to viewers.
     const { data: file, error } = await bucket.download(path);
-    if (error || !file) throw new Error(NOT_FOUND);
+    if (error || !file) throw new UserFacingError(NOT_FOUND, "not_found");
     if (file.size > MAX_REUPLOAD_BYTES) {
       await bucket.remove([path]);
-      throw new Error(MISMATCH);
+      throw new UserFacingError(MISMATCH, "invalid");
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     // The object could have been replaced since the Range read: check the bytes we re-upload.
     if (sniffMime(bytes) !== sniffed) {
       await bucket.remove([path]);
-      throw new Error(MISMATCH);
+      throw new UserFacingError(MISMATCH, "invalid");
     }
     const { error: upErr } = await bucket.upload(path, bytes, {
       upsert: true,
       contentType: sniffed,
     });
-    if (upErr) throw upErr;
+    if (upErr) {
+      console.error("[media] re-upload with the sniffed type failed", upErr);
+      throw new UserFacingError("We couldn't save your upload. Try again.", "unavailable");
+    }
   }
   return { contentType: sniffed };
 }

@@ -21,6 +21,7 @@ import {
 } from "@/lib/upload/labels";
 import { canCancel, type Job, type JobStatus } from "@/lib/upload/uploadMachine";
 import { t } from "./copy";
+import { showsVerifiedBadge } from "@/lib/verifiedBadge";
 
 /** The posting row holds its "live" look this long before it turns into JustPosted (S16-a). */
 export const LIVE_ROW_MS = 600;
@@ -229,6 +230,7 @@ type ProfileLike = {
   display_name?: string | null;
   avatar_url?: string | null;
   verified?: boolean | null;
+  is_premium?: boolean | null;
 };
 
 /** The creator for a local post, from the signed-in creator's profile, or null when it isn't known. */
@@ -239,7 +241,8 @@ export function creatorOf(profile: ProfileLike | null | undefined): LocalCreator
     handle: profile.handle,
     display_name: profile.display_name?.trim() || profile.handle,
     avatar_url: profile.avatar_url ?? null,
-    verified: !!profile.verified,
+    // The badge is Premium's (src/lib/verifiedBadge.ts), as on the posts the server returns.
+    verified: showsVerifiedBadge(profile),
   };
 }
 

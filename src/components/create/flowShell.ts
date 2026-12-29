@@ -4,6 +4,7 @@
 // components (AppShell's + button, Launcher, BrandWorkList, CreateFlow) only wire these to the page.
 import { bookingSignals, collabContextFor, type Booking, type DType } from "@/lib/collab/model";
 import type { CollabContext, ComposingFlow, Flow, PostKind, ReadingFlow } from "./types";
+import { FORMAT_KIND } from "@/lib/vocabulary";
 
 // ---- Holding + (S0) ----
 
@@ -150,12 +151,8 @@ export type BrandWorkItem = {
   count: number;
 };
 
-const TYPE_LABEL: Record<DType, PostKind | "Post"> = {
-  reel: "Reel",
-  video: "Video",
-  photo: "Photo",
-  post: "Post",
-};
+/** The kind each format books (src/lib/vocabulary.ts): key `reel` is stored Reel, shown "Video". */
+const TYPE_LABEL: Record<DType, PostKind | "Post"> = FORMAT_KIND;
 
 const TYPE_ORDER: DType[] = ["reel", "video", "photo", "post"];
 

@@ -1,5 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import { Home, PlaySquare, Briefcase, User, Plus, X, Bell, MessageCircle } from "lucide-react";
+import { Home, Clapperboard, Briefcase, User, Plus, X, Bell, MessageCircle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import logo from "@/assets/sokosauti-wordmark.png.asset.json";
 import { CreatePostSheet } from "./CreatePostSheet";
@@ -22,18 +22,25 @@ import { closeUploadTray, openUploadTray, useUploadTray } from "./upload/hooks";
 import { useUnreadNotifications } from "@/hooks/use-notifications";
 import { useChatUnread } from "@/hooks/use-chat-unread";
 import { haptic } from "@/lib/android/haptics";
+import { sweepEdits } from "@/lib/create/videoEdit";
 import { uploadActions } from "@/lib/upload/manager";
 import { isPostingRowVisible } from "@/lib/upload/rowVisible";
 import type { Job } from "@/lib/upload/uploadMachine";
 import { cn } from "@/lib/utils";
+import { REELS_PATH, reelsTabLabel } from "@/lib/vocabulary";
 
 type NavItemDef = { to: string; label: string; icon: typeof Home; badge?: number };
 
 const HOME_NAV: NavItemDef = { to: "/", label: "Home", icon: Home };
-const VIDEOS_NAV: NavItemDef = { to: "/videos", label: "Videos", icon: PlaySquare };
+// The Reels tab (owner, 1 Nov 2026: the Videos tab renamed; /videos redirects to /reels). Its label
+// is the tab's own name, "Reels" in every language, not a kind's plural.
+const VIDEOS_NAV: NavItemDef = { to: REELS_PATH, label: reelsTabLabel(), icon: Clapperboard };
 const COLLABS_NAV: NavItemDef = { to: "/collaborations", label: "Collabs", icon: Briefcase };
 const CHAT_NAV: NavItemDef = { to: "/chat", label: "Chat", icon: MessageCircle };
 const ACCOUNT_NAV: NavItemDef = { to: "/account", label: "Account", icon: User };
+
+/** The trimmed-copies sweep waits this long after AppShell mounts (the page settles first). */
+const SWEEP_AFTER_MS = 4000;
 
 /** A scroll this soon after a swipe, a wheel turn or a scrolling key is the creator's own. */
 const USER_SCROLL_MS = 1000;
@@ -41,13 +48,11 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
 
 export function AppShell({
   children,
-  title,
   showHeader = true,
   onHomeReselect,
   backgroundTask = "silent",
 }: {
   children: ReactNode;
-  title?: string;
   showHeader?: boolean;
   onHomeReselect?: () => void;
   /**
@@ -145,6 +150,16 @@ export function AppShell({
   );
   useEffect(() => () => hold.cancel(), [hold]);
 
+  // Trimmed copies left in the phone's private storage (create-v3 5.11): on every mount, once the
+  // page has settled, those older than 24 h that no upload job claims are deleted (an app closed
+  // mid-post, a renderer that was killed). Runs whatever VIDEO_TRIM is, so a rollback cleans up.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void sweepEdits(uploadActions.getJobs().map((j) => j.id)).catch(() => {});
+    }, SWEEP_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   // After Post: the tray (the pill's and home's posting row's), the Live card where the pill was,
   // and the first-post sheet (S14 to S16).
   const trayJob = useUploadTray();
@@ -173,17 +188,16 @@ export function AppShell({
         className="relative mx-auto min-h-screen w-full max-w-[480px] bg-background pb-32"
       >
         {showHeader && (
-          <header className="sticky top-0 z-30 flex items-center justify-between bg-background/85 px-5 pt-6 pb-3 backdrop-blur-lg">
-            <Link to="/" className="flex items-center" aria-label="SokoSauti home">
+          // Only the wordmark: no page puts a word beside it (the plan lives on /billing's own h1).
+          // 20 + 44 + 12 = the bar's 76 px, which Home's 4:5 maths uses.
+          <header className="sticky top-0 z-30 flex items-center justify-between bg-background/85 px-5 pt-5 pb-3 backdrop-blur-lg">
+            <Link to="/" className="flex h-11 items-center" aria-label="SokoSauti home">
               <img src={logo.url} alt="SokoSauti" className="h-10 w-auto object-contain" />
-              {title ? (
-                <span className="ml-2 font-display text-xl font-bold text-foreground">{title}</span>
-              ) : null}
             </Link>
             <button
               type="button"
               onClick={() => setNotifOpen(true)}
-              className="relative grid h-10 w-10 place-items-center rounded-full bg-surface text-foreground"
+              className="relative grid h-11 w-11 place-items-center rounded-full bg-surface text-foreground"
               aria-label="Notifications"
             >
               <Bell className="h-5 w-5" />
@@ -329,10 +343,23 @@ function useDockHeight(navRef: { current: HTMLElement | null }) {
 }
 
 /**
- * Standalone bottom nav for fullscreen pages (e.g. the video reel) that don't use AppShell. It
- * writes `--dock-h` too, so the page's own RootSnackbar sits above it.
+ * Standalone bottom nav for fullscreen pages (the Reels tab) that don't use AppShell. It writes
+ * `--dock-h` too, so the page's own RootSnackbar sits above it. `solid` (the Reels tab's layout,
+ * reels-rename 7.4): plain black with its top hairline; without it the dark dock is translucent over
+ * the page. Reels' dock: solid black, hides like Home's (`hidden`; reels-fix 3): the same 177 px
+ * slide, 300 ms and easing as Home's nav, and none with reduced motion. Hidden, it stays in the tab
+ * order and the accessibility tree, as Home's does; the Reels page shows it as soon as focus moves
+ * into it. Without `hidden` it never moves.
  */
-export function BottomNav({ dark = false }: { dark?: boolean }) {
+export function BottomNav({
+  dark = false,
+  solid = false,
+  hidden = false,
+}: {
+  dark?: boolean;
+  solid?: boolean;
+  hidden?: boolean;
+}) {
   const { pathname } = useLocation();
   const chatUnread = useChatUnread();
   const navRef = useRef<HTMLElement>(null);
@@ -347,13 +374,23 @@ export function BottomNav({ dark = false }: { dark?: boolean }) {
   return (
     <nav
       ref={navRef}
-      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-      className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] -translate-x-1/2"
+      data-dock-hidden={hidden ? "" : undefined}
+      style={{
+        paddingBottom: "env(safe-area-inset-bottom)",
+        transform: `translateX(-50%) translateY(${hidden ? "calc(100% + 7rem)" : "0px"})`,
+      }}
+      className="fixed bottom-0 left-1/2 z-50 w-full max-w-[480px] transition-transform duration-300 motion-reduce:transition-none"
     >
       <div
-        className={`flex items-stretch px-3 py-2 backdrop-blur-xl ${
-          dark ? "border-t border-white/10 bg-black/70" : "border-t border-border/40 bg-popover/95"
-        }`}
+        data-dock={dark && solid ? "solid" : undefined}
+        className={cn(
+          "flex items-stretch px-3 py-2",
+          dark && solid
+            ? "border-t border-white/10 bg-black"
+            : dark
+              ? "border-t border-white/10 bg-black/70 backdrop-blur-xl"
+              : "border-t border-border/40 bg-popover/95 backdrop-blur-xl",
+        )}
       >
         {items.map((item) => (
           <NavItem
@@ -367,8 +404,6 @@ export function BottomNav({ dark = false }: { dark?: boolean }) {
     </nav>
   );
 }
-
-
 
 function NavItem({
   item,
@@ -405,7 +440,10 @@ function NavItem({
       style={{ touchAction: "manipulation", WebkitTapHighlightColor: "transparent" }}
       className={`relative flex min-h-12 flex-1 items-center justify-center rounded-xl ${dark ? "active:bg-white/10" : "active:bg-surface"} ${tone}`}
     >
-      <Icon className={`h-7 w-7 ${active && !dark ? "fill-primary/20" : ""}`} strokeWidth={active ? 2.4 : 1.8} />
+      <Icon
+        className={`h-7 w-7 ${active && !dark ? "fill-primary/20" : ""}`}
+        strokeWidth={active ? 2.4 : 1.8}
+      />
 
       {item.badge ? (
         <span className="absolute right-2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
@@ -415,4 +453,3 @@ function NavItem({
     </Link>
   );
 }
-

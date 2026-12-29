@@ -5,6 +5,7 @@
 // The rule itself is in listing-readiness.ts.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { accountKind } from "@/lib/account-kind.server";
 import { loadLiveSubscription } from "./paystack-subscriptions.server";
 import {
   LISTING_PROFILE_SELECT,
@@ -13,6 +14,7 @@ import {
   type ListingGap,
   type ListingProfile,
 } from "./listing-readiness";
+import { UserFacingError } from "@/lib/userFacingError";
 
 /** The listing fields of a creator's profile, read with the admin client (never from the request). */
 export async function readListingProfile(
@@ -24,21 +26,28 @@ export async function readListingProfile(
     .select(LISTING_PROFILE_SELECT)
     .eq("id", userId)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("[billing] listing profile read failed", error);
+    throw new Error("listing profile read failed");
+  }
   return (data as ListingProfile | null) ?? null;
 }
 
-/** What blocks this account from starting Premium now; empty for a renewal or a complete profile. */
+/**
+ * What blocks this account from starting Premium now; empty for a renewal, a complete profile or a
+ * brand account (never listed). A failed read throws, so no checkout opens on a guess.
+ */
 export async function premiumStartGapsFor(
   admin: SupabaseClient,
   userId: string,
   now: Date = new Date(),
 ): Promise<ListingGap[]> {
-  const [row, profile] = await Promise.all([
+  const [row, profile, kind] = await Promise.all([
     loadLiveSubscription(admin, userId),
     readListingProfile(admin, userId),
+    accountKind(admin, userId),
   ]);
-  return premiumStartGaps(row, profile, now);
+  return premiumStartGaps(row, profile, now, kind);
 }
 
 /** Throws "Complete your directory profile in Settings first: …" when the account may not start Premium. */
@@ -48,5 +57,5 @@ export async function assertCanStartPremium(
   now: Date = new Date(),
 ): Promise<void> {
   const gaps = await premiumStartGapsFor(admin, userId, now);
-  if (gaps.length > 0) throw new Error(listingGapsMessage(gaps));
+  if (gaps.length > 0) throw new UserFacingError(listingGapsMessage(gaps), "refused");
 }

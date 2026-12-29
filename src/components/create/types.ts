@@ -30,7 +30,9 @@ export type Layer =
   | "preview"
   | "discard"
   | "mixed"
-  | "ack";
+  | "ack"
+  /** "Why are some video tools missing?" (create-v3 5.2): a small sheet with no entry of its own. */
+  | "toolsInfo";
 
 /** The types a booking accepts (its deliverable breakdown, title case). */
 export type AllowedType = "Video" | "Reel" | "Photo" | "Post";
@@ -98,8 +100,14 @@ export type LightTool = keyof Light;
 /** The look and light of the whole post: every photo gets the same, baked into its JPEG. */
 export type LookEdit = { look: LookId; strength: number; light: Light };
 
-/** The Edit layer's tabs. Trim and Sound arrive with v3b. */
-export type EditTab = "looks" | "light" | "crop";
+/** The Edit layer's tabs: Looks, Light and Crop for photos; Trim and Sound for a video (v3b). */
+export type EditTab = "looks" | "light" | "crop" | "trim" | "sound";
+
+/**
+ * A video's trim (create-v3 5.7), in seconds on the picked file's timeline. `start` is always on a
+ * keyframe (a copy-only cut can only start on one).
+ */
+export type Trim = { start: number; end: number };
 
 /** A picked photo, read and decoded. */
 export type PickedPhoto = {
@@ -194,6 +202,13 @@ export type Draft = {
    * database field holds them. Absent is Original with no light.
    */
   edit?: LookEdit;
+  /**
+   * Trim (create-v3 5.7, VIDEO_TRIM): the part of the video that posts; absent or null is all of
+   * it. Like the look, it lives only in the posted file.
+   */
+  trim?: Trim | null;
+  /** Sound off (5.7): the posted file has no audio track. Absent is sound on. */
+  mute?: boolean;
   /** The chosen cover time in seconds (video), or null for the default. */
   coverAt: number | null;
   /** The captured cover JPEG (video), or null until it is captured. */

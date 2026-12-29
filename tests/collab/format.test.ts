@@ -167,7 +167,7 @@ describe("labels", () => {
     expect(deliverablesLine({ photo: { count: 2, unit_rate: 5 } })).toBe("2 Photos");
     expect(
       deliverablesLine({ post: { count: 1, unit_rate: 5 }, reel: { count: 1, unit_rate: 5 } }),
-    ).toBe("1 Reel · 1 Post");
+    ).toBe("1 Video · 1 Post");
     expect(deliverablesLine({ photo: { count: 0, unit_rate: 5 } })).toBeNull();
     expect(deliverablesLine(null)).toBeNull();
   });

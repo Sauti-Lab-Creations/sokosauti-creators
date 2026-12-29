@@ -14,14 +14,14 @@ import {
   filmstripFrame,
   filmstripTimes,
 } from "@/lib/create/cover";
-import { HOME_MIN, differs, tileFrame } from "@/lib/media/frames";
+import { clampHome, homePartIn, tileFrame } from "@/lib/media/frames";
 import { cn } from "@/lib/utils";
 import { FOCUS, SEGMENT_ON } from "@/components/collab/ui";
 import { formatDuration, t } from "./copy";
 import { coverBoxRatio, coverKeyStep, positionOf, stageFit, timeAt } from "./composerLogic";
 import { LOW_TIER_MS, STATE_LAYER, seekFrame, usePresence, whenVideoReady } from "./composerHooks";
 import { FEED_FRAMES } from "./flags";
-import { Skeleton, VideoSlot } from "./MediaStage";
+import { HomeFrame, Skeleton, VideoSlot } from "./MediaStage";
 import type { Draft } from "./types";
 
 /** The selector over the filmstrip: 56×76. */
@@ -109,10 +109,13 @@ function CoverScreen({
   onClose: () => void;
 }) {
   const clip = draft.media[0]?.type === "video" ? draft.media[0] : null;
-  const duration =
-    clip?.duration ?? (video && Number.isFinite(video.duration) ? video.duration : 0);
+  const full = clip?.duration ?? (video && Number.isFinite(video.duration) ? video.duration : 0);
+  // The cover can only be chosen inside the trim (create-v3 5.7): the strip and the selector span
+  // the range that posts, `lo` to `lo + duration`.
+  const lo = draft.trim?.start ?? 0;
+  const duration = draft.trim ? Math.max(0, draft.trim.end - draft.trim.start) : full;
   const count = lowTier ? FILMSTRIP_FRAMES_LOW : FILMSTRIP_FRAMES;
-  const [startAt] = useState(() => draft.coverAt ?? 0);
+  const [startAt] = useState(() => Math.min(lo + duration, Math.max(lo, draft.coverAt ?? lo)));
   const [time, setTime] = useState(startAt);
   const timeRef = useRef(startAt);
   const clipKey = clip?.key ?? null;
@@ -178,7 +181,10 @@ function CoverScreen({
   // the video goes to the chosen time.
   useEffect(() => {
     if (!video || !clipKey || duration <= 0) return;
-    const key = `${clipKey}:${count}`;
+    const key =
+      lo > 0 || duration < full
+        ? `${clipKey}:${count}:${lo}-${lo + duration}`
+        : `${clipKey}:${count}`;
     let cancelled = false;
     /** Draws the frame the creator chose over the preview, once per pause in their dragging. */
     const holdStill = () => {
@@ -202,7 +208,7 @@ function CoverScreen({
       if (kept) setFrames(kept);
       else {
         const urls: string[] = [];
-        for (const at of filmstripTimes(duration, count)) {
+        for (const at of filmstripTimes(duration, count).map((x) => lo + x)) {
           // The creator has the video (a drag, or its seek still on its way): wait for them.
           while (!cancelled && (dragging.current !== null || seekBusy.current)) {
             await new Promise((r) => setTimeout(r, WAIT_MS));
@@ -237,7 +243,7 @@ function CoverScreen({
     return () => {
       cancelled = true;
     };
-  }, [video, clipKey, duration, count, strips, onVideo]);
+  }, [video, clipKey, duration, full, lo, count, strips, onVideo]);
 
   /**
    * Seeks the preview while dragging: at most one seek in flight and one per frame, the latest wish
@@ -263,7 +269,7 @@ function CoverScreen({
   const timeFromPointer = (e: ReactPointerEvent) => {
     const r = stripRef.current?.getBoundingClientRect();
     if (!r) return time;
-    return timeAt(e.clientX - r.left, r.width, duration);
+    return lo + timeAt(e.clientX - r.left, r.width, duration);
   };
 
   const release = (at: number) => {
@@ -272,11 +278,15 @@ function CoverScreen({
   };
 
   const ratio = coverBoxRatio(draft);
+  // The whole frame, as the cover is captured, with the part a Home video's card shows framed on it
+  // when the card trims it (owner, 1 Nov 2026, "B Instagram 4:5"), as the stage frames it.
   const fit = FEED_FRAMES ? "contain" : stageFit(draft.kind);
-  // A Reel taller than Home's 4:5: the part Home shows is outlined, the rest dimmed.
-  const homeWindow =
-    FEED_FRAMES && draft.kind === "Reel" && ratio < HOME_MIN && differs(ratio, HOME_MIN);
-  const pos = positionOf(time, stripW, duration);
+  const clipRatio = clip && clip.width > 0 && clip.height > 0 ? clip.width / clip.height : null;
+  const homePart =
+    FEED_FRAMES && draft.kind === "Reel" && clipRatio
+      ? homePartIn(clipRatio, clampHome(clipRatio), ratio)
+      : null;
+  const pos = positionOf(time - lo, stripW, duration);
   const selectorLeft = Math.max(0, Math.min(stripW - SELECTOR_W, pos - SELECTOR_W / 2));
   const fade = lowTier
     ? "transition-opacity duration-[120ms]"
@@ -365,21 +375,7 @@ function CoverScreen({
               !still && "invisible",
             )}
           />
-          {homeWindow && (
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2"
-              style={{
-                aspectRatio: `${HOME_MIN}`,
-                // The 1 px white/80 frame and the dimmed outside in one shadow list.
-                boxShadow: "0 0 0 1px rgb(255 255 255 / 0.8), 0 0 0 9999px rgb(0 0 0 / 0.5)",
-              }}
-            >
-              <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-black/70 px-2 py-0.5 text-[12px] font-semibold leading-4 text-white ring-1 ring-inset ring-white/30">
-                {t("preview.homeWindow")}
-              </span>
-            </div>
-          )}
+          {homePart && <HomeFrame at={homePart} label={homePart.y >= 0.06 ? "edge" : "inside"} />}
         </div>
 
         {FEED_FRAMES && (
@@ -439,14 +435,15 @@ function CoverScreen({
               ref={sliderRef}
               role="slider"
               tabIndex={0}
-              aria-valuemin={0}
-              aria-valuemax={Math.round(duration * 10) / 10}
+              aria-valuemin={Math.round(lo * 10) / 10}
+              aria-valuemax={Math.round((lo + duration) * 10) / 10}
               aria-valuenow={Math.round(time * 10) / 10}
               aria-valuetext={t("cover.a11y", { time: formatDuration(time) })}
               aria-label={t("cover.title")}
               onKeyDown={(e) => {
-                const next = coverKeyStep(e.key, time, duration, count);
-                if (next === null) return;
+                const step = coverKeyStep(e.key, time - lo, duration, count);
+                if (step === null) return;
+                const next = lo + step;
                 e.preventDefault();
                 choose(next);
                 seek(next);

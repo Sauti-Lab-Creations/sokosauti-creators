@@ -3,6 +3,7 @@
 // pause, and the Material 3 motion values.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
+import type { Trim } from "./types";
 
 /** Material 3 easing curves (the --ease-* tokens in styles.css), for the Web Animations API. */
 export const EASE_STANDARD = "cubic-bezier(0.2, 0, 0, 1)";
@@ -127,6 +128,41 @@ export function useFlowVideo(src: string | null): HTMLVideoElement | null {
     };
   }, [video]);
   return video;
+}
+
+/**
+ * While `active`, the playing video stays inside `range` (create-v3 5.7): it starts at the range's
+ * start and goes back there at its end, checked every presented frame (requestVideoFrameCallback,
+ * else timeupdate), so the stage and the full preview loop what will post. A paused video (a cover
+ * being captured, a frame being drawn) is left where it was put.
+ */
+export function useRangeLoop(video: HTMLVideoElement | null, active: boolean, range: Trim | null) {
+  const start = range?.start ?? null;
+  const end = range?.end ?? null;
+  useEffect(() => {
+    if (!video || !active || start === null || end === null) return;
+    const v = video as HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number;
+      cancelVideoFrameCallback?: (h: number) => void;
+    };
+    let handle = 0;
+    let stopped = false;
+    const check = () => {
+      if (stopped) return;
+      if (!video.paused && (video.currentTime >= end - 0.04 || video.currentTime < start - 0.25)) {
+        video.currentTime = start;
+      }
+      if (v.requestVideoFrameCallback) handle = v.requestVideoFrameCallback(check);
+    };
+    if (video.currentTime < start - 0.01 || video.currentTime > end) video.currentTime = start;
+    if (v.requestVideoFrameCallback) handle = v.requestVideoFrameCallback(check);
+    else video.addEventListener("timeupdate", check);
+    return () => {
+      stopped = true;
+      if (handle && v.cancelVideoFrameCallback) v.cancelVideoFrameCallback(handle);
+      video.removeEventListener("timeupdate", check);
+    };
+  }, [video, active, start, end]);
 }
 
 /**

@@ -65,7 +65,7 @@ describe("the launcher", () => {
     expect(record).toBeGreaterThan(html.indexOf("create-title"));
     expect(photo).toBeGreaterThan(record);
     expect(upload).toBeGreaterThan(photo);
-    expect(html).toContain("Film a reel");
+    expect(html).toContain("Film a video");
     expect(html).toContain("Photos or a video from your phone");
     expect(html).not.toContain("Allow");
   });
@@ -73,7 +73,7 @@ describe("the launcher", () => {
   it("signed out: one sign-in card instead of the tiles", () => {
     const html = render({ me: null });
     expect(html).toContain("Post on SokoSauti");
-    expect(html).toContain("Sign in to share photos, reels and videos, and get booked by brands.");
+    expect(html).toContain("Sign in to share photos, videos and reels, and get booked by brands.");
     expect(html).toContain(">Sign in<");
     expect(html).not.toContain("Upload photos or a video");
   });
@@ -114,9 +114,10 @@ describe("the launcher", () => {
     const html = render({ me: ME });
     const code = `SS-${String(b.id).slice(0, 8).toUpperCase()}`;
     expect(html).toContain("BRAND WORK");
-    expect(html).toContain("Reel for Safaricom");
+    // Key `reel` is a Home video since 1 Nov 2026.
+    expect(html).toContain("Video for Safaricom");
     expect(html).toContain(`${code} · 2 of 2 left`);
-    expect(html).toContain(`aria-label="Reel for Safaricom, campaign ${code}, 2 of 2 left"`);
+    expect(html).toContain(`aria-label="Video for Safaricom, campaign ${code}, 2 of 2 left"`);
     expect(html.indexOf("BRAND WORK")).toBeLessThan(html.indexOf("Record a video"));
   });
 

@@ -1,12 +1,9 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
+import type { AccountKind } from "@/lib/account-kind";
 import type { Currency } from "@/lib/billing/pricing";
-import {
-  PREMIUM_FEATURES,
-  describeDowngrade,
-  type DowngradeTarget,
-  type PremiumRow,
-} from "./premium-status";
+import { premiumLosses } from "./copy";
+import { describeDowngrade, type DowngradeTarget, type PremiumRow } from "./premium-status";
 
 /**
  * Confirms a scheduled move to Free (or yearly → monthly) and says, before
@@ -21,6 +18,7 @@ export function DowngradeDialog({
   onOpenChange,
   onConfirm,
   now,
+  accountKind = null,
 }: {
   target: DowngradeTarget | null;
   subscription: PremiumRow | null;
@@ -30,6 +28,8 @@ export function DowngradeDialog({
   onConfirm: () => void;
   /** ISO timestamp standing in for "now", so previews are stable. */
   now?: string;
+  /** Creator or brand: what switches off is what Premium gave this kind (./copy.ts). */
+  accountKind?: AccountKind | null;
 }) {
   const open = !!target && !!subscription;
 
@@ -79,7 +79,7 @@ export function DowngradeDialog({
           <div className="mt-4 rounded-2xl bg-surface p-4">
             <p className="text-xs font-semibold text-muted-foreground">These switch off</p>
             <ul className="mt-2 space-y-1.5 text-sm">
-              {PREMIUM_FEATURES.map((f) => (
+              {premiumLosses(accountKind).map((f) => (
                 <li key={f}>· {f}</li>
               ))}
             </ul>

@@ -8,6 +8,7 @@ import {
   passwordStrength,
 } from "@/lib/settings/settings-rules";
 import { cn } from "@/lib/utils";
+import { passwordChangeError } from "./passwordChangeError";
 import { SectionCard, TextField } from "./SettingsPrimitives";
 
 const STRENGTH_STYLE = {
@@ -48,7 +49,7 @@ export function SecuritySection() {
     setSaving(true);
     const { error } = await supabase.auth.updateUser({ password });
     setSaving(false);
-    if (error) toast.error(error.message);
+    if (error) toast.error(passwordChangeError(error));
     else {
       toast.success("Password updated");
       setPassword("");

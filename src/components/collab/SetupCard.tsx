@@ -73,8 +73,8 @@ export function ReadyCard({
             You're set up for brands
           </h2>
           <p className="mt-2 text-[15px] leading-[22px] text-foreground/90">
-            Brands who open your page see that you're Unavailable. Switch back when you're ready for
-            new collabs.
+            Brands see “Not taking work” on your SokoSauti Creator Directory profile. Switch back
+            when you're ready for new collabs.
           </p>
           <button type="button" onClick={onSwitchAvailable} className={cn(BTN_GRADIENT, "mt-4")}>
             Switch to Available

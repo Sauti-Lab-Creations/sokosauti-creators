@@ -534,8 +534,8 @@ export async function handleRelayRequest(
 ): Promise<Response> {
   const secret = process.env.PAYSTACK_RELAY_SECRET;
   if (!secret) {
-    console.error("[paystack-relay] PAYSTACK_RELAY_SECRET not configured");
-    return new Response("server not configured", { status: 503 });
+    console.error("[config] paystack-relay: PAYSTACK_RELAY_SECRET is not set");
+    return new Response("Unavailable", { status: 503 });
   }
   const raw = await request.text();
   const check = await verifyRelaySignature(
@@ -560,7 +560,7 @@ export async function handleDirectWebhookRequest(
     valid = await verifyWebhookSignature(raw, request.headers.get("x-paystack-signature"));
   } catch (e) {
     console.error("[paystack webhook] signature check unavailable", e);
-    return new Response("server not configured", { status: 503 });
+    return new Response("Unavailable", { status: 503 });
   }
   if (!valid) return new Response("invalid signature", { status: 401 });
   return dispatch(raw, "direct", admin);

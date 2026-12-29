@@ -1,6 +1,7 @@
 // Booked posts after they are posted (src/lib/booked-posts.server.ts, AD-SPEC phase 1b): the
 // creator's delete is never refused (O3: before approval the delivery is withdrawn and the slot
-// reopens; after it the post goes and the brand keeps what it approved), the withdraw outbox, the
+// reopens; after it the post goes and the brand can still save and run the version it approved,
+// licence v2), the withdraw outbox, the
 // file release, the booking's state from pushes and from the Collabs reconcile, moderation
 // removals, and the read paths' labels. Before migration 0021 every one of them does nothing and
 // breaks nothing.
@@ -25,10 +26,13 @@ import {
   deleteOwnPost,
   labelsFor,
   markRemovedByModeration,
+  noRelease,
   ownerBookings,
+  RELEASE_BATCH,
   reconcileBookedPosts,
   refreshOwnerBooking,
   releaseBookedFiles,
+  releaseResultOf,
   runWithdrawOutbox,
   type Withdraw,
 } from "../../src/lib/booked-posts.server";
@@ -194,6 +198,7 @@ describe("deleteOwnPost: never refused (O3)", () => {
       brand: { username: "kilimofresh", name: "Kilimo Fresh Ltd", handle: null },
       bookingState: "open",
       endsAt: null,
+      sentBack: false,
     });
     expect(withdraw).toHaveBeenCalledWith(ME, POST, "creator", false);
     expect(db.tables.posts).toEqual([]);
@@ -210,7 +215,7 @@ describe("deleteOwnPost: never refused (O3)", () => {
     expect(ops.indexOf("post_bookings:update")).toBeLessThan(ops.indexOf("posts:delete"));
   });
 
-  it("after approval: the post goes, the brand keeps what it approved", async () => {
+  it("after approval: the post goes; the brand can still save and run the version it approved", async () => {
     const { db, own } = setup([row({ review_status: "approved" })]);
     const out = await deleteOwnPost(
       own.client,
@@ -225,6 +230,53 @@ describe("deleteOwnPost: never refused (O3)", () => {
       review_status: "approved",
       delivery_status: "delivered",
     });
+  });
+
+  it("a post the brand sent back: withdrawn, and the toast knows its slot was already open (licence v2)", async () => {
+    const { db, own } = setup([row({ review_status: "revision_requested" })]);
+    await expect(
+      deleteOwnPost(
+        own.client,
+        db.client,
+        ME,
+        POST,
+        withdrawing({ status: "ok", deliverableStatus: "withdrawn" }),
+      ),
+    ).resolves.toMatchObject({ booked: true, outcome: "withdrawn", sentBack: true });
+    expect(db.tables.post_bookings![0]).toMatchObject({
+      review_status: "withdrawn",
+      delivery_status: "withdrawn",
+    });
+  });
+
+  it("SokoSauti holds no delivery of a post in review or sent back (not_found): recorded withdrawn, so its files go", async () => {
+    // Licence v2: nothing of a version the brand didn't approve is kept. Before, the row stayed
+    // pending_review or revision_requested, and release_booked_files held the files until 30 days
+    // after the payout.
+    for (const review of ["pending_review", "revision_requested"]) {
+      const { db, own } = setup([row({ review_status: review })]);
+      await expect(
+        deleteOwnPost(own.client, db.client, ME, POST, withdrawing({ status: "not_found" })),
+      ).resolves.toMatchObject({ booked: true, outcome: "none" });
+      expect(db.tables.post_bookings![0]).toMatchObject({
+        review_status: "withdrawn",
+        delivery_status: "withdrawn",
+      });
+      expect(db.tables.post_bookings![0]!.notice_sent_at).toBeTruthy();
+    }
+    // An approved post SokoSauti doesn't list keeps its review (the brand may still save it), and a
+    // post never sent stays as it was.
+    for (const [review, delivery] of [
+      ["approved", "delivered"],
+      ["none", "unsent"],
+    ]) {
+      const { db, own } = setup([row({ review_status: review, delivery_status: delivery })]);
+      await deleteOwnPost(own.client, db.client, ME, POST, withdrawing({ status: "not_found" }));
+      expect(db.tables.post_bookings![0]).toMatchObject({
+        review_status: review,
+        delivery_status: delivery,
+      });
+    }
   });
 
   it("SokoSauti down: the post is deleted all the same, and the outbox sends the withdraw later", async () => {
@@ -294,6 +346,7 @@ describe("deleteOwnPost: never refused (O3)", () => {
         brand: { username: null, name: "Kilimo Fresh Ltd", handle: null },
         bookingState: null,
         endsAt: null,
+        sentBack: false,
       });
       expect(withdraw).toHaveBeenCalledWith(ME, POST, "creator", false);
       expect(own.calls).toContainEqual({ table: "posts", op: "delete" });
@@ -468,6 +521,11 @@ describe("the withdraw outbox", () => {
       last_error: "HTTP 503",
     });
     expect(byId.get("p-unknown")!.notice_sent_at).toBeTruthy();
+    // In review, and SokoSauti holds no delivery of it: withdrawn, so its files are released.
+    expect(byId.get("p-unknown")).toMatchObject({
+      review_status: "withdrawn",
+      delivery_status: "withdrawn",
+    });
     expect(byId.get("p-creator")).toMatchObject({ review_status: "withdrawn" });
   });
 
@@ -506,14 +564,92 @@ describe("the withdraw outbox", () => {
       sent: 0,
       failed: 0,
     });
-    await expect(releaseBookedFiles(db.client)).resolves.toBe(0);
+    await expect(releaseBookedFiles(db.client)).resolves.toEqual(noRelease());
+    expect(db.rpcs.map((r) => r.fn)).toEqual([
+      "release_booked_files_detail",
+      "release_booked_files",
+    ]);
+  });
+});
+
+describe("the release step (AD-SPEC 4.5; owner decision D7, migration 0026)", () => {
+  const missing = (fn: string) => ({
+    data: null,
+    error: { code: "PGRST202", message: `Could not find the function public.${fn}(p_limit)` },
   });
 
-  it("the release step asks the database for 50 settled deliveries at a time", async () => {
+  it("asks for 50 deliveries at a time and reports why it released and what it kept", async () => {
     const db = fakeDb({});
-    db.answerRpc(() => ({ data: 3, error: null }));
-    await expect(releaseBookedFiles(db.client)).resolves.toBe(3);
-    expect(db.rpcs).toEqual([{ fn: "release_booked_files", args: { p_limit: 50 } }]);
+    db.answerRpc(() => ({
+      data: {
+        released: 3,
+        settled: 1,
+        licence_ended: 1,
+        rights_ended: 1,
+        held: 2,
+        waiting: 4,
+        backlog: 0,
+      },
+      error: null,
+    }));
+    await expect(releaseBookedFiles(db.client)).resolves.toEqual({
+      released: 3,
+      settled: 1,
+      licenceEnded: 1,
+      rightsEnded: 1,
+      held: 2,
+      waiting: 4,
+      backlog: 0,
+    });
+    expect(db.rpcs).toEqual([
+      { fn: "release_booked_files_detail", args: { p_limit: RELEASE_BATCH } },
+    ]);
+    expect(RELEASE_BATCH).toBe(50);
+  });
+
+  it("before 0026, runs 0021/0023's step and counts what it released as settled (approved files stay)", async () => {
+    const db = fakeDb({});
+    db.answerRpc((fn) => (fn === "release_booked_files" ? { data: 3, error: null } : missing(fn)));
+    await expect(releaseBookedFiles(db.client)).resolves.toEqual({
+      ...noRelease(),
+      released: 3,
+      settled: 3,
+    });
+    expect(db.rpcs).toEqual([
+      { fn: "release_booked_files_detail", args: { p_limit: 50 } },
+      { fn: "release_booked_files", args: { p_limit: 50 } },
+    ]);
+  });
+
+  it("a failing release is an error for the caller to log, never the older step instead", async () => {
+    for (const error of [
+      { code: "57014", message: "canceling statement due to statement timeout" },
+      // A helper the step calls is gone: the step itself is there, so this is a failure.
+      { code: "42883", message: "function public.booked_rights_end(timestamptz) does not exist" },
+      { code: "42703", message: 'column "payout_paid_at" does not exist' },
+    ]) {
+      const db = fakeDb({});
+      db.answerRpc(() => ({ data: null, error }));
+      await expect(releaseBookedFiles(db.client)).rejects.toBe(error);
+      expect(db.rpcs.map((r) => r.fn)).toEqual(["release_booked_files_detail"]);
+    }
+  });
+
+  it("the older step's own failure after 0021 is an error too", async () => {
+    const db = fakeDb({});
+    const down = { code: "08006", message: "connection failure" };
+    db.answerRpc((fn) =>
+      fn === "release_booked_files" ? { data: null, error: down } : missing(fn),
+    );
+    await expect(releaseBookedFiles(db.client)).rejects.toBe(down);
+  });
+
+  it("reads a missing, negative, fractional or non-numeric count as 0", () => {
+    expect(releaseResultOf(null)).toEqual(noRelease());
+    expect(releaseResultOf("3")).toEqual(noRelease());
+    expect(
+      releaseResultOf({ released: "2", settled: -1, rights_ended: 1.5, held: "x", waiting: 7 }),
+    ).toEqual({ ...noRelease(), released: 2, waiting: 7 });
   });
 });
 

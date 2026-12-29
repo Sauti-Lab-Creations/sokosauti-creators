@@ -1,8 +1,8 @@
 // Small pieces the posting row, pill, tray, Live card and JustPosted share: the post thumbnail, the
 // progress ring and bar, and the check that draws in when a post goes live (spec S13 to S16).
-import { Clapperboard, Image as ImageIcon, Video } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { PostKind } from "@/components/create/types";
+import { KIND_ICON } from "@/lib/vocabulary";
 import { UPLOAD_TARGET_ATTR, type UploadTarget } from "@/lib/upload/flight";
 import { cn } from "@/lib/utils";
 import { CHECK_MS, FILL, type BarTone } from "./uploadUi";
@@ -27,7 +27,7 @@ export function Thumb({
   target?: UploadTarget;
 }) {
   const [broken, setBroken] = useState<string | null>(null);
-  const Icon = kind === "Photo" ? ImageIcon : kind === "Reel" ? Clapperboard : Video;
+  const Icon = KIND_ICON[kind];
   const marker = target ? { [UPLOAD_TARGET_ATTR]: target } : {};
   return (
     <span

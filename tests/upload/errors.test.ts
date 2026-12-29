@@ -1,7 +1,7 @@
 // Failures in the creator's terms (spec 5.8): every message, status and code we can meet maps to
 // one code, and every code has its title, body and actions. Raw RLS or `account_suspended` text is
 // never what the creator reads.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   RETRYABLE,
   UPLOAD_ERROR_CODES,
@@ -14,6 +14,7 @@ import {
   type UploadErrorCode,
 } from "../../src/lib/upload/errors";
 import { storageError } from "../../src/lib/upload/transportXhr";
+import { UserFacingError, toPublicError } from "../../src/lib/userFacingError";
 import { collab } from "../create/fixtures";
 
 const named = (name: string, message = name) => Object.assign(new Error(message), { name });
@@ -159,7 +160,7 @@ describe("every code has its copy and actions", () => {
       actions: ["openCollabs", "stop"],
     });
     expect(failureCopy("type_full", ctx)).toEqual({
-      title: "Safaricom already has every reel they booked",
+      title: "Safaricom already has every video they booked",
       body: "Nothing was posted. Check the booking in Collabs.",
       actions: ["openCollabs", "stop"],
     });
@@ -167,7 +168,7 @@ describe("every code has its copy and actions", () => {
 
   it("matches the spec's table", () => {
     expect(failureCopy("network", ctx)).toEqual({
-      title: "Your reel isn't posted yet",
+      title: "Your video isn't posted yet",
       body: "The connection dropped at 62%. We'll keep trying while SokoSauti is open.",
       actions: ["retry", "retryWifi", "stop"],
     });
@@ -186,17 +187,19 @@ describe("every code has its copy and actions", () => {
       actions: ["sendAgain"],
     });
     expect(failureCopy("killed", { ...ctx, kind: "Video" })).toEqual({
-      title: "Your video wasn't posted",
-      body: "SokoSauti was closed before it finished. Choose the video again and we'll keep your caption.",
+      // Stored Video is a Reels-tab "reel" since 1 Nov 2026.
+      title: "Your reel wasn't posted",
+      body: "SokoSauti was closed before it finished. Choose the reel again and we'll keep your caption.",
       actions: ["chooseAgain", "discard"],
     });
-    expect(failActionLabel("chooseAgain", { kind: "Video" })).toBe("Choose video again");
+    expect(failActionLabel("chooseAgain", { kind: "Video" })).toBe("Choose reel again");
+    expect(failActionLabel("chooseAgain", { kind: "Reel" })).toBe("Choose video again");
     // "Save it as MP4" is for a video; a photo gets photo advice (a fix to the spec's 5.8 copy).
     expect(failureCopy("bad_file", ctx).body).toBe(
-      "SokoSauti couldn't read this reel. Save it as MP4 in your editor and try again.",
+      "SokoSauti couldn't read this video. Save it as MP4 in your editor and try again.",
     );
     expect(failureCopy("bad_file", { ...ctx, kind: "Video" }).body).toBe(
-      "SokoSauti couldn't read this video. Save it as MP4 in your editor and try again.",
+      "SokoSauti couldn't read this reel. Save it as MP4 in your editor and try again.",
     );
     expect(failureCopy("bad_file", { ...ctx, kind: "Photo", photos: 1 }).body).toBe(
       "SokoSauti couldn't read this photo. Save it as a JPG, or choose another photo.",
@@ -216,7 +219,7 @@ describe("every code has its copy and actions", () => {
   it("a post that may be live (createPost sent) is never chosen again: Discard asks the server", () => {
     const sent = { ...ctx, sent: true };
     expect(failureCopy("killed", sent)).toEqual({
-      title: "Checking whether your reel posted…",
+      title: "Checking whether your video posted…",
       body: "SokoSauti was closed while it was posting. We'll check as soon as you're back online.",
       actions: ["discard"],
     });
@@ -236,8 +239,83 @@ describe("every code has its copy and actions", () => {
     expect(RETRYABLE.other_account).toBe(false);
   });
 
-  it("retryable: network, offline, auth and unknown; the rest need another action", () => {
+  it("retryable: network, offline, auth, unknown and the copy path's two; the rest need another action", () => {
     const retryable = UPLOAD_ERROR_CODES.filter((c) => RETRYABLE[c]);
-    expect(retryable).toEqual(["network", "offline", "auth", "unknown"]);
+    expect(retryable).toEqual([
+      "network",
+      "offline",
+      "auth",
+      "unknown",
+      "edit_failed",
+      "edit_space",
+    ]);
+  });
+
+  it("the copy path (create-v3 5.11): Try again or Discard, with what to free on a full phone", () => {
+    const base = { kind: "Reel" as const, photos: 0, collab: null, pct: 4, cellular: false };
+    expect(failureCopy("edit_failed", base)).toEqual({
+      title: "Couldn't trim your video",
+      body: "Try again. If it keeps failing, choose the video again.",
+      actions: ["tryAgain", "discard"],
+    });
+    expect(failureCopy("edit_failed", { ...base, edit: { muteOnly: true } }).title).toBe(
+      "Couldn't turn off your video's sound",
+    );
+    expect(
+      failureCopy("edit_space", { ...base, edit: { muteOnly: false, need: 74_000_000 } }),
+    ).toEqual({
+      title: "Couldn't trim your video",
+      body: "Not enough space on your phone to prepare this video. Free up 74 MB and try again.",
+      actions: ["tryAgain", "discard"],
+    });
+    // A tiny or unknown shortfall still names a size.
+    expect(failureCopy("edit_space", base).body).toContain("Free up 1 MB");
+    expect(failActionLabel("tryAgain", { kind: "Reel" })).toBe("Try again");
+  });
+});
+
+// user-safe-errors 5B.2: a server function's technical error reaches the phone replaced by the
+// sentence for its kind (sanitizeServerFnErrors); the tray still picks the same code.
+describe("classifyError after the server replaced a technical error", () => {
+  const sanitised = (raw: unknown) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = toPublicError(raw);
+    log.mockRestore();
+    return out;
+  };
+
+  it("keeps the codes the raw errors had", () => {
+    const pg = (message: string, code: string) => Object.assign(new Error(message), { code });
+    expect(classifyError(sanitised(pg("account_suspended", "P0001")))).toBe("suspended");
+    expect(
+      classifyError(
+        sanitised(pg('new row violates row-level security policy for table "posts"', "42501")),
+      ),
+    ).toBe("suspended");
+    expect(classifyError(sanitised(new Error("Unauthorized: Invalid token")))).toBe("auth");
+    expect(
+      classifyError(sanitised(new Error("The object exceeded the maximum allowed size"))),
+    ).toBe("too_large");
+    expect(classifyError(sanitised(new Error("boom")))).toBe("unknown");
+  });
+
+  it("our own refusals keep their words, so they keep their codes", () => {
+    expect(
+      classifyError(
+        new UserFacingError(
+          "Links aren't allowed in captions. Please remove URLs and try again.",
+          "invalid",
+        ),
+      ),
+    ).toBe("moderation");
+    expect(classifyError(new UserFacingError("File is too large.", "too_large"))).toBe("too_large");
+    expect(
+      classifyError(
+        new UserFacingError(
+          "Uploads for this booking are closed. Nothing was posted.",
+          "booking_closed",
+        ),
+      ),
+    ).toBe("booking_closed");
   });
 });

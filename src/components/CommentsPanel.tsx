@@ -5,6 +5,8 @@ import { useRef, useState } from "react";
 import { Heart, X, Send } from "lucide-react";
 import { toast } from "sonner";
 import { listComments, addComment, toggleCommentLike, type FeedComment } from "@/lib/posts.functions";
+import { MAX_COMMENT_LENGTH } from "@/lib/posts.shared";
+import { userFacingMessage } from "@/lib/userFacingError";
 import { formatCount } from "@/lib/creator-data";
 import { useSession } from "@/hooks/use-session";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
@@ -68,7 +70,7 @@ export function CommentsPanel({ postId, onClose }: { postId: string; onClose: ()
     },
     onError: (e: any, _v, ctx) => {
       if (ctx?.prev && ctx.key) qc.setQueryData(ctx.key, ctx.prev);
-      toast.error(e?.message ?? "Could not post comment");
+      toast.error(userFacingMessage(e, "Could not post your comment. Try again."));
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["comments", postId] }),
   });
@@ -230,6 +232,7 @@ export function CommentsPanel({ postId, onClose }: { postId: string; onClose: ()
           ref={inputRef}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          maxLength={MAX_COMMENT_LENGTH}
           placeholder={replyTo ? `Reply to ${replyTo.name}…` : "Add a comment…"}
           className="flex-1 rounded-full bg-surface px-4 py-2.5 text-sm focus:outline-none"
         />

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  adTermsOf,
   asBookings,
   asRateRow,
   bookingSignals,
@@ -162,5 +163,44 @@ describe("display-only additions", () => {
     expect(rawRateCurrency({ ok: true, rates: { currency: "usd" } } as Json)).toBe("USD");
     expect(rawRateCurrency({ ok: true, rates: null } as Json)).toBeNull();
     expect(rawRateCurrency(undefined)).toBeNull();
+  });
+});
+
+describe("bookings.list's ad_terms (licence v2)", () => {
+  const summary =
+    "First paragraph of a licence, long enough to be one.\n\nSecond paragraph.\n\nThird.\n\nFourth.";
+  const terms = (over: Record<string, Json> = {}) =>
+    adTermsOf({ version: "v2", months: 12, summary, creator_accepted_at: null, ...over });
+
+  it("reads whether the version is still the newest in force; a SokoSauti that doesn't say counts as current", () => {
+    expect(terms({ current: true })?.current).toBe(true);
+    expect(terms({ current: false })?.current).toBe(false);
+    expect(terms()?.current).toBeNull();
+    expect(terms({ current: "no" })?.current).toBeNull();
+  });
+
+  it("keeps the licence's paragraph breaks, trimming only its ends", () => {
+    expect(adTermsOf({ version: "v2", months: 12, summary: `\n ${summary} \n` })?.summary).toBe(
+      summary,
+    );
+    expect(terms()?.summary.split("\n\n")).toHaveLength(4);
+  });
+
+  it("passes the brand's SokoSauti Creators handle through on the booking", () => {
+    const [b] = asBookings({
+      bookings: [
+        relayBooking({
+          status: "pending",
+          brand: {
+            user_id: "u",
+            username: "support",
+            business_name: "SokoSauti Support",
+            logo_url: null,
+            profile_handle: "support",
+          },
+        }) as unknown as Json,
+      ],
+    } as Json);
+    expect(b!.brand?.profile_handle).toBe("support");
   });
 });

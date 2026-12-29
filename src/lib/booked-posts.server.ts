@@ -13,6 +13,7 @@
 // (files_released_at), and the push receiver and the Collabs reconcile (booking_state, paid_at,
 // review_status, the brand's current names). Only with the service role: clients have no grant.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { UserFacingError } from "@/lib/userFacingError";
 
 import { paidLabel, type BookedRow, type PaidBrand, type PaidLabel } from "@/lib/paidLabel";
 
@@ -107,12 +108,12 @@ export const REFUSAL_MESSAGE: Record<BookingRefusalCode, string> = {
   bad_file: "This post uses a file that isn't yours.",
 };
 
-export class BookingRefusal extends Error {
-  readonly code: BookingRefusalCode;
+/** A booked post refused: its message crosses to the browser as written, with its code. */
+export class BookingRefusal extends UserFacingError {
+  declare readonly code: BookingRefusalCode;
   constructor(code: BookingRefusalCode, message: string = REFUSAL_MESSAGE[code]) {
-    super(message);
+    super(message, code);
     this.name = "BookingRefusal";
-    this.code = code;
   }
 }
 
@@ -566,7 +567,8 @@ export type DeleteOutcome =
   | { booked: false; gone?: true }
   /**
    * Before approval: withdrawn from the booking. The slot reopens while the booking is open and not
-   * past its end (bookingState and endsAt; null when this app doesn't know the booking).
+   * past its end (bookingState and endsAt; null when this app doesn't know the booking). `sentBack`:
+   * the brand had asked for changes, so the slot was open already and deleting reopened nothing.
    */
   | {
       booked: true;
@@ -574,8 +576,9 @@ export type DeleteOutcome =
       brand: PaidBrand;
       bookingState: BookingState | null;
       endsAt: string | null;
+      sentBack: boolean;
     }
-  /** After approval: the post goes, the brand keeps what it approved. */
+  /** After approval: the post goes; the brand can still save and run the version it approved. */
   | { booked: true; outcome: "kept"; brand: PaidBrand }
   /** Never reached the brand, or the booking was refunded: nothing to tell. */
   | { booked: true; outcome: "none"; brand: PaidBrand }
@@ -584,13 +587,27 @@ export type DeleteOutcome =
 
 const WITHDRAW_TIMEOUT_MS = 4000;
 
-/** Marks a confirmed withdraw: notice sent, and the review status SokoSauti answered. */
+/** The review states SokoSauti keeps no delivery of once it answers not_found (licence v2). */
+const UNAPPROVED_REVIEW = new Set<ReviewStatus>(["pending_review", "revision_requested"]);
+
+/**
+ * Marks a confirmed withdraw: notice sent, and the review status SokoSauti answered. A not_found for
+ * a post that was in review or sent back (`before`) means SokoSauti holds no delivery of it any
+ * more: it is recorded withdrawn, so release_booked_files lets its files go at once instead of 30
+ * days after the payout (licence v2: nothing of a version the brand didn't approve is kept).
+ */
 async function recordWithdrawn(
   admin: SupabaseClient,
   postId: string,
   result: WithdrawResult,
+  before: ReviewStatus | null,
 ): Promise<void> {
-  const review = result.status === "ok" ? result.deliverableStatus : null;
+  const review =
+    result.status === "ok"
+      ? result.deliverableStatus
+      : before && UNAPPROVED_REVIEW.has(before)
+        ? "withdrawn"
+        : null;
   await admin
     .from("post_bookings")
     .update({
@@ -673,8 +690,9 @@ async function withdrawSoon(
  * The creator deletes their own post (deletePost). Never refused (O3): a booked post is deleted with
  * the service role after recording why (the delete trigger refuses the creator's own session for a
  * live booked post), then SokoSauti is told at once; if it doesn't answer, the outbox tells it
- * within 10 minutes. Before approval the delivery is withdrawn and the slot reopens; after it, the
- * post goes and the brand keeps what it approved. Any other post is deleted as before, with the
+ * within 10 minutes. Before approval the delivery is withdrawn and the slot reopens (a sent-back
+ * post's slot was open already); after it, the post goes and the brand can still save and run the
+ * version it approved. Any other post is deleted as before, with the
  * creator's own session; when it names a brand, SokoSauti is still asked to withdraw it, since it
  * may hold a delivery of a post with no row here (made before 0021, or delivered by an older build
  * and not bound yet). A suspended account is refused before anything else (ACCOUNT_SUSPENDED); a
@@ -695,7 +713,8 @@ export async function deleteOwnPost(
     .maybeSingle();
   if (readError) throw readError;
   if (!post) return { booked: false, gone: true };
-  if ((post as { creator_id: string }).creator_id !== userId) throw new Error("Not authorized");
+  if ((post as { creator_id: string }).creator_id !== userId)
+    throw new UserFacingError("Not authorized", "forbidden");
 
   let row = await rowForDelete(admin, postId);
   if (!row || row.removed_at) {
@@ -730,7 +749,7 @@ export async function deleteOwnPost(
     return { booked: true, outcome: settled ? "none" : "pending", brand };
   }
   try {
-    await recordWithdrawn(admin, postId, result);
+    await recordWithdrawn(admin, postId, result, row.review_status);
   } catch (e) {
     console.error("[booked-posts] withdraw not recorded", postId, errorText(e));
   }
@@ -745,6 +764,7 @@ export async function deleteOwnPost(
       brand,
       bookingState: row.booking_state,
       endsAt: row.ends_at,
+      sentBack: row.review_status === "revision_requested",
     };
   }
   return { booked: true, outcome: "none", brand };
@@ -779,7 +799,14 @@ async function withdrawUnbound(
     return { booked: true, outcome: "kept", brand };
   }
   if (status === "withdrawn") {
-    return { booked: true, outcome: "withdrawn", brand, bookingState: null, endsAt: null };
+    return {
+      booked: true,
+      outcome: "withdrawn",
+      brand,
+      bookingState: null,
+      endsAt: null,
+      sentBack: false,
+    };
   }
   return { booked: true, outcome: "none", brand };
 }
@@ -807,7 +834,7 @@ export async function runWithdrawOutbox(
   const slowSince = new Date(Date.now() - OUTBOX_SLOW_MS).toISOString();
   const { data, error } = await admin
     .from("post_bookings")
-    .select("post_id,creator_id,removed_reason,notice_attempts")
+    .select("post_id,creator_id,removed_reason,notice_attempts,review_status")
     .not("removed_at", "is", null)
     .is("notice_sent_at", null)
     .or(`notice_attempts.lt.${OUTBOX_MAX_ATTEMPTS},updated_at.lt.${slowSince}`)
@@ -819,7 +846,10 @@ export async function runWithdrawOutbox(
   }
   const result: OutboxResult = { sent: 0, failed: 0 };
   for (const r of (data ?? []) as Array<
-    Pick<PostBookingRow, "post_id" | "creator_id" | "removed_reason" | "notice_attempts">
+    Pick<
+      PostBookingRow,
+      "post_id" | "creator_id" | "removed_reason" | "notice_attempts" | "review_status"
+    >
   >) {
     const moderated = r.removed_reason === "moderation" || r.removed_reason === "child_safety";
     try {
@@ -829,7 +859,7 @@ export async function runWithdrawOutbox(
         moderated ? "moderation" : "creator",
         r.removed_reason === "child_safety",
       );
-      await recordWithdrawn(admin, r.post_id, answer);
+      await recordWithdrawn(admin, r.post_id, answer, r.review_status ?? null);
       result.sent += 1;
     } catch (e) {
       if ((r.notice_attempts ?? 0) + 1 >= OUTBOX_MAX_ATTEMPTS) {
@@ -854,14 +884,90 @@ export async function runWithdrawOutbox(
   return result;
 }
 
-/** The release step (AD-SPEC 4.5, step 3): settled deliveries' files queued for removal. */
-export async function releaseBookedFiles(admin: SupabaseClient): Promise<number> {
-  const { data, error } = await admin.rpc("release_booked_files", { p_limit: 50 });
+/** Deliveries the release step takes a run. */
+export const RELEASE_BATCH = 50;
+
+/**
+ * One run of the release step (release_booked_files_detail, migration 0026): what it released, and
+ * what it kept.
+ */
+export type ReleaseResult = {
+  /** Deliveries whose files were queued this run, in all. */
+  released: number;
+  /** Of those: settled by 0021 and 0023's rules (withdrawn, refunded, the brand's copy made...). */
+  settled: number;
+  /** Of those: approved files whose licence ended early (suspension, refund, moderator; D7). */
+  licenceEnded: number;
+  /** Of those: approved files whose 12-month rights window is over (D7). */
+  rightsEnded: number;
+  /** Due, but a report or a brand copy being made still holds the files. */
+  held: number;
+  /** Approved files the creator deleted, kept for the brand until its window ends (D7). */
+  waiting: number;
+  /** Due and held by nothing, left for the next run (the per-run limit). */
+  backlog: number;
+};
+
+export function noRelease(): ReleaseResult {
+  return {
+    released: 0,
+    settled: 0,
+    licenceEnded: 0,
+    rightsEnded: 0,
+    held: 0,
+    waiting: 0,
+    backlog: 0,
+  };
+}
+
+function count(v: unknown): number {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+}
+
+/** release_booked_files_detail's jsonb answer; a missing or odd count reads as 0. */
+export function releaseResultOf(data: unknown): ReleaseResult {
+  const d = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  return {
+    released: count(d.released),
+    settled: count(d.settled),
+    licenceEnded: count(d.licence_ended),
+    rightsEnded: count(d.rights_ended),
+    held: count(d.held),
+    waiting: count(d.waiting),
+    backlog: count(d.backlog),
+  };
+}
+
+/** PostgREST doesn't have the function (its migration isn't applied), not a call that failed. */
+function functionMissing(error: unknown, name: string): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  const text = typeof message === "string" ? message : "";
+  return (
+    (code === "PGRST202" || code === "42883" || /could not find the function/i.test(text)) &&
+    text.includes(name)
+  );
+}
+
+/**
+ * The release step (AD-SPEC 4.5, step 3, with owner decision D7): settled deliveries' files, and
+ * the files of approved posts the creator deleted once the brand's rights end, queued for removal,
+ * unless a report or a copy being made holds them (migration 0026). Before 0026 it is 0021/0023's
+ * step, which keeps every approved post's files, and counts what it released as settled; before
+ * 0021, nothing. A failure of the step itself throws (the caller logs it), never the older step.
+ */
+export async function releaseBookedFiles(admin: SupabaseClient): Promise<ReleaseResult> {
+  const detail = await admin.rpc("release_booked_files_detail", { p_limit: RELEASE_BATCH });
+  if (!detail.error) return releaseResultOf(detail.data);
+  if (!functionMissing(detail.error, "release_booked_files_detail")) throw detail.error;
+  const { data, error } = await admin.rpc("release_booked_files", { p_limit: RELEASE_BATCH });
   if (error) {
-    if (isMissingSchema(error)) return 0;
+    if (isMissingSchema(error)) return noRelease();
     throw error;
   }
-  return typeof data === "number" ? data : 0;
+  const released = typeof data === "number" ? data : 0;
+  return { ...noRelease(), released, settled: released };
 }
 
 /**

@@ -4,11 +4,11 @@ import {
   ArrowLeft,
   Bookmark,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Flag,
   MoreHorizontal,
   Send,
-  Volume2,
-  VolumeX,
   Reply,
 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
@@ -25,25 +25,56 @@ import { formatCount } from "@/lib/creator-data";
 import { toggleLike, toggleSubscribe, toggleSave, getPostMedia, listComments, addComment, toggleCommentLike, listPosts, type FeedPost, type FeedComment } from "@/lib/posts.functions";
 import { toggleFollow } from "@/lib/creator-profile.functions";
 import { ContentCard } from "./ContentCard";
-import { FEED_FRAMES, POST_MENU } from "@/components/create/flags";
+import { FEED_FRAMES, MEDIA_SHAPE_ENABLED, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
-import { PhotoFill } from "@/components/posts/PhotoFill";
-import { openPostOptions, useWhenDeleted } from "@/components/posts/postActions";
+import { PhotoMatte } from "@/components/posts/PhotoMatte";
+import { CarouselCounter, CarouselDots } from "@/components/posts/CarouselIndicator";
+import { displayTitle, postPath } from "@/lib/vocabulary";
+import { openPostOptions, usePatched, useWhenDeleted } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { DETAIL_MAX_HEIGHT_DVH, detailFrame, viewFit, type FrameKind } from "@/lib/media/frames";
+import { captionEdited, storedSize } from "@/lib/media/storedShape";
+import { timeAgo } from "@/lib/timeAgo";
 import { ReportSheet, type ReportSubject } from "./report/ReportSheet";
 import { DetailPaidRow } from "./PaidLabel";
 import { labelOf } from "@/lib/paidLabel";
 import { useWatchTracker } from "@/hooks/use-watch-tracker";
 import { noteAttention, similarity, SIGNAL, tastePayload } from "@/lib/feed-taste";
 import { getAnonViewerKey } from "@/lib/anonViewerKey";
+import { MAX_COMMENT_LENGTH } from "@/lib/posts.shared";
+import { userFacingMessage } from "@/lib/userFacingError";
 
 const exploreQuery = queryOptions({
   queryKey: ["posts", "explore"],
   queryFn: () => listPosts({ data: { scope: "home", taste: tastePayload(getAnonViewerKey()) } }),
 });
 
-export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
+/**
+ * A carousel's previous / next buttons in the sheet: in the accessibility tree always (the keyboard
+ * and TalkBack, which takes swipes for itself), drawn over the photo for a mouse or once focused,
+ * never over a touch screen's photo (a swipe moves it there).
+ */
+const SLIDE_NAV =
+  "sr-only focus-visible:not-sr-only pointer-fine:not-sr-only focus-visible:absolute pointer-fine:absolute focus-visible:top-1/2 pointer-fine:top-1/2 focus-visible:z-20 pointer-fine:z-20 focus-visible:grid pointer-fine:grid focus-visible:h-8 pointer-fine:h-8 focus-visible:w-8 pointer-fine:w-8 focus-visible:-translate-y-1/2 pointer-fine:-translate-y-1/2 focus-visible:place-items-center pointer-fine:place-items-center focus-visible:rounded-full pointer-fine:rounded-full focus-visible:bg-black/55 pointer-fine:bg-black/55 focus-visible:text-white pointer-fine:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white aria-disabled:opacity-40";
+
+export function PostDetailSheet({
+  post: given,
+  onClose,
+  initialSlide = 0,
+}: {
+  post: FeedPost;
+  onClose: () => void;
+  /**
+   * A carousel's photo to open at: the one Home's card showed when it was tapped, so the photo whose
+   * part the card trimmed is the one shown whole (owner, 1 Nov 2026: "Tapping ... the post shows all
+   * of it").
+   */
+  initialSlide?: number;
+}) {
+  // The caption and title as last edited here (Edit caption, 3.7).
+  const post = usePatched(given);
+  // The title as people read it: an old automatic "Reel by …" on a Home video reads "Video by …".
+  const title = displayTitle(post);
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -53,8 +84,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const [following, setFollowing] = useState(false);
   const [saved, setSaved] = useState(false);
   const [expandCaption, setExpandCaption] = useState(false);
-  const [muted, setMuted] = useState(true);
-  const [slideIdx, setSlideIdx] = useState(0);
+  const [slideIdx, setSlideIdx] = useState(() =>
+    Math.max(0, Math.min(Math.trunc(initialSlide) || 0, (post.slides?.length ?? 1) - 1)),
+  );
   const [commentText, setCommentText] = useState("");
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [replyTo, setReplyTo] = useState<{ id: string; name: string } | null>(null);
@@ -73,7 +105,6 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   useEffect(() => { setLiked(likedPostIds.has(post.id)); }, [likedPostIds, post.id]);
   useEffect(() => { setFollowing(followingIds.has(post.creator.id)); }, [followingIds, post.creator.id]);
   useEffect(() => { setSaved(savedPostIds.has(post.id)); }, [savedPostIds, post.id]);
-  useEffect(() => { if (videoRef.current) videoRef.current.muted = muted; }, [muted]);
 
   const likeFn = useServerFn(toggleLike);
   const followFn = useServerFn(toggleFollow);
@@ -118,10 +149,10 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
 
   const onShare = async () => {
     noteAttention(post, SIGNAL.share);
-    const path = post.type === "Video" ? "/videos?p=" : "/?p=";
-    const url = typeof window !== "undefined" ? window.location.origin + path + post.id : "";
+    const url = typeof window !== "undefined" ? window.location.origin + postPath(post) : "";
     try {
-      if (typeof navigator !== "undefined" && navigator.share) await navigator.share({ title: post.title, text: `View ${post.title} on SokoSauti`, url });
+      if (typeof navigator !== "undefined" && navigator.share)
+        await navigator.share({ title, text: `View ${title} on SokoSauti`, url });
       else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
     } catch {}
   };
@@ -131,11 +162,21 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
   const isMotion = isReel || isVideo;
   const hasSlides = post.type === "Photo" && post.slides && post.slides.length > 1;
   const slides = hasSlides ? post.slides : [];
+  // Another photo of the carousel by a swipe, the buttons or the Left / Right keys.
+  const goSlide = (i: number) => setSlideIdx(Math.max(0, Math.min(slides.length - 1, i)));
+  const onSlideKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    goSlide(slideIdx + (e.key === "ArrowRight" ? 1 : -1));
+  };
 
   // The media's box (create-v3 1.5): its own shape within the kind's limits, contained, at most
   // 72dvh tall, so this is where a viewer sees a tall Reel whole. Measured on load (a carousel by
   // slide 1); 4:5, or 16:9 for a Video, until then.
-  const [mediaSize, setMediaSize] = useState<{ w: number; h: number } | null>(null);
+  // With migration 0025 the stored size gives the box its shape before the media loads.
+  const [mediaSize, setMediaSize] = useState<{ w: number; h: number } | null>(() =>
+    storedSize(given),
+  );
   const noteSize = (w: number, h: number) => {
     if (w > 0 && h > 0) setMediaSize((s) => (s && s.w === w && s.h === h ? s : { w, h }));
   };
@@ -147,8 +188,10 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
         ? "Write"
         : "Photo";
   const frame = detailFrame(frameKind, mediaSize?.w ?? 0, mediaSize?.h ?? 0);
-  // Every photo is shown whole (contain), GIF slides too; one whose file isn't the box's shape (an
-  // older post, a GIF) gets the soft fill behind it rather than bare bars (owner, 30 Oct 2026).
+  // Every photo is shown whole (contain), GIF slides too, in a box of its own shape within 9:16 to
+  // 1.91:1, larger than Home's 4:5 card: this is where a viewer sees all of what Home's card trims
+  // (owner, 1 Nov 2026, "B Instagram 4:5"). One whose file isn't the box's shape (a photo taller than
+  // 9:16, a carousel's photo of another shape, a GIF) sits on the plain black matte.
   const [slideRatios, setSlideRatios] = useState<Record<number, number>>({});
   const noteSlide = (i: number, w: number, h: number) => {
     if (i === 0) noteSize(w, h);
@@ -199,7 +242,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
     },
     onError: (e: any, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["comments", post.id, user?.id ?? "anon"], ctx.prev);
-      toast.error(e?.message ?? "Could not post comment");
+      toast.error(userFacingMessage(e, "Could not post your comment. Try again."));
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["comments", post.id] });
@@ -294,7 +337,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                     type: "post",
                     id: post.id,
                     label: "This post",
-                    name: post.title || `Post by @${post.creator.handle}`,
+                    name: title || `Post by @${post.creator.handle}`,
                   },
                   {
                     type: "profile",
@@ -334,6 +377,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                   }
                 : undefined
             }
+            onKeyDown={hasSlides ? onSlideKey : undefined}
           >
             {isMotion && trailer ? (
               <video
@@ -344,6 +388,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                 muted
                 loop
                 playsInline
+                // Native controls (reels-rename 4): Home videos can be long-form now, so the sheet is
+                // where a viewer seeks, pauses and turns the sound on. No download, speed or cast.
+                controls
                 preload="metadata"
                 disablePictureInPicture
                 disableRemotePlayback
@@ -363,16 +410,16 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                   onTouchEnd={(e) => {
                     const start = (e.currentTarget as any)._x ?? 0;
                     const dx = e.changedTouches[0].clientX - start;
-                    if (dx < -30 && slideIdx < slides.length - 1) setSlideIdx((i) => i + 1);
-                    else if (dx > 30 && slideIdx > 0) setSlideIdx((i) => i - 1);
+                    if (dx < -30) goSlide(slideIdx + 1);
+                    else if (dx > 30) goSlide(slideIdx - 1);
                   }}
                 >
                   {slides.map((src, i) => (
                     <div key={i} className="relative h-full w-full shrink-0 overflow-hidden">
-                      {filled(slideRatios[i]) && <PhotoFill src={src} />}
+                      {filled(slideRatios[i]) && <PhotoMatte />}
                       <img
                         src={src}
-                        alt={`${post.title} ${i + 1}`}
+                        alt={`${title} ${i + 1}`}
                         draggable={false}
                         onLoad={(e) =>
                           noteSlide(i, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
@@ -382,21 +429,36 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                     </div>
                   ))}
                 </div>
-                <div className="pointer-events-none absolute left-0 right-0 top-2 flex items-center justify-center gap-1">
-                  {slides.map((_, i) => (
-                    <span key={i}
-                      className={`h-1.5 rounded-full transition-all ${i === slideIdx ? "w-5 bg-white" : "w-1.5 bg-white/55"}`} />
-                  ))}
-                </div>
+                <CarouselCounter index={slideIdx} count={slides.length} />
+                <button
+                  type="button"
+                  data-slide-nav="prev"
+                  aria-label={tp("carousel.prev.a11y")}
+                  aria-disabled={slideIdx === 0 || undefined}
+                  onClick={() => goSlide(slideIdx - 1)}
+                  className={`${SLIDE_NAV} focus-visible:left-2 pointer-fine:left-2`}
+                >
+                  <ChevronLeft className="h-5 w-5" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  data-slide-nav="next"
+                  aria-label={tp("carousel.next.a11y")}
+                  aria-disabled={slideIdx === slides.length - 1 || undefined}
+                  onClick={() => goSlide(slideIdx + 1)}
+                  className={`${SLIDE_NAV} focus-visible:right-2 pointer-fine:right-2`}
+                >
+                  <ChevronRight className="h-5 w-5" aria-hidden />
+                </button>
               </>
             ) : (
               <>
                 {post.cover_url && filled(mediaSize ? mediaSize.w / mediaSize.h : undefined) && (
-                  <PhotoFill src={post.cover_url} />
+                  <PhotoMatte />
                 )}
                 <img
                   src={post.cover_url}
-                  alt={post.title}
+                  alt={title}
                   draggable={false}
                   onLoad={(e) =>
                     noteSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
@@ -406,18 +468,9 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
               </>
             )}
 
-            {/* Mute toggle for reel/video */}
-            {isMotion && (
-              <button
-                onClick={() => setMuted((m) => !m)}
-                aria-label={muted ? "Unmute" : "Mute"}
-                className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-black/55 text-white backdrop-blur-md"
-              >
-                {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-              </button>
-            )}
           </div>
         </div>
+        {hasSlides && <CarouselDots index={slideIdx} count={slides.length} />}
 
         {/* Action row: like/comment/share bottom-left, save bottom-right */}
         <div className="mt-3 flex items-center justify-between px-4">
@@ -480,7 +533,14 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
 
         {/* Title + one-line description w/ dropdown expand */}
         <div className="mt-3 space-y-2 px-4">
-          <h2 className="font-display text-lg font-bold leading-tight">{post.title}</h2>
+          <h2 className="font-display text-lg font-bold leading-tight">{title}</h2>
+          {/* The post's age, and "Edited" after an Edit caption (migration 0025). */}
+          {MEDIA_SHAPE_ENABLED && (
+            <p className="text-xs text-muted-foreground">
+              {timeAgo(post.created_at)}
+              {captionEdited(post) && ` · ${tp("caption.edited")}`}
+            </p>
+          )}
           {post.caption && (
             <div>
               <div className="flex items-start gap-1">
@@ -532,7 +592,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
             label={labelOf(post)}
             creatorHandle={post.creator.handle}
             postId={post.id}
-            postName={post.title || `Post by @${post.creator.handle}`}
+            postName={title || `Post by @${post.creator.handle}`}
           />
         </div>
 
@@ -647,7 +707,7 @@ export function PostDetailSheet({ post, onClose }: { post: FeedPost; onClose: ()
                   <input
                     value={commentText}
                     onChange={(e) => setCommentText(e.target.value)}
-                    maxLength={1000}
+                    maxLength={MAX_COMMENT_LENGTH}
                     placeholder={replyTo ? `Reply to ${replyTo.name}…` : "Add a comment…"}
                     className="flex-1 rounded-full bg-surface-elevated px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary"
                   />

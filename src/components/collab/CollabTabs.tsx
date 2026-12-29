@@ -194,7 +194,7 @@ export function FirstInviteCard() {
         Your first invite lands here
       </p>
       <p className="mx-auto mt-2 max-w-[32ch] text-[15px] leading-[22px] text-muted-foreground">
-        Brands in the SokoSauti creator directory book you at your rates. You accept, deliver, and
+        Brands in the SokoSauti Creator Directory book you at your rates. You accept, deliver, and
         get paid when they approve.
       </p>
     </div>

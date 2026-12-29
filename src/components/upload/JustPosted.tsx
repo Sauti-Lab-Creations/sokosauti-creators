@@ -169,7 +169,7 @@ export function JustPosted({ postId, job, onGone }: JustPostedProps) {
           </p>
           <button
             type="button"
-            onClick={() => void navigate({ to: "/videos", search: { p: postId } })}
+            onClick={() => void navigate({ to: "/reels", search: { p: postId } })}
             className={cn(
               "inline-flex min-h-11 shrink-0 items-center rounded-full px-3 text-[15px] font-semibold text-primary",
               FOCUS,

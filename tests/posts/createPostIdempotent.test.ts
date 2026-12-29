@@ -168,6 +168,7 @@ describe("createPost with a client-made id", () => {
 });
 
 describe("what reaches the insert", () => {
+  /** The columns createPost wrote before migration 0025, and writes with MEDIA_SHAPE_ENABLED off. */
   const COLUMNS = [
     "caption",
     "category",
@@ -184,15 +185,52 @@ describe("what reaches the insert", () => {
     "type",
     "video_normalized",
   ];
+  /** As it ships (MEDIA_SHAPE_ENABLED on since 0025 was applied, 3 Nov 2026): 0025's three too. */
+  const SHIPPED = [
+    "caption",
+    "category",
+    "collab_brand",
+    "cover_url",
+    "creator_id",
+    "duration_ms",
+    "id",
+    "industry",
+    "is_hd",
+    "media_height",
+    "media_url",
+    "media_width",
+    "slides",
+    "title",
+    "trailer_url",
+    "type",
+    "video_normalized",
+  ];
+  const SHAPE = { media_width: 1080, media_height: 1920, duration_ms: 41_500 };
+  /** A post with a location (LOCATION_ENABLED is off), its shape, and two keys that are no column. */
+  const withStrays = () =>
+    ({
+      ...input({ id: POST_ID, location: "Nairobi", ...SHAPE }),
+      contest_hours: 24,
+      bogus: "x",
+    }) as CreatePostInput;
 
   it("only posts columns: an input that is not one never reaches it", async () => {
     const db = fakeDb();
-    const data = {
-      ...input({ id: POST_ID, location: "Nairobi" }),
-      contest_hours: 24,
-      bogus: "x",
-    } as CreatePostInput;
-    await createPostForUser(db.client, ME, data, { admin: db.client });
+    await createPostForUser(db.client, ME, withStrays(), { admin: db.client });
+    expect(Object.keys(db.postRows()[0]!).sort()).toEqual(SHIPPED);
+    // createPost writes the shape it is given (caption_edited_at is Edit caption's, never here).
+    expect(db.postRows()[0]).toMatchObject(SHAPE);
+  });
+
+  it("only the columns before 0025 while MEDIA_SHAPE_ENABLED is off (the kill switch)", async () => {
+    vi.resetModules();
+    vi.doMock("@/components/create/flags", async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      MEDIA_SHAPE_ENABLED: false,
+    }));
+    const { createPostForUser: create } = await import("../../src/lib/posts.server");
+    const db = fakeDb();
+    await create(db.client, ME, withStrays(), { admin: db.client });
     expect(Object.keys(db.postRows()[0]!).sort()).toEqual(COLUMNS);
   });
 

@@ -33,13 +33,14 @@ describe("deriveTitle", () => {
   });
 
   it("falls back to '{Type} by {name}', never 'by you'", () => {
-    expect(deriveTitle("", "Reel", "Amina Wanjiru")).toBe("Reel by Amina Wanjiru");
-    expect(deriveTitle("   ", "Video", "Amina Wanjiru")).toBe("Video by Amina Wanjiru");
+    // Today's words (owner, 1 Nov 2026): stored Reel is a "Video", stored Video a "Reel".
+    expect(deriveTitle("", "Reel", "Amina Wanjiru")).toBe("Video by Amina Wanjiru");
+    expect(deriveTitle("   ", "Video", "Amina Wanjiru")).toBe("Reel by Amina Wanjiru");
     expect(deriveTitle("", "Photo", "Amina Wanjiru")).toBe("Photo by Amina Wanjiru");
     for (const name of ["Amina", "", null]) {
       expect(deriveTitle("", "Reel", name)).not.toMatch(/by you/i);
     }
-    expect(deriveTitle("", "Reel", null)).toBe("Reel on SokoSauti");
+    expect(deriveTitle("", "Reel", null)).toBe("Video on SokoSauti");
   });
 });
 
@@ -210,6 +211,6 @@ describe("newPostInput (4.4)", () => {
 
   it("an empty caption gets the automatic title", () => {
     const d = draft({ kind: "Video", media: [video({ duration: 300 })], caption: "" });
-    expect(newPostInput(d, PATHS, "Amina Wanjiru").title).toBe("Video by Amina Wanjiru");
+    expect(newPostInput(d, PATHS, "Amina Wanjiru").title).toBe("Reel by Amina Wanjiru");
   });
 });

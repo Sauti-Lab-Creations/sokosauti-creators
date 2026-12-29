@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DialogError, settleAction } from "../../src/components/settings/AccountSection";
+import { UserFacingError } from "../../src/lib/userFacingError";
 
 // A refusal or failure of Delete account stays on screen: the dialog keeps it, inline,
 // instead of a toast that times out. The dialog renders in a portal (nothing on the
@@ -23,18 +24,28 @@ describe("settleAction", () => {
     );
   });
 
+  // The server's refusals arrive as UserFacingErrors (AccountDeletionError is one); any other
+  // error's text is technical and never shown (user-safe-errors C37).
   it("keeps the server's message as given, so the true state is shown", async () => {
     const refused = "We can't delete your account while a collaboration is funded.";
     await expect(
       settleAction(async () => {
-        throw new Error(refused);
+        throw new UserFacingError(refused, "refused");
       }, "Couldn't delete account"),
     ).resolves.toBe(refused);
     await expect(
       settleAction(async () => {
-        throw new Error(CANCELLED_NOT_DELETED);
+        throw new UserFacingError(CANCELLED_NOT_DELETED, "unavailable");
       }, "Couldn't delete account"),
     ).resolves.toBe(CANCELLED_NOT_DELETED);
+  });
+
+  it("never shows a technical error's text", async () => {
+    await expect(
+      settleAction(async () => {
+        throw new Error("Unauthorized: Invalid token");
+      }, "Couldn't delete account"),
+    ).resolves.toBe("Couldn't delete account");
   });
 
   it("falls back to its own line when the failure carries no message", async () => {

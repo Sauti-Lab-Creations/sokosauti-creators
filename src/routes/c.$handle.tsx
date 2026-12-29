@@ -13,7 +13,6 @@ import {
   Flag,
 } from "lucide-react";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
-import { AvailabilityBadge } from "@/components/AvailabilityBadge";
 import { KiteShareIcon } from "@/components/KiteShareIcon";
 import { ReportSheet } from "@/components/report/ReportSheet";
 import { toast } from "sonner";
@@ -35,6 +34,7 @@ import { targetFromTile } from "@/components/posts/postOptions";
 import { PostTile } from "@/components/posts/PostTile";
 import { labelOf, type PaidLabel } from "@/lib/paidLabel";
 import { supabase } from "@/integrations/supabase/client";
+import { userFacingMessage } from "@/lib/userFacingError";
 
 export const Route = createFileRoute("/c/$handle")({
   head: ({ params }) => ({
@@ -118,7 +118,8 @@ function CreatorProfilePage() {
   const { data: rule } = useQuery({
     queryKey: ["messaging-rule", preview?.id],
     queryFn: () => ruleFn({ data: { peer_id: preview!.id } }),
-    enabled: !!preview?.id && !isMe,
+    // Read on your own profile too: the badge's spoken name says "Verified brand" for a brand.
+    enabled: !!preview?.id,
   });
   const isBrand = !!rule?.is_brand;
   const canMessage = isBrand || following;
@@ -137,14 +138,14 @@ function CreatorProfilePage() {
       qc.invalidateQueries({ queryKey: ["follow-state", preview?.id, user?.id] });
       qc.invalidateQueries({ queryKey: ["creator", handle] });
     },
-    onError: (e: any) => toast.error(e?.message ?? "Couldn't follow"),
+    onError: (e: unknown) => toast.error(userFacingMessage(e, "Couldn't follow. Try again.")),
   });
 
   const chatMut = useMutation({
     mutationFn: () => startChatFn({ data: { peer_id: preview!.id } }),
     onSuccess: ({ conversation_id }) =>
       navigate({ to: "/chat/$conversationId", params: { conversationId: conversation_id } }),
-    onError: (e: any) => toast.error(e?.message ?? "Couldn't open chat"),
+    onError: (e: unknown) => toast.error(userFacingMessage(e, "Couldn't open chat. Try again.")),
   });
 
   // Realtime: when follower/subscriber counts change for this creator, refresh.
@@ -168,7 +169,7 @@ function CreatorProfilePage() {
 
   if (previewLoading) {
     return (
-      <AppShell title="Creator">
+      <AppShell>
         <Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" />
       </AppShell>
     );
@@ -176,7 +177,7 @@ function CreatorProfilePage() {
 
   if (!preview) {
     return (
-      <AppShell title="Creator">
+      <AppShell>
         <div className="pt-10 text-center">
           <p className="text-sm font-semibold">No creator with handle @{handle}</p>
           <Link to="/" className="mt-3 inline-block text-xs text-primary underline">Back to feed</Link>
@@ -238,12 +239,11 @@ function CreatorProfilePage() {
           </div>
           <h1 className="mt-4 flex items-center gap-1.5 font-display text-2xl font-bold">
             {preview.display_name}
-            {preview.verified && preview.is_premium && <VerifiedBadge className="h-5 w-5" />}
+            {preview.verified && preview.is_premium && (
+              <VerifiedBadge className="h-5 w-5" kind={isBrand ? "brand" : "creator"} />
+            )}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">@{preview.handle}</p>
-          {preview.is_premium && (
-            <div className="mt-2"><AvailabilityBadge status={preview.availability_status} /></div>
-          )}
           {preview.bio && <p className="mt-3 max-w-sm text-sm leading-relaxed text-foreground/80">{preview.bio}</p>}
 
           {canSeeFull && (

@@ -160,7 +160,8 @@ export async function findPaystackPlanByCode(
   const res = await paystackRequest<PaystackPlanData>(`/plan/${encodeURIComponent(planCode)}`);
   if (res.status === 404) return null;
   if (!res.ok || !res.data) {
-    throw new Error(`paystack plan lookup failed: ${res.message || res.status}`);
+    console.error("[billing] paystack plan lookup failed", res.status, res.message);
+    throw new Error("paystack plan lookup failed");
   }
   const known = matchCreatorsPlan(res.data);
   if (!known) {

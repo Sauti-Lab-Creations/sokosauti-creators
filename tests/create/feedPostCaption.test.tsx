@@ -109,9 +109,12 @@ describe("feedCaption", () => {
   });
 });
 
-describe("the Videos feed", () => {
-  it("shows the same caption-only text under a video", () => {
-    const videos = readFileSync(new URL("../../src/routes/videos.tsx", import.meta.url), "utf8");
+describe("the Reels tab", () => {
+  it("shows the same caption-only text under a reel", () => {
+    const videos = readFileSync(
+      new URL("../../src/components/reels/ReelsPage.tsx", import.meta.url),
+      "utf8",
+    );
     // The overlays live in VideoSlideChrome (create-v3 1.5), which shows the caption it is given.
     expect(videos).toContain("caption={feedCaption(post)}");
     expect(videos).not.toMatch(/post\.caption && post\.caption\.trim\(\)\) \|\| post\.title/);

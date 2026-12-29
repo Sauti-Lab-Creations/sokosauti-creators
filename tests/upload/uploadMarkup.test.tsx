@@ -106,10 +106,10 @@ describe("the posting row (S13)", () => {
     const out = html(createElement(PostingRow, { job: up, onOpen: () => {} }));
     expect(out).toContain('data-upload-target="row"');
     expect(out).toContain('src="blob:thumb"');
-    expect(out).toContain("Posting your reel");
+    expect(out).toContain("Posting your video");
     expect(out).toContain("12.4 of 31 MB");
     expect(out).toContain("42%");
-    expect(out).toContain('aria-label="Posting your reel, 42 percent. Double-tap for details."');
+    expect(out).toContain('aria-label="Posting your video, 42 percent. Double-tap for details."');
     expect(out).toContain('role="status"');
     expect(out).toContain("transform:scaleX(0.42)");
   });
@@ -127,7 +127,7 @@ describe("the posting row (S13)", () => {
     const out = html(
       createElement(PostingRow, { job: { ...up, status: "live" }, onOpen: () => {} }),
     );
-    expect(out).toContain("Your reel is live");
+    expect(out).toContain("Your video is live");
     expect(out).toContain("transform:scaleX(1)");
     expect(out).toContain("text-success");
     expect(out).toContain("disabled");
@@ -186,7 +186,7 @@ describe("the Live card (S16-b)", () => {
       createElement(LiveCard, { job: job({ status: "live" }), lowTier: true, onDone: () => {} }),
     );
     expect(out).toContain('role="status"');
-    expect(out).toContain("Your reel is on the home feed");
+    expect(out).toContain("Your video is on the home feed");
     expect(out).toContain(">View</button>");
   });
 
@@ -250,7 +250,7 @@ describe("JustPosted (S16-a)", () => {
     expect(out).toContain('data-cover="https://cdn/c.jpg"');
   });
 
-  it("a video gets the compact row to Videos", () => {
+  it("a reel (stored Video) gets the compact row to Reels", () => {
     const d = draft({ kind: "Video", media: [video()] });
     const out = html(
       createElement(JustPosted, {
@@ -259,7 +259,7 @@ describe("JustPosted (S16-a)", () => {
         onGone: () => {},
       }),
     );
-    expect(out).toContain("Your video is live in Videos");
+    expect(out).toContain("Your reel is live in Reels");
     expect(out).toContain(">View</button>");
     expect(out).not.toContain("data-feed-post");
   });
@@ -269,7 +269,7 @@ describe("the rate nudge (S16-a item 4)", () => {
   it("asks a Premium creator without a rate for the kind to set one", () => {
     state.query["collab/rates"] = { rates: { reel_rate: null, photo_rate: 40 } };
     const out = html(createElement(RateNudge, { kind: "Reel", isPremium: true }));
-    expect(out).toContain("Brands can book you for reels. Set your reel rate.");
+    expect(out).toContain("Brands can book you for videos. Set your video rate.");
     expect(out).toContain('href="/collaborations"');
     expect(out).toContain("Set rate");
   });

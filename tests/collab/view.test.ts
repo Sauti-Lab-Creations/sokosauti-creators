@@ -49,6 +49,37 @@ describe("card copy", () => {
     expect(v.rail).toEqual({ step: 1, paid: false });
   });
 
+  it("changes requested: the brand's words, and that the changes go up as a new post (licence v2)", () => {
+    const changes = (feedback: string | null) =>
+      cardView(
+        itemFor(
+          relayBooking(
+            {
+              status: "in_progress",
+              end_date: day(4),
+              deliverables: [
+                { id: "d1", content_type: "reel", status: "revision_requested", feedback },
+              ],
+            },
+            { status: "funded" },
+          ),
+        ),
+        ctx,
+      );
+    const v = changes("Show the label on the jar");
+    expect(v.stage).toBe("changes");
+    expect(v.status).toMatch(/^Changes requested · (4|5) days left$/);
+    expect(v.quote).toBe("Show the label on the jar");
+    expect(v.details).toEqual([
+      "You can post your changes as a new post. Your first post stays up unless you delete it.",
+    ]);
+    expect(v.primary).toBe("upload_changes");
+    expect(changes(null).details).toEqual([
+      "Safari Sips asked for changes.",
+      "You can post your changes as a new post. Your first post stays up unless you delete it.",
+    ]);
+  });
+
   it("a fresh invite does not nag", () => {
     const v = cardView(itemFor(relayBooking({ status: "pending", created_at: hoursAgo(5) })), ctx);
     expect(v.details).toEqual(["Safari Sips is waiting for your reply."]);
@@ -68,7 +99,7 @@ describe("card copy", () => {
     );
     const v = cardView(i, ctx);
     expect(v.amount).toEqual({ text: "$950", label: "Your share" });
-    expect(v.deliverables).toBe("1 Reel");
+    expect(v.deliverables).toBe("1 Video");
     expect(v.status).toMatch(/^Ready to deliver · (4|5) days left$/);
     expect(v.details).toHaveLength(1);
     expect([v.primary, v.secondary]).toEqual(["upload", null]);
@@ -210,7 +241,7 @@ describe("detail sheet", () => {
     ]);
     expect(d.deliver).toEqual([
       { label: "Photo", value: "2" },
-      { label: "Reel", value: "1 · $1,000 each" },
+      { label: "Video", value: "1 · $1,000 each" },
     ]);
     expect(d.campaignId).toMatch(/^SS-[0-9A-F]{8}$/);
   });
@@ -346,8 +377,8 @@ describe("copy matches what the data shows", () => {
     const d = detailView(i, ctx);
     expect(d.card.stage).toBe("in_review");
     expect(d.card.status).toBe("With Safari Sips for review");
-    expect(d.card.deliverables).toBe("1 Reel");
-    expect(d.deliver).toEqual([{ label: "Reel", value: "1 · $500 each" }]);
+    expect(d.card.deliverables).toBe("1 Video");
+    expect(d.deliver).toEqual([{ label: "Video", value: "1 · $500 each" }]);
     expect(JSON.stringify(d)).not.toMatch(/post link|story/i);
   });
 
@@ -407,7 +438,7 @@ describe("screen helpers", () => {
       ctx,
     );
     expect(cardLabel(v)).toMatch(
-      /^Safari Sips, New invite · Sent 5 hours ago, Offer \$1,000, 1 Reel, (3 – 30 Nov|Nov 3 – 30), Safari Sips is waiting for your reply\. Open details$/,
+      /^Safari Sips, New invite · Sent 5 hours ago, Offer \$1,000, 1 Video, (3 – 30 Nov|Nov 3 – 30), Safari Sips is waiting for your reply\. Open details$/,
     );
   });
 });

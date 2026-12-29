@@ -43,6 +43,7 @@ import {
 } from "@/lib/android/deviceTier";
 import { readLastLive } from "@/lib/create/persist";
 import { MAX_VIDEO_BYTES } from "@/lib/media/limits";
+import { isUserFacingError } from "@/lib/userFacingError";
 import { cn } from "@/lib/utils";
 
 /**
@@ -102,7 +103,20 @@ function show(mode: NormalizerStatus["mode"], stage: NormStage, fraction: number
 }
 
 type OwnPost = { id: string; media_url: string; trailer_url: string | null; cover_url: string };
-type CommunityPost = { id: string; source_url: string; claim_token: string };
+/**
+ * Another creator's video claimed for the community. The result goes to the claim's own staging path
+ * in the private normalize-staging bucket (security week 1, CR-S3); the server copies it into the
+ * owner's folder. The helper never writes where a post plays from.
+ */
+type CommunityPost = {
+  id: string;
+  source_url: string;
+  claim_token: string;
+  staging_bucket: string;
+  staging_path: string;
+};
+/** Where an encode is uploaded. */
+type UploadTarget = { bucket: string; path: string };
 
 export function VideoNormalizerWorker({ ui = "none" }: { ui?: "none" | "pill" | "card" }) {
   const { user } = useSession();
@@ -149,7 +163,8 @@ export function VideoNormalizerWorker({ ui = "none" }: { ui?: "none" | "pill" | 
         if (ctl.signal.aborted || paused()) return;
         if (run.communityDone >= COMMUNITY_MAX_PER_SESSION) return;
         if (COMMUNITY_GATE && !communityGateOpen(signals)) return;
-        const comm = await nextCommunityFn();
+        // `staging: true`: this worker uploads to the claim's staging path (an older build gets nothing).
+        const comm = await nextCommunityFn({ data: { staging: true } });
         if (!comm.post || ctl.signal.aborted || paused()) return;
         await processCommunity(comm.post, ctl.signal);
       } catch {
@@ -172,6 +187,7 @@ export function VideoNormalizerWorker({ ui = "none" }: { ui?: "none" | "pill" | 
       filename: string,
       cap: number,
       signal: AbortSignal,
+      target: UploadTarget,
     ): Promise<{ path: string } | { tooBig: number }> => {
       show(mode, "download", null);
       const resp = await fetch(fetchUrl, { signal });
@@ -186,21 +202,21 @@ export function VideoNormalizerWorker({ ui = "none" }: { ui?: "none" | "pill" | 
       );
       if (signal.aborted) throw stopped();
       show(mode, "upload", null);
-      const newPath = `${user!.id}/${Date.now()}-norm.mp4`;
-      const up = await supabase.storage.from(BUCKET).upload(newPath, out, {
+      const up = await supabase.storage.from(target.bucket).upload(target.path, out, {
         contentType: "video/mp4",
         upsert: false,
       });
       if (up.error) throw up.error;
-      // Stopped while uploading (Pause, or the post was deleted): the copy is not used.
+      // Stopped while uploading (Pause, or the post was deleted): the copy is not used. (A staged
+      // community file can't be removed from the browser; the server clears it with its claim.)
       if (signal.aborted) {
         void supabase.storage
-          .from(BUCKET)
-          .remove([newPath])
+          .from(target.bucket)
+          .remove([target.path])
           .catch(() => {});
         throw stopped();
       }
-      return { path: newPath };
+      return { path: target.path };
     };
 
     /** Works on one of the creator's own videos. False: skipped quietly (try other creators'). */
@@ -239,6 +255,7 @@ export function VideoNormalizerWorker({ ui = "none" }: { ui?: "none" | "pill" | 
           post.media_url.split("/").pop() ?? "in.mp4",
           cap,
           signal,
+          { bucket: BUCKET, path: `${user!.id}/${Date.now()}-norm.mp4` },
         );
         if ("tooBig" in result) {
           run.attempts.set(post.id, attempt - 1);
@@ -280,15 +297,15 @@ export function VideoNormalizerWorker({ ui = "none" }: { ui?: "none" | "pill" | 
           "source.mp4",
           MAX_VIDEO_BYTES,
           signal,
+          { bucket: post.staging_bucket, path: post.staging_path },
         );
         if ("tooBig" in result) {
           await skipCommunityFn({ data: { post_id: post.id, claim_token: post.claim_token } });
           run.communityDone += 1;
           return;
         }
-        await submitCommunityFn({
-          data: { post_id: post.id, claim_token: post.claim_token, trailer_url: result.path },
-        });
+        // The server reads the claim's staging path itself; no path is sent.
+        await submitCommunityFn({ data: { post_id: post.id, claim_token: post.claim_token } });
         run.communityDone += 1;
         run.attempts.delete(post.id);
       } catch (err) {
@@ -298,6 +315,13 @@ export function VideoNormalizerWorker({ ui = "none" }: { ui?: "none" | "pill" | 
           return;
         }
         console.error("normalize (community) failed", err);
+        if (isUserFacingError(err) && err.code === "refused") {
+          // The server refused the result and holds the post (review R1): the encode counts as this
+          // session's work, and the post isn't tried again this session.
+          run.attempts.set(post.id, MAX_ATTEMPTS);
+          run.communityDone += 1;
+          return;
+        }
         if (attempt >= MAX_ATTEMPTS) {
           try {
             await skipCommunityFn({ data: { post_id: post.id, claim_token: post.claim_token } });

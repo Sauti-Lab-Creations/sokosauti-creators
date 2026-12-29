@@ -27,12 +27,10 @@ import {
 import { CURRENCY_CHANNELS } from "@/lib/billing/payment-methods";
 import { withCancelledReference } from "@/lib/billing/checkout-return";
 import { isDowngrade, periodEnd } from "@/lib/billing/plan-lifecycle";
-import {
-  listingGaps as listingGapsOf,
-  premiumStartGaps,
-  type ListingGap,
-} from "@/lib/billing/listing-readiness";
+import type { AccountKind } from "@/lib/account-kind";
+import { listingGapsFor, premiumStartGaps, type ListingGap } from "@/lib/billing/listing-readiness";
 import type { SubscriptionRow } from "@/lib/billing/paystack-subscriptions.server";
+import { UserFacingError } from "@/lib/userFacingError";
 
 // Moved to plan-lifecycle.ts (pure) so the server and the page share it.
 export { renewsPremium } from "@/lib/billing/plan-lifecycle";
@@ -123,7 +121,11 @@ async function readPremiumRow(db: SupabaseClient, userId: string): Promise<Premi
     .eq("user_id", userId)
     .eq("environment", ENV)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  if (error) {
+    // Logged here; the person reads the plain sentence the server-function boundary gives it.
+    console.error("[billing] premium row read failed", error);
+    throw new Error("premium row read failed");
+  }
   if (!data) return null;
   const row = data as unknown as PremiumRow;
   return { ...row, amount_paid: row.amount_paid == null ? null : Number(row.amount_paid) };
@@ -235,7 +237,7 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
     }
     const billing: Billing = data.billing;
     if (billing === "yearly" && !YEARLY_ENABLED)
-      throw new Error("Yearly billing isn't available yet.");
+      throw new UserFacingError("Yearly billing isn't available yet.", "refused");
 
     const admin = await adminClient();
 
@@ -260,7 +262,8 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
     let email: string | null = null;
     if (isRealEmail(authEmail)) email = authEmail;
     else if (supplied) {
-      if (!isRealEmail(supplied)) throw new Error("Enter a valid email address to continue.");
+      if (!isRealEmail(supplied))
+        throw new UserFacingError("Enter a valid email address to continue.", "invalid");
       email = supplied;
     } else if (isRealEmail(stored)) email = stored;
 
@@ -312,7 +315,10 @@ export const startPremiumCheckout = createServerFn({ method: "POST" })
       });
     } catch (e) {
       console.error("[billing] paystack init failed", e instanceof Error ? e.message : e);
-      throw new Error("Couldn't open Paystack checkout. Please try again.");
+      throw new UserFacingError(
+        "Couldn't open Paystack checkout. Please try again.",
+        "unavailable",
+      );
     }
 
     return {
@@ -380,16 +386,29 @@ export const verifyPremiumPayment = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<VerifyPremiumResult> => {
     const { paystackRequest } = await import("@/lib/paystack.server");
-    const verify = await paystackRequest<VerifyData>(
-      `/transaction/verify/${encodeURIComponent(data.reference)}`,
-    );
+    let verify: Awaited<ReturnType<typeof paystackRequest<VerifyData>>>;
+    try {
+      verify = await paystackRequest<VerifyData>(
+        `/transaction/verify/${encodeURIComponent(data.reference)}`,
+      );
+    } catch (e) {
+      // A missing key or a network failure: logged, never named to the person (C23).
+      console.error("[billing] paystack verify unreachable", data.reference, e);
+      throw new UserFacingError(
+        "We couldn't confirm this payment yet. Check back in a few minutes.",
+        "unavailable",
+      );
+    }
     if (!verify.ok || !verify.data) {
       console.warn("[billing] paystack verify failed", {
         reference: data.reference,
         status: verify.status,
         message: verify.message,
       });
-      throw new Error("Couldn't confirm this payment with Paystack yet. Try again in a moment.");
+      throw new UserFacingError(
+        "We couldn't confirm this payment yet. Try again in a moment.",
+        "unavailable",
+      );
     }
     const tx = verify.data;
     if (tx.status !== "success") {
@@ -426,7 +445,10 @@ export const verifyPremiumPayment = createServerFn({ method: "POST" })
       });
     } catch (e) {
       console.error("[billing] verify fulfilment failed", e);
-      throw new Error("Payment received but not applied yet. It will be retried automatically.");
+      throw new UserFacingError(
+        "Payment received but not applied yet. It will be retried automatically.",
+        "unavailable",
+      );
     }
 
     if (result.outcome === "rejected") {
@@ -434,8 +456,9 @@ export const verifyPremiumPayment = createServerFn({ method: "POST" })
         reference: data.reference,
         reason: result.reason,
       });
-      throw new Error(
+      throw new UserFacingError(
         REJECTED_MESSAGES[result.reason] ?? "This payment couldn't be applied. Contact support.",
+        "refused",
       );
     }
     if (result.outcome === "ignored") {
@@ -616,7 +639,10 @@ async function replaceFutureSubscription(
       : write.is("paystack_subscription_code", null);
   }
   const { error } = await write;
-  if (error) throw new Error(error.message);
+  if (error) {
+    console.error("[billing] auto-renew write failed", error);
+    throw new Error("auto-renew write failed");
+  }
   return { ok: true, autoRenew };
 }
 
@@ -702,7 +728,10 @@ export const changePremium = createServerFn({ method: "POST" })
         })
         .eq("user_id", userId)
         .eq("environment", ENV);
-      if (intentErr) throw new Error(intentErr.message);
+      if (intentErr) {
+        console.error("[billing] pending change write failed", intentErr);
+        throw new Error("pending change write failed");
+      }
 
       // Paystack would keep charging a plan the page calls cancelled: on any
       // failure, refused or thrown, put the row back as it was.
@@ -771,7 +800,10 @@ export const changePremium = createServerFn({ method: "POST" })
       })
       .eq("user_id", userId)
       .eq("environment", ENV);
-    if (clearErr) throw new Error(clearErr.message);
+    if (clearErr) {
+      console.error("[billing] pending change clear failed", clearErr);
+      throw new Error("pending change clear failed");
+    }
     return { ok: true, pending: null, autoRenew: replaced.autoRenew };
   });
 
@@ -837,6 +869,12 @@ export interface PremiumBilling {
    * creator's listing is not refreshed (it never blocks a payment).
    */
   profileGaps: ListingGap[];
+  /**
+   * Creator or brand (src/lib/account-kind.server.ts): each sees its own Premium benefits, and a
+   * brand has no listing checklist (it is never listed). Null when it couldn't be read: the page
+   * then lists only what Premium gives both kinds.
+   */
+  accountKind: AccountKind | null;
 }
 
 /**
@@ -856,15 +894,19 @@ export const myPremiumBilling = createServerFn({ method: "GET" })
     // themselves, so a failed read shows no checklist rather than no page.
     let listingGaps: ListingGap[] = [];
     let profileGaps: ListingGap[] = [];
+    let kind: AccountKind | null = null;
     try {
+      const { accountKind } = await import("@/lib/account-kind.server");
+      kind = await accountKind(await adminClient(), context.userId);
       const { readListingProfile } = await import("@/lib/billing/listing-readiness.server");
       const profile = await readListingProfile(await adminClient(), context.userId);
-      listingGaps = premiumStartGaps(subscription, profile, new Date());
-      profileGaps = listingGapsOf(profile);
+      listingGaps = premiumStartGaps(subscription, profile, new Date(), kind);
+      profileGaps = listingGapsFor(profile, kind);
     } catch (e) {
       console.warn("[billing] listing profile read failed", e instanceof Error ? e.message : e);
     }
     return {
+      accountKind: kind,
       subscription,
       currencies: enabledCurrencies(process.env.PAYSTACK_ENABLED_CURRENCIES),
       prices: PRICING,

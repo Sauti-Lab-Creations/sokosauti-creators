@@ -355,11 +355,10 @@ export function CropPanel({
       ) : (
         <>
           <ShapeControl aspect={aspect} onAspect={onAspect} />
-          {(count > 1 || whole) && (
-            <p className="mt-1.5 text-[12px] leading-4 text-muted-foreground">
-              {whole ? t("crop.whole") : t("crop.shapeAll")}
-            </p>
-          )}
+          {/* One photo cropped: the post keeps only the frame's part (Home shows all of it). */}
+          <p className="mt-1.5 text-[12px] leading-4 text-muted-foreground">
+            {whole ? t("crop.whole") : count > 1 ? t("crop.shapeAll") : t("crop.cut")}
+          </p>
         </>
       )}
       <div className="mt-2 flex items-center justify-between gap-2">

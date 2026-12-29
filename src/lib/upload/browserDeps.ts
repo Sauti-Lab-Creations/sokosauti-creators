@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { compressPhoto } from "@/lib/create/compressImage";
 import type { DeliverableType } from "@/components/create/types";
 import { placeholderCover } from "@/lib/create/cover";
+import { removeEdit, trimToFile } from "@/lib/create/videoEdit";
 import type { DeliverableCheck } from "./deliver";
 import type { UploadDeps, WakeLockEnv } from "./manager";
 import { browserNetEnv } from "./netPolicy";
@@ -121,6 +122,8 @@ export function browserUploadDeps(): UploadDeps {
     },
     compressPhoto,
     placeholderCover,
+    editVideo: (input) => trimToFile(input),
+    dropEdit: removeEdit,
     net: browserNetEnv(probe),
     clock: {
       now: () => Date.now(),

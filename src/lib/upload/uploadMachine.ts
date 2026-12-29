@@ -5,6 +5,7 @@
 //        → validating → creating → [delivering] → live
 // any → paused (retries used up) | failed(code) | cancelled | live_unsent (brand step failed)
 import type { CollabContext, Draft, Intent, PostKind } from "@/components/create/types";
+import { videoEdited } from "@/lib/create/videoEdit";
 import { RETRYABLE, type UploadErrorCode, type UploadErrorDetail } from "./errors";
 
 export type JobStatus =
@@ -43,6 +44,16 @@ export const STAGE_PCT = {
   validating: [92, 96],
   creating: [96, 99],
   delivering: [99, 100],
+} as const;
+
+/**
+ * A trimmed or muted video (create-v3 5.11): the copy path is made on the phone while preparing,
+ * which then weighs up to 15 % of the bar.
+ */
+export const EDIT_STAGE_PCT = {
+  ...STAGE_PCT,
+  preparing: [2, 15],
+  uploading: [15, 92],
 } as const;
 
 /** The UI is updated at most 4 times a second for progress alone (2.4). */
@@ -102,8 +113,16 @@ export type Job = {
   indeterminate: boolean;
   /** The file being sent (0-based) and how many there are. */
   file: { index: number; count: number };
-  /** Photo i of n while preparing, else null. */
-  preparing: { index: number; count: number } | null;
+  /**
+   * Photo i of n while preparing, else null. A trimmed or muted video is one item with the copy
+   * path's progress (`fraction`, 0 to 1).
+   */
+  preparing: { index: number; count: number; fraction?: number } | null;
+  /**
+   * The video posts through the copy path (a trim or Sound off, create-v3 5.11): never the
+   * original file. Absent in summaries from older builds.
+   */
+  videoEdit?: boolean;
   /** Storage path per prepared file, in upload order ("" until that file is up). */
   uploaded: string[];
   /** Paths a failed or abandoned attempt may have left behind, removed once the job ends. */
@@ -111,7 +130,13 @@ export type Job = {
   paths: JobPaths;
   /** Automatic retries used since the last success. */
   attempts: number;
-  error: { code: UploadErrorCode; retryable: boolean; detail?: UploadErrorDetail } | null;
+  error: {
+    code: UploadErrorCode;
+    retryable: boolean;
+    detail?: UploadErrorDetail;
+    /** `edit_space`: the bytes to free on the phone. */
+    need?: number;
+  } | null;
   wifiOnly: boolean;
   /** Seconds left, once the estimate is stable (after 5 s of uploading), else null. */
   etaSeconds: number | null;
@@ -137,6 +162,8 @@ export type JobEvent =
   | { type: "START" }
   | { type: "CHECKED" }
   | { type: "PREPARING"; index: number; count: number }
+  /** The copy path's progress (create-v3 5.11), 0 to 1. */
+  | { type: "EDIT_PROGRESS"; fraction: number }
   | { type: "PREPARED"; totalBytes: number; count: number; local?: LocalMedia | null }
   | { type: "FILE"; index: number }
   /** Bytes sent of the whole post; null when the transport can't tell (D2 fallback). */
@@ -158,7 +185,7 @@ export type JobEvent =
   | { type: "DELIVERED"; at: number }
   | { type: "DELIVER_FAILED"; at: number }
   | { type: "SEND_AGAIN" }
-  | { type: "FAIL"; code: UploadErrorCode; detail?: UploadErrorDetail }
+  | { type: "FAIL"; code: UploadErrorCode; detail?: UploadErrorDetail; need?: number }
   | { type: "RETRY" }
   | { type: "CANCEL" }
   | { type: "SET_WIFI_ONLY"; on: boolean }
@@ -253,6 +280,7 @@ export function newJob(input: {
     indeterminate: false,
     file: { index: 0, count: 0 },
     preparing: null,
+    videoEdit: videoEdited(draft),
     uploaded: [],
     orphans: [],
     paths: { slides: [] },
@@ -271,8 +299,9 @@ export function newJob(input: {
 
 /** The percentage this state is worth before the never-backwards rule (5.2). */
 export function computePct(job: Job): number {
+  const stages = job.videoEdit ? EDIT_STAGE_PCT : STAGE_PCT;
   const span = (stage: keyof typeof STAGE_PCT, f: number) => {
-    const [a, b] = STAGE_PCT[stage];
+    const [a, b] = stages[stage];
     return a + (b - a) * Math.min(1, Math.max(0, f));
   };
   const status = isWaiting(job.status) ? (job.resume ?? "uploading") : job.status;
@@ -280,6 +309,7 @@ export function computePct(job: Job): number {
     case "checking":
       return span("checking", 0.5);
     case "preparing":
+      if (job.preparing?.fraction !== undefined) return span("preparing", job.preparing.fraction);
       return span("preparing", job.preparing ? job.preparing.index / job.preparing.count : 0);
     case "uploading":
       return span("uploading", job.totalBytes ? job.sentBytes / job.totalBytes : 0);
@@ -314,6 +344,12 @@ export function reduceJob(job: Job, e: JobEvent): Job {
     case "PREPARING":
       return s === "preparing"
         ? settle(job, { preparing: { index: e.index, count: e.count } })
+        : job;
+    case "EDIT_PROGRESS":
+      return s === "preparing"
+        ? settle(job, {
+            preparing: { index: 0, count: 1, fraction: Math.min(1, Math.max(0, e.fraction)) },
+          })
         : job;
     case "PREPARED":
       if (s !== "preparing") return job;
@@ -420,9 +456,12 @@ export function reduceJob(job: Job, e: JobEvent): Job {
         status: "failed",
         resume: null,
         etaSeconds: null,
-        error: e.detail
-          ? { code: e.code, retryable: RETRYABLE[e.code], detail: e.detail }
-          : { code: e.code, retryable: RETRYABLE[e.code] },
+        error: {
+          code: e.code,
+          retryable: RETRYABLE[e.code],
+          ...(e.detail ? { detail: e.detail } : {}),
+          ...(e.need !== undefined ? { need: e.need } : {}),
+        },
       });
     case "RETRY":
       if (s === "failed" && job.error?.retryable) {
@@ -481,7 +520,11 @@ export function shouldNotify(before: Job | undefined, after: Job, lastAt: number
     before.status !== after.status ||
     before.error !== after.error ||
     before.file.index !== after.file.index ||
-    before.preparing !== after.preparing ||
+    // A new photo (or the start and end of preparing) shows at once; the copy path's fraction is
+    // progress like bytes.
+    before.preparing?.index !== after.preparing?.index ||
+    before.preparing?.count !== after.preparing?.count ||
+    (before.preparing === null) !== (after.preparing === null) ||
     before.uploaded !== after.uploaded ||
     before.wifiOnly !== after.wifiOnly ||
     before.indeterminate !== after.indeterminate

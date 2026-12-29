@@ -21,6 +21,8 @@ import {
   isUpgrade,
   periodEnd,
 } from "@/lib/billing/plan-lifecycle";
+import type { AccountKind } from "@/lib/account-kind";
+import { freeLine } from "./copy";
 
 export type { PremiumRow };
 
@@ -211,7 +213,13 @@ function renewAction(row: PremiumRow, currency: Currency, primary?: boolean): St
  * The status card. `fallback` is the currency the page charges in: it prices
  * the Renew button, and a card charge when the row's own currency is unknown.
  */
-export function describeStatus(row: PremiumRow | null, now: Date, fallback: Currency): StatusInfo {
+export function describeStatus(
+  row: PremiumRow | null,
+  now: Date,
+  fallback: Currency,
+  /** Creator or brand: the Free line names what Premium gives this kind (./copy.ts). */
+  kind: AccountKind | null = null,
+): StatusInfo {
   const fmt = formatPlanDate;
   if (!row || row.plan !== "premium") {
     const actions: StatusAction[] = [];
@@ -248,7 +256,7 @@ export function describeStatus(row: PremiumRow | null, now: Date, fallback: Curr
     }
     return {
       tone: "neutral",
-      line: "Upgrade for the blue tick, brand collabs and a booking link.",
+      line: freeLine(kind),
       actions,
     };
   }
@@ -470,13 +478,7 @@ export function describeCard(
 
 export type DowngradeTarget = { plan: PlanKey; billing: Billing | null };
 
-/** What Premium switches on, and so what a move to Free switches off. */
-export const PREMIUM_FEATURES = [
-  "Your blue tick",
-  "Brand collab briefs and the Collabs tab",
-  "Your booking link",
-  "Your SokoSauti directory listing",
-];
+/** What a move to Free switches off is per account kind: `premiumLosses` in ./copy.ts. */
 
 export interface DowngradeCopy {
   title: string;

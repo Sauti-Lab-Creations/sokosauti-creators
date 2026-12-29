@@ -42,19 +42,30 @@ export type BookingBrand = {
   username: string | null;
   business_name: string | null;
   logo_url: string | null;
+  /**
+   * The handle of the brand's SokoSauti Creators profile, when it has one: set by this app's
+   * listBookingsForUser (brandHandles), never by SokoSauti. Missing when the lookup failed.
+   */
+  profile_handle?: string | null;
 };
 
 /**
  * The brand ad licence a booking carries (bookings.list `ad_terms`, SokoSauti phase 2): the version
  * the brand's booking sheet showed, its months and its text, and when the creator agreed. Null when
  * the booking carries none (sent before the licence, or by a SokoSauti that doesn't send it): then
- * the old one-tap accept stays.
+ * the old one-tap accept stays. The text keeps its paragraph breaks (licence v2 has four).
  */
 export type AdTerms = {
   version: string;
   months: number;
   summary: string;
   creatorAcceptedAt: string | null;
+  /**
+   * Whether the version is still the newest in force (licence v2): false when SokoSauti says it was
+   * superseded, so the creator can't agree to it any more. Null when SokoSauti didn't say (an older
+   * SokoSauti, or its read failed), which counts as current.
+   */
+  current: boolean | null;
 };
 
 export function adTermsOf(v: Json | undefined): AdTerms | null {
@@ -75,6 +86,7 @@ export function adTermsOf(v: Json | undefined): AdTerms | null {
     months,
     summary,
     creatorAcceptedAt: typeof v.creator_accepted_at === "string" ? v.creator_accepted_at : null,
+    current: typeof v.current === "boolean" ? v.current : null,
   };
 }
 

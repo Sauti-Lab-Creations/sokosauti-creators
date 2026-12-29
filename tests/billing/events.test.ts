@@ -173,6 +173,8 @@ describe("relay signature", () => {
     delete process.env.PAYSTACK_RELAY_SECRET;
     const res = await handleRelayRequest(await relayRequest(creatorsCharge()), admin);
     expect(res.status).toBe(503);
+    // Like any outage: no setting is named to the caller (user-safe-errors C48).
+    await expect(res.text()).resolves.toBe("Unavailable");
   });
 
   it("answers 400 to a body that is not JSON", async () => {

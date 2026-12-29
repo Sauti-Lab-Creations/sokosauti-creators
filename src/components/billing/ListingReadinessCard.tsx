@@ -6,7 +6,7 @@ const COPY = {
   /** A new Premium: the payment buttons wait for these. */
   start: {
     title: "Complete your profile to go Premium",
-    body: "Premium lists you in the SokoSauti creator directory, and brands see these first. Add them in Settings, then come back here to pay.",
+    body: "Creator Premium lists you in the SokoSauti Creator Directory, and brands see these first. Add them in Settings, then come back here to pay.",
   },
   /** A renewal: payments go through, but the listing is held. */
   held: {
@@ -16,7 +16,8 @@ const COPY = {
 } as const;
 
 /**
- * The billing page's profile checklist: what the SokoSauti creator directory
+ * The billing page's profile checklist (creators only: a brand account is never listed, so
+ * myPremiumBilling gives it no gaps and this renders nothing): what the SokoSauti creator directory
  * listing still needs. `start` before a new Premium (the page holds its pay
  * buttons), `held` for a renewal whose listing is not being sent. Plain
  * props, so it renders without a router; the page passes the Settings link as

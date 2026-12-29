@@ -13,7 +13,11 @@ import {
   type DowngradeTarget,
 } from "@/components/billing/premium-status";
 import { usePremiumBilling } from "@/hooks/usePremiumBilling";
-import { usePaystackCheckout, type VerifiedCheckout } from "@/hooks/usePaystackCheckout";
+import {
+  UNCONFIRMED,
+  usePaystackCheckout,
+  type VerifiedCheckout,
+} from "@/hooks/usePaystackCheckout";
 import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 import { useBillingCurrency } from "@/lib/billing-currency";
 import {
@@ -29,6 +33,8 @@ import {
 } from "@/lib/billing/checkout-return";
 import { periodEnd } from "@/lib/billing/plan-lifecycle";
 import { YEARLY_ENABLED, type Billing } from "@/lib/billing/pricing";
+import { userFacingMessage } from "@/lib/userFacingError";
+import { PromoField } from '@/components/billing/PromoField';
 
 type BillingSearch = {
   reference?: string;
@@ -63,6 +69,7 @@ export const Route = createFileRoute("/billing")({
       { property: "og:description", content: "Your Premium plan, payments and renewals." },
       { property: "og:url", content: "https://creators.sokosauti.com/billing" },
       { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
     links: [{ rel: "canonical", href: "https://creators.sokosauti.com/billing" }],
   }),
@@ -75,7 +82,7 @@ const CHANGE_ERRORS: Record<ChangeError | "server_error", string> = {
   no_paid_plan: "There's no paid period to schedule a change for.",
   nothing_pending: "There's no scheduled change to undo.",
   paystack_disable_failed:
-    "We couldn't update your Paystack subscription, so nothing changed. Please try again.",
+    "We couldn't update your subscription, so nothing changed. Please try again.",
   server_error: "Something went wrong on our side and nothing changed. Please try again.",
 };
 
@@ -130,14 +137,14 @@ function toastUnconfirmed(verified: VerifiedCheckout | null, error: string | nul
   if (verified?.reason === "not_successful") {
     // Paystack's final answer: abandoned, failed or reversed.
     toast("Payment not completed", {
-      description: "Paystack didn't confirm a payment. Nothing was charged.",
+      description: "The payment wasn't confirmed. Nothing was charged.",
     });
   } else if (!verified && error) {
     toast("We couldn't confirm your payment", { description: error });
   } else {
     // 'pending': Paystack is still processing it, and the webhook applies it later.
     toast("Still confirming your payment", {
-      description: "Paystack hasn't confirmed it yet; your Premium updates as soon as it does.",
+      description: "Your payment isn't confirmed yet; your plan updates as soon as it is.",
     });
   }
 }
@@ -151,6 +158,7 @@ function BillingPage() {
     currencies: enabled,
     listingGaps,
     profileGaps,
+    accountKind,
     loaded,
     loading,
     error,
@@ -218,7 +226,7 @@ function BillingPage() {
         // The checkout would be refused: the checklist above says what to add.
         toast("Complete your profile first", {
           description:
-            "Premium lists you in the SokoSauti creator directory, so it needs a full profile.",
+            "Creator Premium lists you in the SokoSauti Creator Directory, so it needs a full profile.",
         });
       } else if (action?.kind === "upgrade") {
         // One tap away: the card's button opens Paystack's checkout.
@@ -309,7 +317,7 @@ function BillingPage() {
           return { ok: verified.ok, verified, error: null };
         } catch (e) {
           console.error("[billing] verify after redirect failed", e);
-          return { ok: false, verified: null, error: e instanceof Error ? e.message : null };
+          return { ok: false, verified: null, error: userFacingMessage(e, UNCONFIRMED) };
         }
       };
       let result = await verify();
@@ -380,7 +388,7 @@ function BillingPage() {
       else window.location.assign(res.url);
     } catch (e) {
       console.error("[billing] manage link failed", e);
-      toast.error("Couldn't open Paystack", {
+      toast.error("Couldn't open your card settings", {
         description: "Please try again or contact support.",
       });
     } finally {
@@ -460,7 +468,7 @@ function BillingPage() {
 
   if (loading) {
     return (
-      <AppShell title="Premium">
+      <AppShell>
         <Loader2 className="mx-auto mt-12 h-6 w-6 animate-spin text-primary" />
       </AppShell>
     );
@@ -468,7 +476,7 @@ function BillingPage() {
 
   if (!user) {
     return (
-      <AppShell title="Premium">
+      <AppShell>
         <div className="space-y-5 pt-10 text-center">
           <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-gradient-primary text-primary-foreground shadow-glow">
             <Lock className="h-7 w-7" />
@@ -487,7 +495,7 @@ function BillingPage() {
 
   if (error && !loaded) {
     return (
-      <AppShell title="Premium">
+      <AppShell>
         <div className="space-y-4 pt-10 text-center">
           <p className="text-sm text-muted-foreground">We couldn't load your plan right now.</p>
           <button
@@ -517,6 +525,7 @@ function BillingPage() {
     busy: { change: changing || checkoutLoading, manage: portalLoading, confirming },
     listingGaps,
     profileGaps,
+    accountKind,
     completeProfile:
       profileGaps.length > 0 || listingGaps.length > 0 ? (
         // Photo first: Settings shows it above the profile form.
@@ -533,7 +542,7 @@ function BillingPage() {
   // The Android app under Play Billing: Premium's status only, read-only, with no plans below it.
   if (readOnly) {
     return (
-      <AppShell title="Premium">
+      <AppShell>
         <div className="space-y-5 pt-1">
           <BillingView {...viewProps} section="status" readOnly />
         </div>
@@ -542,7 +551,7 @@ function BillingPage() {
   }
 
   return (
-    <AppShell title="Premium">
+    <AppShell>
       <div className="space-y-5 pt-1">
         <BillingView {...viewProps} section="status" />
 
@@ -550,7 +559,10 @@ function BillingPage() {
           {...viewProps}
           section="plans"
           notice={
-            needEmail ? <ReceiptEmailField value={billingEmail} onChange={setBillingEmail} /> : null
+            <>
+              {accountKind === 'creator' && <PromoField billing={billing} onApplied={refresh} />}
+              {needEmail && <ReceiptEmailField value={billingEmail} onChange={setBillingEmail} />}
+            </>
           }
         />
 
@@ -570,6 +582,7 @@ function BillingPage() {
         busy={changing}
         onOpenChange={(open) => !open && setDowngrade(null)}
         onConfirm={() => void handleDowngradeConfirm()}
+        accountKind={accountKind}
       />
     </AppShell>
   );

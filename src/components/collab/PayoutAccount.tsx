@@ -15,6 +15,8 @@ import {
   type PayoutCurrency,
   type PayoutType,
 } from "@/lib/payout.functions";
+import { payoutAccountStatusWord } from "@/lib/collab/view";
+import { userFacingMessage } from "@/lib/userFacingError";
 
 type Kind = "bank" | "mobile";
 type Country = { currency: PayoutCurrency; label: string; flag: string; bankType: PayoutType; prefix: string; mobile: boolean; resolvable: boolean };
@@ -68,7 +70,8 @@ export function PayoutAccountSection({ bare = false }: { bare?: boolean } = {}) 
       qc.setQueryData(PAYOUT_ACCOUNT_KEY, { account: null, receipt_email: data?.receipt_email ?? null });
       toast.success("Payout account removed");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) =>
+      toast.error(userFacingMessage(e, "Couldn't remove this payout account. Try again.")),
   });
 
   const addButtons: Array<{ key: string; label: string; Icon: typeof Smartphone; onClick?: () => void; disabled?: boolean; hint?: string }> = [];
@@ -99,7 +102,12 @@ export function PayoutAccountSection({ bare = false }: { bare?: boolean } = {}) 
       ) : isLoading ? (
         <Loader2 className="mx-auto my-4 h-5 w-5 animate-spin text-primary motion-reduce:animate-none" />
       ) : error ? (
-        <p className="mt-2 text-[13px] text-destructive">{(error as Error).message}</p>
+        <p className="mt-2 text-[13px] text-destructive">
+          {userFacingMessage(
+            error,
+            "We couldn't load your payout method. Reload the page to try again.",
+          )}
+        </p>
       ) : account ? (
         <SavedCard
           account={account}
@@ -148,7 +156,9 @@ function SavedCard({ account, onChange, onRemove, removing }: { account: PayoutA
           <p className="truncate text-[13px] text-muted-foreground">{account.account_name} · {account.currency}</p>
         </div>
         {account.status && account.status !== "verified" && account.status !== "active" ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[13px] font-bold text-warning">{account.status}</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-[13px] font-bold text-warning">
+            {payoutAccountStatusWord(account.status)}
+          </span>
         ) : (
           <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-[13px] font-bold text-success">
             <BadgeCheck className="h-3.5 w-3.5" aria-hidden />Verified
@@ -208,7 +218,10 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
         setErr("We couldn't find this account. Check the number and bank.");
       }
     },
-    onError: (e: Error) => { setResolvedName(null); setErr(e.message); },
+    onError: (e: Error) => {
+      setResolvedName(null);
+      setErr(userFacingMessage(e, "We couldn't check this account. Try again."));
+    },
   });
 
   const save = useMutation({
@@ -218,7 +231,8 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
       toast.success(kind === "mobile" ? "Mobile money verified ✓" : "Bank account verified ✓");
       onSaved(r.account);
     },
-    onError: (e: Error) => setErr(e.message),
+    onError: (e: Error) =>
+      setErr(userFacingMessage(e, "We couldn't save this payout account. Try again.")),
   });
 
   const back = () => { setErr(null); if (step === 0) onCancel(); else setStep(step - 1); };
@@ -270,7 +284,14 @@ function AddFlow({ kind, onCancel, onSaved }: { kind: Kind; onCancel: () => void
           </div>
           <div className="mt-2 max-h-64 space-y-1 overflow-y-auto">
             {providers.isLoading && <Loader2 className="mx-auto my-4 h-5 w-5 animate-spin text-primary motion-reduce:animate-none" />}
-            {providers.error && <p className="text-[13px] text-destructive">{(providers.error as Error).message}</p>}
+            {providers.error && (
+              <p className="text-[13px] text-destructive">
+                {userFacingMessage(
+                  providers.error,
+                  "We couldn't load the list of banks and providers. Try again in a moment.",
+                )}
+              </p>
+            )}
             {!providers.isLoading && !providers.error && filtered.length === 0 && <p className="py-3 text-center text-[13px] text-muted-foreground">No matches</p>}
             {filtered.map((p) => (
               <button key={p.code} type="button" onClick={() => { setProvider(p); setNumber(""); setStep(2); }}

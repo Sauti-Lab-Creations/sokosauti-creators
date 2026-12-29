@@ -5,7 +5,8 @@
 // so nothing here makes the draft dirty.
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { resizeContentWithKeyboard, trackKeyboardInset } from "@/lib/android/viewportWidget";
-import { coverSampleTimes, frameAt, frameLuma, pickCoverTime } from "@/lib/create/cover";
+import { frameAt, frameLuma, pickCoverTime } from "@/lib/create/cover";
+import { rangeSampleTimes } from "@/lib/create/videoEdit";
 import { connection, readConnection, type ConnectionInfo } from "@/lib/upload/netPolicy";
 import { keyboardOpen } from "./composerLogic";
 import { seekFrame, whenVideoReady } from "./composerHooks";
@@ -55,15 +56,17 @@ export function usePreflight(draft: Draft | null, live: boolean): void {
 /**
  * The default cover (5.3): the brightest of the 10%, 30% and 50% samples that isn't black, captured
  * at full size; null when no frame could be captured (the upload then makes the branded
- * placeholder). As cover.ts's chooseDefaultCover, with each seek settled by `seekFrame`.
+ * placeholder). As cover.ts's chooseDefaultCover, with each seek settled by `seekFrame`. With a
+ * trim (create-v3 5.7) the samples are 10 %, 30 % and 50 % of the range, so the cover is inside it.
  */
 async function defaultCover(
   video: HTMLVideoElement,
-  duration: number,
+  range: { start: number; end: number },
 ): Promise<{ at: number; blob: Blob } | null> {
   try {
     const samples: { t: number; luma: number }[] = [];
-    for (const t of coverSampleTimes(duration)) {
+    const times = rangeSampleTimes(range);
+    for (const t of times) {
       await seekFrame(video, t);
       try {
         samples.push({ t, luma: frameLuma(video) });
@@ -71,7 +74,9 @@ async function defaultCover(
         // An unreadable sample just doesn't count.
       }
     }
-    const at = pickCoverTime(samples, duration);
+    const lit = pickCoverTime(samples, range.end - range.start);
+    // No sample lit: the middle sample of the range (pickCoverTime's fallback is the clip's).
+    const at = samples.some((s) => s.t === lit) ? lit : times[2];
     await seekFrame(video, at);
     return { at, blob: await frameAt(video, at) };
   } catch {
@@ -108,7 +113,17 @@ export function useVideoCover(input: {
   const draftId = draft?.id ?? null;
   const clipKey = clip?.previewable ? clip.key : null;
   const clipDuration = clip?.duration ?? null;
-  const needsDefault = live && !!clipKey && !coverBlob && coverAt === null && !failed.has(clipKey);
+  const trimStart = draft?.trim?.start ?? null;
+  const trimEnd = draft?.trim?.end ?? null;
+  // The default waits while the Edit layer has the video (a trim that moved the cover out of the
+  // range is given a new one when the layer closes).
+  const needsDefault =
+    live &&
+    !!clipKey &&
+    !coverBlob &&
+    coverAt === null &&
+    layer !== "edit" &&
+    !failed.has(trimStart === null ? clipKey : `${clipKey}:${trimStart}-${trimEnd}`);
   const needsCapture =
     live &&
     !!clipKey &&
@@ -136,7 +151,13 @@ export function useVideoCover(input: {
       await whenVideoReady(video);
       if (needsDefault) {
         const duration = clipDuration ?? (Number.isFinite(video.duration) ? video.duration : null);
-        const res = duration ? await defaultCover(video, duration) : null;
+        const range =
+          trimStart !== null && trimEnd !== null
+            ? { start: trimStart, end: trimEnd }
+            : duration
+              ? { start: 0, end: duration }
+              : null;
+        const res = range ? await defaultCover(video, range) : null;
         if (!still()) return;
         if (res) {
           blobTimes.current.set(res.blob, res.at);
@@ -147,7 +168,8 @@ export function useVideoCover(input: {
           });
         } else {
           // No frame: the upload makes the branded placeholder instead.
-          setFailed((s) => new Set(s).add(clipKey));
+          const key = trimStart === null ? clipKey : `${clipKey}:${trimStart}-${trimEnd}`;
+          setFailed((s) => new Set(s).add(key));
         }
         return;
       }
@@ -173,7 +195,18 @@ export function useVideoCover(input: {
     return () => {
       cancelled = true;
     };
-  }, [video, clipKey, draftId, needsDefault, needsCapture, coverAt, coverBlob, clipDuration]);
+  }, [
+    video,
+    clipKey,
+    draftId,
+    needsDefault,
+    needsCapture,
+    coverAt,
+    coverBlob,
+    clipDuration,
+    trimStart,
+    trimEnd,
+  ]);
 
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   useEffect(() => {

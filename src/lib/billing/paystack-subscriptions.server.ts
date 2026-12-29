@@ -100,7 +100,10 @@ export async function loadLiveSubscription(
     .eq("user_id", userId)
     .eq("environment", "live")
     .maybeSingle();
-  if (error) throw error;
+  if (error) {
+    console.error("[billing] live subscription read failed", error);
+    throw new Error("live subscription read failed");
+  }
   return (data as unknown as SubscriptionRow | null) ?? null;
 }
 
@@ -262,7 +265,8 @@ export async function fetchSubscription(code: string): Promise<FetchedSubscripti
     };
   }
   if (!res.ok || !res.data) {
-    throw new Error(`paystack subscription fetch failed: ${res.message || res.status}`);
+    console.error("[billing] paystack subscription fetch failed", res.status, res.message);
+    throw new Error("paystack subscription fetch failed");
   }
   const status = String(res.data.status ?? "").toLowerCase();
   const plan = res.data.plan && typeof res.data.plan === "object" ? res.data.plan : null;

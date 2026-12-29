@@ -6,6 +6,7 @@
 // Settings. Pure data only (no React, no server imports), so both runtimes and
 // the unit tests read it.
 
+import type { AccountKind } from "@/lib/account-kind";
 import { renewsPremium } from "./plan-lifecycle";
 
 /** The bio must say something about the creator; shorter reads as empty on the profile page. */
@@ -77,14 +78,26 @@ export function listingGaps(profile: ListingProfile | null | undefined): Listing
 /**
  * The gaps that block a payment: none for a renewal (Premium now, or ended
  * within the notice window), so a creator is never refused a renewal over a
- * field added after they joined; the profile's gaps for a new Premium.
+ * field added after they joined; the profile's gaps for a new Premium. None
+ * for a brand account: a brand is never listed in the Creator Directory
+ * (src/lib/directory.server.ts), so its Premium needs no listing fields.
  */
 export function premiumStartGaps(
   row: Parameters<typeof renewsPremium>[0],
   profile: ListingProfile | null | undefined,
   now: Date,
+  kind: AccountKind = "creator",
 ): ListingGap[] {
+  if (kind === "brand") return [];
   return renewsPremium(row, now) ? [] : listingGaps(profile);
+}
+
+/** What the profile lacks for a directory listing; nothing for a brand, which is never listed. */
+export function listingGapsFor(
+  profile: ListingProfile | null | undefined,
+  kind: AccountKind,
+): ListingGap[] {
+  return kind === "brand" ? [] : listingGaps(profile);
 }
 
 /** The gaps as a phrase for a sentence: "profile photo, city". */

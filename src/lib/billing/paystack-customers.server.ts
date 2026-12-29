@@ -46,7 +46,11 @@ export async function ensurePaystackCustomer(
       body: { email: args.email },
     });
     customerCode = created.ok ? created.data?.customer_code : undefined;
-    if (!customerCode) throw new Error(`paystack_customer_unavailable: ${created.message}`);
+    if (!customerCode) {
+      // The provider's answer goes to the log; the error carries a code only.
+      console.error("[billing] paystack customer create failed", created.status, created.message);
+      throw new Error("paystack_customer_unavailable");
+    }
   }
 
   // An email another creators account used before hands this account that

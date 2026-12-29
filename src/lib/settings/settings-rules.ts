@@ -71,6 +71,8 @@ export interface SettingsProfile {
   notif_comments?: boolean | null;
   notif_follows?: boolean | null;
   is_brand?: boolean | null;
+  /** Premium's mirror on the profile: only then does a save push the listing. */
+  is_premium?: boolean | null;
   handle_updated_at?: string | null;
 }
 

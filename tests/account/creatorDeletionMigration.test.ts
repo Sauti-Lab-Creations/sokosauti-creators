@@ -159,8 +159,14 @@ describe("files (owner decision C, product rule 4)", () => {
     const shape = /t\.trailer_url ~ '([^']+)'/.exec(where);
     expect(shape).not.toBeNull();
     const re = new RegExp(shape![1]!);
-    // The path VideoNormalizerWorker uploads, in the helper's own folder.
-    expect(VIDEO_NORMALIZER).toContain("const newPath = `${user!.id}/${Date.now()}-norm.mp4`;");
+    // The shape VideoNormalizerWorker gives its own encodes. Since migration 0027 (security week 1,
+    // CR-S3) a community copy is made by the server in the post OWNER's folder, in the same shape
+    // (src/lib/community-normalize.server.ts); this rule still finds the copies made before it, which
+    // sit in the helpers' folders.
+    expect(VIDEO_NORMALIZER).toContain("path: `${user!.id}/${Date.now()}-norm.mp4`");
+    expect(
+      readFileSync(new URL("../../src/lib/community-normalize.server.ts", import.meta.url), "utf8"),
+    ).toContain("const dest = `${post.creator_id}/${now}-norm.mp4`;");
     const helper = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     expect(re.test(`${helper}/${Date.now()}-norm.mp4`)).toBe(true);
     // createPost accepts any path, so nothing else in another account's folder matches.

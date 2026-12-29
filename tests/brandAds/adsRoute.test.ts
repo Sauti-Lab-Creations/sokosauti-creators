@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { continueCopies, handleSokoSautiAds, type AdsDeps } from "../../src/lib/brand-ads.server";
 import {
   ASSET,
+  BOOKING,
   BRAND,
   CREATOR,
+  DELIVERABLE,
   OTHER_CREATOR,
   POST,
   SECRET,
@@ -23,12 +25,24 @@ let reconciled: string[];
 let suspended: Set<string>;
 let getDeps: ReturnType<typeof vi.fn>;
 
+/** bookings.list as the Collabs reconcile reads it: P7's deliverable with this review status. */
+const listing = (status = "approved", deliverable = DELIVERABLE) => ({
+  ok: true,
+  bookings: [
+    {
+      id: BOOKING,
+      delivered_posts: [{ deliverable_id: deliverable, source_post_id: POST, status }],
+    },
+  ],
+});
+
 function deps(over: Partial<AdsDeps> = {}): () => Promise<AdsDeps> {
   getDeps = vi.fn(async () => ({
     admin: f.admin,
     suspended: async (ids: string[]) => new Set(ids.filter((id) => suspended.has(id))),
     reconcile: async (id: string) => {
       reconciled.push(id);
+      return listing();
     },
     ...over,
   }));
@@ -332,6 +346,98 @@ describe("asset.save", () => {
       ok: false,
       error: "moderated",
       child_safety: true,
+    });
+  });
+
+  describe("only a version the brand approved (licence v2)", () => {
+    it("never copies a version the brand sent back, replaced, withdrawn or still in review: 409 not_approved", async () => {
+      for (const review of [
+        "revision_requested",
+        "replaced",
+        "withdrawn",
+        "pending_review",
+        "none",
+      ]) {
+        f.db.rows("post_bookings")[0]!.review_status = review;
+        reconciled = [];
+        const { status, body } = await send("asset.save", saveBody(), {
+          reconcile: async (id) => {
+            reconciled.push(id);
+            return listing(review);
+          },
+        });
+        expect([review, status, body]).toEqual([review, 409, { ok: false, error: "not_approved" }]);
+        // The Collabs reconcile was asked first, in case the approval hadn't reached this app.
+        expect(reconciled).toEqual([CREATOR]);
+      }
+      expect(f.storage.copies).toEqual([]);
+      expect(f.db.rows("brand_ad_copies")).toEqual([]);
+    });
+
+    it("a row still in review here that the brand approved: the reconcile brings it up, then it copies", async () => {
+      f.db.rows("post_bookings")[0]!.review_status = "pending_review";
+      const { status, body } = await send("asset.save", saveBody(), {
+        reconcile: async (id) => {
+          reconciled.push(id);
+          f.db.rows("post_bookings")[0]!.review_status = "approved";
+          return listing();
+        },
+      });
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ ok: true, status: "ready" });
+      expect(reconciled).toEqual([CREATOR]);
+      // An approved row is copied without asking SokoSauti again.
+      reconciled = [];
+      await send("asset.save", saveBody({ asset_id: crypto.randomUUID() }));
+      expect(reconciled).toEqual([]);
+    });
+
+    it("answers copying while SokoSauti can't be asked, so it asks again; nothing is copied", async () => {
+      f.db.rows("post_bookings")[0]!.review_status = "pending_review";
+      for (const reconcile of [
+        async () => {
+          throw new Error("Relay bookings.list failed: HTTP 503");
+        },
+        () => new Promise<never>(() => {}),
+      ]) {
+        const { status, body } = await send("asset.save", saveBody(), {
+          reconcile,
+          saveBudgetMs: 80,
+        });
+        expect([status, body]).toEqual([200, { ok: true, status: "copying" }]);
+      }
+      expect(f.storage.copies).toEqual([]);
+      expect(f.db.rows("brand_ad_copies")).toEqual([]);
+    });
+
+    it("a legacy delivery is copied only when bookings.list lists it approved for the booking", async () => {
+      f.storage.objects["creator-media"]!.add(`${CREATOR}/old.mp4`).add(`${CREATOR}/old.jpg`);
+      const legacy = saveBody({
+        source_post_id: null,
+        legacy_paths: [`${CREATOR}/old.mp4`, `${CREATOR}/old.jpg`],
+      });
+      for (const answer of [
+        listing("revision_requested"),
+        listing("approved", crypto.randomUUID()),
+        { ok: true, bookings: [] },
+        { ok: true },
+      ]) {
+        const { status, body } = await send("asset.save", legacy, {
+          reconcile: async () => answer,
+        });
+        expect([status, body]).toEqual([409, { ok: false, error: "not_approved" }]);
+      }
+      const down = await send("asset.save", legacy, {
+        reconcile: async () => {
+          throw new Error("Relay bookings.list failed: HTTP 503");
+        },
+      });
+      expect(down.body).toEqual({ ok: true, status: "copying" });
+      expect(f.storage.copies).toEqual([]);
+      const launched = await send("asset.save", legacy, {
+        reconcile: async () => listing("launched"),
+      });
+      expect(launched.body).toMatchObject({ ok: true, status: "ready" });
     });
   });
 

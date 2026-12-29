@@ -2,7 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { MEDIA_SHAPE_ENABLED } from "@/components/create/flags";
 import type { PaidLabel } from "@/lib/paidLabel";
+import { UserFacingError } from "@/lib/userFacingError";
 
 export type PublicCreator = {
   id: string;
@@ -31,7 +33,22 @@ export type PublicCreator = {
     created_at: string;
     /** How many photos a carousel has (the tile's badge). */
     slideCount: number;
+    /** A Reel's or Video's length (migration 0025, only while MEDIA_SHAPE_ENABLED). */
+    duration_ms?: number | null;
   }[];
+};
+
+/** A posts row as getCreatorProfile reads it (its column list is built at runtime). */
+type CreatorPostRow = {
+  id: string;
+  type: string;
+  title: string;
+  cover_url: string;
+  collab_brand: string | null;
+  created_at: string;
+  views: number | null;
+  slides: string[] | null;
+  duration_ms?: number | null;
 };
 
 export type ProfilePreview = {
@@ -43,7 +60,6 @@ export type ProfilePreview = {
   verified: boolean;
   is_premium: boolean;
   bio: string;
-  availability_status: "available" | "busy" | "unavailable";
 };
 
 export const getCreatorByHandle = createServerFn({ method: "GET" })
@@ -65,7 +81,11 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
     const [{ data: posts }, { count: followers }, { count: following }, { count: subscribers }] = await Promise.all([
       supabaseAdmin
         .from("posts")
-        .select("id,type,title,cover_url,collab_brand,created_at,views,slides")
+        // duration_ms is migration 0025's: the video and reel tiles' length, named only while
+        // MEDIA_SHAPE_ENABLED.
+        .select<string, CreatorPostRow>(
+          `id,type,title,cover_url,collab_brand,created_at,views,slides${MEDIA_SHAPE_ENABLED ? ",duration_ms" : ""}`,
+        )
         .eq("creator_id", p.id)
         .order("created_at", { ascending: false }),
       supabaseAdmin.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", p.id),
@@ -116,6 +136,7 @@ export const getCreatorByHandle = createServerFn({ method: "GET" })
         paid: labels.get(x.id) ?? null,
         created_at: x.created_at,
         slideCount: Array.isArray(x.slides) ? x.slides.length : 0,
+        ...(MEDIA_SHAPE_ENABLED ? { duration_ms: x.duration_ms ?? null } : {}),
       })),
     };
   });
@@ -125,7 +146,8 @@ export const toggleFollow = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ creator_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    if (userId === data.creator_id) throw new Error("You can't follow yourself");
+    if (userId === data.creator_id)
+      throw new UserFacingError("You can't follow yourself", "refused");
     const { data: existing } = await supabase
       .from("follows")
       .select("follower_id")
@@ -170,7 +192,7 @@ export const getCreatorPreview = createServerFn({ method: "GET" })
     const handle = data.handle.replace(/^@/, "").toLowerCase();
     const { data: p } = await supabaseAdmin
       .from("profiles")
-      .select("id,handle,display_name,bio,avatar_url,cover_url,verified,is_premium,availability_status")
+      .select("id,handle,display_name,bio,avatar_url,cover_url,verified,is_premium")
       .eq("handle", handle)
       .maybeSingle();
     if (!p) return null;
@@ -185,7 +207,6 @@ export const getCreatorPreview = createServerFn({ method: "GET" })
       verified: !!p.verified,
       is_premium: !!p.is_premium,
       bio: p.bio ?? "",
-      availability_status: (p.availability_status ?? "available") as "available" | "busy" | "unavailable",
     };
   });
 
@@ -213,7 +234,8 @@ export const listFollowers = createServerFn({ method: "POST" })
         .eq("follower_id", userId)
         .eq("following_id", data.creator_id)
         .maybeSingle();
-      if (!row) throw new Error("Follow this creator to view their followers");
+      if (!row)
+        throw new UserFacingError("Follow this creator to view their followers", "forbidden");
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: rows } = await supabaseAdmin
@@ -233,15 +255,6 @@ export const listFollowers = createServerFn({ method: "POST" })
         verified: !!f.verified,
         is_premium: !!f.is_premium,
       }));
-  });
-
-export const requestVerification = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const { supabase, userId } = context;
-    const { data, error } = await supabase.rpc("request_verification", { _user_id: userId });
-    if (error) throw error;
-    return { status: data as string };
   });
 
 export const foundingVerifiedCount = createServerFn({ method: "GET" }).handler(async () => {

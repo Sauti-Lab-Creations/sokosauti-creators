@@ -34,7 +34,8 @@ import {
   queueDeletedPostFiles,
 } from "../../src/lib/posts.server";
 import { NORM_TRAILER, storagePath } from "../../src/lib/reports.server";
-import { deleteErrorCode } from "../../src/lib/posts.shared";
+import { DELETE_ERROR_MESSAGE, deleteErrorCode } from "../../src/lib/posts.shared";
+import { UserFacingError, toPublicError } from "../../src/lib/userFacingError";
 
 type Row = Record<string, unknown>;
 
@@ -396,5 +397,18 @@ describe("the codes the phone reads (DeleteErrorCode)", () => {
     expect(deleteErrorCode(new Error("Couldn't delete this post. Try again."))).toBe("failed");
     expect(deleteErrorCode(new TypeError("Failed to fetch"))).toBe("failed");
     expect(deleteErrorCode(null)).toBe("failed");
+  });
+
+  // user-safe-errors 5B.2: deletePost now answers with a sentence and the code beside it.
+  it("reads deletePost's code, whatever its words", () => {
+    for (const code of ["account_suspended", "not_authorized", "failed"] as const) {
+      const answer = new UserFacingError(DELETE_ERROR_MESSAGE[code], code);
+      expect(deleteErrorCode(answer)).toBe(code);
+      expect(answer.message).not.toMatch(/_/);
+    }
+    // A technical error the server boundary replaced is just a failure to try again.
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(deleteErrorCode(toPublicError(new Error("Unauthorized: Invalid token")))).toBe("failed");
+    log.mockRestore();
   });
 });

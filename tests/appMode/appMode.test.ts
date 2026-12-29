@@ -235,6 +235,8 @@ describe("appModeScript (root head, before paint)", () => {
       "/collaborations",
       "/chat/3f2c",
       "/c/someone",
+      "/reels",
+      // The old Videos tab: kept so its redirect to /reels isn't sent home first.
       "/videos",
       "/search",
       "/privacy",

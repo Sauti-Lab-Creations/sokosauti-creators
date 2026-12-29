@@ -14,12 +14,13 @@ import { useLowTier } from "@/components/create/shellUi";
 import { useSession } from "@/hooks/use-session";
 import { track } from "@/lib/analytics/track";
 import type { DeleteOutcome } from "@/lib/booked-posts.server";
-import { deletedToast, postKind, postNoun, type DeleteCase } from "@/lib/bookedPostCopy";
+import type { CaptionEdited } from "@/lib/posts.server";
+import { deletedToast, postKind, postNoun, type DeleteSheetCopy } from "@/lib/bookedPostCopy";
 import { getPostManageInfo, type PostManageInfo } from "@/lib/posts.functions";
 import { uploadActions } from "@/lib/upload/manager";
 import { t } from "./copy";
-import { postDeleted } from "./postActions";
-import { dropPost, postLink, type PostSurface, type PostTarget } from "./postOptions";
+import { postDeleted, postEdited } from "./postActions";
+import { dropPost, patchPost, postLink, type PostSurface, type PostTarget } from "./postOptions";
 
 /** How long a deleted post's tile takes to leave the grid (3.5 item 5). */
 export const LEAVE_MS = 200;
@@ -91,6 +92,32 @@ function refetchAfterDelete(qc: QueryClient, target: PostTarget, outcome: Delete
   for (const queryKey of keys) void qc.invalidateQueries({ queryKey });
 }
 
+/**
+ * The caches after Edit caption (3.7): every loaded list and the post's manage info get the new
+ * caption and title at once. Home's feed is patched, not fetched again (a fresh load would re-rank
+ * it under the creator); the owner's grid and profile are fetched again.
+ */
+function patchAfterCaption(qc: QueryClient, target: PostTarget, res: CaptionEdited): void {
+  const patch = {
+    caption: res.caption,
+    title: res.title,
+    ...(res.caption_edited_at ? { caption_edited_at: res.caption_edited_at } : {}),
+  };
+  postEdited(target.id, patch);
+  qc.setQueriesData({ queryKey: ["posts"] }, (d: unknown) => patchPost(d, target.id, patch));
+  qc.setQueriesData({ queryKey: ["my-posts"] }, (d: unknown) => patchPost(d, target.id, patch));
+  qc.setQueriesData({ queryKey: ["post-manage", target.id] }, (d: unknown) =>
+    d && typeof d === "object" && !("gone" in d) ? { ...d, caption: res.caption } : d,
+  );
+  if (target.handle) {
+    qc.setQueriesData({ queryKey: ["creator", target.handle] }, (d: unknown) =>
+      patchPost(d, target.id, patch),
+    );
+    void qc.invalidateQueries({ queryKey: ["creator", target.handle] });
+  }
+  void qc.invalidateQueries({ queryKey: ["my-posts"] });
+}
+
 export function usePostActions() {
   const qc = useQueryClient();
   const { user } = useSession();
@@ -98,21 +125,30 @@ export function usePostActions() {
   const uid = user?.id;
   return useMemo(
     () => ({
+      /** Edit caption saved: every surface shows the new words, and "Caption updated". */
+      afterCaptionEdit(target: PostTarget, res: CaptionEdited) {
+        patchAfterCaption(qc, target, res);
+        showSnack(t("caption.saved"));
+        track("caption_edit", {});
+      },
       /**
-       * A delete went through (or the post was already gone). `shown` is the case the sheet
-       * showed; `startedAt` when Delete was tapped.
+       * A delete went through (or the post was already gone). `shown` is what the sheet showed:
+       * its case, and whether its booking carries a licence the creator agreed to (licence v2);
+       * `startedAt` when Delete was tapped.
        */
       afterDelete(
         target: PostTarget,
         outcome: DeleteOutcome,
-        shown: DeleteCase,
+        shown: Pick<DeleteSheetCopy, "case" | "adLicence">,
         startedAt: number,
       ) {
         postDeleted(target.id);
         showSnack(
           !outcome.booked && outcome.gone
             ? t("delete.gone", { noun: postNoun(target) })
-            : deletedToast(outcome, new Date(), postKind(target), shown),
+            : deletedToast(outcome, new Date(), postKind(target), shown.case, {
+                adLicence: shown.adLicence,
+              }),
         );
         for (const job of uploadActions.getJobs()) {
           if (job.postId === target.id) uploadActions.dismiss(job.id);
@@ -130,7 +166,7 @@ export function usePostActions() {
           lowTier ? LEAVE_LOW_MS : LEAVE_MS,
         );
         track("delete_done", {
-          case: shown,
+          case: shown.case,
           outcome: outcome.booked ? outcome.outcome : outcome.gone ? "gone" : "deleted",
           ms: Date.now() - startedAt,
         });

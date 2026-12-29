@@ -33,10 +33,11 @@ export const APP_REFERRER = /^android-app:\/\/com\.sokosauti\.creators(\/|$)/;
  * goes to the home feed in app mode. Every page a purchase, sign-up or
  * payment return needs is here: /auth, /~oauth (Google) and / (its return and
  * the email-confirm link), /reset-password, /billing (Paystack's callback and
- * cancel return), /settings and /account (the way in to Premium).
+ * cancel return), /settings and /account (the way in to Premium). /reels is the Reels tab, and
+ * /videos stays so its redirect to /reels isn't sent home first.
  */
 export const APP_PATHS =
-  /^\/(?:$|(?:auth|reset-password|account|settings|billing|collaborations|chat|videos|search|c|privacy|terms|unsubscribe|delete-account|child-safety|admin|~oauth|\.lovable)(?:\/|$))/;
+  /^\/(?:$|(?:auth|reset-password|account|settings|billing|collaborations|chat|reels|videos|search|c|privacy|terms|unsubscribe|delete-account|child-safety|admin|~oauth|\.lovable)(?:\/|$))/;
 export const APP_HOME = "/";
 
 export function detectAppMode(i: {

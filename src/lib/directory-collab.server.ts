@@ -130,7 +130,12 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
   const header =
     request.headers.get("x-soko-signature") ?? request.headers.get("x-sokosauti-signature") ?? "";
   const check = await verifyDirectorySignature(raw, header);
-  if (check === "unconfigured") return new Response("not configured", { status: 503 });
+  // A missing secret answers like any outage, so a caller can't learn which setting is unset
+  // (user-safe-errors R4, C48); the log names it.
+  if (check === "unconfigured") {
+    console.error("[config] directory-collab: DIRECTORY_WEBHOOK_SECRET is not set");
+    return new Response("Unavailable", { status: 503 });
+  }
   if (check !== "valid") {
     return new Response("invalid signature", { status: 401 });
   }
@@ -361,7 +366,8 @@ export async function handleDirectoryCollabRequest(request: Request): Promise<Re
     // retry loop on the brand side. Ack and log for follow-up.
     console.error("[directory-collab] upsert failed", error);
     return Response.json(
-      { ok: true, event, booking_id: bookingId, stored: false, error: error.message },
+      // A code only: the database's words stay in the log above (C47).
+      { ok: true, event, booking_id: bookingId, stored: false, error: "store_failed" },
       { status: 200 },
     );
   }

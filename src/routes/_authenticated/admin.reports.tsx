@@ -12,6 +12,7 @@ import {
   type ReviewReport,
 } from "@/lib/reports.functions";
 import { EVIDENCE_LINK_SECONDS, REPORT_TARGET_LABEL } from "@/lib/reports";
+import { userFacingMessage } from "@/lib/userFacingError";
 
 // The moderators' queue for in-app reports (accounts with the admin or moderator role). The safety
 // email links here with ?report=<id>. Evidence is shown from private copies through links that
@@ -30,7 +31,7 @@ export const Route = createFileRoute("/_authenticated/admin/reports")({
   }),
   errorComponent: ({ error }) => (
     <div className="p-6 text-sm text-destructive">
-      {error instanceof Error ? error.message : "Something went wrong"}
+      {userFacingMessage(error, "Something went wrong. Reload the page to try again.")}
     </div>
   ),
 });
@@ -118,7 +119,7 @@ function ReportsPage() {
       )}
       {error && (
         <div className="rounded-2xl bg-destructive/10 p-4 text-sm text-destructive">
-          {(error as Error).message}
+          {userFacingMessage(error, "We couldn't load the reports. Reload the page to try again.")}
         </div>
       )}
       {data && data.length === 0 && (
@@ -162,7 +163,7 @@ function ReportCard({ r, focused }: { r: ReviewReport; focused: boolean }) {
       setNote("");
       qc.invalidateQueries({ queryKey: ["admin-reports"] });
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "That action failed"),
+    onError: (e) => toast.error(userFacingMessage(e, "That action failed. Try again.")),
   });
 
   const confirmThen = (message: string, v: Parameters<typeof act.mutate>[0]) => {

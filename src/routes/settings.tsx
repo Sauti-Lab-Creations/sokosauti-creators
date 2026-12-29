@@ -10,10 +10,17 @@ import { myProfile } from "@/lib/posts.functions";
 import { updateProfile, disableAccount, deleteAccount } from "@/lib/account.functions";
 import { updateNotifPrefs } from "@/lib/notifications.functions";
 import { validateUploadedMedia } from "@/lib/mediaValidation.functions";
+import {
+  UserFacingError,
+  errorKind,
+  isUserFacingError,
+  userFacingMessage,
+} from "@/lib/userFacingError";
 import { listingGaps, type ListingGap, type ListingGapKey } from "@/lib/billing/listing-readiness";
 import { PREMIUM_BILLING_KEY } from "@/hooks/usePremiumBilling";
 import { useAppHidesPurchases } from "@/hooks/useAppHidesPurchases";
 import { uploadActions } from "@/lib/upload/manager";
+import { endShareSession } from "@/components/chat/storyShare";
 import {
   handleLock,
   profileForm,
@@ -62,9 +69,21 @@ const GAP_TARGET: Record<ListingGapKey, string> = {
  * drops the Premium sync clause (no purchase steering); today the app reads the web's.
  */
 const PROFILE_DESCRIPTION =
-  "What brands see in the SokoSauti creator directory. Changes sync automatically once you're premium, and only complete profiles are listed.";
+  "What brands see in the SokoSauti Creator Directory. Changes sync automatically once you're premium, and only complete profiles are listed.";
 const APP_PROFILE_DESCRIPTION =
-  "What brands see in the SokoSauti creator directory. Only complete profiles are listed.";
+  "What brands see in the SokoSauti Creator Directory. Only complete profiles are listed.";
+/** A brand account's line: it is never listed in the Creator Directory, Premium or not. */
+const BRAND_PROFILE_DESCRIPTION =
+  "Your public brand profile on SokoSauti Creators. Brand accounts aren't listed in the Creator Directory.";
+
+/**
+ * The social section's line. The handles reach brands only through the Creator Directory, where a
+ * brand account is never listed, so a brand's line doesn't say brands see them.
+ */
+const SOCIAL_DESCRIPTION =
+  "Show brands where else you create. Optional, and self-reported for now.";
+const BRAND_SOCIAL_DESCRIPTION =
+  "Where else your brand posts. Optional, and self-reported for now.";
 
 /** The alert named in the message when its switch cannot be saved. */
 const ALERT_NAMES: Record<keyof NotifPrefs, string> = {
@@ -174,7 +193,7 @@ function SettingsPage() {
       qc.invalidateQueries({ queryKey: [PREMIUM_BILLING_KEY] });
       qc.invalidateQueries({ queryKey: ["directory-listing"] });
     },
-    onError: (e: Error) => toast.error(e.message ?? "Couldn't save"),
+    onError: (e: Error) => toast.error(userFacingMessage(e, "Couldn't save. Try again.")),
   });
 
   const saveSocials = useMutation({
@@ -184,7 +203,7 @@ function SettingsPage() {
       toast.success("Social handles saved");
       qc.invalidateQueries({ queryKey: ["my-profile"] });
     },
-    onError: (e: Error) => toast.error(e.message ?? "Couldn't save"),
+    onError: (e: Error) => toast.error(userFacingMessage(e, "Couldn't save. Try again.")),
   });
 
   // The switch moves at once and snaps back with a message if the save fails.
@@ -250,8 +269,10 @@ function SettingsPage() {
   const saving = saveProfile.isPending || saveSocials.isPending;
 
   // The listing rule, read from what the creator has typed so far (the photo comes from the saved profile).
+  // A brand account is never listed in the Creator Directory: no listing rule, no meter.
+  const isBrand = !!profile?.is_brand;
   const gaps: ListingGap[] =
-    form && profile
+    form && profile && !isBrand
       ? listingGaps({
           display_name: form.displayName,
           avatar_url: profile.avatar_url,
@@ -264,7 +285,7 @@ function SettingsPage() {
       : [];
   const missing = new Set<ListingGapKey>(gaps.map((g) => g.key));
   const lock = handleLock({
-    isBrand: !!profile?.is_brand,
+    isBrand,
     handleUpdatedAt: profile?.handle_updated_at,
     now: new Date(),
   });
@@ -296,9 +317,14 @@ function SettingsPage() {
     try {
       const ext = (file.name.split(".").pop() || "").toLowerCase();
       if (!IMAGE_EXT_ALLOW.has(ext) || (file.type && !IMAGE_MIME_ALLOW.has(file.type))) {
-        throw new Error("Only JPEG, PNG, GIF, WebP, or HEIC images are allowed.");
+        throw new UserFacingError(
+          "Only JPEG, PNG, GIF, WebP, or HEIC images are allowed.",
+          "invalid",
+        );
       }
-      if (file.size > 15 * 1024 * 1024) throw new Error("Image must be under 15 MB.");
+      if (file.size > 15 * 1024 * 1024) {
+        throw new UserFacingError("Image must be under 15 MB.", "too_large");
+      }
       const safeExt = ext === "jpeg" ? "jpg" : ext;
       const path =
         kind === "avatar"
@@ -307,7 +333,11 @@ function SettingsPage() {
       const { error: upErr } = await supabase.storage
         .from("creator-media")
         .upload(path, file, { upsert: true, contentType: file.type });
-      if (upErr) throw upErr;
+      if (upErr) {
+        // Storage's own words ("Bucket not found", a policy, a size limit) stay in the console.
+        console.error("[settings] photo upload failed", upErr);
+        throw upErr;
+      }
       await validateUploadedMedia({ data: { path } });
       const { data: pub } = supabase.storage.from("creator-media").getPublicUrl(path);
       await updFn({
@@ -318,7 +348,11 @@ function SettingsPage() {
       qc.invalidateQueries({ queryKey: [PREMIUM_BILLING_KEY] });
       qc.invalidateQueries({ queryKey: ["directory-listing"] });
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "Upload failed");
+      toast.error(
+        !isUserFacingError(e) && errorKind(e) === "too_large"
+          ? "That photo is too large. Choose a smaller one."
+          : userFacingMessage(e, "Upload failed. Try again."),
+      );
     } finally {
       setUploading((u) => ({ ...u, [kind]: false }));
     }
@@ -374,9 +408,11 @@ function SettingsPage() {
   };
 
   // A post still on its way is ended before the session goes, while it can still delete what was
-  // uploaded; it never carries on under the next creator who signs in on this phone.
+  // uploaded; it never carries on under the next creator who signs in on this phone. A story
+  // being shared (or one that failed, with its file) is forgotten the same way.
   const signOut = async () => {
     await uploadActions.endSession();
+    endShareSession();
     await supabase.auth.signOut();
     qc.clear();
     navigate({ to: "/" });
@@ -386,12 +422,13 @@ function SettingsPage() {
     try {
       await disableFn();
       await uploadActions.endSession();
+      endShareSession();
       await supabase.auth.signOut();
       qc.clear();
       toast("Account disabled");
       navigate({ to: "/" });
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "Couldn't disable account");
+      toast.error(userFacingMessage(e, "Couldn't disable your account. Try again."));
     }
   };
 
@@ -402,6 +439,7 @@ function SettingsPage() {
     await deleteFn();
     // The account is gone: nothing of its posts is kept for a next sign-in.
     await uploadActions.endSession({ forget: true });
+    endShareSession();
     await supabase.auth.signOut();
     qc.clear();
     toast("Account deleted");
@@ -432,13 +470,22 @@ function SettingsPage() {
             onPickAvatar={(file) => void uploadImage(file, "avatar")}
             onPickCover={(file) => void uploadImage(file, "cover")}
             onFocusGap={focusGap}
+            listing={!isBrand}
+            premium={!!profile.is_premium}
+            readOnly={readOnly}
           />
 
           <SectionCard
             id="profile"
             icon={UserRound}
             title="Profile"
-            description={readOnly ? APP_PROFILE_DESCRIPTION : PROFILE_DESCRIPTION}
+            description={
+              isBrand
+                ? BRAND_PROFILE_DESCRIPTION
+                : readOnly
+                  ? APP_PROFILE_DESCRIPTION
+                  : PROFILE_DESCRIPTION
+            }
           >
             <ProfileFields
               form={form}
@@ -448,6 +495,7 @@ function SettingsPage() {
               missing={missing}
               detecting={detecting}
               onDetect={() => void detectLocation()}
+              listing={!isBrand}
             />
           </SectionCard>
 
@@ -455,9 +503,9 @@ function SettingsPage() {
             id="social"
             icon={Share2}
             title="Social"
-            description="Show brands where else you create. Optional, and self-reported for now."
+            description={isBrand ? BRAND_SOCIAL_DESCRIPTION : SOCIAL_DESCRIPTION}
           >
-            <SocialFields form={socials} onChange={patchSocials} />
+            <SocialFields form={socials} onChange={patchSocials} listing={!isBrand} />
           </SectionCard>
 
           <div id="premium" tabIndex={-1} className="scroll-mt-36 focus:outline-none">

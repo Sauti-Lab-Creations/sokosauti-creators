@@ -12,10 +12,14 @@ import { STATE_LAYER } from "./composerHooks";
 const KEEP_FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/70 focus-visible:ring-offset-2 focus-visible:ring-offset-popover";
 
+/** Another question in the same sheet: Edit caption's "Discard your changes?" (create-v3 3.7). */
+export type DiscardWords = { title: string; body: string; discard: string; keep: string };
+
 /**
  * The discard sheet (spec S10): back on a composer with changes asks before anything is lost. "Keep
  * editing" is the lower button, nearest the thumb, and has focus; back, Escape or a tap on the
- * scrim also keep editing. Discard returns to the launcher (or closes, from Collabs).
+ * scrim also keep editing. Discard returns to the launcher (or closes, from Collabs). Edit caption
+ * asks its own question with `words`, over its sheet (`layer`).
  */
 export function DiscardSheet({
   open,
@@ -23,6 +27,8 @@ export function DiscardSheet({
   lowTier,
   onDiscard,
   onKeep,
+  words,
+  layer = "composer",
 }: {
   open: boolean;
   /** "reel", "video", "photo" or "4 photos". */
@@ -30,8 +36,11 @@ export function DiscardSheet({
   lowTier: boolean;
   onDiscard: () => void;
   onKeep: () => void;
+  words?: DiscardWords;
+  layer?: "composer" | "postOver";
 }) {
   const keepRef = useRef<HTMLButtonElement>(null);
+  const id = layer === "composer" ? "composer-discard" : "post-discard";
   return (
     <ComposerModal
       open={open}
@@ -39,8 +48,9 @@ export function DiscardSheet({
       enterMs={300}
       exitMs={200}
       role="alertdialog"
-      labelledBy="composer-discard-title"
-      describedBy="composer-discard-body"
+      layer={layer}
+      labelledBy={`${id}-title`}
+      describedBy={`${id}-body`}
       initialFocus={keepRef}
       onScrim={onKeep}
       className="inset-x-0 bottom-0 mx-auto w-full max-w-[480px] rounded-t-[28px] bg-popover px-6 pb-[max(16px,env(safe-area-inset-bottom))] pt-2 shadow-[var(--highlight-top)]"
@@ -49,17 +59,11 @@ export function DiscardSheet({
       <div className="flex h-5 items-center justify-center" aria-hidden>
         <span className="h-1 w-8 rounded-full bg-[#3A342F]" />
       </div>
-      <h2
-        id="composer-discard-title"
-        className="mt-2 font-display text-[20px] font-bold leading-[26px]"
-      >
-        {t("discard.title")}
+      <h2 id={`${id}-title`} className="mt-2 font-display text-[20px] font-bold leading-[26px]">
+        {words?.title ?? t("discard.title")}
       </h2>
-      <p
-        id="composer-discard-body"
-        className="mt-1 text-[15px] leading-[22px] text-muted-foreground"
-      >
-        {t("discard.body", { kind: noun })}
+      <p id={`${id}-body`} className="mt-1 text-[15px] leading-[22px] text-muted-foreground">
+        {words?.body ?? t("discard.body", { kind: noun })}
       </p>
       <div className="mt-6 flex flex-col gap-2">
         <button
@@ -67,7 +71,7 @@ export function DiscardSheet({
           onClick={onDiscard}
           className={cn(BTN_DANGER, "relative min-h-12", STATE_LAYER)}
         >
-          {t("discard.discard")}
+          {words?.discard ?? t("discard.discard")}
         </button>
         <button
           ref={keepRef}
@@ -80,7 +84,7 @@ export function DiscardSheet({
             STATE_LAYER,
           )}
         >
-          {t("discard.keep")}
+          {words?.keep ?? t("discard.keep")}
         </button>
       </div>
     </ComposerModal>

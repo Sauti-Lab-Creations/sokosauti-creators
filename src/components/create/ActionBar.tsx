@@ -6,7 +6,13 @@ import { t } from "./copy";
 import { M3Switch } from "./M3Switch";
 
 /** The data line (S5-j): a big video about to go over mobile data. */
-export type DataLine = { size: string; waitForWifi: boolean; onWait: (on: boolean) => void };
+/** `about`: the size is worked out from a trim or Sound off (create-v3 5.7), so "About …". */
+export type DataLine = {
+  size: string;
+  about?: boolean;
+  waitForWifi: boolean;
+  onWait: (on: boolean) => void;
+};
 
 const POST = cn(
   "relative h-14 overflow-hidden rounded-xl text-base leading-5 font-bold transition active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100",
@@ -133,8 +139,13 @@ export function ActionBar({
     >
       {dataLine && (
         <div className="mb-2 flex h-10 items-center justify-between gap-3 text-[13px] leading-[18px]">
-          <span className="min-w-0 truncate tabular-nums text-muted-foreground">
-            {t("data.line", { size: dataLine.size })}
+          {/* Wraps rather than cuts: "uses mobile data" is the point of the line, and "About …"
+              fills a 360 px phone's width. Two lines of 18 px fit the row's 40, so the bar keeps
+              its height. */}
+          <span className="line-clamp-2 min-w-0 tabular-nums text-muted-foreground">
+            {dataLine.about
+              ? t("data.line.about", { size: dataLine.size })
+              : t("data.line", { size: dataLine.size })}
           </span>
           <span className="flex shrink-0 items-center">
             <span id="composer-wifi-label">{t("data.wait")}</span>

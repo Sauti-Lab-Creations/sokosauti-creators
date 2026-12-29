@@ -142,9 +142,7 @@ export function CollabDetailSheet({
                 className="rounded-2xl bg-surface p-3.5 ring-1 ring-inset ring-border/60"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[15px] font-semibold">
-                    {item.title || item.content_type || "Upload"}
-                  </span>
+                  <span className="truncate text-[15px] font-semibold">{item.name}</span>
                   <span className="shrink-0 text-[13px] text-muted-foreground">
                     {ITEM_STATUS[item.status] ?? "With the brand"}
                   </span>

@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
-import { Clapperboard, Image, LayoutGrid, Loader2, Video, X } from "lucide-react";
+import { Image, LayoutGrid, Loader2, X } from "lucide-react";
+import { KIND_ICON } from "@/lib/vocabulary";
 import { cn } from "@/lib/utils";
 import { FIELD_INPUT, FIELD_WELL } from "@/components/settings/SettingsPrimitives";
 import { formatMoney, parseRateInput } from "@/lib/collab/format";
 import type { DType, RateRow } from "@/lib/collab/model";
 import { CollabSheet } from "./CollabSheet";
-import { RATE_FIELDS, ratesCurrencyLine } from "@/lib/collab/rates";
+import { RATE_FIELDS, ratePlace, ratesCurrencyLine } from "@/lib/collab/rates";
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, FOCUS } from "./ui";
 
+/** Key `reel` is a Video on Home (Play), key `video` a Reel in the Reels tab (Clapperboard). */
 const ICONS: Record<DType, typeof Image> = {
   photo: Image,
-  reel: Clapperboard,
-  video: Video,
+  reel: KIND_ICON.Reel,
+  video: KIND_ICON.Video,
   post: LayoutGrid,
 };
 
@@ -150,8 +152,11 @@ export function RateCardSheet({
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-surface-elevated text-foreground/80">
                     <Icon className="h-[18px] w-[18px]" aria-hidden />
                   </span>
-                  <label htmlFor={id} className="w-14 shrink-0 text-[15px] font-semibold">
-                    {label}
+                  <label htmlFor={id} className="w-[76px] shrink-0">
+                    <span className="block text-[15px] font-semibold leading-5">{label}</span>
+                    <span className="block text-[12px] leading-4 text-muted-foreground">
+                      {ratePlace(t)}
+                    </span>
                   </label>
                   <div
                     className={cn(

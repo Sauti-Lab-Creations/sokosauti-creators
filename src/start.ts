@@ -1,6 +1,7 @@
 import { createStart, createMiddleware } from "@tanstack/react-start";
 
 import { renderErrorPage } from "./lib/error-page";
+import { sanitizeServerFnErrors, userFacingErrorAdapter } from "./lib/serverFnErrors";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
 
 const errorMiddleware = createMiddleware().server(async ({ request, next }) => {
@@ -22,7 +23,11 @@ const errorMiddleware = createMiddleware().server(async ({ request, next }) => {
   }
 });
 
+// Errors people see (AGENTS.md "Errors users see"): every server function's throw leaves through
+// sanitizeServerFnErrors (only our own sentences pass; anything else becomes the plain sentence for
+// its kind, logged here first), and the adapter carries our sentence to the browser with its code.
 export const startInstance = createStart(() => ({
-  functionMiddleware: [attachSupabaseAuth],
+  functionMiddleware: [attachSupabaseAuth, sanitizeServerFnErrors],
   requestMiddleware: [errorMiddleware],
+  serializationAdapters: [userFacingErrorAdapter],
 }));

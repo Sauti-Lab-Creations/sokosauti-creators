@@ -86,11 +86,18 @@ const kinds = (actions: { kind: string }[]) => actions.map((a) => a.kind);
 const nb = (text: string) => text.replace(/(KES) /g, "$1\u00a0");
 
 describe("describeStatus", () => {
-  it("Free with no row offers nothing but the upgrade pitch", () => {
-    const s = describeStatus(null, NOW, "KES");
+  it("Free with no row offers nothing but the upgrade pitch, in the account kind's words", () => {
+    const s = describeStatus(null, NOW, "KES", "creator");
     expect(s.tone).toBe("neutral");
-    expect(s.line).toBe("Upgrade for the blue tick, brand collabs and a booking link.");
+    expect(s.line).toBe(
+      "Upgrade for the verification badge, a Creator Directory profile and brand bookings.",
+    );
     expect(s.actions).toEqual([]);
+    expect(describeStatus(null, NOW, "KES", "brand").line).toBe(
+      "Upgrade for the verification badge on your brand profile.",
+    );
+    // The kind unknown: only what both kinds get.
+    expect(describeStatus(null, NOW, "KES").line).toBe("Upgrade for the verification badge.");
   });
 
   it("a one-off payer with 3 days left counts down and Renew is the main action", () => {

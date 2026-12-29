@@ -10,7 +10,8 @@ import { formatCount } from "@/lib/creator-data";
 import { feedCaption } from "@/lib/feed-caption";
 import { LOCATION_ENABLED, POST_MENU } from "@/components/create/flags";
 import { t as tp } from "@/components/posts/copy";
-import { openPostOptions } from "@/components/posts/postActions";
+import { CarouselDots } from "@/components/posts/CarouselIndicator";
+import { openPostOptions, usePatched } from "@/components/posts/postActions";
 import { targetFromFeed } from "@/components/posts/postOptions";
 import { useSession } from "@/hooks/use-session";
 import { useMyInteractions, useInvalidateMyInteractions } from "@/hooks/use-my-interactions";
@@ -20,38 +21,34 @@ import { ContentCard } from "./ContentCard";
 import { CommentsPanel } from "./CommentsPanel";
 import { KiteShareIcon } from "./KiteShareIcon";
 import { labelOf } from "@/lib/paidLabel";
+import { captionEdited } from "@/lib/media/storedShape";
+import { timeAgo } from "@/lib/timeAgo";
+import { displayTitle, postPath } from "@/lib/vocabulary";
 import { FeedPaidHeader } from "./PaidLabel";
 import { ReportSheet } from "./report/ReportSheet";
-
-function timeAgo(iso: string) {
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 60) return "just now";
-  const m = s / 60;
-  if (m < 60) return `${Math.floor(m)}m ago`;
-  const h = m / 60;
-  if (h < 24) return `${Math.floor(h)} ${Math.floor(h) === 1 ? "hour" : "hours"} ago`;
-  const d = h / 24;
-  if (d < 7) return `${Math.floor(d)} ${Math.floor(d) === 1 ? "day" : "days"} ago`;
-  if (d < 30) return `${Math.floor(d / 7)}w ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
 
 /**
  * A full-bleed home feed post: creator header, edge-to-edge media, action
  * row with SokoSauti metrics (likes, comments, views, save), caption and
- * age. Everything happens inline — nothing opens a detail sheet.
+ * age. Everything happens inline, except seeing all of the media: a tap on a
+ * photo, or a video's Full chip, opens the post sheet (ContentCard), since the
+ * card fills its 4:5 to 1.91:1 box and trims a taller or wider one.
  */
 export function FeedPost({
-  post,
+  post: given,
   initialRatio,
 }: {
   post: FeedPostData;
   /** The media box before it loads, when the caller knows its shape (JustPosted). */
   initialRatio?: number;
 }) {
+  // The caption as last edited here (Edit caption, 3.7).
+  const post = usePatched(given);
   const { user } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  // The title as people read it: an old automatic "Reel by …" on a Home video reads "Video by …".
+  const title = displayTitle(post);
   const { likedPostIds, followingIds, savedPostIds, subscribedCreatorIds } = useMyInteractions();
   const invalidate = useInvalidateMyInteractions();
 
@@ -69,6 +66,10 @@ export function FeedPost({
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [burst, setBurst] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  // A carousel's photo on screen (ContentCard's onSlide), for the dots in the action row.
+  const [slide, setSlide] = useState(0);
+  const slideCount =
+    post.type === "Photo" && post.slides && post.slides.length > 1 ? post.slides.length : 0;
 
   useEffect(() => { setLiked(likedPostIds.has(post.id)); setLikeDelta(0); }, [likedPostIds, post.id]);
   useEffect(() => { setSaved(savedPostIds.has(post.id)); }, [savedPostIds, post.id]);
@@ -142,10 +143,10 @@ export function FeedPost({
 
   const onShare = async () => {
     noteAttention(post, SIGNAL.share);
-    const path = post.type === "Video" ? "/videos?p=" : "/?p=";
-    const url = window.location.origin + path + post.id;
+    const url = window.location.origin + postPath(post);
     try {
-      if (navigator.share) await navigator.share({ title: post.title, text: `View ${post.title} on SokoSauti`, url });
+      if (navigator.share)
+        await navigator.share({ title, text: `View ${title} on SokoSauti`, url });
       else { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
     } catch { /* user dismissed the share sheet */ }
   };
@@ -174,7 +175,7 @@ export function FeedPost({
           creator={post.creator}
           displayName={post.creator.display_name}
           postId={post.id}
-          postName={post.title || `Post by @${post.creator.handle}`}
+          postName={title || `Post by @${post.creator.handle}`}
           location={LOCATION_ENABLED ? post.location : null}
           onProfile={goToProfile}
         />
@@ -236,6 +237,7 @@ export function FeedPost({
           variant="feed"
           onDoubleTap={likeFromDoubleTap}
           initialRatio={initialRatio}
+          onSlide={setSlide}
         />
         {burst && (
           <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
@@ -263,7 +265,15 @@ export function FeedPost({
         {(post.type === "Reel" || post.type === "Video") && (
           <ActionButton icon={<Eye className="h-6 w-6" />} label={formatCount(metrics.views)} onClick={() => {}} aria="Views" />
         )}
-        <div className="flex-1" />
+        {/* A carousel's dots sit here, between Share and Save, as Instagram's do: a row of their own
+            under the card made a 4:5 carousel 20 px taller than a photo's card (home-fit). */}
+        {slideCount ? (
+          <div className="flex min-w-0 flex-1 justify-center overflow-hidden">
+            <CarouselDots index={slide} count={slideCount} inActions />
+          </div>
+        ) : (
+          <div className="flex-1" />
+        )}
         <button
           type="button"
           onClick={() => requireAuth(() => { if (!saved) noteAttention(post, SIGNAL.save); saveMut.mutate(); })}
@@ -289,7 +299,10 @@ export function FeedPost({
             {captionOpen ? "less" : "more"}
           </button>
         )}
-        <p className="mt-1 text-xs text-muted-foreground">{timeAgo(post.created_at)}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {timeAgo(post.created_at)}
+          {captionEdited(post) && ` · ${tp("caption.edited")}`}
+        </p>
       </div>
 
       {reportOpen && (
@@ -299,7 +312,7 @@ export function FeedPost({
               type: "post",
               id: post.id,
               label: "This post",
-              name: post.title || `Post by @${post.creator.handle}`,
+              name: title || `Post by @${post.creator.handle}`,
             },
             {
               type: "profile",

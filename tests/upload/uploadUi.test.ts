@@ -75,20 +75,20 @@ describe("reading a job aloud (2.5)", () => {
   const up = job({ status: "uploading", displayPct: 42, sentBytes: 12 * MB, totalBytes: 31 * MB });
 
   it("says the progress while the post moves", () => {
-    expect(spokenLabel(up)).toBe("Posting your reel, 42 percent. Double-tap for details.");
+    expect(spokenLabel(up)).toBe("Posting your video, 42 percent. Double-tap for details.");
   });
 
   it("says what stopped it otherwise, never a stale percentage", () => {
     expect(spokenLabel({ ...up, status: "paused" })).toBe(
-      "Posting your reel. Post paused. Double-tap for details.",
+      "Posting your video. Post paused. Double-tap for details.",
     );
     expect(spokenLabel({ ...up, status: "failed" })).toBe(
-      "Posting your reel. Not posted. Double-tap for details.",
+      "Posting your video. Not posted. Double-tap for details.",
     );
     expect(spokenLabel({ ...up, status: "waiting_network" })).toBe(
-      "Posting your reel. Waiting for a connection, 42%. Double-tap for details.",
+      "Posting your video. Waiting for a connection, 42%. Double-tap for details.",
     );
-    expect(spokenLabel({ ...up, status: "live" })).toBe("Your reel is live");
+    expect(spokenLabel({ ...up, status: "live" })).toBe("Your video is live");
     const unsent = { ...up, status: "live_unsent" as const, collab: collab() };
     expect(spokenLabel(unsent)).toBe(
       "Delivering to Safaricom. Live, but not sent to Safaricom. Double-tap for details.",
@@ -109,13 +109,13 @@ describe("reading a job aloud (2.5)", () => {
   it("announces a wait, a failure and live once, when they start", () => {
     const prev = { pct: 42, status: "uploading" as const };
     expect(announcement(prev, { ...up, status: "waiting_network" })).toBe(
-      "Posting your reel. Waiting for a connection, 42%. Double-tap for details.",
+      "Posting your video. Waiting for a connection, 42%. Double-tap for details.",
     );
     expect(announcement(prev, { ...up, status: "failed" })).toBe(
-      "Posting your reel. Not posted. Double-tap for details.",
+      "Posting your video. Not posted. Double-tap for details.",
     );
     expect(announcement({ pct: 99, status: "creating" }, { ...up, status: "live" })).toBe(
-      "Your reel is live",
+      "Your video is live",
     );
     expect(announcement({ pct: 42, status: "failed" }, { ...up, status: "failed" })).toBeNull();
     // Quiet stages are not announced by name.
@@ -249,10 +249,12 @@ describe("JustPosted's local post (S16-a)", () => {
   });
 
   it("takes the creator from their profile", () => {
-    expect(creatorOf({ ...CREATOR, display_name: "  " })).toMatchObject({
+    expect(creatorOf({ ...CREATOR, is_premium: true, display_name: "  " })).toMatchObject({
       display_name: "amina",
       verified: true,
     });
+    // The badge is Premium's: verified without Premium shows none (src/lib/verifiedBadge.ts).
+    expect(creatorOf({ ...CREATOR, is_premium: false })).toMatchObject({ verified: false });
     expect(creatorOf({ id: "x", handle: "" })).toBeNull();
     expect(creatorOf(null)).toBeNull();
   });

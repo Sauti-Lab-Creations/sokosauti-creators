@@ -61,12 +61,18 @@ describe("handleDirectoryCollabRequest: DIRECTORY_WEBHOOK_SECRET verifies", () =
   });
 
   it("answers 503 when the secret is not configured (empty counts as unset)", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     for (const secret of [undefined, ""]) {
       vi.stubEnv("DIRECTORY_WEBHOOK_SECRET", secret);
       const res = await handleDirectoryCollabRequest(request(sign("directory-secret")));
       expect(res.status).toBe(503);
-      await expect(res.text()).resolves.toBe("not configured");
+      // Like any outage: the caller can't tell a missing setting apart (user-safe-errors C48).
+      await expect(res.text()).resolves.toBe("Unavailable");
     }
+    expect(log).toHaveBeenCalledWith(
+      "[config] directory-collab: DIRECTORY_WEBHOOK_SECRET is not set",
+    );
+    log.mockRestore();
   });
 });
 

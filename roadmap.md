@@ -4,3 +4,5 @@
 - [x] Run focused tests and check preview health; do not publish.
 - [x] Connect Cloudflare API (new workspace).
 - [x] Reconnect creators.sokosauti.com as the primary domain.
+- [ ] Add and verify betacreator-100: one free year of Creator Premium.
+- [ ] Send personalized launch-gift invitations from sokosauti@gmail.com once the code is usable on the live site.

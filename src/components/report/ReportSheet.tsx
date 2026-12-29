@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, CheckCircle2, ChevronRight, Loader2, ShieldAlert, X } from "lucide-react";
 import { useSession } from "@/hooks/use-session";
 import { submitReport } from "@/lib/reports.functions";
+import { userFacingMessage } from "@/lib/userFacingError";
 import {
   REPORT_DETAILS_MAX,
   REPORT_REASONS,
@@ -134,12 +135,14 @@ export function ReportSheet({
         ? "Report a safety concern"
         : `Report ${what}`;
   const urgent = reason === "child_safety";
-  const error =
-    send.error instanceof Error
-      ? send.error.message
-      : send.error
-        ? "Couldn't send your report."
-        : null;
+  // Our refusals (ReportError) keep their words; anything else, a dropped connection included,
+  // reads as our own sentence, never an error's text (user-safe-errors).
+  const error = send.error
+    ? userFacingMessage(
+        send.error,
+        `Couldn't send your report. Please try again, or email ${SAFETY_EMAIL}.`,
+      )
+    : null;
 
   return createPortal(
     <div
