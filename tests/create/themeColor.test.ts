@@ -68,7 +68,7 @@ describe("status bar colour stack", () => {
     const root = readFileSync(new URL("../../src/routes/__root.tsx", import.meta.url), "utf8");
     expect(root).toContain('{ name: "theme-color", content: "#0B0907" }');
     expect(root).toContain(
-      '{ name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" }',
+      '{ name: "viewport", content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" }',
     );
   });
 
