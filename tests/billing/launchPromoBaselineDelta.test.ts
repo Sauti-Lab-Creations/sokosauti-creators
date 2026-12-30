@@ -21,7 +21,11 @@ function promoFunction(sql: string): string {
   return sql.slice(start, end + 5);
 }
 /** A file without its SQL comments. */
-const code = (sql: string) => sql.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
+const code = (sql: string) =>
+  sql
+    .split("\n")
+    .filter((l) => !l.trimStart().startsWith("--"))
+    .join("\n");
 /** The command of one job in cron-creators.sql: the text between $cron$ and $cron$. */
 function cronCommand(job: string): string {
   const at = CRON.indexOf(`PERFORM cron.schedule(\n    '${job}',`);
@@ -38,14 +42,19 @@ describe("the launch gift migration for a database built from the baseline", () 
 
   it("lets a signed-in user and the server call it, and nobody else", () => {
     const rest = code(DELTA.slice(DELTA.indexOf("\n$$;\n") + 5));
-    expect(rest).toContain("REVOKE ALL ON FUNCTION public.redeem_creator_yearly_promo(text, text) FROM PUBLIC, anon;");
-    expect(rest).toContain("GRANT EXECUTE ON FUNCTION public.redeem_creator_yearly_promo(text, text) TO authenticated, service_role;");
+    expect(rest).toContain(
+      "REVOKE ALL ON FUNCTION public.redeem_creator_yearly_promo(text, text) FROM PUBLIC, anon;",
+    );
+    expect(rest).toContain(
+      "GRANT EXECUTE ON FUNCTION public.redeem_creator_yearly_promo(text, text) TO authenticated, service_role;",
+    );
     expect(rest.match(/\bGRANT\b/g)).toHaveLength(1);
     expect(rest).not.toMatch(/TO\s+(PUBLIC|anon)\b/);
   });
 
   it("keeps the drizzle file's comment on the function", () => {
-    const comment = /COMMENT ON FUNCTION public\.redeem_creator_yearly_promo\(text, text\) IS '[^']+';/;
+    const comment =
+      /COMMENT ON FUNCTION public\.redeem_creator_yearly_promo\(text, text\) IS '[^']+';/;
     expect(DRIZZLE.match(comment)?.[0]).toBeTruthy();
     expect(DELTA.match(comment)?.[0]).toBe(DRIZZLE.match(comment)?.[0]);
   });
@@ -65,7 +74,9 @@ describe("the launch gift migration for a database built from the baseline", () 
 
 describe("docs/migration/scripts/cron-creators.sql", () => {
   it("schedules the four jobs of the old database with their schedules", () => {
-    const jobs = [...CRON.matchAll(/PERFORM cron\.schedule\(\n {4}'([a-z-]+)',\n {4}'([^']+)',/g)].map((m) => `${m[1]} ${m[2]}`);
+    const jobs = [
+      ...CRON.matchAll(/PERFORM cron\.schedule\(\n {4}'([a-z-]+)',\n {4}'([^']+)',/g),
+    ].map((m) => `${m[1]} ${m[2]}`);
     expect(jobs).toEqual([
       "booking-invite-emails */5 * * * *",
       "settle-premium-periods */15 * * * *",
@@ -75,14 +86,22 @@ describe("docs/migration/scripts/cron-creators.sql", () => {
   });
 
   it("copies three commands from the drizzle files, byte for byte", () => {
-    expect(read("drizzle/migrations/0010_premium_lifecycle.sql")).toContain(`$cron$${cronCommand("settle-premium-periods")}$cron$`);
-    expect(read("drizzle/migrations/0016_creator_account_deletion.sql")).toContain(`$cron$${cronCommand("storage-cleanup")}$cron$`);
-    expect(read("drizzle/migrations/0027_security_week1.sql")).toContain(`$cron$${cronCommand("purge-sign-in-attempts")}$cron$`);
+    expect(read("drizzle/migrations/0010_premium_lifecycle.sql")).toContain(
+      `$cron$${cronCommand("settle-premium-periods")}$cron$`,
+    );
+    expect(read("drizzle/migrations/0016_creator_account_deletion.sql")).toContain(
+      `$cron$${cronCommand("storage-cleanup")}$cron$`,
+    );
+    expect(read("drizzle/migrations/0027_security_week1.sql")).toContain(
+      `$cron$${cronCommand("purge-sign-in-attempts")}$cron$`,
+    );
   });
 
   it("reads the booking token from the vault when the job runs, and waits 60 seconds", () => {
     const cmd = cronCommand("booking-invite-emails");
-    expect(cmd).toContain("url := 'https://creators.sokosauti.com/api/public/cron/booking-invites'");
+    expect(cmd).toContain(
+      "url := 'https://creators.sokosauti.com/api/public/cron/booking-invites'",
+    );
     expect(cmd).toContain("'Bearer ' || (SELECT decrypted_secret FROM vault.decrypted_secrets");
     expect(cmd).toContain("WHERE name = 'booking_cron_secret' LIMIT 1");
     expect(cmd).toContain("timeout_milliseconds := 60000");
@@ -94,9 +113,17 @@ describe("docs/migration/scripts/cron-creators.sql", () => {
   });
 
   it("stops before it changes anything when a part is missing", () => {
-    const firstChange = Math.min(CRON.indexOf("PERFORM vault.create_secret("), CRON.indexOf("PERFORM cron.unschedule("));
-    for (const check of ["pg_cron is not enabled", "pg_net is not enabled", "Supabase Vault is not enabled", "the app schema is not here",
-      "the vault secret booking_cron_secret is missing or empty"]) {
+    const firstChange = Math.min(
+      CRON.indexOf("PERFORM vault.create_secret("),
+      CRON.indexOf("PERFORM cron.unschedule("),
+    );
+    for (const check of [
+      "pg_cron is not enabled",
+      "pg_net is not enabled",
+      "Supabase Vault is not enabled",
+      "the app schema is not here",
+      "the vault secret booking_cron_secret is missing or empty",
+    ]) {
       const at = CRON.indexOf(check);
       expect(at, check).toBeGreaterThan(-1);
       expect(at, check).toBeLessThan(firstChange);
