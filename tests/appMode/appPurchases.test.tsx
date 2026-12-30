@@ -55,6 +55,8 @@ vi.mock("@/hooks/usePremiumBilling", () => ({
     currencies: ["KES", "USD"],
     listingGaps: [],
     profileGaps: [],
+    // A creator's account: the kind the page offers the promo code to.
+    accountKind: "creator",
     loaded: true,
     loading: false,
     error: null,
@@ -72,6 +74,9 @@ vi.mock("@/lib/billing.functions", () => ({
   premiumManageLink: vi.fn(),
   verifyPremiumPayment: vi.fn(),
 }));
+// The promo field's server function, the page's second *.functions module. Left unmocked it loads
+// the sign-in middleware, which the "@tanstack/react-start" mock below cannot build.
+vi.mock("@/lib/billing/promo.functions", () => ({ redeemCreatorYearlyPromo: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("sonner", () => ({
   toast: Object.assign(() => undefined, {
@@ -142,6 +147,10 @@ describe("billing page (/billing) in the Android app", () => {
     expect(app).toContain('aria-label="Currency"');
     expect(app).toContain('id="plan-grid"');
     expect(page).toContain("Payments are processed by Paystack.");
+    // A creator can redeem the launch code in the app as on the web. The form is marked, so the
+    // app under Play Billing hides it before hydration too.
+    expect(page).toContain("Promo code");
+    expect(app).toMatch(/<form data-web-only="true"[^>]*>(?:(?!<\/form>).)*id="premium-promo"/s);
   });
 
   it("keeps the cancel return's reference through the router, so the page can verify it", () => {
@@ -173,6 +182,9 @@ describe("billing page (/billing) in the Android app", () => {
     expect(html).not.toContain('id="plan-grid"');
     expect(page).not.toContain("Payments are processed by Paystack.");
     expect(html).not.toContain("<button");
+    // Nothing to redeem either: the promo code gives Premium, so it goes with the plans.
+    expect(page).not.toContain("Promo code");
+    expect(html).not.toContain("premium-promo");
   });
 });
 
