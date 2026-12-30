@@ -100,7 +100,7 @@ describe("toPublicError: technical errors become the sentence for their kind", (
     [
       "a missing setting",
       new Error(
-        "Missing Supabase environment variable(s): SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. Connect Supabase in Lovable Cloud.",
+        "Missing Supabase environment variable(s): SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. Set them as Worker secrets (.dev.vars for a local Worker).",
       ),
       "unavailable",
     ],
