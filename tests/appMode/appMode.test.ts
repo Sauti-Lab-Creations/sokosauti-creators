@@ -244,7 +244,6 @@ describe("appModeScript (root head, before paint)", () => {
       "/delete-account",
       "/child-safety",
       "/reset-password",
-      "/~oauth",
     ]) {
       const r = runScript({ pathname, stored: "android" });
       expect(r.on, pathname).toBe(true);
@@ -254,6 +253,17 @@ describe("appModeScript (root head, before paint)", () => {
 
   it("does not treat a path that only starts with an allowed name as allowed", () => {
     for (const pathname of ["/cx", "/authority", "/billing-old"]) {
+      expect(runScript({ pathname, stored: "android" }).replace, pathname).toHaveBeenCalledWith(
+        "/",
+      );
+    }
+  });
+
+  it("sends the paths only Lovable's hosting answered to the home feed", () => {
+    // Google sign-in went through /~oauth while Lovable hosted the app. It is Supabase's own
+    // redirect now and comes back to "/". /.lovable was the platform's own path.
+    for (const pathname of ["/~oauth", "/~oauth/initiate", "/~oauth/callback", "/.lovable"]) {
+      expect(APP_PATHS.test(pathname), pathname).toBe(false);
       expect(runScript({ pathname, stored: "android" }).replace, pathname).toHaveBeenCalledWith(
         "/",
       );
@@ -293,8 +303,6 @@ describe("APP_PATHS keeps every sign-up and payment page in the app", () => {
   const PAGES = [
     "/auth", // sign-up, sign-in, forgot password
     "/", // Google's return (redirect_uri) and the email-confirm link (#tokens)
-    "/~oauth/initiate", // Google sign-in broker
-    "/~oauth/callback",
     "/reset-password",
     "/account", // after sign-in or sign-up; the Upgrade to Premium link
     "/settings", // the profile Premium needs, and the Premium card
