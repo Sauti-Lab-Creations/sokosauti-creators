@@ -246,25 +246,31 @@ Now in the homepage let the algorthm arrange the photo, video  and visuals cards
 
 Again i told this projects are connected but only through apis so the creator hub should a differ project but the domain will creators.sokosauti.com which is a subdomain of sokosauti.com
 
-This project was built with [Lovable](https://lovable.dev).
+This project was first built with [Lovable](https://lovable.dev). It is now published from this repository.
 
-**Live app**: https://sokosauti-creators.lovable.app
+**Live app**: https://creators.sokosauti.com
 
-## Build with Lovable
+## How it is hosted
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/fea73871-7804-43e3-ab8d-22b16bb2a9fc).
-
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+- The app is a Cloudflare Worker named `sokosauti-creators` (`wrangler.jsonc`). Data, sign-in and uploaded files are in the app's own Supabase project.
+- Publishing is the GitHub workflow `.github/workflows/deploy.yml`. A change is live once that workflow's deploy step has run on its commit.
+- Until the domain moves to the Worker (`docs/migration/02-runbook.md`, step P4.7), the workflow updates only the Worker's `workers.dev` address.
+- The Worker's secrets are the names in `.dev.vars.example`. Set each one with `wrangler secret put <NAME>`.
+- `AGENTS.md` has the rules for working in this repository. `docs/migration/` has the move off Lovable, step by step.
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+You need [Bun](https://bun.sh) and Node.js.
 
 ```sh
 git clone <this-repository-url>
 cd <repository-name>
-npm i
-npm run dev
+bun install
+bun run dev
 ```
+
+- `bun run dev` serves the app on port 8080. Server secrets for it go in `.env.local`, which is not committed.
+- `bun run preview:worker` runs the built Worker locally. Copy `.dev.vars.example` to `.dev.vars` for its secrets.
+- `bun run build` builds the Worker. `bun run deploy:dry-run` checks the build without publishing.
+- `bunx tsc --noEmit` checks the types. `bunx vitest@5.1.2 run <files>` runs tests.
+- `bun run assets:check` checks the logo files under `public/__l5e/`. `bun run assets:fetch` downloads them (`scripts/fetch-lovable-assets.mjs`).
