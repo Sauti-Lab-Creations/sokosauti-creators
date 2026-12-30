@@ -1,7 +1,7 @@
 // Post options and the Delete sheet as they first draw (create-v3 3.2, 3.3): the rows and header,
 // the title by kind, the case's words with "You can't undo this.", what goes with the post, Keep
 // below Delete, and a booked post checked with SokoSauti before Delete is offered.
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -57,6 +57,20 @@ const target = (over: Partial<PostTarget> = {}): PostTarget => ({
   ...over,
 });
 const noop = () => {};
+
+// The Delete sheet reads the clock: a booking past its last day gets other words, and a last day in
+// another year is written with its year. Each test starts a week after the posts went up, while the
+// booking (to 30 Nov 2026) is open, so the fixtures don't age.
+const NOW = new Date("2026-11-10T09:00:00Z");
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+});
+beforeEach(() => {
+  vi.setSystemTime(NOW);
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 describe("Post options", () => {
   it("a plain post: its kind and day, the caption, Share, Copy link and Delete", () => {
@@ -175,6 +189,11 @@ describe("the Delete sheet", () => {
     );
     expect(ian({ reviewStatus: "revision_requested" })).toBe(
       "Delete this video? @support asked for changes. You don't have to delete this video: you can post your changes as a new post. Deleting it withdraws it from the booking. You can deliver a new one by 30 Nov. If you don't, @support gets back the whole payment for this booking. You can't undo this. Delete Keep",
+    );
+    // The same sheet a second after the booking's last day: nothing new can be delivered.
+    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+    expect(ian({ reviewStatus: "revision_requested" })).toBe(
+      "Delete this video? @support asked for changes. Deleting it withdraws it from the booking. The booking has ended, so you can't deliver a new one. If nothing else you sent counts for it, @support gets its money back. You can't undo this. Delete Keep",
     );
   });
 
