@@ -39,7 +39,12 @@ describe("drizzle bookkeeping for 0027", () => {
       breakpoints: true,
     });
     expect(HEADER).toContain(`created_at = ${e27!.when}`);
-    expect(JOURNAL.entries.at(-1)!.tag).toBe("0027_security_week1");
+    // 0027 was the journal's last entry when this was written. The yearly promo (9 Nov 2026) came
+    // after it and more will. What holds for all of them: a later entry has a later created_at, or
+    // drizzle would skip it (tests/drizzleJournal.test.ts pins the whole journal).
+    for (const later of JOURNAL.entries.filter((e) => e.idx > e27!.idx)) {
+      expect(later.when).toBeGreaterThan(e27!.when);
+    }
     expect(snapshot("0027").prevId).toBe(snapshot("0026").id);
   });
 
