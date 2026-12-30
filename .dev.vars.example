@@ -1,6 +1,7 @@
 # Worker secret names for sokosauti-creators (docs/migration/01-inventory.md "Runtime secret names").
 # Local: copy to .dev.vars (git-ignored) for `wrangler dev`. Production: `wrangler secret put <NAME>` per name.
 # Lovable-only names are gone: LOVABLE_API_KEY, LOVABLE_SEND_URL, LOVABLE_DB_MIGRATION_URL.
+# drizzle-kit reads DATABASE_URL from the shell (drizzle.config.ts). It is not a Worker secret: keep it out of this file.
 SUPABASE_URL=
 SUPABASE_PUBLISHABLE_KEY=
 SUPABASE_SERVICE_ROLE_KEY=

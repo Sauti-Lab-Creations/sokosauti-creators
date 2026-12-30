@@ -18,6 +18,7 @@ esac
 BASE=${BASELINE_SQL:-/home/user/migration-plan/baseline/$APP/baseline.sql}
 [ -f "$BASE" ] || BASE=$REPO/supabase/migrations/20261107000000_baseline_from_lovable.sql
 [ -f "$BASE" ] || { echo "baseline not found: $BASE"; exit 1; }
+BASEVER=20261107000000   # the version of the committed baseline file, in both repos
 WORK=$(mktemp -d)
 Q() { psql "$URL" -v ON_ERROR_STOP=1 -At -c "$1"; }
 
@@ -44,16 +45,22 @@ SQL
 echo "== apply baseline in one transaction ($BASE)"
 psql "$URL" -v ON_ERROR_STOP=1 -q --single-transaction -f "$WORK/prelude.sql" -f "$BASE"
 
-echo "== seed migration history so 'supabase db push' sees nothing pending"
+echo "== seed migration history for the files the baseline covers (up to $BASEVER)"
+# A file with a later version is a real migration that the baseline does not contain. It is NOT recorded
+# here: recording it would mark it as applied without running it. It stays pending and is listed below.
+COVERED=$(ls $REPO/supabase/migrations/*.sql | xargs -n1 basename | awk -v b="$BASEVER" '{ v = $0; sub(/_.*/, "", v); if (v <= b) print }')
+PENDING=$(ls $REPO/supabase/migrations/*.sql | xargs -n1 basename | awk -v b="$BASEVER" '{ v = $0; sub(/_.*/, "", v); if (v > b) print }')
 {
   echo "insert into supabase_migrations.schema_migrations (version, name) values"
-  for f in $(ls $REPO/supabase/migrations/*.sql | xargs -n1 basename); do v=${f%%_*}; nm=${f#*_}; nm=${nm%.sql}; echo "('$v','$nm'),"; done
+  for f in $COVERED; do v=${f%%_*}; nm=${f#*_}; nm=${nm%.sql}; echo "('$v','$nm'),"; done
   echo "('${EXTRA_VERSIONS%%|*}','${EXTRA_VERSIONS#*|}') on conflict (version) do nothing;"
 } > "$WORK/history.sql"
 psql "$URL" -v ON_ERROR_STOP=1 -q -f "$WORK/history.sql"
-echo "history rows: $(Q "select count(*) from supabase_migrations.schema_migrations") (files: $(ls $REPO/supabase/migrations/*.sql | wc -l) + 1 live-only)"
+echo "history rows: $(Q "select count(*) from supabase_migrations.schema_migrations") (files: $(echo "$COVERED" | wc -l) + 1 live-only)"
 echo "history rows without a file (expect none):"
 Q "select version||' '||coalesce(name,'') from supabase_migrations.schema_migrations where version not in ($(ls $REPO/supabase/migrations/*.sql | xargs -n1 basename | sed -E "s/^([0-9]+)_.*/'\1'/" | paste -sd,) , '${EXTRA_VERSIONS%%|*}')"
+echo "migrations after the baseline, NOT applied yet (apply them now, oldest first, with 'supabase db push'):"
+if [ -n "$PENDING" ]; then echo "$PENDING" | sed 's/^/  /'; else echo "  (none)"; fi
 
 echo "== keep the auth trigger off until P3 data load"
 # postgres may not ALTER auth.users (owned by supabase_auth_admin) but holds TRIGGER on it, so the trigger is dropped;

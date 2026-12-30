@@ -12,7 +12,9 @@
     "format": "prettier --write .",
     "deploy": "wrangler deploy",
     "deploy:dry-run": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
-    "preview:worker": "wrangler dev"
+    "preview:worker": "wrangler dev",
+    "assets:fetch": "node scripts/fetch-lovable-assets.mjs",
+    "assets:check": "node scripts/fetch-lovable-assets.mjs --check"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",

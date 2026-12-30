@@ -1,5 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
 import { readFileSync } from "node:fs";
+import { stopUntilPorted } from "./blast-needs-porting.mjs";
+
+// Switched off with the move off Lovable: this script sent through Lovable's Gmail connector.
+// scripts/blast-needs-porting.mjs says why it was not ported and what a port has to settle.
+// Nothing below this line runs.
+stopUntilPorted(import.meta.url);
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
