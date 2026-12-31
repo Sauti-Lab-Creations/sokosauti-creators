@@ -5,6 +5,7 @@ Checks, on a local PostgreSQL, what the new Creators database needs on top of th
 - **A.** `supabase/migrations/20261230000000_creator_yearly_launch_promo.sql` brings a database built from the baseline to the state the old database reached on 9 Nov 2026 with `drizzle/migrations/0026_creator_yearly_launch_promo.sql`. It can be applied again.
 - **B.** No other drizzle migration made something that the baseline lacks.
 - **C.** `docs/migration/scripts/cron-creators.sql` makes the four scheduled jobs, can be run again, and stops with a clear message when a part is missing.
+- **D.** `supabase/migrations/20261231000000_brand_handle_guard_reads_request_claims.sql` lets the service role through the brand handle guard (`public.protect_brand_profile_handle`) when the Data API gives its role only in `request.jwt.claims`, and lets nobody else through.
 
 ```sh
 PGHOST=/tmp PGPORT=55432 PGUSER=postgres scripts/verify-baseline/run.sh
@@ -46,8 +47,17 @@ Two schemas are compared through `sql/catalog.sql`. It prints one line per fact:
 - C5 (`sql/30_cron_run.sql`, rolled back): each command runs. The two HTTP jobs post `{}` to their address with the vault token as bearer. `booking-invite-emails` waits 60 seconds. `storage_cleanup_token_valid` accepts the token of `storage-cleanup`. The purge removes only old rows.
 - C6: the script changed nothing in the schema besides the four jobs and the two secrets.
 
+**D, the brand handle guard**
+- D1 (`sql/40_handle_guard.sql`, rolled back): ten callers are asked of the baseline's function first. `apply-baseline.sh` left the migration unapplied and listed it. H02 is the fault: the service role through the Data API (only `request.jwt.claims` set) renames a linked brand's handle, as brand sign-in does, and is refused.
+- D2: the migration applies in one transaction without a notice. It changes one catalog fact, the text of the function. Owner, `SECURITY DEFINER`, `search_path` and grants stay as in the baseline.
+- D3: a second and a third apply leave the catalog unchanged.
+- D4: the same ten callers after the migration. Two answers differ. H02 is now allowed. H10 is now refused: a token that says `authenticated` is never taken for the service role, whatever the older setting holds. The signed-in brand, another user, the anonymous role and a session with no settings get the answer they got before. The reserved-username rule still holds for everyone.
+- D5: the two functions that still read only the older setting (`protect_profile_sensitive_fields`, `protect_profile_sensitive_insert`) run with the caller's rights and let the database role `service_role` through, so they need no change.
+- D6: on a database without the baseline the migration refuses and creates nothing.
+
 ## What this cannot prove locally
 
 - The old database itself. It could not be read when this was written. The comparison uses the baseline (the export of 6 Nov 2026) and the repo's files. The head of `cron-creators.sql` has the read-only query to compare the jobs once the old database can be read.
 - The real pg_cron, pg_net and Supabase Vault. The doubles follow their documented signatures: a named job is replaced when it is scheduled again, `net.http_post(url, body, params, headers, timeout_milliseconds)`, and `vault.create_secret(secret, name, description)` with the view `vault.decrypted_secrets`.
 - PostgreSQL 17. The new project runs 17. On 16, `apply-baseline.sh` drops one `SET` line and the `MAINTAIN` privilege from the baseline.
+- A real request through the Data API. Part D sets the role and the request settings by hand, the way PostgREST 12 and later set them. The stand-in for `auth.uid()` fails on an empty `request.jwt.claims`, so empty settings and claims that are not JSON are not asked here.
