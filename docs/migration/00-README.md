@@ -44,7 +44,7 @@ All of it is on the branch `ccr-3d5cc335-y59a8t` of each repository. Nothing is 
 - No call to a real AI gateway. Pictures, image edits and voice notes are expected to fail on a Cloudflare gateway as the code is written (runbook P2.8a).
 - No call to a real ClickHouse service. No MCP sign-in against the new project.
 - The real export: it is written by a version 18 tool from a version 17 server; the rehearsal used a version 16 server.
-- The media download: the old sites cannot be reached from the machine the code was written on, so `public/__l5e` is not in the repositories yet.
+- The media files on a deployed Worker: the 18 files of SokoSauti and the 2 of Creators were downloaded from the old sites on 31 Dec 2026, checked (`bun run assets:check`) and committed under `public/__l5e`, but no deployed Worker has served them yet.
 - The old databases: both are paused, so no script was compared with their live scheduled jobs.
 
 ### What is blocked, and on whom
@@ -57,7 +57,6 @@ All of it is on the branch `ccr-3d5cc335-y59a8t` of each repository. Nothing is 
 | A fresh export: the old databases are paused and must be resumed first. The old projects must not be deleted until the move is checked | owner |
 | Every secret value (07-owner-checklist.md, section 3) | owner |
 | The three database files after the baseline, the cron scripts, the edge functions, the deploys, the merge to main | assistant, after the owner's go-ahead for each kind of change |
-| The media download | assistant, once the site hosts can be reached; otherwise the owner supplies the files |
 | The day automatic messages may start; the cutover date; the user notice | owner |
 
 ## What we found on 6 Nov 2026 (verified then, unless marked)
