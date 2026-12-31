@@ -8,10 +8,14 @@
 #      from the repo's files in production's order and compared with the baseline, file by file.
 #   C. docs/migration/scripts/cron-creators.sql makes the four scheduled jobs, may be run again, and
 #      stops with a clear message when a part is missing.
+#   D. supabase/migrations/20261231000000_brand_handle_guard_reads_request_claims.sql lets the service
+#      role through the brand handle guard when the Data API gives its role only in request.jwt.claims,
+#      and lets nobody else through. The cases are asked of the baseline's function first.
 #   PGHOST=/tmp PGPORT=55432 PGUSER=postgres scripts/verify-baseline/run.sh
 # Needs a running PostgreSQL 16 (17 was not tried) that PGUSER reaches as a superuser, psql and coreutils. It
 # creates the databases ${DB}_new, ${DB}_old and ${DB}_replay (DB defaults to crvb) and the Supabase
-# roles when they are missing. It drops nothing but those three databases, and only with RESET=1.
+# roles when they are missing. It drops nothing but those three databases, and only with RESET=1, and
+# ${DB}_x, an empty database that part D makes and removes.
 # This is for a local test server. Never point it at a Supabase project.
 # Exits 0 only if every check passed. The databases and the catalog listings (OUT) are kept.
 set -euo pipefail
@@ -22,12 +26,13 @@ BASELINE="$REPO/supabase/migrations/20261107000000_baseline_from_lovable.sql"
 NEW_FILE="$REPO/supabase/migrations/20261230000000_creator_yearly_launch_promo.sql"
 OLD_FILE="$REPO/drizzle/migrations/0026_creator_yearly_launch_promo.sql"
 CRON_FILE="$REPO/docs/migration/scripts/cron-creators.sql"
+GUARD_FILE="$REPO/supabase/migrations/20261231000000_brand_handle_guard_reads_request_claims.sql"
 APPLY="$REPO/docs/migration/scripts/apply-baseline.sh"
 LAST_OLD_SUPABASE=20260908171352   # the last migration the old database got from supabase/migrations
 DB="${DB:-crvb}"
 case "$DB" in *[!a-z0-9_]*|"") echo "DB must be [a-z0-9_]+"; exit 2;; esac
 case "${PGHOST:-}${PGDATABASE:-}" in *supabase*|*pooler*) echo "this is for a local test server, not a Supabase project"; exit 2;; esac
-for f in "$BASELINE" "$NEW_FILE" "$OLD_FILE" "$CRON_FILE" "$APPLY"; do [ -f "$f" ] || { echo "no such file: $f"; exit 2; }; done
+for f in "$BASELINE" "$NEW_FILE" "$OLD_FILE" "$CRON_FILE" "$GUARD_FILE" "$APPLY"; do [ -f "$f" ] || { echo "no such file: $f"; exit 2; }; done
 OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
 N="${DB}_new"; O="${DB}_old"; R="${DB}_replay"
@@ -280,5 +285,48 @@ comm -23 "$OUT/new1.txt" "$OUT/new-with-jobs.txt" > "$OUT/cron-removed.txt"
 [ "$(cut -f1,2 "$OUT/cron-added.txt" | sed $'s/\t/ /' | paste -sd'|')" = "cron-job booking-invite-emails|cron-job purge-sign-in-attempts|cron-job settle-premium-periods|cron-job storage-cleanup|rows cron.job|rows vault.secrets|vault-secret booking_cron_secret|vault-secret storage_cleanup_secret" ] \
   && [ "$(cut -f1,2 "$OUT/cron-removed.txt" | sed $'s/\t/ /' | paste -sd'|')" = "rows cron.job|rows vault.secrets" ] || fail "C6 the script changed something besides the jobs and the secrets"
 ok "C6 the script changed nothing in the schema besides the four jobs and the two secrets"
+
+# ---------------------------------------------------------------------------------------------------
+echo "== D: the brand handle guard reads the caller's role from request.jwt.claims too"
+echo "     migration: $GUARD_FILE"
+echo "     sha256:    $(sha256sum "$GUARD_FILE" | cut -d' ' -f1)"
+catalog "$N" "$OUT/d0.txt"
+grep -qx "  $(basename "$GUARD_FILE")" "$OUT/apply-$N.log" || fail "D1 apply-baseline.sh did not list $(basename "$GUARD_FILE") as not applied yet"
+echo "     D1 the baseline's function, asked first (apply-baseline.sh left the migration unapplied; every case rolled back):"
+q -d "$N" -At -v phase=old -f "$HERE/sql/40_handle_guard.sql" | sed '/^$/d; s/^/     /'
+q -d "$N" -1 -f "$GUARD_FILE" > "$OUT/guard-apply.log" 2>&1 || { cat "$OUT/guard-apply.log"; fail "D2 the migration failed"; }
+[ ! -s "$OUT/guard-apply.log" ] || { cat "$OUT/guard-apply.log"; fail "D2 the migration printed something"; }
+catalog "$N" "$OUT/d1.txt"
+comm -13 "$OUT/d0.txt" "$OUT/d1.txt" > "$OUT/guard-added.txt"
+comm -23 "$OUT/d0.txt" "$OUT/d1.txt" > "$OUT/guard-removed.txt"
+[ "$(wc -l < "$OUT/guard-added.txt")" = 1 ] && [ "$(wc -l < "$OUT/guard-removed.txt")" = 1 ] \
+  && [ "$(cut -f1,2 "$OUT/guard-added.txt")" = $'function\tpublic.protect_brand_profile_handle()' ] \
+  && [ "$(cut -f1,2 "$OUT/guard-removed.txt")" = $'function\tpublic.protect_brand_profile_handle()' ] \
+  || { cat "$OUT/guard-added.txt" "$OUT/guard-removed.txt" | cut -c1-200; fail "D2 the migration changed something other than the text of public.protect_brand_profile_handle()"; }
+[ "$(one "$N" "SELECT pg_get_userbyid(proowner) || ' ' || prosecdef || ' ' || proconfig::text || ' ' || proacl::text FROM pg_proc WHERE oid = 'public.protect_brand_profile_handle()'::regprocedure")" \
+  = "$(one "$O" "SELECT pg_get_userbyid(proowner) || ' ' || prosecdef || ' ' || proconfig::text || ' ' || proacl::text FROM pg_proc WHERE oid = 'public.protect_brand_profile_handle()'::regprocedure")" ] \
+  || fail "D2 the owner, SECURITY DEFINER, search_path or grants of the function changed"
+ok "D2 it applies in one transaction without a notice and changes one catalog fact: the text of public.protect_brand_profile_handle() (owner, SECURITY DEFINER, search_path and grants as in the baseline: $(one "$N" "SELECT proacl::text FROM pg_proc WHERE oid = 'public.protect_brand_profile_handle()'::regprocedure"))"
+q -d "$N" -1 -f "$GUARD_FILE"
+q -d "$N" -f "$GUARD_FILE"
+catalog "$N" "$OUT/d2.txt"
+cmp -s "$OUT/d1.txt" "$OUT/d2.txt" || fail "D3 a second apply changed the catalog"
+ok "D3 applied a second time in one transaction, and a third time statement by statement: the catalog is unchanged"
+echo "     D4 the migration's function (every case rolled back):"
+q -d "$N" -At -v phase=new -f "$HERE/sql/40_handle_guard.sql" | sed '/^$/d; s/^/     /'
+catalog "$N" "$OUT/d3.txt"
+cmp -s "$OUT/d1.txt" "$OUT/d3.txt" || fail "D4 the cases left something behind"
+[ "$(one "$N" "SELECT string_agg(p.proname, ',' ORDER BY p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prosrc LIKE '%request.jwt.claim.role%' AND p.prosrc NOT LIKE '%request.jwt.claims%'")" \
+  = "protect_profile_sensitive_fields,protect_profile_sensitive_insert" ] || fail "D5 the functions that still read only the older setting are not the two expected"
+[ "$(one "$N" "SELECT count(*) FROM pg_proc WHERE proname IN ('protect_profile_sensitive_fields', 'protect_profile_sensitive_insert') AND NOT prosecdef AND prosrc LIKE '%current_user IN (''postgres'', ''supabase_admin'', ''service_role'')%'")" = 2 ] \
+  || fail "D5 the two profile guards no longer run with the caller's rights and let the role service_role through"
+ok "D5 the two functions that still read only the older setting run with the caller's rights and let the database role service_role through (current_user), so the Data API's service role passes them as before"
+X="${DB}_x"
+q -d postgres -c "DROP DATABASE IF EXISTS $X" -c "CREATE DATABASE $X"
+if q -d "$X" -1 -f "$GUARD_FILE" > "$OUT/guard-empty.log" 2>&1; then fail "D6 the migration ran on a database without the baseline"; fi
+grep -qF "Apply the baseline first. Nothing was changed." "$OUT/guard-empty.log" || { cat "$OUT/guard-empty.log"; fail "D6 wrong message"; }
+[ "$(one "$X" "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'")" = 0 ] || fail "D6 the refused run left a function behind"
+q -d postgres -c "DROP DATABASE $X"
+ok "D6 on a database without the baseline it refuses and creates nothing"
 
 echo "ALL CHECKS PASSED. Databases ${N}, ${O}, ${R} and the listings in $OUT are kept."
